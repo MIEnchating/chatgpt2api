@@ -4,7 +4,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toggle } from "@/components/ui/toggle";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useRef, useState } from "react";
-import { Bot, Check, Plug, Terminal, X } from "lucide-react";
+import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { PlugsConnectedIcon as Plug } from "@phosphor-icons/react/dist/csr/PlugsConnected";
+import { TerminalWindowIcon as Terminal } from "@phosphor-icons/react/dist/csr/TerminalWindow";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverDescription, PopoverTrigger } from "@/components/ui/popover";

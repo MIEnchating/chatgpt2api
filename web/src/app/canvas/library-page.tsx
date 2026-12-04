@@ -11,7 +11,18 @@ import { CanvasAgentMediaModelPicker } from "./canvas-agent-media-model-picker";
 import { CanvasAgentModelPicker } from "./canvas-agent-model-picker";
 import { CanvasAgentPromptChipInput } from "./canvas-agent-prompt-chip-input";
 import { CanvasAgentSkillPicker } from "@/app/canvas/canvas-agent-skill-picker";
-import { ArrowRight, ArrowUp, Bot, CheckSquare, Download, FileUp, FolderOpen, Pencil, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { CheckSquareIcon as CheckSquare } from "@phosphor-icons/react/dist/csr/CheckSquare";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { FileArrowUpIcon as FileUp } from "@phosphor-icons/react/dist/csr/FileArrowUp";
+import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { type ChangeEvent, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
@@ -70,6 +81,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
   const [agentPrompt, setAgentPrompt] = useState("");
   const [pendingAssets, setPendingAssets] = useState<CanvasPendingAgentAsset[]>([]);
   const [uploadingAsset, setUploadingAsset] = useState(false);
+  const uploadingAssetsRef = useRef(false);
   const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig>(defaultCanvasAgentStarterConfig);
   const [agentStarterOpen, setAgentStarterOpen] = useState(false);
   const [assetPickerOpen, setAssetPickerOpen] = useState(false);
@@ -174,28 +186,34 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
     }
   }
 
-  async function uploadAgentAsset(file?: File) {
-    if (!file || uploadingAsset) return;
-    if (!file.type.startsWith("image/") && !file.type.startsWith("video/") && !file.type.startsWith("audio/")) {
-      toast.error("仅支持图片、视频和音频文件");
-      return;
-    }
+  async function uploadAgentAssets(files: File[]) {
+    if (!files.length || uploadingAssetsRef.current) return;
+    uploadingAssetsRef.current = true;
     setUploadingAsset(true);
     try {
-      let payload: CanvasInsertAssetPayload;
-      if (file.type.startsWith("image/")) {
-        const uploaded = await uploadImage(file);
-        payload = { kind: "image", dataUrl: uploaded.url, title: file.name, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType };
-      } else {
-        const uploaded = await uploadAssetMediaFile(file);
-        payload = file.type.startsWith("video/")
-          ? { kind: "video", url: uploaded.url, title: file.name, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType, durationMs: uploaded.durationMs }
-          : { kind: "audio", url: uploaded.url, title: file.name, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType, durationMs: uploaded.durationMs };
+      for (const file of files) {
+        if (!file.type.startsWith("image/") && !file.type.startsWith("video/") && !file.type.startsWith("audio/")) {
+          toast.error("仅支持图片、视频和音频文件");
+          continue;
+        }
+        try {
+          let payload: CanvasInsertAssetPayload;
+          if (file.type.startsWith("image/")) {
+            const uploaded = await uploadImage(file);
+            payload = { kind: "image", dataUrl: uploaded.url, title: file.name, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType };
+          } else {
+            const uploaded = await uploadAssetMediaFile(file);
+            payload = file.type.startsWith("video/")
+              ? { kind: "video", url: uploaded.url, title: file.name, storageKey: uploaded.storageKey, width: uploaded.width, height: uploaded.height, bytes: uploaded.bytes, mimeType: uploaded.mimeType, durationMs: uploaded.durationMs }
+              : { kind: "audio", url: uploaded.url, title: file.name, storageKey: uploaded.storageKey, bytes: uploaded.bytes, mimeType: uploaded.mimeType, durationMs: uploaded.durationMs };
+          }
+          addPendingAsset(payload);
+        } catch (error) {
+          toast.error(error instanceof Error ? error.message : "资产上传失败");
+        }
       }
-      addPendingAsset(payload);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "素材上传失败");
     } finally {
+      uploadingAssetsRef.current = false;
       setUploadingAsset(false);
     }
   }
@@ -205,9 +223,9 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
   }
 
   function onAgentUploadChange(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files || []);
     event.target.value = "";
-    void uploadAgentAsset(file);
+    void uploadAgentAssets(files);
   }
 
   async function createWithAgent(value = agentPrompt) {
@@ -418,7 +436,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
         ) : visibleProjects.length ? (
           <div data-canvas-project-grid className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {visibleProjects.map((project) => (
-              <Card key={project.id} data-canvas-project-card data-selected={selectedProjectIDs.has(project.id)} className="group flex min-w-0 flex-col gap-0 p-4 text-left transition-colors data-[selected=true]:bg-primary/5 data-[selected=true]:ring-2 data-[selected=true]:ring-primary/50">
+              <Card key={project.id} data-canvas-project-card data-item-surface data-selected={selectedProjectIDs.has(project.id)} className="group flex min-w-0 flex-col gap-0 p-4 text-left transition-colors">
                 <div className="mb-3 flex min-h-5 items-center justify-between gap-3">
                   <Label data-disabled={busy} data-selected={selectedProjectIDs.has(project.id)} className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground transition-colors has-disabled:cursor-not-allowed data-[selected=true]:text-primary" onClick={(event) => event.stopPropagation()}>
                     <Checkbox checked={selectedProjectIDs.has(project.id)} onCheckedChange={() => toggleProject(project.id)} disabled={busy} aria-label={`选择${project.title}`} />
@@ -426,7 +444,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
                   </Label>
                   {project.id === activeProjectID ? <span className="text-[11px] font-medium text-primary">当前画布</span> : null}
                 </div>
-                <Button variant="ghost" type="button" disabled={busy} onClick={() => navigate(canvasProjectPath(project.id))} className="block h-auto min-w-0 flex-1 justify-start rounded-none p-0 text-left whitespace-normal hover:bg-transparent dark:hover:bg-transparent hover:text-inherit disabled:cursor-wait disabled:opacity-60">
+                <Button data-item-action variant="ghost" type="button" disabled={busy} onClick={() => navigate(canvasProjectPath(project.id))} className="block h-auto min-w-0 flex-1 justify-start p-0 text-left whitespace-normal disabled:cursor-wait disabled:opacity-60">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <ItemMedia variant="icon" className="flex size-9 shrink-0 items-center justify-center"><Sparkles  /></ItemMedia>
@@ -482,7 +500,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
                 attachments={pendingAssets.map((asset) => asset.reference)}
                 onRemoveAttachments={(ids) => setPendingAssets((current) => current.filter((item) => !ids.includes(item.reference.id)))}
                 onChange={setAgentPrompt}
-                onPasteImage={(file) => void uploadAgentAsset(file)}
+                onPasteImages={(files) => void uploadAgentAssets(files)}
                 onSubmit={(value) => void createWithAgent(value)}
                 className="min-h-24 w-full px-2.5 py-2 text-base md:text-sm"
                 placeholder="描述创作目标"

@@ -26,7 +26,7 @@ func ArkVideoContent(prompt string, refs ArkVideoReferences) ([]map[string]any, 
 		return nil, errors.New("方舟尾帧需要首帧")
 	}
 	if refs.FirstFrame != "" && len(refs.Images)+len(refs.Videos)+len(refs.Audio) > 0 {
-		return nil, errors.New("方舟首尾帧不能和参考素材混用")
+		return nil, errors.New("方舟首尾帧不能和参考资产混用")
 	}
 	content := []map[string]any{{"type": "text", "text": prompt}}
 	appendMedia := func(kind, role, value string) error {
@@ -35,12 +35,12 @@ func ArkVideoContent(prompt string, refs ArkVideoReferences) ([]map[string]any, 
 			if refs.Base64Format == "data_url" {
 				header, data, ok := strings.Cut(value, ",")
 				if !ok || !strings.HasPrefix(header, "data:"+kind+"/") || !strings.HasSuffix(header, ";base64") {
-					return errors.New("参考素材的 Base64 Data URL 类型无效")
+					return errors.New("参考资产的 Base64 Data URL 类型无效")
 				}
 				encoded = data
 			}
 			if data, err := base64.StdEncoding.Strict().DecodeString(encoded); err != nil || len(data) == 0 {
-				return errors.New("参考素材的 Base64 内容无效")
+				return errors.New("参考资产的 Base64 内容无效")
 			}
 		} else if err := publicMediaURL(value); err != nil {
 			return err
@@ -70,7 +70,7 @@ func ArkVideoContent(prompt string, refs ArkVideoReferences) ([]map[string]any, 
 
 func publicMediaURL(value string) error {
 	if strings.TrimSpace(value) != value || !util.IsPublicHTTPURL(value) {
-		return errors.New("参考素材需要可公开访问的 HTTP(S) 地址")
+		return errors.New("参考资产需要可公开访问的 HTTP(S) 地址")
 	}
 	return nil
 }

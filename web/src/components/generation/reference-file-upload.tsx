@@ -2,7 +2,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Attachment, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { useRef, useState, type DragEvent, type ReactNode } from "react";
 import { toast } from "sonner";
-import { Plus } from "lucide-react";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
 import { cn } from "@/lib/utils";
 
 export function ReferenceFileUpload({ label, hint, accept, disabled = false, loading = false, remaining = 1, icon, showLabel = true, showHint = true, onFiles }: {

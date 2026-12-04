@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/service"
@@ -105,7 +104,7 @@ func (a *App) handleStorageFiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/files"), "/")
-	if len(parts) == 1 && parts[0] == "" || r.URL.Path == "/api/files/temporary" {
+	if len(parts) == 1 && parts[0] == "" {
 		a.handleStorageFileUpload(w, r, identity)
 		return
 	}
@@ -195,23 +194,6 @@ func (a *App) handleStorageFileUpload(w http.ResponseWriter, r *http.Request, id
 		return
 	}
 	contentType := normalizedUploadedContentType(header.Header.Get("Content-Type"))
-	if r.URL.Path == "/api/files/temporary" {
-		if !strings.HasPrefix(contentType, "image/") && !strings.HasPrefix(contentType, "video/") && !strings.HasPrefix(contentType, "audio/") {
-			util.WriteError(w, http.StatusBadRequest, "临时上传仅支持图片、视频和音频")
-			return
-		}
-		if header.Size > 100<<20 {
-			util.WriteError(w, http.StatusRequestEntityTooLarge, "临时上传不能超过 100 MB")
-			return
-		}
-		link, err := service.UploadTemporaryMedia(r.Context(), service.SafeOutboundHTTPClient(2*time.Minute), header.Filename, file, header.Size)
-		if err != nil {
-			util.WriteError(w, http.StatusBadGateway, err.Error())
-			return
-		}
-		util.WriteJSON(w, http.StatusOK, map[string]any{"object": service.UploadedStorageObject{URL: link, Bytes: header.Size, MIMEType: contentType}})
-		return
-	}
 	var provider *service.StorageObjectProviderInput
 	if raw := strings.TrimSpace(r.FormValue("provider")); raw != "" {
 		var parsed service.StorageObjectProviderInput
@@ -311,25 +293,25 @@ func (a *App) writeStorageServiceError(w http.ResponseWriter, err error) {
 	var validationErr service.StorageValidationError
 	switch {
 	case service.IsStorageObjectNotFound(err):
-		util.WriteError(w, http.StatusNotFound, "素材文件不存在")
+		util.WriteError(w, http.StatusNotFound, "资产文件不存在")
 	case errors.Is(err, service.ErrStorageObjectInUse):
-		util.WriteError(w, http.StatusConflict, "素材文件仍被使用，无法删除")
+		util.WriteError(w, http.StatusConflict, "资产文件仍被使用，无法删除")
 	case errors.Is(err, service.ErrInvalidStorageRange):
 		util.WriteError(w, http.StatusRequestedRangeNotSatisfiable, "请求的文件范围无效")
 	case errors.Is(err, service.ErrLocalStorageCapacityExceeded):
-		util.WriteError(w, http.StatusInsufficientStorage, "服务器本机素材容量已达到上限")
+		util.WriteError(w, http.StatusInsufficientStorage, "服务器本机资产容量已达到上限")
 	case errors.Is(err, service.ErrStorageObjectAccessDenied):
-		util.WriteError(w, http.StatusForbidden, "无权访问该素材文件")
+		util.WriteError(w, http.StatusForbidden, "无权访问该资产文件")
 	case errors.Is(err, service.ErrUserStorageProviderDisabled):
-		util.WriteError(w, http.StatusForbidden, "管理员未启用用户自定义素材存储")
+		util.WriteError(w, http.StatusForbidden, "管理员未启用用户自定义资产存储")
 	case errors.Is(err, service.ErrStorageProviderUnavailable):
-		util.WriteError(w, http.StatusServiceUnavailable, "素材存储服务暂时不可用")
+		util.WriteError(w, http.StatusServiceUnavailable, "资产存储服务暂时不可用")
 	case errors.As(err, &validationErr):
 		util.WriteError(w, http.StatusBadRequest, validationErr.Error())
 	default:
 		if a != nil && a.logger != nil {
 			a.logger.Error("storage file operation failed", "error", err)
 		}
-		util.WriteError(w, http.StatusServiceUnavailable, "素材存储服务暂时不可用")
+		util.WriteError(w, http.StatusServiceUnavailable, "资产存储服务暂时不可用")
 	}
 }

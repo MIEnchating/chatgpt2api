@@ -13,7 +13,14 @@ import { ItemMedia } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 
 import { useEffect, useState } from "react";
-import { Database, FileText, Film, Image as ImageIcon, Music2, RefreshCw, Trash2, type LucideIcon } from "lucide-react";
+import { DatabaseIcon as Database } from "@phosphor-icons/react/dist/csr/Database";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { MusicNotesIcon as Music2 } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import type { Icon } from "@phosphor-icons/react";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -87,7 +94,7 @@ function AssetKindMetric({
   bytes,
   unit = "个",
 }: {
-  icon: LucideIcon;
+  icon: Icon;
   label: string;
   count: number;
   bytes: number;
@@ -166,7 +173,7 @@ export function ImageStorageGovernanceCard() {
   return (
     <SettingsPanel
       title="媒体清理"
-      description="查看文本、图片、视频和音频素材，以及生成图库的存储占用。"
+      description="查看文本、图片、视频和音频资产，以及生成图库的存储占用。"
       action={
         <Button
           type="button"
@@ -191,11 +198,11 @@ export function ImageStorageGovernanceCard() {
           <EmptyState compact title="暂无媒体统计" action={<Button variant="outline" size="sm" onClick={() => void loadImageStorageGovernance()}>重试</Button>} />
         ) : (
           <>
-            <SettingsSection title="本机素材" description="文本、图片、视频和音频均按服务器本机实际文件统计，容量上限在“存储配置”中设置。">
+            <SettingsSection title="本机资产" description="文本、图片、视频和音频均按服务器本机实际文件统计，容量上限在“存储配置”中设置。">
               <div className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x">
                 <Metric label="媒体文件占用" value={formatBytes(localMediaBytes)} warning={(localMedia?.over_limit_bytes ?? 0) > 0} />
                 <Metric label="媒体容量上限" value={(localMedia?.limit_bytes ?? 0) > 0 ? formatBytes(localMedia?.limit_bytes) : "不限制"} />
-                <Metric label="素材总数" value={`${localAssetCount} 项`} />
+                <Metric label="资产总数" value={`${localAssetCount} 项`} />
               </div>
               <div className="grid grid-cols-2 gap-x-4 gap-y-4 py-1 xl:grid-cols-4 xl:gap-0 xl:divide-x xl:divide-border/70">
                 <AssetKindMetric icon={FileText} label="文本" count={localMedia?.text_count ?? 0} bytes={localMedia?.text_bytes ?? 0} unit="条" />
@@ -203,7 +210,7 @@ export function ImageStorageGovernanceCard() {
                 <AssetKindMetric icon={Film} label="视频" count={localMedia?.video_count ?? 0} bytes={localMedia?.video_bytes ?? 0} />
                 <AssetKindMetric icon={Music2} label="音频" count={localMedia?.audio_count ?? 0} bytes={localMedia?.audio_bytes ?? 0} />
               </div>
-              {(localMedia?.other_count ?? 0) > 0 || (localMedia?.untracked_bytes ?? 0) > 0 ? <p className="text-xs text-muted-foreground">另有 {localMedia?.other_count ?? 0} 个其他文件和 {formatBytes(localMedia?.untracked_bytes)} 未索引文件，不计入上方四类素材。</p> : null}
+              {(localMedia?.other_count ?? 0) > 0 || (localMedia?.untracked_bytes ?? 0) > 0 ? <p className="text-xs text-muted-foreground">另有 {localMedia?.other_count ?? 0} 个其他文件和 {formatBytes(localMedia?.untracked_bytes)} 未索引文件，不计入上方四类资产。</p> : null}
             </SettingsSection>
 
             <SettingsSection title="生成图库" description="缩略图用于列表和画布预览，清理后会按需重新生成，不影响原图。">

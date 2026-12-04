@@ -1,5 +1,12 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { Camera, Compass, Grid2X2, ImagePlus, Music, Settings2, Type, Video } from "lucide-react";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
+import { CompassIcon as Compass } from "@phosphor-icons/react/dist/csr/Compass";
+import { SquaresFourIcon as Grid2X2 } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 
 import { Badge } from "@/components/ui/badge";
 import { CodeBlock, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";

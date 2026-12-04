@@ -1,6 +1,9 @@
 import { Spinner } from "@/components/ui/spinner";
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/queue
-import { CircleCheck, Circle, Clock, ListTodo } from "lucide-react";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { ListChecksIcon as ListTodo } from "@phosphor-icons/react/dist/csr/ListChecks";
 import {
   Trace,
   TraceCollapsible,

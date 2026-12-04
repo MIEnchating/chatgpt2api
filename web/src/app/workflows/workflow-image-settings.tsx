@@ -1,5 +1,5 @@
 import { ModelPicker } from "@/components/model-picker";
-import { Settings2 } from "lucide-react";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { isWorkflowModelConfigured } from "@/app/workflows/workflow-runtime";
 import { FieldSet } from "@/components/ui/field";
 import { ImageSettingsPanel, type ImageSettingsValue } from "@/components/generation/image-settings-panel";
@@ -41,7 +41,7 @@ export function WorkflowImageSettings({
         <ImageParameterLabel>图片模型</ImageParameterLabel>
         <ModelPicker label="图片模型" value={model} options={modelOptions} disabled={readOnly} onValueChange={(next) => onModelChange?.(next)} />
       </div>
-      <FieldSet disabled={readOnly || !modelAvailable} className={cn(readOnly && "[&_button]:cursor-default [&_input]:cursor-default")}>
+      <FieldSet>
         <ImageSettingsPanel disabled={readOnly || !modelAvailable} model={model} value={value} showSnapToMultiple16={false} onChange={(patch) => onChange?.(patch)} />
       </FieldSet>
     </section>

@@ -4,7 +4,13 @@ import { LabeledField as StorageField } from "@/components/labeled-field";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PasswordInput } from "@/components/password-input";
-import { Cloud, Gauge, HardDrive, Plus, Save, Server, Trash2 } from "lucide-react";
+import { CloudIcon as Cloud } from "@phosphor-icons/react/dist/csr/Cloud";
+import { GaugeIcon as Gauge } from "@phosphor-icons/react/dist/csr/Gauge";
+import { HardDriveIcon as HardDrive } from "@phosphor-icons/react/dist/csr/HardDrive";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
+import { HardDrivesIcon as Server } from "@phosphor-icons/react/dist/csr/HardDrives";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 
@@ -155,11 +161,11 @@ export function StorageProvidersCard() {
   return (
     <SettingsPanel
       title="全局存储"
-      description="仅管理图片、视频、音频等素材文件；画布文档、设置和业务数据不在此范围内。"
+      description="仅管理图片、视频、音频等资产文件；画布文档、设置和业务数据不在此范围内。"
       action={<Button type="button" onClick={() => void saveConfig()} disabled={isSaving}>{isSaving ? <Spinner /> : <Save />}保存</Button>}
     >
       <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "local" | "providers")} className="block">
-        <TabsList aria-label="素材存储设置" className="h-auto">
+        <TabsList aria-label="资产存储设置" className="h-auto">
             {([
               { id: "local", label: "基础设置", icon: HardDrive },
               { id: "providers", label: `外部存储${setting.providers.length ? ` (${setting.providers.length})` : ""}`, icon: Cloud },
@@ -170,14 +176,14 @@ export function StorageProvidersCard() {
         </TabsList>
 
         {activeTab === "local" ? <TabsContent value="local" className="grid gap-8">
-          <SettingsSection title="服务器本机" description="素材保存在服务器目录，可跨设备访问。" action={<Button type="button" variant="outline" size="sm" onClick={() => void measure(-1)} disabled={measuringIndex !== null}>{measuringIndex === -1 ? <Spinner /> : <Gauge />}统计容量</Button>}>
+          <SettingsSection title="服务器本机" description="资产保存在服务器目录，可跨设备访问。" action={<Button type="button" variant="outline" size="sm" onClick={() => void measure(-1)} disabled={measuringIndex !== null}>{measuringIndex === -1 ? <Spinner /> : <Gauge />}统计容量</Button>}>
           <div className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x">
             <StorageMetric label="状态"><span className="inline-flex items-center gap-2">可用 <Badge variant="secondary">默认回退</Badge></span></StorageMetric>
-            <StorageMetric label="素材占用">{localUsage ? formatBytes(localUsage.bytes) : "尚未统计"}</StorageMetric>
+            <StorageMetric label="资产占用">{localUsage ? formatBytes(localUsage.bytes) : "尚未统计"}</StorageMetric>
             <StorageMetric label="存储位置"><code className="break-all font-mono text-xs font-medium">data/storage_files</code></StorageMetric>
           </div>
           </SettingsSection>
-          <SettingsSection title="本机容量限制" description="只限制图片、视频和音频等素材文件。">
+          <SettingsSection title="本机容量限制" description="只限制图片、视频和音频等资产文件。">
               <StorageField label="容量上限" hint="0 表示不限制；达到上限后拒绝新上传，不删除已有文件。">{(fieldId) => <GigabyteInput id={fieldId} value={setting.localCapacityLimitBytes > 0 ? Number((setting.localCapacityLimitBytes / 1024 ** 3).toFixed(2)) : 0} onChange={(value) => updateSetting({ localCapacityLimitBytes: Math.max(0, value * 1024 ** 3) })} />}</StorageField>
               <p className="text-xs leading-5 text-muted-foreground">生成图库的原图和缩略图由“媒体治理”单独统计。</p>
           </SettingsSection>
@@ -192,7 +198,7 @@ export function StorageProvidersCard() {
 
         {activeTab === "providers" ? <TabsContent value="providers" className="grid gap-8">
           <div data-storage-provider-toolbar className="flex flex-wrap items-start justify-between gap-4">
-            <div className="min-w-0"><h3 className="text-base font-semibold text-foreground">全局外部存储</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">统一配置 S3、R2 与 WebDAV；素材写入失败时自动回退到服务器本机。</p></div>
+            <div className="min-w-0"><h3 className="text-base font-semibold text-foreground">全局外部存储</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">统一配置 S3、R2 与 WebDAV；资产写入失败时自动回退到服务器本机。</p></div>
             <div className="flex shrink-0 flex-wrap gap-2"><Button type="button" variant="outline" size="sm" onClick={() => updateSetting({ providers: [...setting.providers, newProvider("s3", setting.providers.length)] })}><Plus />S3 / R2</Button><Button type="button" variant="outline" size="sm" onClick={() => updateSetting({ providers: [...setting.providers, newProvider("webdav", setting.providers.length)] })}><Plus />WebDAV</Button></div>
           </div>
 
@@ -219,7 +225,7 @@ export function StorageProvidersCard() {
             </SettingsSection>
           </div>
 
-          {setting.providers.length === 0 ? <EmptyState compact data-storage-provider-empty icon={Server} title="还没有外部存储" description="当前素材保存在服务器本机。可从右上角添加 S3、R2 或 WebDAV。" className="min-h-36" /> : null}
+          {setting.providers.length === 0 ? <EmptyState compact data-storage-provider-empty icon={Server} title="还没有外部存储" description="当前资产保存在服务器本机。可从右上角添加 S3、R2 或 WebDAV。" className="min-h-36" /> : null}
           {setting.providers.map((provider, index) => (
             <SettingsSection key={provider.id} title={provider.name || providerTypeLabel(provider.type)} description={<>{providerTypeLabel(provider.type)} · {formatBytes(provider.capacityBytes)}{provider.capacityCheckedAt ? ` · ${new Date(provider.capacityCheckedAt).toLocaleString("zh-CN")}` : ""}</>} action={<div className="flex items-center gap-2">
                   <Label className="flex items-center gap-2 text-xs text-muted-foreground"><span>启用</span><Switch checked={provider.enabled} onCheckedChange={(checked) => patchProvider(index, { enabled: checked })} /></Label>
@@ -233,11 +239,11 @@ export function StorageProvidersCard() {
                   <StorageField label="存储桶名称">{(fieldId) => <Input id={fieldId}  value={provider.bucket} onChange={(event) => patchProvider(index, { bucket: event.target.value })} placeholder="media-assets" />}</StorageField>
                   <StorageField label="Bucket 使用子域名" hint="COS / OSS 通常启用；服务地址填写不含 Bucket 的区域域名。关闭时将 Bucket 放在 URL 路径中。">{(fieldId) => <Switch id={fieldId} checked={provider.bucketInHost} onCheckedChange={(bucketInHost) => patchProvider(index, { bucketInHost })} />}</StorageField>
                   <StorageField label="区域">{(fieldId) => <Input id={fieldId}  value={provider.region} onChange={(event) => patchProvider(index, { region: event.target.value })} placeholder="auto" />}</StorageField>
-                  <StorageField label="素材目录前缀">{(fieldId) => <Input id={fieldId}  value={provider.pathPrefix} onChange={(event) => patchProvider(index, { pathPrefix: event.target.value })} placeholder="assets" />}</StorageField>
+                  <StorageField label="资产目录前缀">{(fieldId) => <Input id={fieldId}  value={provider.pathPrefix} onChange={(event) => patchProvider(index, { pathPrefix: event.target.value })} placeholder="assets" />}</StorageField>
                 </> : <>
                   <StorageField label="用户名">{(fieldId) => <Input id={fieldId}  value={provider.username} onChange={(event) => patchProvider(index, { username: event.target.value })} placeholder="WebDAV 用户名" autoComplete="off" />}</StorageField>
                   <StorageField label="密码或应用密码" hint="编辑已有配置时留空表示保持原密码">{(fieldId) => <PasswordInput id={fieldId}  type="password" value={provider.password} onChange={(event) => patchProvider(index, { password: event.target.value })} placeholder="WebDAV 密码" autoComplete="new-password" />}</StorageField>
-                  <StorageField label="素材目录前缀">{(fieldId) => <Input id={fieldId}  value={provider.pathPrefix} onChange={(event) => patchProvider(index, { pathPrefix: event.target.value })} placeholder="assets" />}</StorageField>
+                  <StorageField label="资产目录前缀">{(fieldId) => <Input id={fieldId}  value={provider.pathPrefix} onChange={(event) => patchProvider(index, { pathPrefix: event.target.value })} placeholder="assets" />}</StorageField>
                 </>}
                 <StorageField label="分配权重" hint="同类型多个存储启用时，数值越大分配概率越高">{(fieldId) => <NumberInput id={fieldId}  min={1} value={provider.weight} onValueChange={(nextValue) => patchProvider(index, { weight: Math.max(1, Number(nextValue) || 1) })} controlsLayout="split" />}</StorageField>
                 {provider.type === "s3" ? <>

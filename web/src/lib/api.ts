@@ -1,3 +1,4 @@
+import { effectiveImageModelDefinitions, installModelCallMethods, type ModelCallMethods } from "@/lib/model-call-methods";
 import { nanoid } from "nanoid";
 import { fetchAgentExecution, observeAgentExecution } from "@/lib/agent-executions";
 import type { RelayModelPricing } from "./model-pricing";
@@ -209,6 +210,7 @@ export type SettingsConfig = {
   relay_database_password_configured?: boolean;
   image_models?: string[] | string;
   image_model_definitions?: ImageModelDefinitions;
+  model_call_methods?: ModelCallMethods;
   model_capabilities?: Record<string, ModelCapability>;
   model_groups?: import("@/lib/model-groups").ModelGroups;
   default_image_model?: string;
@@ -286,6 +288,7 @@ export type StorageSettingConfig = {
 export type ModelConfig = {
   image_models: ImageModel[];
   image_model_definitions?: ImageModelDefinitions;
+  model_call_methods?: ModelCallMethods;
   model_capabilities?: Record<string, ModelCapability>;
   model_groups?: import("@/lib/model-groups").ModelGroups;
   default_image_model: ImageModel;
@@ -908,6 +911,7 @@ function clearAccountScopedAPICaches() {
 	accountAPICacheGeneration += 1;
 	relayModelSettingsSnapshot = null;
 	installImageModelDefinitions();
+ installModelCallMethods();
 	imageGenerationPreferencesCache.clear();
 	clearModelConfigCache();
 	audioVoiceRequests.clear();
@@ -1543,7 +1547,8 @@ export async function updateSettingsConfig(settings: SettingsConfig) {
   });
   if (generation === modelConfigGeneration) {
     clearModelConfigCache();
-    installImageModelDefinitions(response.config.image_model_definitions);
+    if (response.config.image_model_definitions !== undefined) installImageModelDefinitions(effectiveImageModelDefinitions(response.config.image_model_definitions, normalizeModelNames(response.config.image_models, []), response.config.model_call_methods, response.config.model_groups));
+    installModelCallMethods(response.config.model_call_methods, response.config.model_groups);
   }
   if (accountGeneration === accountAPICacheGeneration) {
     const nextSnapshot = relayModelSettingsSignature(response.config);
@@ -1571,6 +1576,7 @@ export async function fetchModelConfig() {
   if (generation === modelConfigGeneration) {
     installVideoModelContracts(data.config.video_model_contracts);
     installImageModelDefinitions(data.config.image_model_definitions);
+ installModelCallMethods(data.config.model_call_methods, data.config.model_groups);
   }
   return data;
 }

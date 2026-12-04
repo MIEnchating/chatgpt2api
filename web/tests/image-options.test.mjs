@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { imageAdapterDefaults, installImageModelDefinitions } from "../src/lib/image-model-definitions.ts";
 
 import {
   IMAGE_ASPECT_RATIO_PRESET_OPTIONS,
   IMAGE_WORKBENCH_QUALITY_OPTIONS,
+  imageWorkbenchQualityOptions,
   buildCustomImageSize,
   buildImageSize,
   calculateDefaultImageSize,
@@ -27,14 +29,14 @@ test("reference-project size presets and fallback dimensions stay aligned", () =
   assert.equal(calculateDefaultImageSize("21:9"), "1568x672");
 });
 
-test("image workbench keeps the reference project's model-independent quality choices", () => {
+test("image workbench lists quality choices from low to high after automatic", () => {
   assert.deepEqual(
     IMAGE_WORKBENCH_QUALITY_OPTIONS.map(({ value, label }) => ({ value, label })),
     [
       { value: "", label: "自动" },
-      { value: "high", label: "高" },
-      { value: "medium", label: "中" },
       { value: "low", label: "低" },
+      { value: "medium", label: "中" },
+      { value: "high", label: "高" },
     ],
   );
 });
@@ -111,4 +113,14 @@ test("ratio-only requests use the reference service quality-to-pixel algorithm",
   assert.equal(resolveReferenceImageRequestSize("high", "9:16"), "2160x3840");
   assert.equal(resolveReferenceImageRequestSize("auto", "2048x1152"), "2048x1152");
   assert.equal(resolveReferenceImageRequestSize("auto", "auto"), undefined);
+});
+
+test("extended image quality preserves ascending order while filtering configured capabilities", () => {
+  for (const model of ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"]) {
+    assert.deepEqual(imageWorkbenchQualityOptions(model).map(option => option.value), ["", "low", "medium", "high", "xhigh", "max"]);
+  }
+  installImageModelDefinitions({ "custom-quality": { ...imageAdapterDefaults("openai-image"), quality_values: ["max", "low", "high"] } });
+  try {
+    assert.deepEqual(imageWorkbenchQualityOptions("custom-quality").map(option => option.value), ["", "low", "high", "max"]);
+  } finally { installImageModelDefinitions(); }
 });

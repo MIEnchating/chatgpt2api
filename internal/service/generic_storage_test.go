@@ -24,7 +24,7 @@ import (
 
 func TestS3UploadsSignPayloadAndEscapeObjectPath(t *testing.T) {
 	const body = "media-payload"
-	key := "assets/素材 +%?#.png"
+	key := "assets/资产 +%?#.png"
 	calls := 0
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++

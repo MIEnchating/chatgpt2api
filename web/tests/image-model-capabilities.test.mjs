@@ -220,11 +220,11 @@ test("official and KIE image IDs are not inferred as APIMart without a provider 
 
 test("image output limit follows the reference API while reference limits follow provider capabilities", () => {
   assert.equal(imageOutputCountLimit("gpt-image-2"), 15);
-  assert.equal(imageReferenceImageLimit("gpt-image-2"), 10);
+  assert.equal(imageReferenceImageLimit("gpt-image-2"), 16);
   assert.equal(imageOutputCountLimit("gpt-image-1.5"), 15);
-  assert.equal(imageReferenceImageLimit("gpt-image-1.5"), 10);
+  assert.equal(imageReferenceImageLimit("gpt-image-1.5"), 16);
   assert.equal(imageOutputCountLimit("gemini-3.1-flash-image"), 15);
   assert.equal(imageOutputCountLimit("grok-imagine-image-2.0"), 15);
   assert.equal(imageOutputCountLimit("custom-image-channel"), 15);
-  assert.equal(imageReferenceImageLimit("codex-gpt-image-2"), 4);
+  assert.equal(imageReferenceImageLimit("codex-gpt-image-2"), 16);
 });

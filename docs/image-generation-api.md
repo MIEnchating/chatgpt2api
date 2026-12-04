@@ -87,7 +87,7 @@ Gemini 聊天响应中的图片支持内嵌 Base64 数据，以及 `message.cont
 | Gemini | 经 NewAPI 转为 Google 图片配置 | 强制使用 Images 分支；`low/medium/high` 分别映射 `1K/2K/4K`，`auto` 只从精确 2K/4K 预设识别档位；模型名包含 `2.5` 时省略 `image_size`。 |
 | Grok2API | 生成用 JSON `/v1/images/generations`；编辑用 JSON `/v1/images/edits` | `size` 转为 `aspect_ratio`；`low` 转 `1k`，`medium/high` 转 `2k`；编辑图片为 `images: [{"url":"data:..."}]`；保留 `stream`、`partial_images` 和 `response_format=b64_json`。 |
 | 智谱 | `/v1/images/generations` | 只支持文生图；GLM/CogView 质量按参考项目转换，不发送流式和输出格式选项。 |
-| Agnes/KIE/APIMart | 各自适配器 | 字段名、尺寸、数量和参考素材按参考项目对应适配器转换。 |
+| Agnes/KIE/APIMart | 各自适配器 | 字段名、尺寸、数量和参考资产按参考项目对应适配器转换。 |
 
 图片工作台的总生成数量为 `1-10`。每张输出创建一个独立的 `count=1` 异步任务，单张失败不会抹掉同批次中已经成功的结果；无限画布和工作流的底层设置组件可按各自场景使用参考项目的 `1-15` 服务层边界。
 
@@ -484,7 +484,7 @@ curl http://127.0.0.1:8090/api/creation-tasks/img-task-20260511-001/cancel \
 - `IMAGE_STORAGE_LIMIT_MB` 按治理页口径统计生成原图、缩略图、元数据和会话参考图；清理原图时会同步删除其关联参考图。`0` 表示不按容量自动清理。
 - 公开图片默认不参与普通自动清理；管理员执行存储清理时可以明确选择包含公开图片。
 - 管理员在设置页维护统一 S3/R2、WebDAV Provider、容量上限和统计 Cron；普通用户可以在个人资料页维护个人 Provider，敏感凭据不会由设置接口返回明文。
-- 旧浏览器 IndexedDB 媒体不会自动迁移；升级前应导出仍需保留的本地素材。外部存储容量统计可由管理员手动执行，也可按 Cron 自动执行。
+- 旧浏览器 IndexedDB 媒体不会自动迁移；升级前应导出仍需保留的本地资产。外部存储容量统计可由管理员手动执行，也可按 Cron 自动执行。
 
 ## 推荐调用流程
 

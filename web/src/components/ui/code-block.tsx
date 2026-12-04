@@ -1,5 +1,6 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { CheckIcon, CopyIcon } from "lucide-react"
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"

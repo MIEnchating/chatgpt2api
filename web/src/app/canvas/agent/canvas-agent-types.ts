@@ -1,3 +1,4 @@
+import type { CanvasNode } from "@/services/api/canvas";
 import type { CanvasAgentFeedbackInput, CanvasAssistantReference } from "@/services/api/canvas";
 
 export type {
@@ -111,9 +112,19 @@ export type CanvasAgentModelAttempt = {
   retryWaitMs?: number;
   rateLimited?: boolean;
   elapsedMs?: number;
+  outputDurationMs?: number;
   httpStatus?: number;
   validationFailed?: boolean;
-  usage?: { input_tokens?: number; output_tokens?: number; total_tokens?: number; cache_read_tokens?: number; cache_write_tokens?: number };
+  usage?: { input_tokens?: number; output_tokens?: number; reasoning_tokens?: number; total_tokens?: number; cache_read_tokens?: number; cache_write_tokens?: number };
+};
+
+export type CanvasAgentImageSlot = { index: number; status: "queued" | "running" | "success" | "error" | "cancelled"; node?: CanvasNode; error?: string };
+
+export type CanvasAgentGenerationReviewRecord = {
+  id: string;
+  choice: "generate" | "defer";
+  source?: { reviewId: string; nodeId: string };
+  items: { node: CanvasNode; result?: CanvasNode; outputs?: CanvasNode[]; slots?: CanvasAgentImageSlot[]; submittedAt?: string; taskError?: string }[];
 };
 
 export type CanvasAssistantMessage = {
@@ -133,6 +144,7 @@ export type CanvasAssistantMessage = {
   goalMediaRestricted?: boolean;
   modelAttempts?: CanvasAgentModelAttempt[];
   workflowRuns?: CanvasAgentWorkflowRun[];
+  generationReviews?: CanvasAgentGenerationReviewRecord[];
   processingStartedAt?: number;
   trace?: CanvasAgentTraceEntry[];
   deliverableNodeIds?: string[];
@@ -205,17 +217,22 @@ export type CanvasAssistantSession = {
   updatedAt: string;
 };
 
+export type CanvasAgentModelSettings = {
+  reasoningEffort?: "auto" | "low" | "medium" | "high";
+  contextWindowTokens?: number;
+  autoCompact?: boolean;
+};
+
 export type CanvasAgentConfig = {
+  readOnly?: boolean;
   textModel?: string;
   imageModel?: string;
   videoModel?: string;
   codexModel?: string;
   codexEffort?: string;
-  contextWindowTokens?: number;
+  modelSettings?: Record<string, CanvasAgentModelSettings>;
   modelRequestLimit?: number;
   autoGenerateMedia?: boolean;
-  textApiMode?: "chat" | "responses";
-  textReasoningEnabled?: boolean;
   textStreaming?: boolean;
   activeSkillIds?: string[];
 };

@@ -1,5 +1,8 @@
 import { useRef } from "react";
-import { Pencil, Sparkles, Upload, Workflow as WorkflowIcon } from "lucide-react";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { FlowArrowIcon as WorkflowIcon } from "@phosphor-icons/react/dist/csr/FlowArrow";
 
 import { AgentExecutionRecovery } from "@/components/agent/agent-execution-recovery";
 import { AgentNotice } from "@/components/agent/agent-notice";
@@ -103,7 +106,7 @@ export function WorkflowAgentDialog({
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold">参考图</h3>
                   <div className="flex gap-2">
-                    <Button size="sm" variant="outline" disabled={busy} onClick={onAssetsOpen}>我的素材</Button>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={onAssetsOpen}>我的资产</Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => inputRef.current?.click()}><Upload />上传</Button>
                   </div>
                   <input

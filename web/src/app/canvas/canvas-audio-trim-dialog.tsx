@@ -3,7 +3,8 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { LabeledField } from "@/components/labeled-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Card } from "@/components/ui/card";
-import { Pause, Play } from "lucide-react";
+import { PauseCircleIcon as Pause } from "@phosphor-icons/react/dist/csr/PauseCircle";
+import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
 import { useEffect, useRef, useState } from "react";
 
 import { canvasMediaBlob, validateCanvasAudioTrim, type CanvasAudioTrim } from "@/app/canvas/canvas-media-editing";

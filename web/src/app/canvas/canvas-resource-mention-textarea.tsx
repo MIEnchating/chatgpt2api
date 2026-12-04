@@ -1,7 +1,8 @@
 import { CanvasMentionMenu } from "./canvas-mention-menu";
 import { InputGroupTextarea } from "@/components/ui/input-group";
 import { ItemMedia } from "@/components/ui/item";
-import { FileText, Image as ImageIcon } from "lucide-react";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import {
   forwardRef,
   useMemo,

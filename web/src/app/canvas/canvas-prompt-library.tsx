@@ -3,7 +3,7 @@
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useState } from "react";
-import { BookOpenText } from "lucide-react";
+import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/dist/csr/BookOpenText";
 
 import { ImagePromptMarket } from "@/app/image/components/image-prompt-market";
 import { Button } from "@/components/ui/button";

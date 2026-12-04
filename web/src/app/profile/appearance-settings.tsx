@@ -1,4 +1,5 @@
-import { MoonStar, Sun } from "lucide-react";
+import { MoonStarsIcon as MoonStar } from "@phosphor-icons/react/dist/csr/MoonStars";
+import { SunIcon as Sun } from "@phosphor-icons/react/dist/csr/Sun";
 import { SettingsPanel, SettingsSection } from "@/components/settings-panel";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { applyColorTheme, saveColorTheme, type ColorTheme } from "@/lib/theme";

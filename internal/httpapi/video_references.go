@@ -164,7 +164,7 @@ func (a *App) localVideoReferenceFile(rawURL string) (videoMultipartFile, bool, 
 		return videoMultipartFile{}, false, nil
 	}
 	if !a.validReferenceCapability(parsed, time.Now()) {
-		return videoMultipartFile{}, true, errors.New("平台暂存的素材链接无效或已过期，请重新上传")
+		return videoMultipartFile{}, true, errors.New("平台暂存的资产链接无效或已过期，请重新上传")
 	}
 	root := filepath.Clean(a.videoReferenceDir)
 	filePath := filepath.Join(root, name)
@@ -174,11 +174,11 @@ func (a *App) localVideoReferenceFile(rawURL string) (videoMultipartFile, bool, 
 	data, err := service.ReadMediaFile(root, name, maxBytes)
 	switch {
 	case errors.Is(err, service.ErrMediaFileNotFound):
-		return videoMultipartFile{}, true, errors.New("平台暂存的视频素材已不存在，请重新上传")
+		return videoMultipartFile{}, true, errors.New("平台暂存的视频资产已不存在，请重新上传")
 	case errors.Is(err, service.ErrMediaFileSizeInvalid):
-		return videoMultipartFile{}, true, errors.New("平台暂存的视频素材大小无效，请重新上传")
+		return videoMultipartFile{}, true, errors.New("平台暂存的视频资产大小无效，请重新上传")
 	case err != nil:
-		return videoMultipartFile{}, true, fmt.Errorf("读取平台暂存的视频素材失败: %w", err)
+		return videoMultipartFile{}, true, fmt.Errorf("读取平台暂存的视频资产失败: %w", err)
 	}
 	return videoMultipartFile{Data: data, Filename: name, ContentType: contentType}, true, nil
 }

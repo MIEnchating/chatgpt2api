@@ -16,7 +16,7 @@ import (
 
 func TestGenericWebDAVEncodedRootPath(t *testing.T) {
 	ctx := context.Background()
-	root := "/素材 空格+%#?"
+	root := "/资产 空格+%#?"
 	fs := webdav.NewMemFS()
 	if err := fs.Mkdir(ctx, root, 0o755); err != nil {
 		t.Fatal(err)

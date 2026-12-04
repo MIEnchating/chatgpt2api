@@ -17,7 +17,7 @@ test("material transport selection follows upload, Base64, URL priority for ever
 function mode(kind) {
   return {
     id: `${kind}-to-video`,
-    label: kind === "text" ? "文生视频" : kind === "image" ? "首尾帧生成" : "参考素材生成",
+    label: kind === "text" ? "文生视频" : kind === "image" ? "首尾帧生成" : "参考资产生成",
     kind,
     request_value: `${kind}-to-video`,
     materials: {

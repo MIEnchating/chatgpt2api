@@ -46,12 +46,12 @@ func (a *App) uploadVideoContractMaterials(ctx context.Context, request map[stri
 			}
 			if !local {
 				if !strings.HasPrefix(reference, "https://") || !isPublicReferenceURL(reference) {
-					return fmt.Errorf("供应商参考素材必须使用公网 HTTPS 链接或平台暂存文件")
+					return fmt.Errorf("供应商参考资产必须使用公网 HTTPS 链接或平台暂存文件")
 				}
 				continue
 			}
 			if int64(len(file.Data)) > upload.MaxBytes {
-				return fmt.Errorf("素材超过供应商上传大小限制 %d 字节", upload.MaxBytes)
+				return fmt.Errorf("资产超过供应商上传大小限制 %d 字节", upload.MaxBytes)
 			}
 			if apiKey == "" {
 				if a.videoContracts == nil || contractID == "" {
@@ -108,26 +108,26 @@ func (a *App) uploadVideoMaterial(ctx context.Context, upload protocol.VideoMate
 		}
 	}
 	if err != nil {
-		return "", fmt.Errorf("构建供应商素材上传请求失败")
+		return "", fmt.Errorf("构建供应商资产上传请求失败")
 	}
 	// Do not follow redirects or retry uploads with provider credentials.
 	client := *a.relayHTTPClientForContext(ctx)
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("供应商素材上传请求失败")
+		return "", fmt.Errorf("供应商资产上传请求失败")
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", fmt.Errorf("供应商素材上传失败（HTTP %d）", resp.StatusCode)
+		return "", fmt.Errorf("供应商资产上传失败（HTTP %d）", resp.StatusCode)
 	}
 	result, err := relayDecodeJSONResponseWithLimits(resp, 1<<20, 1<<16)
 	if err != nil {
-		return "", fmt.Errorf("供应商素材上传响应无效")
+		return "", fmt.Errorf("供应商资产上传响应无效")
 	}
 	url := util.Clean(videoJSONPathValue(result, upload.URLField))
 	if !strings.HasPrefix(url, "https://") || !isPublicReferenceURL(url) {
-		return "", fmt.Errorf("供应商素材上传未返回有效的公网 HTTPS URL")
+		return "", fmt.Errorf("供应商资产上传未返回有效的公网 HTTPS URL")
 	}
 	return url, nil
 }

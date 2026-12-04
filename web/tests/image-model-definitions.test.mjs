@@ -7,6 +7,19 @@ import {
   supportsImageMask, supportsImageStreaming, supportsImageExactDimensions, supportsImageEditing,
 } from "../src/lib/image-model-capabilities.ts";
 
+test("OpenAI adapter defaults accept 16 references while explicit channel limits remain authoritative", () => {
+  const defaults = imageAdapterDefaults("openai-image");
+  assert.equal(defaults.max_reference_images, 16);
+  try {
+    installImageModelDefinitions({ "custom-openai": defaults, "gpt-image-2": { ...defaults, max_reference_images: 4 } });
+    assert.equal(imageReferenceImageLimit("custom-openai"), 16);
+    assert.equal(imageReferenceImageLimit("gpt-image-2"), 4);
+  } finally { installImageModelDefinitions(); }
+  for (const model of ["gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "chatgpt-image-latest", "codex-gpt-image-2"]) assert.equal(imageReferenceImageLimit(model), 16, model);
+  assert.equal(imageAdapterDefaults("google-gemini-image").max_reference_images, 14);
+  assert.equal(imageAdapterDefaults("xai-image").max_reference_images, 4);
+});
+
 test("configured protocols and capabilities apply to arbitrary aliases and override built-in names", () => {
   try {
     for (const protocol of ["google-gemini-image", "xai-image", "openai-image"]) {

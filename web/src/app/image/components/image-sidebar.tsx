@@ -5,7 +5,16 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Badge } from "@/components/ui/badge";
 
-import { Download, History, X, SquarePen, Search, Trash2, Pin, PinOff, MoreHorizontal, Pencil, ListChecks } from "lucide-react";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
+import { ChatCircleDotsIcon as SquarePen } from "@phosphor-icons/react/dist/csr/ChatCircleDots";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { PushPinIcon as Pin } from "@phosphor-icons/react/dist/csr/PushPin";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/dist/csr/ListChecks";
 import { useMemo, useState } from "react";
 import { useAppMeta } from "@/lib/use-app-meta";
 import { resolveSiteIconSrc } from "@/lib/app-meta";
@@ -183,13 +192,13 @@ export function ImageSidebar({
                     /> : (
                       <div className="absolute inset-y-0 right-1 flex items-center [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:pointer-events-auto [@media(hover:hover)]:group-focus-within:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100">
                         <Button type="button" variant="ghost" size="icon-sm" aria-label={`${pinned ? "取消置顶" : "置顶"}会话：${conversation.title}`} aria-pressed={pinned} onClick={() => onTogglePin(conversation.id)}>
-                          {pinned ? <PinOff /> : <Pin />}
+                          <Pin />
                         </Button>
                         <DropdownMenu>
                           <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={`更多操作：${conversation.title}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                           <DropdownMenuContent align="start" side="right" className="w-40">
                             <DropdownMenuItem onSelect={() => onRenameConversation(conversation.id)}><Pencil />重命名</DropdownMenuItem>
-                            <DropdownMenuItem onSelect={() => onTogglePin(conversation.id)}>{pinned ? <PinOff /> : <Pin />}{pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
+                            <DropdownMenuItem onSelect={() => onTogglePin(conversation.id)}><Pin />{pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
                             <DropdownMenuSeparator />
                             <DropdownMenuItem variant="destructive" onSelect={() => void onDeleteConversation(conversation.id)}><Trash2 />删除</DropdownMenuItem>
                           </DropdownMenuContent>

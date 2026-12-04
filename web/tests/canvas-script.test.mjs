@@ -392,7 +392,7 @@ test("media checks still validate assets for an already linked output", () => {
   project.assets = [{ id: "hero", kind: "character", name: "Hero", description: "", image_node_id: "" }];
   project.shots = [{ ...project.shots[0], video_node_id: "shared", video_prompt: "move", asset_ids: ["hero"] }];
   const nodes = [{ id: "shared", type: "video", url: "/shared.mp4", generation_status: "success" }];
-  assert.deepEqual(scriptMediaIssues(project, "video", nodes), ["第 1 镜的素材「Hero」尚未准备完成"]);
+  assert.deepEqual(scriptMediaIssues(project, "video", nodes), ["第 1 镜的资产「Hero」尚未准备完成"]);
 });
 
 test("existing video configuration can resume without rebuilding script prompts or unused asset images", () => {

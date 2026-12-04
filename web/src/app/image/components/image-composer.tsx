@@ -13,7 +13,14 @@ import { Toggle } from "@/components/ui/toggle";
 
 import type { ImageGenerationOptions } from "@/lib/image-generation-options";
 import type { ImageOutputFormat } from "@/lib/api";
-import { ArrowUp, BookOpenText, ImagePlus, Link2, Plus, SlidersHorizontal, Settings2, X } from "lucide-react";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { LinkIcon as Link2 } from "@phosphor-icons/react/dist/csr/Link";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import {
   useEffect,
   useMemo,
@@ -341,6 +348,7 @@ export function ImageComposer({
 }: ImageComposerProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
+  const [isContextSettingsOpen, setIsContextSettingsOpen] = useState(false);
   const [isImageSettingsOpen, setIsImageSettingsOpen] = useState(false);
   const [videoSettingsSection, setVideoSettingsSection] = useState<"parameters" | "materials">("parameters");
   const [isReferenceImageDragActive, setIsReferenceImageDragActive] = useState(false);
@@ -623,7 +631,7 @@ export function ImageComposer({
       ) : null}
 
       {composerMode === "video" && (videoMaterials.length > 0 || videoReferenceUploading || audioReferenceUploading || videoFrameUploading) ? <div className="mb-3">
-        <div className="mb-1 flex items-center gap-2 px-1 text-[11px] text-muted-foreground [@media(max-height:600px)]:hidden"><span>参考素材</span><span className="tabular-nums">{videoMaterials.length}</span>{videoReferenceUploading || audioReferenceUploading || videoFrameUploading ? <LoadingState compact className="ml-auto" label="素材上传中" /> : null}</div>
+        <div className="mb-1 flex items-center gap-2 px-1 text-[11px] text-muted-foreground [@media(max-height:600px)]:hidden"><span>参考资产</span><span className="tabular-nums">{videoMaterials.length}</span>{videoReferenceUploading || audioReferenceUploading || videoFrameUploading ? <LoadingState compact className="ml-auto" label="资产上传中" /> : null}</div>
         <AttachmentGroup className="gap-2 px-1" onWheel={(event) => { event.stopPropagation(); }}>
           {videoMaterials.map(material => <ReferenceMediaCard key={material.id} {...material} compact />)}
         </AttachmentGroup>
@@ -690,7 +698,7 @@ export function ImageComposer({
                     <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
                     <span className="hidden sm:inline">智能生成</span>
                   </Label>
-                  <Popover>
+                  <Popover open={isContextSettingsOpen} onOpenChange={setIsContextSettingsOpen}>
                     <PopoverTrigger asChild>
                       <InputGroupButton type="button" variant="ghost" size="icon-sm" disabled={!contextSettingsReady} aria-label="设置智能生成"><Settings2 /></InputGroupButton>
                     </PopoverTrigger>
@@ -719,7 +727,7 @@ export function ImageComposer({
                       aria-label={isImageSettingsOpen ? "收起图像设置" : "打开图像设置"}
                       aria-expanded={isImageSettingsOpen}
                     >
-                      <SlidersHorizontal  />
+                      <SlidersHorizontal />
                       <span className="hidden sm:inline">参数</span>
                     </InputGroupButton>
                   </PopoverTrigger>
@@ -751,7 +759,7 @@ export function ImageComposer({
                         aria-label="打开视频设置"
                         aria-expanded={isImageSettingsOpen}
                       >
-                        <SlidersHorizontal  />
+                        <SlidersHorizontal />
                         <span className="hidden sm:inline">参数</span>
                       </InputGroupButton>
                     </PopoverTrigger>
@@ -768,7 +776,7 @@ export function ImageComposer({
                         </div>
                         <div role="group" aria-label="视频设置分区" className="mt-3 grid grid-cols-2 gap-1 p-1">
                           {(["parameters", "materials"] as const).map((section) => <Toggle  key={section} type="button" pressed={videoSettingsSection === section} onClick={() => setVideoSettingsSection(section)} >
-                            {section === "parameters" ? "生成参数" : `参考素材${videoMaterials.length ? ` · ${videoMaterials.length}` : ""}`}
+                            {section === "parameters" ? "生成参数" : `参考资产${videoMaterials.length ? ` · ${videoMaterials.length}` : ""}`}
                           </Toggle>)}
                         </div>
                       </PopoverHeader>

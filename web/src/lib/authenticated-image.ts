@@ -175,10 +175,10 @@ export function shouldUseAuthenticatedImageFallback(src: string) {
   return Boolean(value) && !value.startsWith("data:") && !value.startsWith("blob:") && isManagedImageURL(value);
 }
 
-export async function fetchAuthenticatedImageBlob(src: string, signal?: AbortSignal) {
+export async function fetchAuthenticatedImageBlob(src: string, signal?: AbortSignal, reload = false) {
   signal?.throwIfAborted();
   const cached = authenticatedImageCache.get(authenticatedImageCacheKey(src));
-  if (cached) {
+  if (cached && !reload) {
     touchCachedAuthenticatedImage(cached);
     return cached.blob;
   }
@@ -187,6 +187,7 @@ export async function fetchAuthenticatedImageBlob(src: string, signal?: AbortSig
 
   const response = await fetch(requestURL, {
     signal,
+    ...(reload ? { cache: "reload" as const } : {}),
     credentials: managedImage ? "include" : "same-origin",
   });
   if (!response.ok) {

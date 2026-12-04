@@ -12,7 +12,13 @@ import { Card } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, FileText, Globe2, Image as ImageIcon, LockKeyhole, Upload, Video } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { toast } from "sonner";
 
 import { assetMediaSummary, type AssetMediaMetadata } from "@/app/assets/asset-media";
@@ -22,7 +28,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { uploadAssetMediaFile, uploadTemporaryMedia } from "@/services/file-storage";
+import { uploadAssetMediaFile } from "@/services/file-storage";
 import { uploadImage } from "@/services/image-storage";
 import { createMyAsset, type MyAsset, type MyAssetKind, type MyAssetVisibility } from "@/lib/my-assets";
 import { AUTH_SESSION_CHANGE_EVENT } from "@/lib/auth-session";
@@ -50,7 +56,7 @@ export function AssetForm({ open, asset, onClose, onSave }: AssetEditorProps & {
         showCloseButton={false}
         className="flex h-[92dvh] w-[min(94vw,1000px)] max-w-none flex-col overflow-hidden p-0 sm:max-w-none"
       >
-        <DialogTitle className="sr-only">{asset ? "编辑素材" : "新增素材"}</DialogTitle>
+        <DialogTitle className="sr-only">{asset ? "编辑资产" : "新增资产"}</DialogTitle>
         <DialogDescription className="sr-only">保存可重复使用的文本、图片、视频或音频。</DialogDescription>
         <AssetEditor asset={asset} onClose={onClose} onSave={onSave} onBusyChange={setBusy} />
       </DialogContent>
@@ -81,7 +87,6 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
   const formControllerRef = useRef<AbortController | null>(null);
   const savePendingRef = useRef(false);
   const coverInputRef = useRef<HTMLInputElement | null>(null);
-  const temporaryUploadRef = useRef(false);
   const contentInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -191,11 +196,9 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
     cancelMetadata();
     setBusyTarget("content");
     try {
-      const result = temporaryUploadRef.current
-        ? await uploadTemporaryMedia(file, formSignal)
-        : kind === "image"
-          ? await uploadImage(file)
-          : await uploadAssetMediaFile(file, kind === "video" ? "asset-video" : "asset-audio");
+      const result = kind === "image"
+        ? await uploadImage(file)
+        : await uploadAssetMediaFile(file, kind === "video" ? "asset-video" : "asset-audio");
       if (formSignal.aborted) return;
       setContent(result.url);
       setMediaStorageKey(result.storageKey || "");
@@ -208,7 +211,7 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
       if (kind === "image" && !coverUrl && !isBlobURL(result.url)) setCoverUrl(result.url);
       if (!title) setTitle(file.name.replace(/\.[^.]+$/, ""));
     } catch (error) {
-      if (!formSignal.aborted) toast.error(error instanceof Error ? error.message : "素材上传失败");
+      if (!formSignal.aborted) toast.error(error instanceof Error ? error.message : "资产上传失败");
     } finally {
       if (!formSignal.aborted) setBusyTarget("");
     }
@@ -219,7 +222,7 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
     const nextTitle = title.trim();
     const value = content.trim();
     const cover = coverUrl.trim();
-    if (!nextTitle) return toast.error("请输入素材标题");
+    if (!nextTitle) return toast.error("请输入资产标题");
     if (!value) return toast.error(kind === "text" ? "请输入文本内容" : "请上传文件或填写媒体 URL");
     if ((kind !== "text" && isBlobURL(value) && !mediaStorageKey) || isBlobURL(cover))
       return toast.error("blob 地址是临时地址，请先上传文件转为可保存的 URL");
@@ -259,11 +262,11 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
         : createMyAsset({ ...base, ...(kind === "text" ? { content: value } : { url: value }) });
       await onSave(next, formSignal);
       if (!formSignal.aborted) {
-        toast.success(asset ? "素材已更新" : "素材已保存");
+        toast.success(asset ? "资产已更新" : "资产已保存");
         onClose();
       }
     } catch (error) {
-      if (!formSignal.aborted) toast.error(error instanceof Error ? error.message : "素材保存失败");
+      if (!formSignal.aborted) toast.error(error instanceof Error ? error.message : "资产保存失败");
     } finally {
       if (!formSignal.aborted) {
         savePendingRef.current = false;
@@ -291,13 +294,13 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
 
   return (
     <EditorWorkspace
-      title={asset ? "编辑素材" : "新增素材"}
+      title={asset ? "编辑资产" : "新增资产"}
       description="保存可重复使用的文本、图片、视频或音频。"
-      backLabel="返回素材库"
+      backLabel="返回资产库"
       onBack={onClose}
       busy={busy}
       actions={
-        <Button type="submit" form="asset-editor-form" aria-label="保存素材" disabled={busy}>
+        <Button type="submit" form="asset-editor-form" aria-label="保存资产" disabled={busy}>
           {isSaving ? (
             <>
               <Spinner />
@@ -340,11 +343,11 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
               </div>
             </FieldSet>
             <Field label="标题（必填）">{(fieldId) => <Input id={fieldId}
-                aria-label="素材标题"
+                aria-label="资产标题"
                 required
                 value={title}
                 onChange={(event) => setTitle(event.target.value)}
-                placeholder="给素材起一个容易检索的名字"
+                placeholder="给资产起一个容易检索的名字"
               />}</Field>
             <FieldSet className="grid min-w-0 gap-1.5">
               <FieldLegend variant="label">可见范围</FieldLegend>
@@ -386,7 +389,7 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
               <Field label="来源">{(fieldId) => <Input id={fieldId}
                   value={source}
                   onChange={(event) => setSource(event.target.value)}
-                  placeholder="手动添加 / 画布 / 提示词库"
+                  placeholder="手动添加 / 画布 / 素材库"
                 />}</Field>
               <Field label="备注">{(fieldId) => <Input id={fieldId} value={note} onChange={(event) => setNote(event.target.value)} placeholder="可选" />}</Field>
             </div>
@@ -419,28 +422,12 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
                       variant="outline"
                       disabled={busy}
                       onClick={() => {
-                        temporaryUploadRef.current = false;
                         contentInputRef.current?.click();
                       }}
                     >
                       {busyTarget === "content" ? <Spinner /> : <Upload />}上传
                     </Button>
                   </div>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={busy}
-                    onClick={() => {
-                      temporaryUploadRef.current = true;
-                      contentInputRef.current?.click();
-                    }}
-                  >
-                    临时公网上传（7 天）
-                  </Button>
-                  <p className="text-xs text-muted-foreground">
-                    临时文件上传至 tmpfile.link，持链接者可访问，7 天后失效。单个文件最多 100 MB。
-                  </p>
                   <p className="mt-2 min-h-4 text-xs text-muted-foreground" aria-live="polite">
                     {metadataLoading ? "正在读取图片信息..." : metadataError || assetMediaSummary(previewAsset)}
                   </p>
@@ -501,7 +488,7 @@ function AssetFormPreview({ asset }: { asset: MyAsset }) {
           </p>
         )}
       </div>
-      <h3 className="mt-3 truncate text-sm font-semibold">{asset.title || "未命名素材"}</h3>
+      <h3 className="mt-3 truncate text-sm font-semibold">{asset.title || "未命名资产"}</h3>
       <p className="mt-1 break-words text-xs text-muted-foreground">{asset.source || "未标注来源"}</p>
     </aside>
   );

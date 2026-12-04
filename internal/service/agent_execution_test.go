@@ -355,7 +355,7 @@ func TestAgentExecutionHistorySurvivesDatabaseReopen(t *testing.T) {
 
 func TestAgentExecutionContextOverflowRetainsOriginalRequest(t *testing.T) {
 	s, owner := executionFixture(t)
-	original := strings.Repeat("素材", 30000)
+	original := strings.Repeat("资产", 30000)
 	var models atomic.Int32
 	s.Register("workflow", func(ctx context.Context, _ Identity, w *AgentExecutionWorker) error {
 		var input map[string]string

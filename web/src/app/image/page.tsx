@@ -34,7 +34,16 @@ import "./image-workbench.css";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BookOpenText, ChevronDown, CircleAlert, History, ImagePlus, PanelLeftClose, PanelLeftOpen, Plus, RefreshCw, Video, X } from "lucide-react";
+import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { SidebarSimpleIcon as PanelLeftClose } from "@phosphor-icons/react/dist/csr/SidebarSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 
 import { stopCreationTasks } from "@/lib/stop-creation-tasks";
@@ -44,7 +53,7 @@ import { CanvasMaskDialog as WorkbenchMaskDialog, type CanvasMaskEditPayload } f
 import { ImageComposer } from "@/app/image/components/image-composer";
 import { ImageSizePresetControls } from "@/components/generation/image-size-preset-controls";
 import { Switch } from "@/components/ui/switch";
-import { ImageParameterLabel } from "@/components/generation/image-parameter-ui";
+import { ImageParameterLabel, ImageParameterSection } from "@/components/generation/image-parameter-ui";
 import { ImagePromptMarket } from "@/app/image/components/image-prompt-market";
 import {
   imageConversationHistoryGenerationChanged,
@@ -820,7 +829,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const uploaded = await uploadVideoImageReference(file);
       if (!isCurrent()) return;
       if (videoModelRequiresHTTPSReferences(videoModel) && !isPublicHTTPSReferenceURL(uploaded.url)) {
-        throw new Error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+        throw new Error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
       }
       if (slot === "first") setVideoFirstFrameURL(uploaded.url);
       else setVideoLastFrameURL(uploaded.url);
@@ -853,7 +862,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const uploaded = await uploadVideoReference(file);
       if (!isCurrent()) return;
       if (videoModelRequiresHTTPSReferences(videoModel) && !isPublicHTTPSReferenceURL(uploaded.url)) {
-        throw new Error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+        throw new Error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
       }
       setVideoReferenceVideoURLs((current) => [...current, uploaded.url].slice(0, 3));
       toast.success("参考视频已上传");
@@ -890,7 +899,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const uploaded = await uploadAudioReference(file);
       if (!isCurrent()) return;
       if (videoModelRequiresHTTPSReferences(videoModel) && !isPublicHTTPSReferenceURL(uploaded.url)) {
-        throw new Error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+        throw new Error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
       }
       audioReferenceMetadataRef.current.set(uploaded.url, inspectedMetadata);
       const nextURLs = [...videoReferenceAudioURLsRef.current, uploaded.url].slice(0, 3);
@@ -2882,7 +2891,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           const reason = detail === "Failed to fetch"
             ? "浏览器无法下载结果，请检查结果地址的跨域访问策略"
             : detail;
-          toast.warning(`${kind}已生成，但保存到素材库失败：${reason}`);
+          toast.warning(`${kind}已生成，但保存到资产库失败：${reason}`);
         }
         await applyTaskSnapshots(persistedTasks, true);
       };
@@ -3029,7 +3038,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             ...uploadedVideoReferenceURLs,
           ].filter((url): url is string => Boolean(url));
           if (referenceURLs.some((url) => !isPublicHTTPSReferenceURL(url))) {
-            throw new Error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+            throw new Error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
           }
         }
         const videoReferenceUrls = activeTurn.mode === "video" && activeTurn.videoReferenceMode !== "reference" && !activeTurn.videoFirstFrameURL && !activeTurn.videoLastFrameURL
@@ -4244,7 +4253,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         ...normalizedVideoReferenceAudios,
           ].filter((url): url is string => Boolean(url));
       if (referenceURLs.some((url) => !isPublicHTTPSReferenceURL(url))) {
-        toast.error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+        toast.error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
         return;
       }
     }
@@ -4724,9 +4733,9 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                             <ImageParameterLabel help="质量档位同时参与参考项目的目标尺寸换算；厂商不支持的 quality 字段不会透传。">
                               质量
                             </ImageParameterLabel>
-                            <ToggleGroup type="single" value={editingTurnDraft.quality || "auto"} onValueChange={(quality) => { if (quality) setEditingTurnDraft((current) => current ? { ...current, quality: quality === "auto" ? "" : quality as ImageQuality } : current); }} aria-label="编辑图片质量" className="w-full grid grid-cols-4">
+                            <ToggleGroup type="single" value={editingTurnDraft.quality || "auto"} onValueChange={(quality) => { if (quality) setEditingTurnDraft((current) => current ? { ...current, quality: quality === "auto" ? "" : quality as ImageQuality } : current); }} aria-label="编辑图片质量" variant="outline" size="sm" spacing={1} className="grid w-full auto-cols-fr grid-flow-col">
                               {editingDraftQualityOptions.map((option) => (
-                                <ToggleGroupItem key={option.value || "auto"} value={option.value || "auto"} className="min-w-0">
+                                <ToggleGroupItem key={option.value || "auto"} value={option.value || "auto"} className="min-w-0 px-1">
                                   {option.label}
                                 </ToggleGroupItem>
                               ))}
@@ -4734,7 +4743,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                           </section>
                         ) : null}
 
-                        <section className="order-4 flex items-center justify-between gap-3 border-t border-border pt-3 dark:border-border">
+                        <ImageParameterSection className="order-4" title="输出设置" summary={`${editingDraftCount} 张`}>
+                        <section className="flex items-center justify-between gap-3">
                           <ImageParameterLabel help={`当前模型单次请求支持 1-${editingDraftCountLimit} 张图片。`}>
                             生成数量
                           </ImageParameterLabel>
@@ -4761,12 +4771,12 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                             }}
                           />
                         </section>
+                        </ImageParameterSection>
 
-                        <div className="order-3 border-t border-border pt-2.5 dark:border-border">
+                        <ImageParameterSection className="order-3" title="自定义尺寸" summary={editingTurnDraft.sizeMode === "custom" ? editingDraftSizePreviewLabel : undefined}>
                           <div className="space-y-3">
                             <section className="space-y-1.5">
                               <div className="flex items-center justify-between gap-3">
-                                <ImageParameterLabel help="手动输入图片宽高；输入完成后可自动向上补成 16 的倍数。">自定义尺寸</ImageParameterLabel>
                                 <Label className="flex items-center gap-2 text-[11px] text-muted-foreground"><span>16倍数对齐</span><Switch checked={imageSnapToMultiple16} aria-label="16倍数对齐" onCheckedChange={setImageSnapToMultiple16} /></Label>
                               </div>
                               <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
@@ -4849,7 +4859,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                             </section>
 
                           </div>
-                        </div>
+                        </ImageParameterSection>
                       </FieldGroup>
                     ) : null}
                   </CollapsibleContent>
@@ -4893,7 +4903,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           ) : null}
           <header className="grid min-h-20 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-3 sm:px-6" aria-label="当前会话">
             <div className="flex min-w-0 items-center gap-2">
-              <TooltipHint content={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}><Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"} aria-expanded={sidebarOpen} aria-controls="studio-conversation-sidebar" onClick={() => setSidebarOpen((open) => !open)}>{sidebarOpen ? <PanelLeftClose className="size-5" /> : <PanelLeftOpen className="size-5" />}</Button></TooltipHint>
+              <TooltipHint content={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}><Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"} aria-expanded={sidebarOpen} aria-controls="studio-conversation-sidebar" onClick={() => setSidebarOpen((open) => !open)}><PanelLeftClose className="size-5" /></Button></TooltipHint>
               <TooltipHint content="历史记录"><Button variant="ghost" size="icon" className="lg:hidden" aria-label={`历史记录 (${conversations.length})`} onClick={() => setIsHistoryOpen(true)}><History /></Button></TooltipHint>
               <TooltipHint content="新建对话"><Button variant="ghost" size="icon" className="lg:hidden" aria-label="新建对话" onClick={handleCreateDraft}><Plus /></Button></TooltipHint>
               {displayedConversation ? <h1 className="hidden min-w-0 truncate text-sm font-medium xl:block" title={displayedConversation.title}>{displayedConversation.title}</h1> : null}
@@ -5058,7 +5068,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           {isEmptyWorkspace ? <section data-studio-suggestions aria-label={composerMode === "video" ? "视频灵感" : "图片灵感"} className="mx-auto w-full max-w-4xl px-3 pt-5 sm:px-6">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="text-sm font-medium">{composerMode === "video" ? "试试这些场景" : "从灵感开始"}</h2>
-              <Button variant="ghost" size="sm" onClick={() => setIsPromptMarketOpen(true)}><span>提示词库</span><BookOpenText /></Button>
+              <Button variant="ghost" size="sm" onClick={() => setIsPromptMarketOpen(true)}><span>素材库</span><BookOpenText /></Button>
             </div>
             {composerMode === "video" ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               {[

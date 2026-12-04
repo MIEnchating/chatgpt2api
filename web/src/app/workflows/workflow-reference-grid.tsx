@@ -1,5 +1,7 @@
 import { Attachment, AttachmentGroup, AttachmentMedia, AttachmentActions, AttachmentAction, AttachmentTrigger, AttachmentContent, AttachmentTitle } from "@/components/ui/attachment";
-import { ArrowDown, ArrowUp, X } from "lucide-react";
+import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { EmptyState } from "@/components/ui/empty-state";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { Badge } from "@/components/ui/badge";

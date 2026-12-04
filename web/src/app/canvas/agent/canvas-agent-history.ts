@@ -38,7 +38,13 @@ export function canvasAgentHistorySummaries(document: Pick<CanvasDocument, "agen
     const previous = summaries.get(session.id);
     summaries.set(session.id, { ...previous, id: session.id, title: session.title, created_at: session.createdAt, updated_at: session.updatedAt, message_count: session.messages.length, ...canvasAgentSessionStats(session), content_hash: previous?.content_hash || "" });
   }
-  return [...summaries.values()].filter(item => !removed.has(item.id));
+  return [...summaries.values()].filter(item => !removed.has(item.id)).sort((left, right) => {
+    const leftTime = Date.parse(left.updated_at || "");
+    const rightTime = Date.parse(right.updated_at || "");
+    if (!Number.isFinite(leftTime)) return Number.isFinite(rightTime) ? 1 : 0;
+    if (!Number.isFinite(rightTime)) return -1;
+    return rightTime - leftTime;
+  });
 }
 
 // Save metadata separately and send bodies only when their content changes.

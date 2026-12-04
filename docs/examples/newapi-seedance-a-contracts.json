@@ -137,7 +137,7 @@
             },
             {
               "id": "reference-to-video",
-              "label": "参考素材生视频",
+              "label": "参考资产生视频",
               "kind": "reference",
               "request_value": "reference-to-video",
               "materials": {
@@ -346,7 +346,7 @@
                 },
                 {
                   "id": "reference-to-video",
-                  "label": "参考素材生视频",
+                  "label": "参考资产生视频",
                   "kind": "reference",
                   "request_value": "reference-to-video",
                   "materials": {
@@ -492,7 +492,7 @@
                 },
                 {
                   "id": "reference-to-video",
-                  "label": "参考素材生视频",
+                  "label": "参考资产生视频",
                   "kind": "reference",
                   "request_value": "reference-to-video",
                   "materials": {

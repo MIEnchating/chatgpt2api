@@ -29,8 +29,10 @@ func (w *canvasAgentWorker) runWorkflowGenerations(order []string) ([]map[string
 		err  error
 	}
 	type mediaProgress struct {
-		job   *canvasAgentGeneration
-		value int
+		snapshot map[string]any
+		ack      chan error
+		job      *canvasAgentGeneration
+		value    int
 	}
 	completed := make(chan completion, canvasAgentGenerationConcurrency)
 	updates := make(chan mediaProgress, canvasAgentGenerationConcurrency)
@@ -100,7 +102,7 @@ func (w *canvasAgentWorker) runWorkflowGenerations(order []string) ([]map[string
 					w.updateWorkflowMember(id, "success", util.Clean(result["taskId"]))
 					continue
 				}
-				w.generationTrace(job.node, "running", "已提交生成，完成后自动推进依赖此素材的步骤")
+				w.generationTrace(job.node, "running", "已提交生成，完成后自动推进依赖此资产的步骤")
 				active++
 				workers.Add(1)
 				go func(job *canvasAgentGeneration) {
@@ -115,7 +117,20 @@ func (w *canvasAgentWorker) runWorkflowGenerations(order []string) ([]map[string
 								err = fmt.Errorf("media generation panicked: %v", recovered)
 							}
 						}()
-						task, err = w.service.media(ctx, w.identity, job.node, job.metadata, func(progress int) error {
+						task, err = w.service.media(withCanvasAgentTaskObserver(ctx, func(snapshot map[string]any) error {
+							ack := make(chan error, 1)
+							select {
+							case updates <- mediaProgress{job: job, snapshot: snapshot, ack: ack}:
+							case <-ctx.Done():
+								return ctx.Err()
+							}
+							select {
+							case err := <-ack:
+								return err
+							case <-ctx.Done():
+								return ctx.Err()
+							}
+						}), w.identity, job.node, job.metadata, func(progress int) error {
 							select {
 							case updates <- mediaProgress{job: job, value: progress}:
 								return nil
@@ -142,6 +157,14 @@ func (w *canvasAgentWorker) runWorkflowGenerations(order []string) ([]map[string
 		case <-w.ctx.Done():
 			return results, failure, w.ctx.Err()
 		case progress := <-updates:
+			if progress.snapshot != nil {
+				err := w.generationTaskSnapshot(progress.job, progress.snapshot)
+				progress.ack <- err
+				if err != nil {
+					return results, failure, err
+				}
+				continue
+			}
 			if err := w.generationProgress(progress.job, progress.value); err != nil {
 				return results, failure, err
 			}

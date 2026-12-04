@@ -1,7 +1,7 @@
 import { LabeledField } from "@/components/labeled-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Item } from "@/components/ui/item";
-import { Camera } from "lucide-react";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
 
 import {
   APERTURES,

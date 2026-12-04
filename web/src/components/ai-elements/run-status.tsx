@@ -1,5 +1,9 @@
 import { Spinner } from "@/components/ui/spinner";
-import { Check, CircleAlert, Clock, Pause, Square } from "lucide-react";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { PauseCircleIcon as Pause } from "@phosphor-icons/react/dist/csr/PauseCircle";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 import { AGENT_RUN_STATE, type AgentRunStatus } from "@/lib/agent-run-state";
 import type { ReactNode } from "react";

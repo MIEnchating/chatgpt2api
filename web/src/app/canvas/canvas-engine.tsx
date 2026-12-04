@@ -1,11 +1,26 @@
+import { CanvasImageNode } from "./canvas-image-node";
+import { CanvasGroupNode } from "./canvas-group-node";
+import { CanvasVideoNode } from "./canvas-video-node";
+import { CanvasConfigNode } from "./canvas-config-node";
+import { CanvasAudioNode } from "./canvas-audio-node";
+import { CanvasPanoramaNode } from "./canvas-panorama-node";
+import { CanvasTextNode } from "./canvas-text-node";
 import { Progress } from "@/components/ui/progress";
 import { Spinner } from "@/components/ui/spinner";
-import { ItemMedia } from "@/components/ui/item";
+
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { createCanvasAlignmentContext, calculateCanvasAlignment, type CanvasAlignmentContext, type CanvasAlignmentGuides } from "./canvas-alignment";
-import { AlertCircle, AudioLines, Camera, ChevronRight, ImagePlus, Images, RefreshCw, Settings2, Star, Type, Video } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { ImagesIcon as Images } from "@phosphor-icons/react/dist/csr/Images";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { StarIcon as Star } from "@phosphor-icons/react/dist/csr/Star";
+import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNow } from "@/lib/use-now";
 import { useStableCallback } from "@/lib/use-stable-callback";
@@ -15,21 +30,11 @@ import { CanvasConnectionFlow } from "./canvas-connection-flow";
 import { CanvasNodeToolbar } from "./canvas-node-toolbar";
 import { CanvasNodeEditor } from "./canvas-node-editor";
 import type { CanvasTool } from "./canvas-workspace-layout";
-import { AuthenticatedImage } from "@/components/authenticated-image";
-import { ImagePreview } from "@/components/image-preview";
+
+
 import { GenerationProgress } from "@/components/generation/generation-progress";
 import { OverflowMarqueeText } from "@/components/overflow-marquee-text";
-import {
-  activeCanvasConnectionPath,
-  canvasConnectionPath,
-  canvasConnectionRelations,
-  canvasScriptReferenceConnectionIDs,
-  findCanvasConnectionDropTarget,
-  resolveCanvasConnection,
-  type CanvasConnectionHandleType as HandleType,
-  type CanvasConnectionOrigin as ConnectionOrigin,
-  type CanvasPoint as Point,
-} from "@/app/canvas/canvas-connections";
+import { activeCanvasConnectionPath, canvasConnectionPath, canvasConnectionRelations, canvasScriptReferenceConnectionIDs, findCanvasConnectionDropTarget, resolveCanvasConnection, type CanvasConnectionHandleType as HandleType, type CanvasConnectionOrigin as ConnectionOrigin, type CanvasPoint as Point } from "@/app/canvas/canvas-connections";
 import { buildCanvasConnectionIndex, canvasConnectionIndexMatchesGeometry, canvasConnectionsInViewport, canvasGridMetrics, canvasNodesInViewport, updateCanvasConnectionGeometry, zoomCanvasViewport, type CanvasConnectionIndex } from "@/app/canvas/canvas-viewport";
 import { canvasExportTransform, type CanvasExportBounds } from "@/app/canvas/canvas-export";
 import { canvasNodeAspectRatio } from "@/app/canvas/canvas-node-geometry";
@@ -38,12 +43,12 @@ import { buildCanvasInputIndex } from "@/app/canvas/canvas-config-inputs";
 import { canvasBatchMotion, expandCanvasBatchNodeIDs, visibleCanvasNodes } from "@/app/canvas/canvas-batches";
 import { CanvasScriptNode } from "@/app/canvas/canvas-script-node";
 import { scriptProductionSummary, scriptProgress } from "@/app/canvas/canvas-script";
-import { canvasGenerationNeedsRecovery } from "@/app/canvas/canvas-generation-context";
+
 import { CanvasDirectorNodePanel } from "@/app/canvas/canvas-director-node-panel";
-import { CanvasSpecialNodeContent, SpecialNodeLoading } from "@/app/canvas/canvas-special-nodes";
-import { CanvasVideoNodePlayer } from "@/app/canvas/canvas-video-player";
+import { SpecialNodeLoading } from "@/app/canvas/canvas-special-nodes";
+
 import { TooltipButton } from "@/components/ui/tooltip";
-import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+
 import type { CanvasConnection, CanvasDocument, CanvasNode } from "@/services/api/canvas";
 import { cn } from "@/lib/utils";
 
@@ -108,6 +113,7 @@ type CanvasEngineProps = {
   onCanvasContextMenu: (event: ReactMouseEvent, position: Point) => void;
   onCanvasDoubleClick: (event: ReactMouseEvent, position: Point) => void;
   renderNodePanel: (node: CanvasNode) => ReactNode;
+  renderNodeEditorActions?: (node: CanvasNode) => ReactNode;
   renderNodeQuickActions?: (node: CanvasNode) => ReactNode;
   onDrop?: (event: React.DragEvent<HTMLDivElement>, position: Point) => void;
 };
@@ -154,6 +160,7 @@ export function CanvasEngine({
   onCanvasContextMenu,
   onCanvasDoubleClick,
   renderNodePanel,
+  renderNodeEditorActions,
   renderNodeQuickActions,
   onDrop,
 }: CanvasEngineProps) {
@@ -390,6 +397,9 @@ export function CanvasEngine({
     if (target && !event.currentTarget.contains(target)) return;
     const overCanvasControl = Boolean(target?.closest("[data-canvas-no-pan]"));
     const overNodeOrConnection = Boolean(target?.closest("[data-canvas-node],[data-connection-id]"));
+    if (!overCanvasControl && !overNodeOrConnection && event.button === 0) {
+      event.currentTarget.focus({ preventScroll: true });
+    }
     if (event.button === 0 && !overNodeOrConnection && document.activeElement instanceof HTMLElement && (document.activeElement.isContentEditable || document.activeElement instanceof HTMLMediaElement)) {
       document.activeElement.blur();
     }
@@ -426,7 +436,7 @@ export function CanvasEngine({
       const zoomGesture = event.ctrlKey || event.metaKey;
       const overNode = Boolean(target?.closest("[data-canvas-node]"));
       const overEditor = Boolean(target?.closest("input,textarea,[contenteditable='true'],[role='dialog'],[role='listbox']"));
-      const overScrollRegion = Boolean(target?.closest(".scroll-area-viewport,[data-scrollable],[data-canvas-no-zoom]"));
+      const overScrollRegion = Boolean(target?.closest("[data-slot='scroll-area'],[data-radix-scroll-area-viewport],[data-scrollable],[data-canvas-no-zoom]"));
       if (!zoomGesture && (overEditor || overScrollRegion || (!overNode && target?.closest("[data-canvas-no-pan]")))) return;
       event.preventDefault();
       event.stopPropagation();
@@ -845,6 +855,7 @@ export function CanvasEngine({
       ref={containerRef}
       data-canvas-export-root
       data-canvas-tool={tool}
+      tabIndex={-1}
       className="canvas-grid absolute inset-0 cursor-default touch-none select-none overflow-hidden"
       style={{
         ...canvasBackgroundStyle,
@@ -957,7 +968,7 @@ export function CanvasEngine({
         ) : null}
       </div>
       {actionNode && actionNode.type !== "group" && renderNodeQuickActions ? <CanvasNodeToolbar key={actionNode.id} node={actionNode} viewport={viewport} expanded={editorOpen} editor={
-        actionNode.type !== "director" ? <CanvasNodeEditor open={editorOpen} title={actionNode.title || NODE_TYPE_BADGE[actionNode.type].label} onClose={() => onNodePanelToggle(actionNode.id)}>
+        actionNode.type !== "director" ? <CanvasNodeEditor headerActions={renderNodeEditorActions?.(actionNode)} open={editorOpen} title={actionNode.title || NODE_TYPE_BADGE[actionNode.type].label} onClose={() => onNodePanelToggle(actionNode.id)}>
           {renderNodePanel(actionNode)}
         </CanvasNodeEditor> : null
       }>
@@ -1071,6 +1082,7 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
   }, [editingTitle, finishTitleEditing]);
 
   const mediaNode = node.type === "image" || node.type === "video" || node.type === "audio" || node.type === "panorama" || node.type === "director" || node.type === "script";
+  const NodeSurface = isGroup ? CanvasGroupNode : "div";
 
   return (
     <div
@@ -1151,8 +1163,8 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
         )}
         {isGroup ? <Badge variant="secondary" className="shrink-0 tabular-nums">{groupChildCount} 个节点</Badge> : null}
       </div>
-      <div
-        className={cn("relative size-full transition-[border-color,box-shadow,transform]", isGroup ? "rounded-xl border bg-card/75" : "rounded-2xl border-2", isBatchRoot ? "overflow-visible" : "overflow-hidden", !isGroup && (mediaNode && node.url ? "bg-transparent" : "bg-card"), groupDropTarget
+      <NodeSurface
+        className={cn("relative size-full transition-[border-color,box-shadow,transform]", !isGroup && "rounded-2xl border-2", isBatchRoot ? "overflow-visible" : "overflow-hidden", !isGroup && (mediaNode && node.url ? "bg-transparent" : "bg-card"), groupDropTarget
     ? "border-primary ring-2 ring-primary/40" : active
     ? "border-primary ring-1 ring-primary/35" : related
     ? "border-[var(--canvas-connection-muted)] shadow-[0_0_0_1px_var(--canvas-connection-shadow)]" : mediaNode && node.url ? "border-transparent" : "border-border")}
@@ -1163,63 +1175,20 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
         }}
       >
         {isBatchRoot ? <CanvasBatchStack count={batchCount} expanded={Boolean(node.batch_expanded)} opening={batchOpening} recovering={batchRecovering} /> : null}
-        {isGroup ? null : node.type === "config" ? (
-          <div className="flex size-full flex-col gap-3 bg-card p-3">
-            <div className="flex items-center gap-2.5">
-              <ItemMedia variant="icon" className="flex size-8 shrink-0 items-center justify-center"><Settings2 className="size-4" /></ItemMedia>
-              <span className="text-sm font-semibold">生成配置</span>
-            </div>
-            <div className="grid grid-cols-2 gap-1.5 text-[11px] text-muted-foreground">
-              <Badge variant="secondary" className="flex items-center justify-between gap-1"><span>提示词</span><span className="font-medium tabular-nums text-foreground">{configInputSummary.text} 个</span></Badge>
-              <Badge variant="secondary" className="flex items-center justify-between gap-1"><span>参考图</span><span className="font-medium tabular-nums text-foreground">{configInputSummary.image} 张</span></Badge>
-              <Badge variant="secondary" className="flex items-center justify-between gap-1"><span>视频</span><span className="font-medium tabular-nums text-foreground">{configInputSummary.video} 个</span></Badge>
-              <Badge variant="secondary" className="flex items-center justify-between gap-1"><span>音频</span><span className="font-medium tabular-nums text-foreground">{configInputSummary.audio} 个</span></Badge>
-            </div>
-          </div>
-        ) : node.type === "script" ? <CanvasScriptNode node={node} completedSteps={scriptCompletedSteps} summary={scriptSummary} onOpen={() => onScriptOpen(node.id)} onFocusMovie={onFocusNode} /> : node.type === "director" ? <CanvasDirectorNodePanel onOpen={() => onDirectorOpen(node.id)} /> : node.type === "audio" || node.type === "panorama" ? <CanvasSpecialNodeContent node={node} onPanoramaOpen={node.type === "panorama" && node.url ? () => onViewImage(node.id) : undefined} onPanoramaMoveStart={node.type === "panorama" ? (event) => onPointerDown(event, node.id) : undefined} /> : (node.type === "image" || node.type === "video" || node.type === "text") && node.generation_status === "error" ? (
-          <div className="flex size-full flex-col items-center justify-center gap-3 bg-card px-6 text-center">
-            <ItemMedia variant="icon" className="grid size-9 place-items-center"><AlertCircle className="size-4.5" /></ItemMedia>
-            <ScrollAreaRoot data-canvas-no-pan data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden max-h-[calc(100%-88px)] max-w-[260px]" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 whitespace-pre-wrap break-words text-xs leading-5 px-1">
-              {node.generation_error || "生成失败"}
-            </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
-            {canvasGenerationNeedsRecovery(node) ? <><Badge variant="secondary">待同步</Badge><Button variant="outline" data-canvas-no-pan type="button" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onRetry(node.id); }}><RefreshCw />同步原任务</Button></> : <Button variant="outline" data-canvas-no-pan type="button" className="flex items-center transition" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onRetry(node.id); }}><RefreshCw  />重试</Button>}
-          </div>
-        ) : node.type === "image" || node.type === "video" ? node.url ? (
-          node.type === "video" ? (
-            <CanvasVideoNodePlayer
-              key={node.url}
-              src={node.url}
-              title={node.title || node.prompt || "画布视频"}
-              selected={selected}
-              onOpen={() => onViewImage(node.id)}
-              onMediaLoad={(width, height, durationMS) => onMediaLoad(node.id, width, height, undefined, node.url, durationMS)}
-            />
-          ) : exporting ? <AuthenticatedImage key={node.url} src={node.url} alt={node.title || node.prompt || "画布图片"} draggable={false} className="pointer-events-none size-full rounded-[inherit] object-contain" /> : <ImagePreview key={node.url} src={node.url} alt={node.title || node.prompt || "画布图片"} draggable={false} className="pointer-events-none size-full rounded-[inherit] object-contain" onMetadata={(width, height, bytes) => onMediaLoad(node.id, width, height, bytes, node.url)} />
-        ) : (
-          <div className="flex size-full flex-col items-center justify-center gap-3 bg-muted/35 px-4 text-center text-muted-foreground">
-            <ItemMedia variant="icon" className="flex size-12 items-center justify-center">
-              {node.type === "video" ? <Video className="size-5" /> : <ImagePlus className="size-5" />}
-            </ItemMedia>
-            <span className="text-[11px] tracking-[0.16em] text-muted-foreground">
-              {node.type === "video" ? "空视频节点" : "空图片节点"}
-            </span>
-            <span className="text-[11px] text-muted-foreground/70">可拖入素材，或在节点上方上传</span>
-          </div>
-        ) : (
-          <div className="flex size-full flex-col bg-card">
-            <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3">
-              <span className="min-w-0 truncate text-[11px] tabular-nums text-muted-foreground">生成结果 · {node.prompt?.length || 0} 字</span>
-            </div>
-            <ScrollAreaRoot style={{ fontSize: node.font_size || 14, lineHeight: 1.7 }} data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 whitespace-pre-wrap break-words font-sans [overflow-wrap:anywhere] px-4 py-3">
-              {node.prompt || <span className="text-sm leading-6 text-muted-foreground">等待生成结果<br /><span className="text-xs text-muted-foreground/70">在下方输入要求，点击开始生成</span></span>}
-            </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
-          </div>
-        )}
+        {isGroup ? null : node.type === "config" ? <CanvasConfigNode inputs={configInputSummary} />
+          : node.type === "script" ? <CanvasScriptNode node={node} completedSteps={scriptCompletedSteps} summary={scriptSummary} onOpen={() => onScriptOpen(node.id)} onFocusMovie={onFocusNode} />
+          : node.type === "director" ? <CanvasDirectorNodePanel onOpen={() => onDirectorOpen(node.id)} />
+          : node.type === "audio" ? <CanvasAudioNode node={node} />
+          : node.type === "panorama" ? <CanvasPanoramaNode node={node} onOpen={node.url ? () => onViewImage(node.id) : undefined} onMoveStart={event => onPointerDown(event, node.id)} />
+          : node.type === "image" ? <CanvasImageNode node={node} exporting={exporting} onRetry={() => onRetry(node.id)} onMediaLoad={(width, height, bytes) => onMediaLoad(node.id, width, height, bytes, node.url)} />
+          : node.type === "video" ? <CanvasVideoNode node={node} selected={selected} onOpen={() => onViewImage(node.id)} onRetry={() => onRetry(node.id)} onMediaLoad={(width, height, durationMS) => onMediaLoad(node.id, width, height, undefined, node.url, durationMS)} />
+          : <CanvasTextNode node={node} onActivate={() => onActivate(node.id)} onRetry={() => onRetry(node.id)} />}
+
         {showImageInfo && node.type === "image" && node.url ? <div data-canvas-image-info className="pointer-events-none absolute bottom-2 right-2 z-20 flex max-w-[calc(100%-16px)] items-center justify-end gap-1.5 text-[10px] leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]"><span className="shrink-0 tabular-nums">{node.natural_width && node.natural_height ? `${node.natural_width} × ${node.natural_height}` : `${Math.round(node.width)} × ${Math.round(node.height)}`}</span>{formatImageBytes(node.bytes) ? <span className="shrink-0 tabular-nums">{formatImageBytes(node.bytes)}</span> : null}</div> : null}
         {loading && node.type !== "config" ? (node.type === "audio" || node.type === "panorama") ? <SpecialNodeLoading /> : !isBatchRoot || !node.url ? <CanvasGenerationLoading node={node} /> : null : null}
         {isBatchRoot ? <Button variant="outline" data-canvas-no-pan type="button" aria-label={node.batch_expanded ? "收起图片组" : "展开图片组"} className="absolute top-2.5 right-2.5 z-40 flex items-center" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onToggleBatch(node.id); }}><span className="text-primary">{batchCount}</span><ChevronRight className={cn("size-3.5 transition-transform", node.batch_expanded && "rotate-90")} /></Button> : null}
         {isBatchChild && node.url ? <Button variant="outline" data-canvas-no-pan type="button" className="absolute top-2.5 right-2.5 z-40 flex items-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onSetBatchPrimary(node.id); }}><Star className="text-primary" />设为主图</Button> : null}
-      </div>
+      </NodeSurface>
       {!isGroup ? <ConnectionHandle side="left" visible={hovered || selected || connecting} onPointerDown={(event) => onConnect(event, node.id, "target")} /> : null}
       {!isGroup ? <ConnectionHandle side="right" visible={node.type !== "config" && (hovered || selected || connecting)} onPointerDown={(event) => onConnect(event, node.id, "source")} /> : null}
       {(["top-left", "top-right", "bottom-left", "bottom-right"] as ResizeCorner[]).map((corner) => <ResizeHandle key={corner} corner={corner} visible={selected || hovered} onPointerDown={(event) => onResize(event, node, corner)} />)}
@@ -1290,7 +1259,7 @@ function CanvasBatchStack({ count, expanded, opening, recovering }: { count: num
 }
 
 function ConnectionHandle({ side, visible, onPointerDown }: { side: "left" | "right"; visible: boolean; onPointerDown: (event: ReactPointerEvent) => void }) {
-  return <div data-connection-handle={side === "left" ? "target" : "source"} className={cn("absolute z-30 flex size-12 -translate-y-1/2 cursor-crosshair items-center justify-center transition-opacity duration-150", visible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")} style={{ top: "50%", left: side === "left" ? -24 : undefined, right: side === "right" ? -24 : undefined }} onPointerDown={onPointerDown}><div className="size-3 rounded-full border-2 border-[var(--canvas-connection-muted)] bg-card transition-transform hover:scale-125" /></div>;
+  return <div data-connection-handle={side === "left" ? "target" : "source"} className={cn("absolute z-30 flex size-12 -translate-y-1/2 cursor-crosshair items-center transition-opacity duration-150", side === "left" ? "justify-end" : "justify-start", visible ? "pointer-events-auto opacity-100" : "pointer-events-none opacity-0")} style={{ top: "50%", left: side === "left" ? -42 : undefined, right: side === "right" ? -42 : undefined }} onPointerDown={onPointerDown}><div className="size-3 rounded-full border-2 border-[var(--canvas-connection-muted)] bg-card transition-transform hover:scale-125" /></div>;
 }
 
 function ResizeHandle({ corner, visible, onPointerDown }: { corner: ResizeCorner; visible: boolean; onPointerDown: (event: ReactPointerEvent<HTMLDivElement>) => void }) {

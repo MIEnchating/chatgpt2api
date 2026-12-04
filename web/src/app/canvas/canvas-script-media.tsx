@@ -27,7 +27,7 @@ export function ScriptShotMediaDialog({ shot, nodes, running, confirmed, onClose
 }) {
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
     <DialogContent className="flex w-[min(960px,calc(100vw-2rem))] max-w-none flex-col sm:max-w-none">
-      <DialogTitle>镜头素材与成品</DialogTitle>
+      <DialogTitle>镜头资产与成品</DialogTitle>
       <DialogDescription>关联已有分镜或视频，查看任务进度。脚本改动后的旧成品会标记为待更新，重新生成会保留旧节点。</DialogDescription>
       <ScrollArea className="min-h-0 flex-1" contentClassName="grid gap-4 sm:grid-cols-2">
         {(["image", "video"] as const).map((type) => {

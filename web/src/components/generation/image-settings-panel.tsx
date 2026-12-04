@@ -7,10 +7,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { isGPTImage26 } from "@/lib/image-model-capabilities";
 import type { ImageGenerationOptions } from "@/lib/image-generation-options";
 import type { ImageOutputFormat } from "@/lib/api";
-import { X } from "lucide-react";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { useEffect, useState } from "react";
 
-import { ImageParameterLabel } from "@/components/generation/image-parameter-ui";
+import { ImageParameterLabel, ImageParameterSection } from "@/components/generation/image-parameter-ui";
 import {
   imageWorkbenchQualityOptions,
   buildImageSize,
@@ -21,6 +21,7 @@ import {
   type ImageResolution,
   type ImageSizeSelection,
 } from "@/lib/image-options";
+import { AspectRatioGlyph } from "@/components/generation/aspect-ratio-option";
 import { ImageSizePresetControls } from "@/components/generation/image-size-preset-controls";
 import { NumberInput } from "@/components/ui/number-input";
 import { Switch } from "@/components/ui/switch";
@@ -59,14 +60,14 @@ export function ImageSettingsPanel({
   const selectedRatio = value.aspectRatio === "custom" ? value.customRatio : value.aspectRatio;
   const qualityOptions = imageWorkbenchQualityOptions(model);
   useEffect(() => {
-    if (!definition) return;
+    if (disabled || !definition) return;
     const patch: Partial<ImageSettingsValue> = {};
     if (value.quality && !definition.quality_values.includes(value.quality)) patch.quality = "";
     if (value.resolution !== "auto" && !definition.resolutions.includes(value.resolution)) patch.resolution = "auto";
     if (value.mode === "custom" && !definition.exact_dimensions) patch.mode = "auto";
     if (value.mode === "ratio" && selectedRatio && !definition.aspect_ratios.includes(selectedRatio)) patch.aspectRatio = "";
     if (Object.keys(patch).length) onChange(patch);
-  }, [definition, value.quality, value.resolution, value.mode, selectedRatio, onChange]);
+  }, [disabled, definition, value.quality, value.resolution, value.mode, selectedRatio, onChange]);
   const computedSize = buildImageSize(value, { snapToMultiple16: value.snapToMultiple16 });
   const dimensions = parseImageSizeDimensions(computedSize) || { width: "1024", height: "1024" };
   const displayedWidth = value.mode === "custom" ? value.customWidth : dimensions.width;
@@ -113,7 +114,7 @@ export function ImageSettingsPanel({
               <ImageParameterLabel>画幅比例</ImageParameterLabel>
               <Select disabled={disabled} value={value.mode === "auto" ? "auto" : selectedRatio || "auto"} onValueChange={(ratio) => onChange({ mode: "ratio", aspectRatio: ratio === "auto" ? "" : isImageAspectRatio(ratio) ? ratio : "custom", customRatio: ratio === "auto" ? "" : ratio })}>
                 <SelectTrigger className="w-full" aria-label="图片画幅比例"><SelectValue /></SelectTrigger>
-                <SelectContent><SelectItem value="auto">自动</SelectItem>{definition.aspect_ratios.map((ratio) => <SelectItem key={ratio} value={ratio}>{ratio}</SelectItem>)}</SelectContent>
+                <SelectContent><SelectItem value="auto">自动</SelectItem>{definition.aspect_ratios.map((ratio) => <SelectItem key={ratio} value={ratio} aria-label={ratio} textValue={ratio} title={ratio}><AspectRatioGlyph ratio={ratio} /><span>{ratio}</span></SelectItem>)}</SelectContent>
               </Select>
             </div>
             <div className="grid gap-1.5">
@@ -131,14 +132,11 @@ export function ImageSettingsPanel({
             onChange={onChange}
           /> : null}
 
-          {showSize && (!definition || definition.exact_dimensions) ? <section className="space-y-1.5">
-            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-              <ImageParameterLabel help="手动输入图片宽高；输入完成后可自动向上补成 16 的倍数。">自定义尺寸</ImageParameterLabel>
-              {showSnapToMultiple16 ? <Label className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                <span>对齐至 16 倍数</span>
-                <Switch disabled={disabled} checked={value.snapToMultiple16} aria-label="16倍数对齐" onCheckedChange={(checked) => onChange({ snapToMultiple16: checked })} />
-              </Label> : null}
-            </div>
+          {showSize && (!definition || definition.exact_dimensions) ? <ImageParameterSection title="自定义尺寸" summary={value.mode === "custom" ? sizeLabel : undefined}>
+            {showSnapToMultiple16 ? <Label className="flex items-center justify-between gap-2 text-xs text-muted-foreground">
+              <span>对齐至 16 倍数</span>
+              <Switch disabled={disabled} checked={value.snapToMultiple16} aria-label="16倍数对齐" onCheckedChange={(checked) => onChange({ snapToMultiple16: checked })} />
+            </Label> : null}
             <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
               <DimensionInput
                 disabled={disabled}
@@ -158,13 +156,13 @@ export function ImageSettingsPanel({
                 onBlur={(raw) => alignDimension("customHeight", raw)}
               />
             </div>
-          </section> : null}
+          </ImageParameterSection> : null}
         </CardContent>
       </Card> : null}
 
       {showCount || isGPTImage26(model) ? <Card size="sm" role="group" aria-label="输出设置">
-        <CardHeader><CardTitle>输出设置</CardTitle></CardHeader>
-        <CardContent className="grid min-w-0 gap-4">
+        <CardContent>
+        <ImageParameterSection className="border-t-0 pt-0" title="输出设置" summary={[showCount ? `${count} 张` : "", isGPTImage26(model) ? (value.outputFormat || "png").toUpperCase() : ""].filter(Boolean).join(" · ")}>
           {showCount ? <section className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <ImageParameterLabel help={`当前模型单次请求支持 1-${countLimit} 张图片。`}>生成数量</ImageParameterLabel>
             <NumberInput disabled={disabled} value={count} min={1} max={countLimit} controlsLayout="split" suffix="张" aria-label="生成数量" className="w-36" inputClassName="px-0 text-right text-xs font-semibold" onValueChange={(raw) => { const next = Number(raw); if (Number.isFinite(next)) onChange({ count: Math.max(1, Math.min(countLimit, Math.round(next))) }); }} />
@@ -200,6 +198,7 @@ export function ImageSettingsPanel({
             </div> : null}
             {value.outputFormat === "gif" || value.outputFormat === "svg" ? <p className="text-xs text-muted-foreground">仅支持文生图，完成后一次返回。GIF 建议使用自动尺寸；帧数越多，可用的单帧尺寸越小。</p> : null}
           </section> : null}
+        </ImageParameterSection>
         </CardContent>
       </Card> : null}
     </div>

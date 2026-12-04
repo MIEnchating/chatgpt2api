@@ -166,7 +166,7 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 			request := AgentModelRequest{
 				RunID: w.req.ID, Model: w.req.Model,
 				Diagnostic: map[string]any{"requestId": requestID, "attempt": 1, "purpose": "review", "nodeId": task.nodeID},
-				Metadata:   map[string]any{"api_mode": w.req.APIMode, "relay_token_name": w.req.RelayTokenName, "max_output_tokens": outputTokens},
+				Metadata:   map[string]any{"api_mode": w.req.APIMode, "call_method_id": w.req.CallMethodID, "relay_token_name": w.req.RelayTokenName, "max_output_tokens": outputTokens},
 				Messages: []map[string]any{
 					{"role": "system", "content": taskInstructions},
 					{"role": "user", "content": agentJSON(map[string]any{"question": task.question, "node": json.RawMessage(task.snapshot), "upstream": task.upstream})},

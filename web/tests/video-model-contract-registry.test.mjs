@@ -27,7 +27,7 @@ test("defaults reference-only video contracts to multimodal reference mode", () 
   contract.generation.modes = contract.generation.modes.filter((mode) => mode.kind !== "image");
   contract.generation.modes.push({
     id: "reference-to-video",
-    label: "参考素材生视频",
+    label: "参考资产生视频",
     kind: "reference",
     request_value: "reference-to-video",
     materials: { first_frame: { min: 0, max: 0 }, last_frame: { min: 0, max: 0 }, image: { min: 0, max: 3 }, video: { min: 0, max: 0 }, audio: { min: 0, max: 0 }, total: { min: 1, max: 3 } },
@@ -148,7 +148,7 @@ test("validates declared generation modes and conditional rules", () => {
   const contract = structuredClone(contractDocument.contracts[0]);
   assert.equal(videoContractMaterialError(contract, "text", { first_frame: 0, last_frame: 0, image: 0, video: 0, audio: 0 }), "");
   assert.equal(videoContractMaterialError(contract, "image", { first_frame: 0, last_frame: 1, image: 0, video: 0, audio: 0 }), "图生视频至少需要 1 个首帧");
-  assert.equal(videoContractMaterialError(contract, "reference", { first_frame: 0, last_frame: 0, image: 9, video: 3, audio: 1 }), "参考素材生视频素材合计最多支持 12 个");
+  assert.equal(videoContractMaterialError(contract, "reference", { first_frame: 0, last_frame: 0, image: 9, video: 3, audio: 1 }), "参考资产生视频资产合计最多支持 12 个");
   assert.equal(videoContractRuleError(contract, { last_frame: "tail.png" }), "添加尾帧前必须先添加首帧");
   assert.equal(videoContractRuleError(contract, { first_frame: "first.png", last_frame: "tail.png" }), "");
   assert.equal(videoContractRuleError(contract, { first_frame: "first.png", reference_image: ["reference.png"] }), "首尾帧与普通参考图片、视频和音频不能同时使用");
@@ -163,12 +163,12 @@ test("validates declared generation modes and conditional rules", () => {
     limits: { reference_image: 1 },
     force_values: { duration: "8", watermark: "true" },
     ui: { show: ["watermark"], hide: ["reference_audio"], disable: ["duration"] },
-    message: "音频模式素材关系无效",
+    message: "音频模式资产关系无效",
   }];
-  assert.equal(videoContractRuleError(contract, { generate_audio: true }), "音频模式素材关系无效");
+  assert.equal(videoContractRuleError(contract, { generate_audio: true }), "音频模式资产关系无效");
   assert.equal(videoContractRuleError(contract, { generate_audio: true, reference_video: ["one.mp4"] }), "");
-  assert.equal(videoContractRuleError(contract, { generate_audio: true, reference_image: ["one.png", "two.png"] }), "音频模式素材关系无效");
-  assert.equal(videoContractRuleError(contract, { generate_audio: true, reference_video: ["one.mp4"], reference_audio: ["one.mp3"] }), "音频模式素材关系无效");
+  assert.equal(videoContractRuleError(contract, { generate_audio: true, reference_image: ["one.png", "two.png"] }), "音频模式资产关系无效");
+  assert.equal(videoContractRuleError(contract, { generate_audio: true, reference_video: ["one.mp4"], reference_audio: ["one.mp3"] }), "音频模式资产关系无效");
   assert.deepEqual(applyVideoContractForcedValues(contract, { generate_audio: true, reference_image: ["one.png"] }), {
     generate_audio: true,
     reference_image: ["one.png"],
@@ -247,11 +247,11 @@ test("enforces per-material and total minimums in backend order", () => {
 
   assert.equal(
     videoContractMaterialError(contract, "reference", { first_frame: 0, last_frame: 0, image: 1, video: 0, audio: 0 }),
-    "参考素材生视频至少需要 1 个参考视频",
+    "参考资产生视频至少需要 1 个参考视频",
   );
   assert.equal(
     videoContractMaterialError(contract, "reference", { first_frame: 0, last_frame: 0, image: 1, video: 1, audio: 0 }),
-    "参考素材生视频至少需要 3 个素材",
+    "参考资产生视频至少需要 3 个资产",
   );
   assert.equal(
     videoContractMaterialError(contract, "reference", { first_frame: 0, last_frame: 0, image: 2, video: 1, audio: 0 }),

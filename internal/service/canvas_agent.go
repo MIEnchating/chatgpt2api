@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/util"
 )
 
@@ -50,8 +51,10 @@ type CanvasAgentRequest struct {
 	Model               string            `json:"model"`
 	RelayTokenName      string            `json:"relayTokenName"`
 	APIMode             string            `json:"apiMode"`
+	CallMethodID        string            `json:"callMethodId"`
 	Stream              bool              `json:"stream"`
 	Reasoning           bool              `json:"reasoningEnabled"`
+	ReasoningEffort     string            `json:"reasoningEffort,omitempty"`
 	SystemPrompt        string            `json:"configuredSystemPrompt"`
 	Generation          map[string]any    `json:"generation"`
 	RelayTokens         map[string]string `json:"relayTokens"`
@@ -92,6 +95,7 @@ type CanvasAgentService struct {
 	skills        *AgentSkillService
 	model         AgentModel
 	media         CanvasAgentMedia
+	promptCatalog CanvasAgentPromptCatalog
 	videoModels   func() []CanvasAgentVideoModel
 	videoMerger   func(context.Context, Identity, []CanvasNode, CanvasVideoMergeOptions) (CanvasMergedVideo, error)
 	videoAnalyzer func(context.Context, Identity, CanvasNode, CanvasVideoAnalysisOptions) (CanvasVideoAnalysis, error)
@@ -300,8 +304,14 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	if req.SessionID == "" || call == nil && (req.Model == "" || req.RelayTokenName == "") || req.queueAfterRun == "" && (req.ID == "" || len(req.ID) > 128 || req.AssistantID == "" || strings.TrimSpace(req.UserText) == "") {
 		return CanvasDocument{}, invalidCanvasDocument("Agent 请求缺少会话、模型或内容")
 	}
-	if req.APIMode != "chat" && req.APIMode != "responses" {
+	if req.CallMethodID != "" && !protocol.ValidCallMethodID(req.CallMethodID) {
+		return CanvasDocument{}, invalidCanvasDocument("无效的调用方式")
+	}
+	if !protocol.ValidChatAPIMode(req.APIMode) {
 		return CanvasDocument{}, invalidCanvasDocument("无效的 Agent 协议")
+	}
+	if err := protocol.ValidateChatReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
+		return CanvasDocument{}, invalidCanvasDocument(err.Error())
 	}
 	if req.MediaChoice != "" && req.MediaChoice != "generate" && req.MediaChoice != "defer" {
 		return CanvasDocument{}, invalidCanvasDocument("无效的媒体生成选择")
@@ -400,7 +410,7 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	}
 	req.References = references
 	if missingReferences {
-		session["protocolMessages"] = append(util.AsMapSlice(session["protocolMessages"]), map[string]any{"role": "system", "content": "继续任务时，原请求中的部分引用素材已经移除或不可用。请重新读取当前画布并保留用户修改，不要重建已删除节点；缺少必需素材时询问用户，不要求提供内部 ID。"})
+		session["protocolMessages"] = append(util.AsMapSlice(session["protocolMessages"]), map[string]any{"role": "system", "content": "继续任务时，原请求中的部分引用资产已经移除或不可用。请重新读取当前画布并保留用户修改，不要重建已删除节点；缺少必需资产时询问用户，不要求提供内部 ID。"})
 	}
 	mediaRestrictionSource := ""
 	if call == nil {
@@ -780,6 +790,11 @@ func WaitCanvasAgentTask(ctx context.Context, tasks *ImageTaskService, identity 
 		items := util.AsMapSlice(result["items"])
 		if len(items) > 0 {
 			item := items[0]
+			if observer, ok := ctx.Value(canvasAgentTaskObserverKey{}).(func(map[string]any) error); ok {
+				if err := observer(item); err != nil {
+					return nil, err
+				}
+			}
 			progress := util.ToInt(item["progress"], -1)
 			if onProgress != nil && progress >= 0 && progress < 100 && progress != lastProgress && (item["status"] == TaskStatusQueued || item["status"] == TaskStatusRunning) {
 				if err := onProgress(progress); err != nil {

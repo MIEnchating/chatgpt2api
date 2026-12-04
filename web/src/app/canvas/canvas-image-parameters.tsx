@@ -1,5 +1,6 @@
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 
+import { FieldSet } from "@/components/ui/field";
 import { ImageParameterLabel } from "@/components/generation/image-parameter-ui";
 import { defaultCanvasImageParameters } from "@/app/canvas/canvas-image-parameter-defaults";
 import { CanvasParameterPopover } from "@/app/canvas/canvas-parameter-popover";
@@ -32,7 +33,7 @@ type CanvasImageParameterPatch = Partial<Pick<CanvasNode,
   | "generation_model"
 >>;
 
-export function CanvasImageParameterPopover({ node, imageModel, imageModels = [], onChange, expanded = false, showModel = true, showSize = true, showCount = true }: { node: CanvasNode; imageModel: string; imageModels?: string[]; onChange: (patch: CanvasImageParameterPatch) => void; expanded?: boolean; showModel?: boolean; showSize?: boolean; showCount?: boolean }) {
+export function CanvasImageParameterPopover({ node, imageModel, imageModels = [], onChange, expanded = false, showModel = true, showSize = true, showCount = true, disabled = false }: { node: CanvasNode; imageModel: string; imageModels?: string[]; onChange: (patch: CanvasImageParameterPatch) => void; expanded?: boolean; showModel?: boolean; showSize?: boolean; showCount?: boolean; disabled?: boolean }) {
   const defaults = defaultCanvasImageParameters();
   const size = node.generation_size ?? defaults.generation_size ?? "";
   const selection = getImageSizeSelectionFromSize(
@@ -77,13 +78,13 @@ export function CanvasImageParameterPopover({ node, imageModel, imageModels = []
   }
 
   const parameterFields = (
-    <div className="flex flex-col gap-3.5">
+    <FieldSet className="flex flex-col gap-3.5">
       {showModel ? <section className="order-0 space-y-1.5">
         <ImageParameterLabel help="选择当前图片节点使用的生成模型。">模型</ImageParameterLabel>
-        <ModelPicker label="图片生成模型" value={selectedModel} options={modelOptions} onValueChange={(value) => onChange({ generation_model: value })} />
+        <ModelPicker disabled={disabled} label="图片生成模型" value={selectedModel} options={modelOptions} onValueChange={(value) => onChange({ generation_model: value })} />
       </section> : null}
-      <ImageSettingsPanel model={selectedModel} value={settingsValue} onChange={updateSettings} showSize={showSize} showCount={showCount} />
-    </div>
+      <ImageSettingsPanel disabled={disabled} model={selectedModel} value={settingsValue} onChange={updateSettings} showSize={showSize} showCount={showCount} />
+    </FieldSet>
   );
 
   if (expanded) {
@@ -99,6 +100,7 @@ export function CanvasImageParameterPopover({ node, imageModel, imageModels = []
 
   return (
     <CanvasParameterPopover
+      disabled={disabled}
       icon={<SlidersHorizontal />}
       label="图片参数"
       width={360}

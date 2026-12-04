@@ -1,5 +1,7 @@
 import { useRef } from "react";
-import { FileText, Upload, X } from "lucide-react";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentDescription, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 
 export function VideoContractDocumentUpload({ file, disabled, onChange }: { file: File | null; disabled: boolean; onChange: (file: File | null) => void }) {

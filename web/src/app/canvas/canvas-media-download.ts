@@ -14,7 +14,7 @@ export function downloadCanvasScript(node: CanvasNode) {
   saveCanvasFile(file.data, file.name);
 }
 
-export async function downloadCanvasDeliverables(ids: readonly string[], nodes: readonly CanvasNode[]) {
+export async function downloadCanvasDeliverables(ids: readonly string[], nodes: readonly CanvasNode[], archiveName = "本轮成品.zip") {
   const byID = new Map(nodes.map(node => [node.id, node]));
   const files = [];
   for (const id of new Set(ids)) {
@@ -30,7 +30,7 @@ export async function downloadCanvasDeliverables(ids: readonly string[], nodes: 
     saveCanvasFile(files[0].data, files[0].name);
   } else if (files.length > 1) {
     const archive = await createZip(files.map((file, index) => ({ ...file, name: `${index + 1}-${file.name}` })));
-    saveCanvasFile(archive, "本轮成品.zip");
+    saveCanvasFile(archive, archiveName);
   }
 }
 

@@ -77,7 +77,7 @@ test("a failed canvas lookup performs no file deletions and reports cleanup fail
   await state.run();
   assert.equal(state.lookups.length, 1);
   assert.deepEqual(state.fileDeletions, []);
-  assert.ok(state.messages.some(({ level, message }) => level === "warning" && message.includes("3 个素材文件清理失败")));
+  assert.ok(state.messages.some(({ level, message }) => level === "warning" && message.includes("3 个资产文件清理失败")));
   assert.equal(state.busy, false);
 });
 
@@ -89,7 +89,7 @@ test("the backend can reject a newly referenced file without interrupting other 
   };
   await state.run();
   assert.deepEqual(state.fileDeletions.sort(), ["server:one", "server:two"]);
-  assert.ok(state.messages.some(({ level, message }) => level === "warning" && message.includes("1 个素材文件清理失败")));
+  assert.ok(state.messages.some(({ level, message }) => level === "warning" && message.includes("1 个资产文件清理失败")));
   assert.equal(state.recordDeletions.length, 3);
 });
 
@@ -103,7 +103,7 @@ test("partial record failures retain failed selections and clean only deleted re
   assert.deepEqual(state.recordDeletions, ["one", "two", "three"]);
   assert.deepEqual(state.fileDeletions, ["server:one"]);
   assert.deepEqual(Array.from(state.selectedKeys), [assetListKey(asset("two"))]);
-  assert.ok(state.messages.some(({ level, message }) => level === "error" && message.includes("已删除 2 个素材") && message.includes("1 个删除失败")));
+  assert.ok(state.messages.some(({ level, message }) => level === "error" && message.includes("已删除 2 个资产") && message.includes("1 个删除失败")));
   assert.equal(state.busy, false);
 });
 

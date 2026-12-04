@@ -1,4 +1,9 @@
-import { CircleAlert, FileText, Link2, ShieldCheck, Square, WandSparkles } from "lucide-react";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { LinkIcon as Link2 } from "@phosphor-icons/react/dist/csr/Link";
+import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
+import { MagicWandIcon as WandSparkles } from "@phosphor-icons/react/dist/csr/MagicWand";
 
 import { AgentExecutionRecovery } from "@/components/agent/agent-execution-recovery";
 import { ModelPicker } from "@/components/model-picker";
@@ -135,7 +140,7 @@ export function VideoContractImportDialog({
           <div className="flex flex-wrap items-center justify-end gap-2">
             {!running && activity ? <Button type="button" variant="ghost" onClick={onEdit}>调整文档或模型</Button> : null}
             <Button type="button" variant="outline" onClick={running ? onStop : onClose}>
-              {running ? <Square className="fill-current" /> : null}{running ? "停止分析" : "取消"}
+              {running ? <Square weight="fill" /> : null}{running ? "停止分析" : "取消"}
             </Button>
             <Button type="button" disabled={running || loadingModels || Boolean(modelsError) || !model || (sourceType === "file" ? !file : urlCount === 0)} onClick={onGenerate}>
               {running ? <Spinner /> : <WandSparkles />}{running ? "分析中" : activity ? "重新分析" : generatePlugin ? "生成草稿并配置插件" : "生成契约草稿"}

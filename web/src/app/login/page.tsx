@@ -11,7 +11,9 @@ import { PasswordInput } from "@/components/password-input";
 
 import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowRight, KeyRound, UserRound } from "lucide-react";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { KeyIcon as KeyRound } from "@phosphor-icons/react/dist/csr/Key";
+import { UserIcon as UserRound } from "@phosphor-icons/react/dist/csr/User";
 import { toast } from "sonner";
 
 import { ThemeToggle } from "@/components/theme-toggle";

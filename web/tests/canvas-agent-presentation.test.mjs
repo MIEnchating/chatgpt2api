@@ -165,9 +165,9 @@ test("reporting a technical blocker preserves earlier rejected delivery checks",
     { id: "tool:blocked", type: "operation", label: "说明阻塞", status: "error" },
   ];
   const protocol = [
-    { role: "assistant", toolCalls: [{ id: "rejected", name: "finish_task", arguments: { text: "完成" } }, { id: "blocked", name: "finish_task", arguments: { text: "素材服务不可用" } }] },
+    { role: "assistant", toolCalls: [{ id: "rejected", name: "finish_task", arguments: { text: "完成" } }, { id: "blocked", name: "finish_task", arguments: { text: "资产服务不可用" } }] },
     { role: "tool", toolCallId: "rejected", content: JSON.stringify({ ok: false, code: "task_incomplete" }) },
-    { role: "tool", toolCallId: "blocked", content: JSON.stringify({ ok: true, status: "error", text: "素材服务不可用" }) },
+    { role: "tool", toolCallId: "blocked", content: JSON.stringify({ ok: true, status: "error", text: "资产服务不可用" }) },
   ];
   const traces = canvasAgentDisplayTraces(entries, protocol);
   assert.equal(traces[0].status, "error");

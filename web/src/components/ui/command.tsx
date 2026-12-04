@@ -1,5 +1,6 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { CheckIcon, SearchIcon } from "lucide-react"
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { MagnifyingGlassIcon as SearchIcon } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 
 import * as React from "react"
 import { Command as CommandPrimitive } from "cmdk"

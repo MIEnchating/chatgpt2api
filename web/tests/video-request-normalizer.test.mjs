@@ -121,7 +121,7 @@ test("clears hidden rule fields before selecting the mode and building the reque
   contract.rules = [{
     when: { field: "first_frame", operator: "present" },
     ui: { hide: ["reference_image", "reference_video", "reference_audio", "duration", "resolution"] },
-    message: "首帧模式隐藏普通参考素材",
+    message: "首帧模式隐藏普通参考资产",
   }];
   try {
     installVideoModelContracts([contract]);

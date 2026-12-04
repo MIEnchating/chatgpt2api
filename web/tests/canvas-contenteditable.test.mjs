@@ -94,22 +94,22 @@ test("serializes browser placeholder lines and block boundaries exactly once", (
 
 
 test("historical prompt text renders complete content without initializing a DOM editor", () => {
-  const value = "第一行中文😀\n第二行 <script> & @未知素材";
+  const value = "第一行中文😀\n第二行 <script> & @未知资产";
   const html = renderToStaticMarkup(createElement(CanvasAgentPromptContent, { value, references: [] }));
-  assert.ok(html.includes("第一行中文😀\n第二行 &lt;script&gt; &amp; @未知素材"));
+  assert.ok(html.includes("第一行中文😀\n第二行 &lt;script&gt; &amp; @未知资产"));
 });
 
 test("historical prompt references preserve repeated labels and update with the current reference list", () => {
-  const value = "@图1 与 @图10，再用图1；@隐藏素材；@unknown";
+  const value = "@图1 与 @图10，再用图1；@隐藏资产；@unknown";
   const reference = (nodeID, label, active = true) => ({ id: nodeID, nodeID, label, title: label, kind: "image", active });
-  const references = [reference("one", "图1"), reference("ten", "图10"), reference("hidden", "隐藏素材", false)];
+  const references = [reference("one", "图1"), reference("ten", "图10"), reference("hidden", "隐藏资产", false)];
   const render = current => renderToStaticMarkup(createElement(CanvasAgentPromptContent, { value, references: current }));
   const html = render(references);
   assert.equal((html.match(/data-ref-node-id="one"/g) || []).length, 2);
   assert.equal((html.match(/data-ref-node-id="ten"/g) || []).length, 1);
   assert.ok(html.includes('data-ref-label="@图1"'));
   assert.ok(html.includes('data-ref-label="图1"'));
-  assert.ok(html.includes("@隐藏素材；@unknown"));
+  assert.ok(html.includes("@隐藏资产；@unknown"));
   assert.ok(!html.includes('data-ref-node-id="hidden"'));
   const rebound = render([reference("replacement", "图1"), references[1]]);
   assert.ok(!rebound.includes('data-ref-node-id="one"'));

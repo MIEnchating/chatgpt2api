@@ -7,7 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Bell, BellOff, CalendarClock, ChevronRight } from "lucide-react";
+import { BellSimpleIcon as Bell } from "@phosphor-icons/react/dist/csr/BellSimple";
+import { BellSimpleSlashIcon as BellOff } from "@phosphor-icons/react/dist/csr/BellSimpleSlash";
+import { CalendarDotsIcon as CalendarClock } from "@phosphor-icons/react/dist/csr/CalendarDots";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { BellSimpleIcon } from "@phosphor-icons/react/dist/csr/BellSimple";
 import { toast } from "sonner";
 

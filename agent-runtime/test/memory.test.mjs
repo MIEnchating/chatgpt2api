@@ -324,3 +324,26 @@ test('repeated summaries map their sources back to the original history position
     [[[4, 6]], true, 'overflow', 7],
   ]);
 });
+
+test('disabled automatic compaction preserves history above the trigger and still permits manual compaction', async () => {
+  const source = [{ role: 'user', content: 'earlier' }, { role: 'assistant', content: 'long history '.repeat(500) }, { role: 'user', content: 'Continue.' }];
+  const tokens = estimateTokens(source) + estimateTokens('Follow the business rules.');
+  const window = Math.ceil(tokens * 1.1);
+  let calls = 0;
+  const filter = createInputFilter(async method => { if (method === 'model') { calls++; return { text_response: 'Summary.' }; } }, window, [], undefined, false);
+  const automatic = await filter(filterArgs(source));
+  assert.deepEqual(automatic.input, source);
+  assert.equal(calls, 0);
+  const manual = await filter({ ...filterArgs(source), force: true });
+  assert.equal(manual.compacted, true);
+  assert.ok(calls > 0);
+  assert.deepEqual(source[2], { role: 'user', content: 'Continue.' });
+});
+
+test('disabled automatic compaction stops at the budget without rewriting history or calling the model', async () => {
+  const source = [{ role: 'user', content: 'Original request '.repeat(1000) }];
+  const snapshot = structuredClone(source);
+  const filter = createInputFilter(async () => assert.fail('must not summarize'), 2000, [], undefined, false);
+  await assert.rejects(filter(filterArgs(source)), /自动整理已关闭.*手动整理/);
+  assert.deepEqual(source, snapshot);
+});

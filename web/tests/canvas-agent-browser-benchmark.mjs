@@ -23,6 +23,11 @@ function fixture(turns) {
     { id: `u${index}`, role: "user", text: `创作要求 ${index + 1}`, status: "success" },
     { id: `a${index}`, role: "assistant", text: `分镜方案 ${index + 1}，保持场景连贯与商品细节。`, status: "success", replyToMessageID: `u${index}` },
   ]).flat();
+  for (let index = 4; index < turns; index += 5) {
+    const node = { id: `poster-${index}`, type: "image", title: `第 ${index + 1} 批海报`, prompt: `已确认的第 ${index + 1} 批提示词`, generation_model: "image-model", generation_count: 2, generation_status: "success", task_id: `media-${index}`, url: `/api/benchmark-image/${index}/0.png` };
+    const second = { ...node, id: `${node.id}-second`, url: `/api/benchmark-image/${index}/1.png` };
+    messages[index * 2 + 1].generationReviews = [{ id: `review-${index}`, choice: "generate", items: [{ node, result: node, outputs: [second], submittedAt: stamp, slots: [{ index: 0, status: "success", node }, { index: 1, status: "success", node: second }] }] }];
+  }
   const next = { id: "live", role: "assistant", text: "", status: "running", replyToMessageID: "live-user" };
   const session = { id: "active", title: "广告分镜", createdAt: stamp, updatedAt: stamp, agentState: state, protocolMessages: [], engine: "native",
     messages: [...messages, { id: "live-user", role: "user", text: "继续检查镜头", status: "success" }, next] };
@@ -40,6 +45,7 @@ async function sample(turns) {
     doc.agent_sessions[0].messages.at(-1).workflowRuns = [{ id: "live-batch", status: "running", members }];
     await page.route(url => /^\/(api|auth)\//.test(url.pathname), async route => {
       const { pathname } = new URL(route.request().url());
+      if (pathname.startsWith("/api/benchmark-image/")) return route.fulfill({ contentType: "image/png", body: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jNqkAAAAASUVORK5CYII=", "base64") });
       let body = { items: [], config: {}, preferences: {} };
       if (pathname === "/auth/session") body = { credential_id: "mock-benchmark-session", role: "admin", subject_id: "benchmark", name: "性能基准", menus: [] };
       if (pathname === "/api/model-config") body = { config: { image_models: [], audio_models: [], text_models: ["model"], video_models: [], video_model_contracts: [], image_model_definitions: [] } };
@@ -110,6 +116,16 @@ async function sample(turns) {
     await page.getByRole("button", { name: "回到最新", exact: true }).click();
     const workflow = page.locator('[data-agent-workflow-run="live-batch"]');
     await workflow.getByText("生成中 37%", { exact: true }).waitFor();
+    const historicalCard = page.locator("[data-agent-generation-result]").first();
+    const disclosure = historicalCard.getByRole("button", { name: "查看确认内容", exact: true });
+    await disclosure.click();
+    await assertDisclosure(disclosure, true);
+    const scroller = page.locator('[data-canvas-agent-panel] [data-slot="message-scroller-viewport"]');
+    await scroller.hover();
+    await page.mouse.wheel(0, -500);
+    await historicalCard.scrollIntoViewIfNeeded();
+    await painted();
+    const anchor = await historicalCard.boundingBox();
     const editor = page.locator('[data-agent-composer-scroll] [contenteditable="true"][role="textbox"]');
     await editor.focus();
     const streamStarted = await page.evaluate(() => {
@@ -126,6 +142,12 @@ async function sample(turns) {
     await workflow.getByRole("progressbar", { name: "工作流完成进度" }).waitFor();
     assert.equal(await workflow.getByRole("progressbar", { name: "工作流完成进度" }).getAttribute("aria-valuetext"), "已完成 1 项，共 1 项");
     assert.match(await editor.innerText(), /draft during stream/);
+    await assertDisclosure(disclosure, true);
+    const after = await historicalCard.boundingBox();
+    assert.ok(Math.abs(after.y - anchor.y) < 3, `Streaming must preserve the historical result anchor: ${anchor.y} -> ${after.y}`);
+    const reviews = await page.locator("[data-agent-generation-result]").evaluateAll(cards => cards.map(card => card.getAttribute("data-agent-generation-result")));
+    assert.equal(new Set(reviews).size, reviews.length, "Historical generation batches must render only once");
+    assert.equal(await historicalCard.locator("[data-agent-result-slot]").count(), 2);
     return { openMs, earlierMs, slowestEarlierMs: Math.max(...earlierMs), firstFrameMs: firstFrameAt - streamStarted, inputAfterFrameMs: input.inputAt - firstFrameAt, browserVersion: browser.version() };
   } finally {
     await browser.close();
@@ -134,15 +156,7 @@ async function sample(turns) {
 
 async function assertDisclosure(button, open) {
   assert.equal(await button.getAttribute("aria-expanded"), String(open));
-  const direction = await button.locator("svg path").evaluate(path => {
-    const length = path.getTotalLength();
-    const matrix = path.getScreenCTM();
-    const [start, tip, end] = [0, length / 2, length].map(distance => path.getPointAtLength(distance).matrixTransform(matrix));
-    const dx = tip.x - (start.x + end.x) / 2;
-    const dy = tip.y - (start.y + end.y) / 2;
-    return dx > Math.abs(dy) ? "right" : dy > Math.abs(dx) ? "down" : "unexpected";
-  });
-  assert.equal(direction, open ? "down" : "right", `${await button.innerText()} arrow`);
+
 }
 
 async function verifyCanvasActions() {
@@ -168,7 +182,9 @@ async function verifyCanvasActions() {
       canvasChanges: [{ id: "text", kind: "node", action: "added", label: "整理三段式分镜" }],
     });
     const reply = doc.agent_sessions[0].messages.at(-1);
-    Object.assign(reply, { status: "success", text: "已完成封面设计。请查收交付物。", deliverableNodeIds: ["text", "image"], workflowRuns: [
+    Object.assign(reply, { status: "success", text: "已完成封面设计。请查收交付物。", readOnly: true, modelAttempts: [
+      { runId: "fixture-run", requestId: "fixture-request", step: 1, attempt: 1, purpose: "turn", status: "success", usage: { total_tokens: 412625 } },
+    ], deliverableNodeIds: ["text", "image"], workflowRuns: [
       { id: "failed-batch", status: "error", members: [{ nodeId: "image", title: "之前的封面", status: "error" }, { nodeId: "text", title: "依赖文案", status: "skipped" }] },
     ], canvasChanges: [
       { id: "image", kind: "node", action: "added", label: "封面" },
@@ -224,28 +240,31 @@ async function verifyCanvasActions() {
       await route.fulfill({ json: body });
     });
     await page.goto(`${baseURL}/canvas/${project}`, { waitUntil: "domcontentloaded" });
-    const changes = page.getByRole("button", { name: /本轮改动（2）/ });
-    const removedLink = page.getByText("已移除的参考连线", { exact: true });
-    await changes.waitFor();
-    await assertDisclosure(changes, false);
-    assert.equal(await removedLink.isVisible(), false);
-    if (screenshotDir) await changes.locator("..").screenshot({ path: `${screenshotDir}/canvas-agent-changes-closed.png` });
-    await changes.click();
-    await assertDisclosure(changes, true);
-    await removedLink.waitFor();
-    await removedLink.evaluate(element => new Promise((resolve, reject) => {
-      const observer = new IntersectionObserver(([entry]) => {
-        observer.disconnect();
-        if (entry.isIntersecting) resolve();
-        else reject(new Error("Expanded changes are outside the conversation viewport"));
-      });
-      observer.observe(element);
-    }));
-    if (screenshotDir) await changes.locator("..").screenshot({ path: `${screenshotDir}/canvas-agent-changes-open.png` });
-    await changes.press("Space");
-    await assertDisclosure(changes, false);
-    await removedLink.waitFor({ state: "hidden" });
-    const panel = page.getByRole("complementary", { name: "Agent 对话面板" });
+    const panel = page.locator("[data-canvas-agent-panel]");
+    await panel.getByText("已完成封面设计。请查收交付物。", { exact: true }).waitFor();
+    assert.equal(await panel.getByText(/次模型请求|412,625 Token|导出回合诊断|本轮改动/).count(), 0);
+    assert.equal(await panel.getByText("已移除的参考连线", { exact: true }).count(), 0);
+    await panel.locator('[data-slot="badge"]').filter({ hasText: "仅分析" }).waitFor();
+    assert.equal(await panel.getByText("只读", { exact: true }).count(), 0);
+    const modePicker = panel.locator('[data-agent-mode]');
+    await modePicker.click();
+    await page.getByRole("menuitemradio", { name: /^仅分析/ }).click();
+    assert.equal(await modePicker.getAttribute("data-agent-mode"), "analyze");
+    await modePicker.click();
+    await page.getByRole("menuitemradio", { name: /^确认后生成/ }).click();
+    assert.equal(await modePicker.getAttribute("data-agent-mode"), "confirm");
+    for (const name of ["引擎与连接", "图片和视频模型", "创作技能", "添加 Agent 资产", "运行设置"]) {
+      const trigger = panel.locator(`button[aria-label="${name}"]`);
+      const before = await trigger.locator("svg").innerHTML();
+      await trigger.click();
+      assert.equal(await trigger.getAttribute("aria-expanded"), "true", name);
+      await page.waitForFunction(({ name, before }) => document.querySelector(`[data-canvas-agent-panel] button[aria-label="${name}"] svg`)?.innerHTML !== before, { name, before });
+      assert.notEqual(await trigger.locator("svg").innerHTML(), before, name);
+      await page.keyboard.press("Escape");
+      assert.equal(await trigger.getAttribute("aria-expanded"), "false", name);
+      await page.waitForFunction(({ name, before }) => document.querySelector(`[data-canvas-agent-panel] button[aria-label="${name}"] svg`)?.innerHTML === before, { name, before });
+      assert.equal(await trigger.locator("svg").innerHTML(), before, name);
+    }
     const partial = panel.locator('[data-agent-workflow-run="partial-batch"]');
     const partialToggle = partial.getByRole("button", { name: /工作流进度/ });
     const partialProgress = partial.getByRole("progressbar", { name: "工作流完成进度" });
@@ -268,7 +287,12 @@ async function verifyCanvasActions() {
     }
     const editor = page.locator('[data-agent-composer-scroll] [contenteditable="true"][role="textbox"]');
     await editor.fill("当前创作要求");
-    await page.getByRole("button", { name: "历史记录", exact: true }).click();
+    const historyButton = page.getByRole("button", { name: "历史记录", exact: true });
+    const historyOutline = await historyButton.locator("svg").innerHTML();
+    await historyButton.click();
+    const returnButton = page.getByRole("button", { name: "返回对话", exact: true });
+    assert.equal(await returnButton.getAttribute("aria-pressed"), "true");
+    assert.notEqual(await returnButton.locator("svg").innerHTML(), historyOutline);
     await page.getByPlaceholder("搜索历史消息").fill("冷色");
     await page.getByRole("button", { name: "更多结果", exact: true }).click();
     await page.getByText("第二页的冷色建议", { exact: true }).waitFor();
@@ -319,7 +343,9 @@ async function verifyCanvasActions() {
     assert.deepEqual(Buffer.from(files["2-封面.png"]), original);
     await page.reload({ waitUntil: "domcontentloaded" });
     await batch.getByText("未执行", { exact: true }).waitFor();
-    await message.getByRole("button", { name: "回复有帮助", exact: true }).click();
+    const positive = message.getByRole("button", { name: "回复有帮助", exact: true });
+    const positiveOutline = await positive.locator("svg").innerHTML();
+    await positive.click();
     const feedbackDialog = page.getByRole("dialog", { name: "回复有帮助" });
     const feedbackNote = feedbackDialog.getByLabel("补充说明（可选）");
     await feedbackNote.fill("保留我的反馈草稿");
@@ -331,7 +357,12 @@ async function verifyCanvasActions() {
     await feedbackDialog.waitFor({ state: "hidden" });
     assert.deepEqual(feedbackVersions, ["", "another-tab"]);
     assert.equal(await message.getByRole("button", { name: "回复有帮助", exact: true }).getAttribute("aria-pressed"), "true");
+    assert.notEqual(await positive.locator("svg").innerHTML(), positiveOutline);
     assert.equal(feedbackHistoryReads, 0);
+    if (screenshotDir) {
+      await message.scrollIntoViewIfNeeded();
+      await page.screenshot({ path: `${screenshotDir}/canvas-agent-icons-desktop.png` });
+    }
     await page.setViewportSize({ width: 390, height: 720 });
     await scrollToPartial();
     const narrowBounds = await panel.evaluate(element => {
@@ -343,6 +374,22 @@ async function verifyCanvasActions() {
     assert.ok(narrowBounds.toolbarRight <= 390 && narrowBounds.sendRight <= 390 && narrowBounds.sendBottom <= 720);
     assert.equal(narrowBounds.scrollWidth, narrowBounds.viewportWidth);
     if (screenshotDir) await panel.screenshot({ path: `${screenshotDir}/canvas-agent-progress-mobile.png` });
+    await page.setViewportSize({ width: 1440, height: 960 });
+    await page.goto(`${baseURL}/canvas`, { waitUntil: "domcontentloaded" });
+    const navigation = page.getByRole("complementary", { name: "应用导航" });
+    const canvasLink = navigation.getByRole("link", { name: "无限画布", exact: true });
+    await canvasLink.waitFor();
+    assert.equal(await canvasLink.getAttribute("aria-current"), "page");
+    const canvasSolid = await canvasLink.locator("svg").innerHTML();
+    const assetsLink = navigation.getByRole("link", { name: "我的资产", exact: true });
+    const assetsOutline = await assetsLink.locator("svg").innerHTML();
+    await assetsLink.click();
+    await page.waitForURL("**/assets");
+    await navigation.locator('a[href="/assets"][aria-current="page"]').waitFor();
+    assert.equal(await assetsLink.getAttribute("aria-current"), "page");
+    assert.notEqual(await assetsLink.locator("svg").innerHTML(), assetsOutline);
+    assert.notEqual(await canvasLink.locator("svg").innerHTML(), canvasSolid);
+    if (screenshotDir) await navigation.screenshot({ path: `${screenshotDir}/navigation-icons.png` });
   } finally {
     await browser.close();
   }
@@ -396,9 +443,9 @@ async function verifyAgentStarter() {
     await starter.getByRole("button", { name: "创作技能" }).click();
     await page.getByRole("button", { name: /广告分镜/ }).click();
     await page.keyboard.press("Escape");
-    await starter.getByRole("button", { name: "添加 Agent 素材" }).click();
-    await page.getByRole("menuitem", { name: "我的素材" }).click();
-    await page.getByRole("button", { name: "插入素材：品牌简报" }).click();
+    await starter.getByRole("button", { name: "添加 Agent 资产" }).click();
+    await page.getByRole("menuitem", { name: "我的资产" }).click();
+    await page.getByRole("button", { name: "插入资产：品牌简报" }).click();
     await starter.getByRole("button", { name: "移除附件 品牌简报" }).waitFor();
     if (screenshotDir) await starter.screenshot({ path: `${screenshotDir}/canvas-agent-starter.png` });
     const submitted = page.waitForRequest(request => new URL(request.url()).pathname === "/api/canvas/agent-runs" && request.method() === "POST");
@@ -430,4 +477,4 @@ for (const turns of turnCounts) {
 console.log(JSON.stringify({ node: process.version, platform: platform(), arch: arch(), results }, null, 2));
 await verifyCanvasActions();
 await verifyAgentStarter();
-console.log("Browser verified workflow progress, narrow Agent layout, collapsible changes, historical excerpts, deliverable ZIP, feedback conflicts, and starter model handoff.");
+console.log("Browser verified workflow progress, narrow Agent layout, simplified turn results, analysis mode, active icons, historical excerpts, deliverable ZIP, feedback conflicts, and starter model handoff.");

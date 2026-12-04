@@ -100,7 +100,7 @@ export async function fetchMyAsset(id: string, signal: AbortSignal): Promise<MyA
   try {
     const response = await httpRequest<{ item: MyAsset }>(`/api/profile/assets?${new URLSearchParams({ id })}`, { signal });
     const item = normalizeMyAssets([response.item])[0];
-    if (!item || item.id !== id) throw new Error("素材读取响应无效");
+    if (!item || item.id !== id) throw new Error("资产读取响应无效");
     return item;
   } catch (error) {
     if ((error as { status?: number }).status === 404) return null;
@@ -119,7 +119,7 @@ export async function upsertMyAsset(asset: MyAsset, signal?: AbortSignal) {
     });
     signal?.throwIfAborted();
     const item = normalizeMyAssets([response.item])[0];
-    if (!item) throw new Error("素材保存响应无效");
+    if (!item) throw new Error("资产保存响应无效");
     return item;
   } finally {
     invalidateAssetCache();

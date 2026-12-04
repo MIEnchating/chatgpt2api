@@ -12,7 +12,11 @@ import { Card } from "@/components/ui/card";
 
 
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { Eye, ListFilter, RefreshCw, Search, X } from "lucide-react";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { FunnelIcon as ListFilter } from "@phosphor-icons/react/dist/csr/Funnel";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 
 import { AuthenticatedImage } from "@/components/authenticated-image";

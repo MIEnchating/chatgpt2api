@@ -59,7 +59,7 @@ func TestMyAssetItemMutationsPreserveConcurrentGeneratedMedia(t *testing.T) {
 	objects.seedObject("video-b", "user-a", "video/mp4")
 	assets := NewMyAssetService(backend, objects)
 	upsertMyAssetFixtures(t, assets, "user-a", []MyAsset{{
-		ID: "manual-image", Kind: "image", Title: "手动素材", URL: "/images/manual.png", Tags: []string{},
+		ID: "manual-image", Kind: "image", Title: "手动资产", URL: "/images/manual.png", Tags: []string{},
 	}})
 	generated := []MyAsset{
 		{ID: "generated-video:task-a:0", Kind: "video", Title: "视频 A", URL: "/api/files/video-a/content", StorageKey: "server:video-a", MIMEType: "video/mp4", Source: "生成视频", Tags: []string{}},

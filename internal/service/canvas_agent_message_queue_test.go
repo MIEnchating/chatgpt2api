@@ -144,7 +144,7 @@ func TestCanvasAgentQueuedReadOnlyRunsSeparatelyFromWritableSteering(t *testing.
 func TestCanvasAgentServerQueueSteersNextStepAndDrainsFollowup(t *testing.T) {
 	modelEntered := make(chan struct{})
 	releaseModel := make(chan struct{})
-	const citation = "\n\n> 引用对话「素材决策」 [canvas-session:source]"
+	const citation = "\n\n> 引用对话「资产决策」 [canvas-session:source]"
 	var modelCalls atomic.Int32
 	svc, identity, doc, request := agentFixture(t, func(ctx context.Context, _ Identity, req AgentModelRequest) (map[string]any, error) {
 		count := modelCalls.Add(1)
@@ -180,7 +180,7 @@ func TestCanvasAgentServerQueueSteersNextStepAndDrainsFollowup(t *testing.T) {
 	if err := json.Unmarshal(doc.AgentSessions, &sessions); err != nil {
 		t.Fatal(err)
 	}
-	doc.AgentSessions, _ = json.Marshal(append(sessions, json.RawMessage(`{"id":"source","title":"素材决策","messages":[{"id":"m","role":"assistant","text":"固定使用蓝色背景","status":"success"}]}`)))
+	doc.AgentSessions, _ = json.Marshal(append(sessions, json.RawMessage(`{"id":"source","title":"资产决策","messages":[{"id":"m","role":"assistant","text":"固定使用蓝色背景","status":"success"}]}`)))
 	doc, err := svc.canvas.SaveAtRevision(identity.ID, doc)
 	if err != nil {
 		t.Fatal(err)
@@ -237,7 +237,7 @@ func TestCanvasAgentQueuedHistoryReferenceUsesEnqueueSnapshot(t *testing.T) {
 	if err := json.Unmarshal(doc.AgentSessions, &sessions); err != nil {
 		t.Fatal(err)
 	}
-	doc.AgentSessions, _ = json.Marshal(append(sessions, json.RawMessage(`{"id":"source","title":"素材决策","messages":[{"id":"m","role":"assistant","text":"固定使用蓝色背景","status":"success"}]}`)))
+	doc.AgentSessions, _ = json.Marshal(append(sessions, json.RawMessage(`{"id":"source","title":"资产决策","messages":[{"id":"m","role":"assistant","text":"固定使用蓝色背景","status":"success"}]}`)))
 	doc.AgentRun = &CanvasAgentRun{ID: request.ID, SessionID: request.SessionID, AssistantID: request.AssistantID, Status: "success"}
 	doc, err := svc.canvas.saveAgent(identity.ID, doc)
 	if err != nil {
@@ -245,7 +245,7 @@ func TestCanvasAgentQueuedHistoryReferenceUsesEnqueueSnapshot(t *testing.T) {
 	}
 	queued, err := svc.UpdateQueue(identity, doc.ID, CanvasAgentQueueMutation{
 		SessionID: request.SessionID, Action: "append",
-		Message: map[string]any{"id": "queued", "text": "继续草案\n\n> 引用对话「素材决策」 [canvas-session:source]", "createdAt": util.NowISO(), "references": []any{}},
+		Message: map[string]any{"id": "queued", "text": "继续草案\n\n> 引用对话「资产决策」 [canvas-session:source]", "createdAt": util.NowISO(), "references": []any{}},
 	})
 	if err != nil {
 		t.Fatal(err)

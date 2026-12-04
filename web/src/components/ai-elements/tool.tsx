@@ -1,6 +1,10 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/tool
 import { useEffect, useState, type ComponentProps, type ReactNode } from "react";
-import { CircleCheck, CircleAlert, Clock, Square, Wrench } from "lucide-react";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
+import { WrenchIcon as Wrench } from "@phosphor-icons/react/dist/csr/Wrench";
 import { Spinner } from "@/components/ui/spinner";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 import {

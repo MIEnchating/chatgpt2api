@@ -9,6 +9,27 @@ const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const srcRoot = path.join(webRoot, "src");
 const frontendLayers = ["lib", "services", "store", "components", "app"];
 
+test("all application icons use Phosphor, with custom SVG reserved for data graphics", { timeout: 30000 }, async () => {
+  const manifest = JSON.parse(await readFile(path.join(webRoot, "package.json"), "utf8"));
+  assert.deepEqual(Object.keys(manifest.dependencies).filter(name => /icons|lucide/.test(name)), ["@phosphor-icons/react"]);
+  assert.equal(JSON.parse(await readFile(path.join(webRoot, "components.json"), "utf8")).iconLibrary, "phosphor");
+  const dataGraphics = new Set([
+    "app/profile/appearance-settings.tsx", "app/users/page.tsx", "app/canvas/shared-page.tsx",
+    "app/canvas/canvas-engine.tsx", "app/canvas/canvas-connection-flow.tsx", "components/ai-elements/context.tsx",
+  ]);
+  const violations = [];
+  for (const filename of await sourceFiles(srcRoot)) {
+    const source = await readFile(filename, "utf8");
+    const relative = path.relative(srcRoot, filename).split(path.sep).join("/");
+    for (const moduleName of importedModules(source, filename)) {
+      if (/lucide|heroicons|tabler\/icons|react-icons|iconify|@videojs\/react\/icons/.test(moduleName)) violations.push({ relative, moduleName });
+    }
+    if (/<svg(?:\s|>)/.test(source) && !dataGraphics.has(relative)) violations.push({ relative, issue: "custom UI icon" });
+    if (/fill-current/.test(source)) violations.push({ relative, issue: "use the icon fill weight instead of filling its outline" });
+  }
+  assert.deepEqual(violations, []);
+});
+
 async function sourceFiles(root) {
   const entries = await readdir(root, { withFileTypes: true });
   const nested = await Promise.all(entries.map(async (entry) => {
@@ -229,14 +250,14 @@ test("editable AI instruction fields use the shared prompt input across applicat
 function sharedControlViolations(source, filename) {
   const sourceFile = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const loadingIcons = new Set();
-  const lucideNamespaces = new Set();
+  const iconNamespaces = new Set();
   for (const statement of sourceFile.statements) {
-    if (!ts.isImportDeclaration(statement) || statement.moduleSpecifier.text !== "lucide-react") continue;
+    if (!ts.isImportDeclaration(statement) || !statement.moduleSpecifier.text.startsWith("@phosphor-icons/react")) continue;
     const bindings = statement.importClause?.namedBindings;
-    if (bindings && ts.isNamespaceImport(bindings)) lucideNamespaces.add(bindings.name.text);
+    if (bindings && ts.isNamespaceImport(bindings)) iconNamespaces.add(bindings.name.text);
     if (bindings && ts.isNamedImports(bindings)) {
       for (const binding of bindings.elements) {
-        if (/^Loader(?:2|Circle)(?:Icon)?$/.test(binding.propertyName?.text || binding.name.text)) loadingIcons.add(binding.name.text);
+        if (/^(?:CircleNotch|Spinner|SpinnerGap)(?:Icon)?$/.test(binding.propertyName?.text || binding.name.text)) loadingIcons.add(binding.name.text);
       }
     }
   }
@@ -251,7 +272,7 @@ function sharedControlViolations(source, filename) {
         && ["button", "combobox", "checkbox", "switch", "radio", "listbox", "option"].includes(role.text);
       const nativeControl = ["label", "textarea", "select", "progress", "meter", "details", "summary", "kbd", "fieldset", "legend"].includes(tag) || (tag === "input" && !fileInput) || simulatedControl;
       const [namespace, symbol] = tag.split(".");
-      const loadingIcon = loadingIcons.has(tag) || (lucideNamespaces.has(namespace) && /^Loader(?:2|Circle)(?:Icon)?$/.test(symbol || ""));
+      const loadingIcon = loadingIcons.has(tag) || (iconNamespaces.has(namespace) && /^(?:CircleNotch|Spinner|SpinnerGap)(?:Icon)?$/.test(symbol || ""));
       if (nativeControl || loadingIcon) violations.push({ tag, line: sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1 });
     }
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
@@ -267,15 +288,15 @@ function sharedControlViolations(source, filename) {
 
 test("shared control scanner follows loading icon aliases and keeps native file inputs", () => {
   const source = `
-    import { LoaderCircle as BusyIcon } from "lucide-react";
-    import * as Icons from "lucide-react";
-    <><BusyIcon /><Icons.Loader2Icon /><label /><textarea /><select /><input type="text" /><progress /><fieldset /><legend /><article role="button" /><div role="combobox" /></>;
+    import { CircleNotchIcon as BusyIcon } from "@phosphor-icons/react/dist/csr/CircleNotch";
+    import * as Icons from "@phosphor-icons/react";
+    <><BusyIcon /><Icons.SpinnerGapIcon /><label /><textarea /><select /><input type="text" /><progress /><fieldset /><legend /><article role="button" /><div role="combobox" /></>;
     <><input type="file" hidden /><Spinner /><Label /><Textarea /><Select /><Progress /><FieldSet /><FieldLegend /></>;
     document.createElement("button");
     document.createElement("span");
   `;
   assert.deepEqual(sharedControlViolations(source, "example.tsx").map(item => item.tag), [
-    "BusyIcon", "Icons.Loader2Icon", "label", "textarea", "select", "input", "progress", "fieldset", "legend", "article", "div", "button",
+    "BusyIcon", "Icons.SpinnerGapIcon", "label", "textarea", "select", "input", "progress", "fieldset", "legend", "article", "div", "button",
   ]);
 });
 
@@ -283,7 +304,7 @@ test("application surfaces reuse shared controls, loading indicators and AI mess
   const violations = [];
   for (const filename of await sourceFiles(srcRoot)) {
     const relative = path.relative(srcRoot, filename).split(path.sep).join("/");
-    if (relative.startsWith("components/ui/") || relative.startsWith("components/ai-elements/")) continue;
+    if (relative.startsWith("components/ui/") || relative.startsWith("components/ai-elements/") || relative.startsWith("components/videojs/")) continue;
     const source = await readFile(filename, "utf8");
     if (filename.endsWith(".tsx")) {
       violations.push(...sharedControlViolations(source, filename).map(item => ({ file: relative, ...item })));

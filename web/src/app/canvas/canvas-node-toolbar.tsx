@@ -26,20 +26,22 @@ export function CanvasNodeToolbar({ node, viewport, expanded, editor, children }
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0, toolbarWidth: 0, toolbarHeight: 0 });
+  const [size, setSize] = useState({ width: 0, height: 0, toolbarWidth: 0, toolbarHeight: 0, editorHeight: 0 });
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
     const toolbar = toolbarRef.current;
     if (!layer || !toolbar) return;
+    const editor = layer.querySelector<HTMLElement>("[data-canvas-node-input-anchor]");
     const measure = () => setSize((previous) => {
-      const next = { width: layer.clientWidth, height: layer.clientHeight, toolbarWidth: toolbar.offsetWidth, toolbarHeight: toolbar.offsetHeight };
+      const next = { width: layer.clientWidth, height: layer.clientHeight, toolbarWidth: toolbar.offsetWidth, toolbarHeight: toolbar.offsetHeight, editorHeight: editor?.offsetHeight || 0 };
       return Object.keys(next).every((key) => next[key as keyof typeof next] === previous[key as keyof typeof next]) ? previous : next;
     });
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(layer);
     observer.observe(toolbar);
+    if (editor) observer.observe(editor);
     return () => observer.disconnect();
   }, []);
 
@@ -53,10 +55,10 @@ export function CanvasNodeToolbar({ node, viewport, expanded, editor, children }
   const bottom = Math.max(safeTop, size.height - 8);
   const left = Math.max(8, Math.min(nodeLeft + nodeWidth / 2 - size.toolbarWidth / 2, size.width - size.toolbarWidth - 8));
   const titleTop = nodeTop - 36 * viewport.zoom;
-  const titleBottom = nodeTop - 8 * viewport.zoom;
+  const protectedBottom = expanded ? nodeBottom + 12 + size.editorHeight : nodeBottom;
   const wantedTop = nodeTop - 36 * viewport.zoom - size.toolbarHeight - 12;
   const toolbarSpaces = canvasOverlayVerticalSpaces(safeTop, bottom,
-    left < nodeLeft + nodeWidth && left + size.toolbarWidth > nodeLeft ? [{ top: titleTop - 12, bottom: titleBottom + 12 }] : []);
+    left < nodeLeft + nodeWidth && left + size.toolbarWidth > nodeLeft ? [{ top: titleTop - 12, bottom: protectedBottom + 12 }] : []);
   let top = safeTop;
   let distance = Infinity;
   for (const space of toolbarSpaces) {

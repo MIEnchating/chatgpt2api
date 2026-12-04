@@ -255,7 +255,7 @@ export type VideoModelMaterialCounts = {
 
 export function videoContractMaterialError(contract: VideoModelContract, kind: VideoModelGenerationMode["kind"], counts: VideoModelMaterialCounts) {
   const mode = videoContractGenerationMode(contract, kind);
-  if (!mode) return `当前模型不支持${kind === "text" ? "文生视频" : kind === "image" ? "图生视频" : "参考素材生视频"}`;
+  if (!mode) return `当前模型不支持${kind === "text" ? "文生视频" : kind === "image" ? "图生视频" : "参考资产生视频"}`;
   const values: Array<[string, number, VideoModelMaterialRange]> = [
     ["首帧", counts.first_frame, mode.materials.first_frame],
     ["尾帧", counts.last_frame, mode.materials.last_frame],
@@ -268,8 +268,8 @@ export function videoContractMaterialError(contract: VideoModelContract, kind: V
     if (count > range.max) return range.max === 0 ? `${mode.label}不能使用${label}` : `${mode.label}最多支持 ${range.max} 个${label}`;
   }
   const total = Object.values(counts).reduce((sum, value) => sum + value, 0);
-  if (total < mode.materials.total.min) return `${mode.label}至少需要 ${mode.materials.total.min} 个素材`;
-  if (total > mode.materials.total.max) return `${mode.label}素材合计最多支持 ${mode.materials.total.max} 个`;
+  if (total < mode.materials.total.min) return `${mode.label}至少需要 ${mode.materials.total.min} 个资产`;
+  if (total > mode.materials.total.max) return `${mode.label}资产合计最多支持 ${mode.materials.total.max} 个`;
   return "";
 }
 

@@ -1,5 +1,5 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/test-results
-import { Check } from "lucide-react";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
 import { Trace, TraceCollapsible, TraceCollapsibleContent, TraceCollapsibleTrigger, TraceDescription, TraceIcon, TraceLine, TraceTitle } from "@/components/ui/trace";
 
 export function TestResults({ checks, label }: { checks: readonly string[]; label: string }) {

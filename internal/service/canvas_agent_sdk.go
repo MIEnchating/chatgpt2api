@@ -394,7 +394,13 @@ func (w *canvasAgentWorker) sdkForwardModel(params map[string]any) (any, error) 
 			return nil, fmt.Errorf("%w: %w", ErrAgentProgressPersistence, err)
 		}
 	}
-	metadata := map[string]any{"api_mode": w.req.APIMode, "stream": w.req.Stream, "reasoning_enabled": w.req.Reasoning, "relay_token_name": w.req.RelayTokenName, "prompt_cache_key": params["promptCacheKey"]}
+	metadata := map[string]any{"api_mode": w.req.APIMode, "call_method_id": w.req.CallMethodID, "stream": w.req.Stream, "reasoning_enabled": w.req.Reasoning, "relay_token_name": w.req.RelayTokenName, "prompt_cache_key": params["promptCacheKey"]}
+	if w.req.ReasoningEffort != "" {
+		delete(metadata, "reasoning_enabled")
+		if w.req.ReasoningEffort != "auto" {
+			metadata["reasoning_effort"] = w.req.ReasoningEffort
+		}
+	}
 	if !w.conversation {
 		activeTools := []map[string]any{}
 		for _, definition := range util.AsMapSlice(params["tools"]) {
@@ -424,12 +430,14 @@ func (w *canvasAgentWorker) sdkForwardModel(params map[string]any) (any, error) 
 		metadata["max_output_tokens"] = 700
 		metadata["stream"] = true
 		metadata["reasoning_enabled"] = false
+		delete(metadata, "reasoning_effort")
 	}
 	if params["summary"] == true {
 		delete(metadata, "tools")
 		delete(metadata, "tool_choice")
 		metadata["max_output_tokens"] = 4000
 		metadata["reasoning_enabled"] = false
+		delete(metadata, "reasoning_effort")
 	}
 	lastProgressSave := time.Time{}
 	request := AgentModelRequest{RunID: w.req.ID, Diagnostic: util.StringMap(params["diagnostic"]), Model: w.req.Model, Prompt: w.req.UserText, Messages: util.AsMapSlice(params["messages"]), Metadata: metadata, OnText: func(text string) error {
@@ -536,6 +544,11 @@ func (w *canvasAgentWorker) sdkForwardModel(params map[string]any) (any, error) 
 			attempt["failureCode"] = code
 		}
 		attempt["usage"] = AgentModelUsage(agentMap(result["usage"]), w.req.APIMode == "responses")
+		if err == nil && metadata["stream"] == true {
+			if duration, ok := util.StrictInt(result["output_duration_ms"]); ok && duration > 0 {
+				attempt["outputDurationMs"] = duration
+			}
+		}
 		if saveErr := w.save(); saveErr != nil {
 			return nil, fmt.Errorf("%w: %w", ErrAgentProgressPersistence, saveErr)
 		}
@@ -716,6 +729,9 @@ func (w *canvasAgentWorker) sdkTool(call map[string]any) (any, error) {
 		status = "error"
 	}
 	entry := map[string]any{"id": id, "type": "operation", "modelAttempt": call["diagnostic"], "kind": agentToolKind(util.Clean(call["name"])), "label": label, "status": status, "detail": agentResultDetail(result), "nodeId": result["nodeId"]}
+	if name == "search_prompts" {
+		entry["tool"] = map[string]any{"name": name, "input": call["arguments"], "output": result}
+	}
 	if delegated {
 		if subagents := w.canvasReviewTrace(id, result); subagents != nil {
 			entry["subagent"] = subagents
@@ -829,7 +845,15 @@ func (w *canvasAgentWorker) answerQuestion(call map[string]any) (any, error) {
 	if q["purpose"] == "media_generation" && w.answerMediaChoice != "" {
 		w.state["mediaGenerationDeferred"] = w.answerMediaChoice != "generate"
 	}
+	if q["purpose"] == "media_generation" {
+		ids := agentStrings(q["nodeIds"])
+		if len(ids) == 0 {
+			ids = w.manualGenerationReviewIDs()
+		}
+		w.recordGenerationReview(util.Clean(q["id"]), ids, w.answerMediaChoice == "generate")
+	}
 	if q["purpose"] == "workflow_review" {
+		w.recordGenerationReview(util.Clean(q["id"]), agentStrings(q["nodeIds"]), canvasAgentWorkflowReviewApproved(w.answerText))
 		approved := []string{}
 		if canvasAgentWorkflowReviewApproved(w.answerText) {
 			approved = w.approveWorkflowReview(agentStrings(q["nodeIds"]))

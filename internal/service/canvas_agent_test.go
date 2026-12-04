@@ -479,7 +479,7 @@ func TestCanvasAgentCancelQuestionDoesNotRunModel(t *testing.T) {
 	}
 	waiting := agentWait(t, svc, identity, doc.ID)
 	sessions, session, _ := agentSession(waiting, req.SessionID)
-	session["protocolMessages"] = append(util.AsMapSlice(session["protocolMessages"]), map[string]any{"role": "system", "content": "恢复时发现原素材已移除"})
+	session["protocolMessages"] = append(util.AsMapSlice(session["protocolMessages"]), map[string]any{"role": "system", "content": "恢复时发现原资产已移除"})
 	waiting.AgentSessions, _ = json.Marshal(sessions)
 	if _, err := svc.canvas.saveAgent(identity.ID, waiting); err != nil {
 		t.Fatal(err)
@@ -1364,6 +1364,13 @@ func TestCanvasAgentSeriesWorkflowDeclineAndPromptEditKeepReviewRequired(t *test
 	if err != nil || result.(map[string]any)["ok"] != true || state["mediaGenerationDeferred"] != false {
 		t.Fatalf("explicit approval did not release the earlier deferral: result=%v, error=%v, state=%v", result, err, state)
 	}
+	reviews := util.AsMapSlice(worker.assistant()["generationReviews"])
+	if len(reviews) != 2 || reviews[0]["choice"] != "defer" || reviews[1]["choice"] != "generate" {
+		t.Fatalf("native review decisions were not retained: %#v", reviews)
+	}
+	if agentMap(util.AsMapSlice(reviews[1]["items"])[0]["node"])["prompt"] != node.Prompt {
+		t.Fatal("native review lost the approved prompt")
+	}
 	worker.node(node.ID).Prompt = "用户修改后的提示词"
 	if worker.workflowReviewApproved(node.ID) {
 		t.Fatal("editing a reviewed prompt retained its old approval")
@@ -1486,7 +1493,7 @@ func TestCanvasAgentSnapshotClearsOrphanedRunWithoutDroppingCanvas(t *testing.T)
 		return agentTurn(), nil
 	}, nil)
 	doc.Nodes = []CanvasNode{
-		{ID: "source", Type: "text", Width: 360, Height: 200, ScaleX: 1, ScaleY: 1, Prompt: "保留素材"},
+		{ID: "source", Type: "text", Width: 360, Height: 200, ScaleX: 1, ScaleY: 1, Prompt: "保留资产"},
 		{ID: "result", Type: "text", Width: 360, Height: 200, ScaleX: 1, ScaleY: 1, Prompt: "保留结果"},
 	}
 	doc.Connections = []CanvasConnection{{ID: "source-result", FromNodeID: "source", ToNodeID: "result"}}
@@ -1504,7 +1511,7 @@ func TestCanvasAgentSnapshotClearsOrphanedRunWithoutDroppingCanvas(t *testing.T)
 	if recovered.AgentRun != nil || recovered.ActiveAgentSessionID != "" {
 		t.Fatalf("orphaned execution state was retained: run=%+v active=%q", recovered.AgentRun, recovered.ActiveAgentSessionID)
 	}
-	if len(recovered.Nodes) != 2 || len(recovered.Connections) != 1 || recovered.Nodes[0].Prompt != "保留素材" {
+	if len(recovered.Nodes) != 2 || len(recovered.Connections) != 1 || recovered.Nodes[0].Prompt != "保留资产" {
 		t.Fatalf("canvas content was changed while recovering: nodes=%+v connections=%+v", recovered.Nodes, recovered.Connections)
 	}
 
@@ -1679,7 +1686,7 @@ func TestCanvasAgentWorkspaceDoesNotReloadLongSettledHistoryWithoutRepairs(t *te
 
 func TestCanvasAgentReportsTechnicalBlockerWithoutQuestionOrSuccessfulDelivery(t *testing.T) {
 	turns := 0
-	const blocker = "素材服务不可用，已保留视频节点；请恢复素材服务后继续。"
+	const blocker = "资产服务不可用，已保留视频节点；请恢复资产服务后继续。"
 	svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, _ AgentModelRequest) (map[string]any, error) {
 		turns++
 		if turns == 1 {
@@ -1690,7 +1697,7 @@ func TestCanvasAgentReportsTechnicalBlockerWithoutQuestionOrSuccessfulDelivery(t
 		}
 		return agentTurn(agentCall("report", "finish_task", map[string]any{"text": blocker, "status": "error"})), nil
 	}, func(context.Context, Identity, CanvasNode, map[string]any, func(int) error) (map[string]any, error) {
-		return nil, errors.New("素材服务不可用")
+		return nil, errors.New("资产服务不可用")
 	})
 	if _, err := svc.Start(identity, doc.ID, req); err != nil {
 		t.Fatal(err)

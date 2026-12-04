@@ -179,7 +179,7 @@ export function createProductDetailWorkflow(
   const workflow = createBlankWorkflow(models, preferences, "multi_image_series", defaults);
   workflow.name = "商品详情图模板";
   workflow.category = "电商详情";
-  workflow.description = "根据现有详情页模板、新产品卖点和实拍素材，生成一套风格统一的新商品详情图。";
+  workflow.description = "根据现有详情页模板、新产品卖点和实拍资产，生成一套风格统一的新商品详情图。";
   workflow.variables = [
     createWorkflowVariable("product_name", "新产品名称"),
     createWorkflowVariable("selling_points", "新产品卖点", "textarea"),

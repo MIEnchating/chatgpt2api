@@ -1,11 +1,14 @@
 import { useId, useState } from "react";
 import { nanoid } from "nanoid";
-import { Plus, Target, X } from "lucide-react";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { CrosshairIcon as Target } from "@phosphor-icons/react/dist/csr/Crosshair";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
+import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -63,43 +66,48 @@ export function CanvasAgentGoalControl({ goal, busy, canAutoContinue, onSave, on
       <Button type="button" size="icon" variant={goal ? "secondary" : "ghost"} aria-label="创作目标" aria-haspopup="dialog" onClick={edit}><Target /></Button>
     </TooltipHint>
     {draft ? <Dialog open onOpenChange={open => { if (!open && !saving) setDraft(undefined); }}>
-      <DialogContent className="flex flex-col">
+      <DialogContent className="sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>创作目标</DialogTitle>
-          <DialogDescription>{progress || "为当前对话记录跨轮目标和验收条件。"}</DialogDescription>
+          <DialogDescription>为当前对话记录目标，并逐项确认验收条件。</DialogDescription>
         </DialogHeader>
-        <ScrollArea className="min-h-0" contentClassName="grid gap-4">
+        <ScrollArea className="min-h-0 flex-1" contentClassName="grid gap-5 py-1">
           <Field>
-            <FieldLabel htmlFor={`${id}-objective`}>目标</FieldLabel>
-            <Textarea id={`${id}-objective`} value={draft.objective} maxLength={500} disabled={busy || saving} onChange={event => setDraft({ ...draft, objective: event.target.value })} />
+            <FieldLabel htmlFor={`${id}-objective`}>目标描述</FieldLabel>
+            <Textarea id={`${id}-objective`} placeholder="描述你希望完成的创作结果" rows={3} className="min-h-24 max-h-40 resize-none" value={draft.objective} maxLength={500} disabled={busy || saving} onChange={event => setDraft({ ...draft, objective: event.target.value })} />
           </Field>
-          <Field>
+          <Field orientation="horizontal" className="justify-between">
             <FieldLabel htmlFor={`${id}-status`}>状态</FieldLabel>
             <Select value={draft.status} disabled={busy || saving} onValueChange={(status: CanvasAgentGoal["status"]) => setDraft({ ...draft, status })}>
-              <SelectTrigger id={`${id}-status`}><SelectValue /></SelectTrigger>
+              <SelectTrigger id={`${id}-status`} className="w-36 shrink-0"><SelectValue /></SelectTrigger>
               <SelectContent>{Object.entries(statusLabel).map(([value, label]) => <SelectItem key={value} value={value} disabled={value === "complete" && (!done || done !== draft.criteria.length)}>{label}</SelectItem>)}</SelectContent>
             </Select>
           </Field>
           {draft.status === "blocked" ? <Field>
             <FieldLabel htmlFor={`${id}-blocker`}>阻塞原因</FieldLabel>
-            <Textarea id={`${id}-blocker`} value={draft.blocker || ""} maxLength={500} disabled={busy || saving} onChange={event => setDraft({ ...draft, blocker: event.target.value })} />
+            <Textarea id={`${id}-blocker`} placeholder="说明当前遇到的问题" rows={2} className="max-h-32 resize-none" value={draft.blocker || ""} maxLength={500} disabled={busy || saving} onChange={event => setDraft({ ...draft, blocker: event.target.value })} />
           </Field> : null}
           <Field>
-            <FieldLabel>验收清单 · {done}/{draft.criteria.length}</FieldLabel>
-            {draft.criteria.map((item, index) => <div key={item.id} className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-2"><FieldLabel>验收清单</FieldLabel><span className="text-xs tabular-nums text-muted-foreground">{done}/{draft.criteria.length} 已验收</span></div>
+            <Progress value={draft.criteria.length ? done / draft.criteria.length * 100 : 0} aria-label="验收进度" className="h-1.5" />
+            <div className="grid gap-2">
+            {draft.criteria.map((item, index) => <InputGroup key={item.id} className="items-start">
+              <InputGroupAddon className="shrink-0 pt-2.5">
               <Checkbox aria-label={`验收第 ${index + 1} 项`} checked={item.done} disabled={busy || saving} onCheckedChange={checked => setDraft({
                 ...draft,
                 status: draft.status === "complete" && checked !== true ? "active" : draft.status,
                 criteria: draft.criteria.map(criterion => criterion.id === item.id ? { ...criterion, done: checked === true } : criterion),
               })} />
-              <Input aria-label={`验收条件 ${index + 1}`} value={item.text} maxLength={200} disabled={busy || saving} onChange={event => setDraft({
+              </InputGroupAddon>
+              <InputGroupTextarea aria-label={`验收条件 ${index + 1}`} placeholder={`验收条件 ${index + 1}`} rows={1} className="min-h-9 min-w-0 max-h-28" value={item.text} maxLength={200} disabled={busy || saving} onChange={event => setDraft({
                 ...draft,
                 status: draft.status === "complete" ? "active" : draft.status,
                 criteria: draft.criteria.map(criterion => criterion.id === item.id ? { ...criterion, text: event.target.value, done: false } : criterion),
               })} />
-              <Button type="button" size="icon" variant="ghost" aria-label={`移除第 ${index + 1} 项`} disabled={busy || saving || draft.criteria.length === 1} onClick={() => setDraft({ ...draft, criteria: draft.criteria.filter(criterion => criterion.id !== item.id) })}><X /></Button>
-            </div>)}
-            <Button type="button" size="sm" variant="outline" disabled={busy || saving || draft.criteria.length >= 12} onClick={() => setDraft({
+              <InputGroupAddon align="inline-end"><InputGroupButton type="button" size="icon-xs" aria-label={`移除第 ${index + 1} 项`} disabled={busy || saving || draft.criteria.length === 1} onClick={() => setDraft({ ...draft, criteria: draft.criteria.filter(criterion => criterion.id !== item.id) })}><X /></InputGroupButton></InputGroupAddon>
+            </InputGroup>)}
+            </div>
+            <Button type="button" size="sm" variant="outline" className="justify-self-start" disabled={busy || saving || draft.criteria.length >= 12} onClick={() => setDraft({
               ...draft,
               status: draft.status === "complete" ? "active" : draft.status,
               criteria: [...draft.criteria, { id: nanoid(), text: "", done: false }],
@@ -117,12 +125,15 @@ export function CanvasAgentGoalControl({ goal, busy, canAutoContinue, onSave, on
           </Field> : null}
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         </ScrollArea>
-        <DialogFooter>
-          {goal ? <Button type="button" variant="ghost" disabled={busy || saving} onClick={() => { void save(); }}>清除目标</Button> : null}
+        <DialogFooter className="flex-row flex-wrap items-center">
+          {goal ? <Button type="button" variant="ghost" className="mr-auto" disabled={busy || saving} onClick={() => { void save(); }}>清除目标</Button> : null}
+          <div className="flex min-w-0 flex-1 flex-wrap justify-end gap-2">
+          <Button type="button" variant="ghost" disabled={saving} onClick={() => setDraft(undefined)}>取消</Button>
           {canContinue ? <Button type="button" variant="outline" disabled={busy || saving} onClick={() => {
             if (onContinue(goal, canAutoContinue ? rounds : 0)) setDraft(undefined);
           }}>{canAutoContinue && rounds > 0 ? "开始自动续跑" : "继续目标"}</Button> : null}
           <Button type="button" disabled={busy || saving || !canSave} onClick={() => void save(draft)}>{saving ? "正在保存" : "保存目标"}</Button>
+          </div>
         </DialogFooter>
       </DialogContent>
     </Dialog> : null}

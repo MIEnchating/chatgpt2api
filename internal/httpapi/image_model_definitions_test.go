@@ -17,10 +17,12 @@ import (
 )
 
 func TestConfiguredImageAliasesUseDeclaredProtocol(t *testing.T) {
-	for _, adapter := range []string{"google-gemini-image", "xai-image", "openai-image"} {
+	for _, adapter := range []string{"google-gemini-image", "xai-image", "openai-image", "group:google-gemini-image", "group:xai-image", "group:openai-image"} {
 		for _, edit := range []bool{false, true} {
 			t.Run(adapter+map[bool]string{false: "/generate", true: "/edit"}[edit], func(t *testing.T) {
 				unsetTestEnv(t, "IMAGE_MODEL_DEFINITIONS")
+				grouped := strings.HasPrefix(adapter, "group:")
+				adapter := strings.TrimPrefix(adapter, "group:")
 				// A name recognized by another built-in adapter must still obey configuration.
 				const alias = "nano-banana-pro"
 				definition := model.ImageModelDefinition{
@@ -90,7 +92,12 @@ func TestConfiguredImageAliasesUseDeclaredProtocol(t *testing.T) {
 				defer upstream.Close()
 				app := newTestApp(t)
 				defer app.Close()
-				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL, "image_model_definitions": map[string]model.ImageModelDefinition{alias: definition}}); err != nil {
+				settings := map[string]any{"relay_base_url": upstream.URL, "image_model_definitions": map[string]model.ImageModelDefinition{alias: definition}}
+				if grouped {
+					settings["image_model_definitions"] = map[string]model.ImageModelDefinition{}
+					settings["model_call_methods"] = protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{}, ImageGroups: map[string]model.ImageModelDefinition{"NANO": definition}}
+				}
+				if _, err := app.config.Update(settings); err != nil {
 					t.Fatal(err)
 				}
 				var images []protocol.UploadedImage

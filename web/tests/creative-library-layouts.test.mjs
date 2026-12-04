@@ -23,7 +23,7 @@ test("asset filters and cards use the full content width", () => {
   assert.match(assetsSource, /deleteSelected/);
   assert.match(assetsSource, /updateSelectedVisibility/);
   assert.match(assetsSource, /placeholder="可见范围"/);
-  assert.match(assetsSource, /设置所选素材可见范围/);
+  assert.match(assetsSource, /设置所选资产可见范围/);
   assert.match(assetsSource, /<SelectItem value="private">/);
   assert.match(assetsSource, /<SelectItem value="public">/);
   assert.match(assetsSource, /updateManagedImageVisibility/);
@@ -40,7 +40,7 @@ test("asset filters and cards use the full content width", () => {
   assert.match(assetDisplaySource, /<Eye\s*\/>查看/);
   assert.match(assetDisplaySource, /<Checkbox[\s\S]*?onCheckedChange/);
   assert.match(assetDisplaySource, /<OverflowMarqueeText[^>]+play="always"[^>]+delayMs=\{1500\}/);
-  assert.match(assetDisplaySource, /<ScrollAreaRoot data-asset-preview-scroll[\s\S]*?aria-label="素材详情内容"/);
+  assert.match(assetDisplaySource, /<ScrollAreaRoot data-asset-preview-scroll[\s\S]*?aria-label="资产详情内容"/);
   assert.doesNotMatch(assetDisplaySource, /data-asset-preview-scroll[^>]+hide-scrollbar/);
   assert.doesNotMatch(assetDisplaySource, /\$\{assetKindLabel\(asset\.kind\)\} · \$\{asset\.source/);
   assert.match(assetDisplaySource, />复制提示词</);
@@ -59,7 +59,7 @@ test("asset deletion commits the record before best-effort file cleanup", () => 
   );
   assert.ok(singleDelete.indexOf("await deleteAsset(deleting.id)") >= 0);
   assert.ok(singleDelete.indexOf("await createAssetStorageCleanup") > singleDelete.indexOf("await deleteAsset(deleting.id)"));
-  assert.match(singleDelete, /素材记录已删除，文件清理失败/);
+  assert.match(singleDelete, /资产记录已删除，文件清理失败/);
 
   const bulkDelete = assetsSource.slice(
     assetsSource.indexOf("const deleteSelected"),
@@ -72,7 +72,9 @@ test("asset deletion commits the record before best-effort file cleanup", () => 
 
 test("prompt and workflow libraries keep dense wide-screen layouts", () => {
   assert.match(promptsSource, /data-prompt-library-grid/);
-  assert.match(promptsSource, /grid-cols-1 items-stretch gap-3 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4/);
+  assert.match(promptsSource, /grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4/);
+  assert.match(promptsSource, /promptColumns\.map/);
+  assert.match(promptsSource, /IntersectionObserver/);
   assert.match(workflowsSource, /data-workflow-grid/);
   const taskDialogsSource = readFileSync(new URL("../src/app/workflows/workflow-task-dialogs.tsx", import.meta.url), "utf8");
   assert.match(taskDialogsSource, /data-workflow-task-list/);
@@ -123,7 +125,7 @@ test("prompt filters match the reference category and tag taxonomy", () => {
 
 test("prompt pages keep result counts in filters and titles only in dialogs", () => {
   assert.doesNotMatch(promptsSource, /PageHeader|data-page-header/);
-  assert.match(promptsSource, /data-prompt-library-layout aria-label="提示词库"/);
+  assert.match(promptsSource, /data-prompt-library-layout aria-label="素材库"/);
   assert.match(promptsSource, /data-prompt-library-toolbar[\s\S]*data-prompt-library-count/);
   assert.match(promptsSource, /data-prompt-library-count[^>]+role="status"/);
   assert.match(promptsSource, /presentation === "dialog" \? <DialogHeader/);

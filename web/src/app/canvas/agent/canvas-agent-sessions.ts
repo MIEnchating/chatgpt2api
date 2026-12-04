@@ -59,6 +59,10 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
       && message.followUpActions.every(action => record(action) && strings(action, ["title", "prompt"])
         && String(action.title).trim().length > 0 && String(action.title).length <= 80 && String(action.prompt).trim().length > 0 && String(action.prompt).length <= 500))
     && (message.canvasChangeSummary === undefined || message.role === "assistant" && validCanvasAgentChangeSummary(message.canvasChangeSummary))
+    && (message.generationReviews === undefined || message.role === "assistant" && Array.isArray(message.generationReviews) && message.generationReviews.every(review =>
+      record(review) && strings(review, ["id"]) && ["generate", "defer"].includes(String(review.choice)) && Array.isArray(review.items)
+      && (review.source === undefined || record(review.source) && strings(review.source, ["reviewId", "nodeId"]) && Boolean(String(review.source.reviewId).trim()) && Boolean(String(review.source.nodeId).trim()) && review.source.reviewId !== review.id)
+      && review.items.every(validGenerationReviewItem)))
     && (message.workflowRuns === undefined || message.role === "assistant" && Array.isArray(message.workflowRuns) && message.workflowRuns.every(run =>
       record(run) && strings(run, ["id"]) && ["running", "success", "error", "interrupted"].includes(String(run.status))
       && Array.isArray(run.members) && run.members.every(member => record(member) && strings(member, ["nodeId", "title"])
@@ -83,7 +87,7 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
     )))
     && (message.references === undefined || (Array.isArray(message.references) && message.references.every((reference) => record(reference)
       && strings(reference, ["id", "type", "title"]) && ["image", "panorama", "text", "video", "audio", "config", "director", "script", "group"].includes(String(reference.type))
-      && optionalStrings(reference, ["label", "dataUrl", "url", "storageKey", "mimeType", "text"])
+      && optionalStrings(reference, ["label", "dataUrl", "url", "thumbnailUrl", "storageKey", "mimeType", "text"])
       && (reference.source === undefined || reference.source === "attachment"))))
     && (message.feedback === undefined || validCanvasAgentMessageFeedback(message.feedback, message.role)))) return false;
   if (value.contextUsage !== undefined) {
@@ -126,7 +130,7 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
     if (!record(queue) || typeof queue.paused !== "boolean" || queue.serverManaged !== undefined && typeof queue.serverManaged !== "boolean" || !optionalStrings(queue, ["steeringId"]) || !Array.isArray(queue.messages) || queue.messages.length > MAX_AGENT_QUEUED_MESSAGES) return false;
     const ids = new Set<string>();
     for (const item of queue.messages) {
-      if (!record(item) || !strings(item, ["id", "text", "createdAt"]) || !String(item.id) || !String(item.text).trim() || ids.has(String(item.id)) || !Array.isArray(item.references) || !item.references.every(reference => record(reference) && strings(reference, ["id", "type", "title"]) && optionalStrings(reference, ["label", "url", "dataUrl", "storageKey", "mimeType", "text"]) && (reference.source === undefined || reference.source === "attachment"))) return false;
+      if (!record(item) || !strings(item, ["id", "text", "createdAt"]) || !String(item.id) || !String(item.text).trim() || ids.has(String(item.id)) || !Array.isArray(item.references) || !item.references.every(reference => record(reference) && strings(reference, ["id", "type", "title"]) && optionalStrings(reference, ["label", "url", "dataUrl", "thumbnailUrl", "storageKey", "mimeType", "text"]) && (reference.source === undefined || reference.source === "attachment"))) return false;
       ids.add(String(item.id));
     }
     if (queue.steeringId !== undefined && !ids.has(String(queue.steeringId))) return false;
@@ -164,7 +168,8 @@ function isCanvasAgentState(value: unknown): value is CanvasAgentState {
     || (value.targetDurationSeconds !== undefined && (typeof value.targetDurationSeconds !== "number" || !Number.isFinite(value.targetDurationSeconds) || value.targetDurationSeconds <= 0))) return false;
   if (value.plan !== undefined && (!record(value.plan) || typeof value.plan.explanation !== "string" || !Array.isArray(value.plan.steps)
     || !value.plan.steps.every((step) => record(step) && strings(step, ["id", "title"]) && ["pending", "in_progress", "completed", "deferred"].includes(String(step.status))))) return false;
-  if (value.pendingQuestion !== undefined && (!record(value.pendingQuestion) || !strings(value.pendingQuestion, ["id", "question", "reason", "request"]) || !optionalStrings(value.pendingQuestion, ["purpose"])
+  if (value.pendingQuestion !== undefined && (!record(value.pendingQuestion) || !strings(value.pendingQuestion, ["id", "question", "reason", "request"]) || !optionalStrings(value.pendingQuestion, ["purpose", "nodeId"])
+    || value.pendingQuestion.nodeIds !== undefined && !stringArray(value.pendingQuestion.nodeIds)
     || value.pendingQuestion.purpose !== undefined && !["media_generation", "workflow_review", "delete_node"].includes(String(value.pendingQuestion.purpose))
     || !["clarification", "confirmation"].includes(String(value.pendingQuestion.kind)) || !stringArray(value.pendingQuestion.options) || value.pendingQuestion.questions != null && (!Array.isArray(value.pendingQuestion.questions) || value.pendingQuestion.questions.length > 4 || !value.pendingQuestion.questions.every(item => record(item) && typeof item.question === "string" && stringArray(item.options))))) return false;
   return true;
@@ -239,9 +244,9 @@ export function clearCanvasAgentSessionReferences(
     const messages = session.messages.map((message) => {
       let changed = false;
       const references = message.references?.map((reference) => {
-        if (reference.source === "attachment" || !removedNodeIDs.has(reference.id) || reference.dataUrl === undefined && reference.url === undefined && reference.storageKey === undefined) return reference;
+        if (reference.source === "attachment" || !removedNodeIDs.has(reference.id) || reference.dataUrl === undefined && reference.url === undefined && reference.thumbnailUrl === undefined && reference.storageKey === undefined) return reference;
         changed = true;
-        return { ...reference, dataUrl: undefined, url: undefined, storageKey: undefined };
+        return { ...reference, dataUrl: undefined, url: undefined, thumbnailUrl: undefined, storageKey: undefined };
       });
       return changed ? { ...message, references } : message;
     });
@@ -253,10 +258,34 @@ function canvasAgentReferenceContent(node: CanvasNode): Partial<CanvasAssistantR
   if (node.type === "text") return node.prompt ? { text: node.prompt } : null;
   if (!node.url) return null;
   if (node.type === "image" || node.type === "panorama") {
-    return { dataUrl: undefined, url: node.url, storageKey: node.storage_key, mimeType: node.mime_type };
+    return { dataUrl: undefined, url: node.url, thumbnailUrl: node.thumbnail_url, storageKey: node.storage_key, mimeType: node.mime_type };
   }
   if (node.type === "video" || node.type === "audio") {
-    return { dataUrl: undefined, url: node.url, storageKey: node.storage_key, mimeType: node.mime_type };
+    return { dataUrl: undefined, url: node.url, thumbnailUrl: node.thumbnail_url, storageKey: node.storage_key, mimeType: node.mime_type };
   }
   return null;
+}
+
+function validGenerationReviewNode(value: unknown): value is Record<string, unknown> {
+  return record(value) && strings(value, ["id", "type"]) && ["image", "video", "audio", "panorama"].includes(String(value.type))
+    && optionalStrings(value, ["title", "prompt", "url", "thumbnail_url", "task_id", "generation_status", "generation_error", "generation_model", "generation_video_model", "generation_audio_model"])
+    && ["generation_reference_urls", "generation_video_reference_image_urls", "generation_video_reference_urls", "generation_video_reference_audio_urls"].every(key => value[key] === undefined || stringArray(value[key]));
+}
+
+function validGenerationReviewItem(value: unknown) {
+  if (!record(value) || !validGenerationReviewNode(value.node)) return false;
+  if (!optionalStrings(value, ["submittedAt", "taskError"]) || value.submittedAt !== undefined && !Number.isFinite(Date.parse(value.submittedAt as string))) return false;
+  const node = value.node;
+  const result = value.result;
+  if (result !== undefined && (!validGenerationReviewNode(result) || result.id !== node.id || result.type !== node.type)) return false;
+  if (value.slots !== undefined) {
+    if (!Array.isArray(value.slots) || value.slots.length > 15 || !["image", "panorama"].includes(String(node.type))) return false;
+    if (!value.slots.every((slot, index) => record(slot) && slot.index === index
+      && ["queued", "running", "success", "error", "cancelled"].includes(String(slot.status)) && optionalStrings(slot, ["error"])
+      && (slot.node === undefined || slot.status === "success" && validGenerationReviewNode(slot.node)
+        && slot.node.generation_status === "success" && Boolean(slot.node.url) && slot.node.type === node.type
+        && record(result) && Boolean(result.task_id) && slot.node.task_id === result.task_id))) return false;
+  }
+  if (value.outputs === undefined) return true;
+  return validGenerationReviewNode(result) && Array.isArray(value.outputs) && value.outputs.every(output => validGenerationReviewNode(output) && output.type === node.type && (output.task_id === result.task_id || output.batch_root_id === result.id && Array.isArray(result.batch_child_ids) && result.batch_child_ids.includes(output.id)));
 }

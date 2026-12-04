@@ -1,5 +1,5 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { ChevronRightIcon } from "lucide-react"
+import { CaretRightIcon as ChevronRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import * as React from "react"
 import { cn } from "@/lib/utils"
 

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { History } from "lucide-react";
+import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 
 import { fetchVideoModelContractVersions, type ManagedVideoModelContract, type VideoModelContractVersion } from "@/lib/api";
 import { Alert, AlertDescription } from "@/components/ui/alert";

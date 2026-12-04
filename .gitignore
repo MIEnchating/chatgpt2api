@@ -32,6 +32,8 @@ docs/examples/*
 !docs/canvas-agent-kernel.md
 !docs/canvas-production-review.md
 !docs/channel-parameter-translation.md
+!docs/model-call-methods.md
+!docs/ui-icons.md
 !docs/user-quota-allocation-requirements.md
 !jshook/docs/
 

@@ -66,11 +66,13 @@ let opening: Promise<IDBDatabase> | undefined;
 function openDraftDatabase() {
   if (opening) return opening;
   opening = new Promise<IDBDatabase>((resolve, reject) => {
-    const request = indexedDB.open("chatgpt2api-canvas-recovery", 1);
+    // Version 2 added snapshots; remove that cache without losing recovery drafts.
+    const request = indexedDB.open("chatgpt2api-canvas-recovery", 3);
     request.onupgradeneeded = () => {
       const database = request.result;
-      database.createObjectStore(DRAFTS, { keyPath: ["scope", "id"] }).createIndex("scope", "scope");
-      database.createObjectStore(CHANGES);
+      if (!database.objectStoreNames.contains(DRAFTS)) database.createObjectStore(DRAFTS, { keyPath: ["scope", "id"] }).createIndex("scope", "scope");
+      if (!database.objectStoreNames.contains(CHANGES)) database.createObjectStore(CHANGES);
+      if (database.objectStoreNames.contains("snapshots")) database.deleteObjectStore("snapshots");
     };
     request.onsuccess = () => {
       const database = request.result;

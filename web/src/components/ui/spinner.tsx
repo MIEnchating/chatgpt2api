@@ -1,11 +1,12 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { Loader2Icon } from "lucide-react"
+import { CircleNotchIcon as Loader2Icon } from "@phosphor-icons/react/dist/csr/CircleNotch";
 import { cn } from "@/lib/utils"
 
 
 function Spinner({ className, onAnimationStart, ...props }: React.ComponentProps<"svg">) {
   return (
     <Loader2Icon
+      weight="regular"
       data-slot="spinner"
       role="status"
       aria-label="正在加载"

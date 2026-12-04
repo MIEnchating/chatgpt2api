@@ -198,7 +198,7 @@ func TestCanvasAgentExternalReviewRequiresCurrentPromptsAndExplicitAnswer(t *tes
 	if generated != 0 || doc.AgentRun.ToolResult["requiresUserReview"] != true {
 		t.Fatal(doc.AgentRun.ToolResult)
 	}
-	answer := CanvasAgentWorkflowReviewAnswer{SessionID: req.SessionID, Prompts: map[string]string{node.ID: canvasAgentWorkflowFingerprint(node)}, Answer: "暂不生成，修改提示词"}
+	answer := CanvasAgentWorkflowReviewAnswer{SessionID: req.SessionID, ReviewedNodes: []CanvasNode{node}, Answer: "暂不生成，修改提示词"}
 	doc, err = svc.AnswerWorkflowReview(identity, doc.ID, answer)
 	if err != nil {
 		t.Fatal(err)
@@ -208,20 +208,62 @@ func TestCanvasAgentExternalReviewRequiresCurrentPromptsAndExplicitAnswer(t *tes
 		t.Fatal("generated after denial")
 	}
 	answer.Answer = "确认审核并生成"
-	answer.Prompts[node.ID] = "stale"
+	answer.ReviewedNodes[0].Prompt = "stale"
 	if _, err = svc.AnswerWorkflowReview(identity, doc.ID, answer); err == nil {
 		t.Fatal("stale approval accepted")
 	}
-	answer.Prompts[node.ID] = canvasAgentWorkflowFingerprint(node)
+	answer.ReviewedNodes[0] = node
 	if _, err = svc.AnswerWorkflowReview(Identity{ID: "other"}, doc.ID, answer); err == nil {
 		t.Fatal("cross-owner approval accepted")
 	}
+	// The review card edits the existing node before requesting approval.
+	previous := node
+	node.Prompt = "用户修改后的春季海报"
+	node.GenerationModel = "image-reviewed"
+	doc.Nodes[0] = node
+	doc, err = svc.canvas.SaveAtRevision(identity.ID, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.ReviewedNodes = []CanvasNode{previous}
+	if _, err = svc.AnswerWorkflowReview(identity, doc.ID, answer); err == nil {
+		t.Fatal("accepted a snapshot from before the user edits")
+	}
+	answer.ReviewedNodes = []CanvasNode{node, node}
+	if _, err = svc.AnswerWorkflowReview(identity, doc.ID, answer); err == nil {
+		t.Fatal("accepted duplicate review nodes")
+	}
+	answer.ReviewedNodes = []CanvasNode{{ID: "unrelated"}}
+	if _, err = svc.AnswerWorkflowReview(identity, doc.ID, answer); err == nil {
+		t.Fatal("accepted unrelated review nodes")
+	}
+	answer.ReviewedNodes = []CanvasNode{node}
 	if _, err = svc.AnswerWorkflowReview(identity, doc.ID, answer); err != nil {
 		t.Fatal(err)
 	}
 	doc = runExternalAgentTool(t, svc, identity, doc, req, "approved", "run_canvas_workflow", args)
 	if generated != 1 || doc.AgentRun.ToolResult["ok"] != true {
 		t.Fatal(doc.AgentRun.ToolResult)
+	}
+	_, reviewedSession, err := agentSession(doc, req.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, message := range util.AsMapSlice(reviewedSession["messages"]) {
+		for _, review := range util.AsMapSlice(message["generationReviews"]) {
+			if review["choice"] != "generate" {
+				continue
+			}
+			item := util.AsMapSlice(review["items"])[0]
+			if agentMap(item["node"])["prompt"] != node.Prompt || agentMap(item["result"])["url"] != "https://example.test/result.png" {
+				t.Fatalf("review and result were not linked: %#v", item)
+			}
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("external review result card was not persisted")
 	}
 }
 

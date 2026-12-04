@@ -28,14 +28,14 @@ func TestCanvasAgentManualCompactionPersistsAcrossNewRequests(t *testing.T) {
 			summaryCalls++
 			return map[string]any{"text_response": summary}, nil
 		}
-		if input := agentJSON(request.Messages); !strings.Contains(input, summary) || strings.Contains(input, "原始素材原始素材") || !strings.Contains(input, "接着检查当前画布") {
+		if input := agentJSON(request.Messages); !strings.Contains(input, summary) || strings.Contains(input, "原始资产原始资产") || !strings.Contains(input, "接着检查当前画布") {
 			t.Errorf("next request did not apply the persisted projection")
 		}
 		return map[string]any{"text_response": "已检查"}, nil
 	}, nil)
 	sessions, session, _ := agentSession(doc, req.SessionID)
 	session["protocolMessages"] = []map[string]any{
-		{"role": "user", "content": strings.Repeat("原始素材", 2000)},
+		{"role": "user", "content": strings.Repeat("原始资产", 2000)},
 		{"role": "assistant", "content": "已完成第一版"},
 		{"role": "user", "content": "保留原尺寸"},
 		{"role": "assistant", "content": "已确认"},
@@ -72,7 +72,7 @@ func TestCanvasAgentManualCompactionPersistsAcrossNewRequests(t *testing.T) {
 
 func TestCanvasAgentAutomaticCompactionSourcesSurviveCompletion(t *testing.T) {
 	const summary = "旧稿已核对。"
-	const old = "原始素材原始素材"
+	const old = "原始资产原始资产"
 	var summaryCalls int
 	svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
 		if request.Diagnostic["purpose"] == "summary" {
@@ -647,5 +647,93 @@ func TestCanvasAgentSDKPersistsPublicReasoningSummaryDuringModelCall(t *testing.
 	trace := util.AsMapSlice(w.assistant()["trace"])
 	if len(trace) != 1 || trace[0]["text"] != "已检查画布" || trace[0]["isStreaming"] != false {
 		t.Fatalf("summary duplicated or never finalized: %v", trace)
+	}
+}
+
+func TestCanvasAgentSDKExplicitReasoningAndAutomaticMode(t *testing.T) {
+	for _, effort := range []string{"auto", "low", "medium", "high"} {
+		w := memoryWorker(t, nil)
+		w.req.Model, w.req.ReasoningEffort = "gpt-6.1-sol", effort
+		w.req.APIMode, w.req.Reasoning = "responses", true
+		w.service.model = func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
+			want := effort
+			if want == "auto" {
+				want = ""
+			}
+			if util.Clean(request.Metadata["reasoning_effort"]) != want || request.Metadata["reasoning_enabled"] != nil {
+				t.Fatalf("incorrect effort metadata: %v", request.Metadata)
+			}
+			return agentTurn(), nil
+		}
+		if _, err := w.sdkForwardModel(map[string]any{"messages": []map[string]any{{"role": "user", "content": "检查画布"}}}); err != nil {
+			t.Fatal(err)
+		}
+		w.service.model = func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
+			if request.Metadata["reasoning_effort"] != nil || request.Metadata["reasoning_enabled"] != false {
+				t.Fatalf("summary inherited expensive reasoning: %v", request.Metadata)
+			}
+			return agentTurn(), nil
+		}
+		if _, err := w.sdkForwardModel(map[string]any{"summary": true, "messages": []map[string]any{{"role": "user", "content": "summarize"}}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestCanvasAgentModelContextSettings(t *testing.T) {
+	raw := json.RawMessage(`{"textModel":"large","modelSettings":{"large":{"contextWindowTokens":256000,"autoCompact":true},"small":{"contextWindowTokens":32000,"autoCompact":false}}}`)
+	for _, tc := range []struct {
+		model  string
+		window float64
+		auto   bool
+	}{{"large", 256000, true}, {"small", 32000, false}, {"new", 0, true}} {
+		config := map[string]any{}
+		if err := canvasAgentContextWindow(raw, tc.model, config); err != nil {
+			t.Fatal(err)
+		}
+		if tc.window != 0 && config["contextWindowTokens"] != tc.window || tc.window == 0 && config["contextWindowTokens"] != nil || config["autoCompact"] != tc.auto {
+			t.Fatalf("wrong settings for %s: %v", tc.model, config)
+		}
+	}
+	for _, invalid := range []string{`{"modelSettings":{"small":{"contextWindowTokens":1}}}`, `{"modelSettings":{"small":{"autoCompact":"false"}}}`} {
+		if err := canvasAgentContextWindow(json.RawMessage(invalid), "small", map[string]any{}); err == nil {
+			t.Fatalf("accepted %s", invalid)
+		}
+	}
+	legacy := json.RawMessage(`{"textModel":"large","contextWindowTokens":128000}`)
+	config := map[string]any{}
+	if err := canvasAgentContextWindow(legacy, "small", config); err != nil || config["contextWindowTokens"] != nil {
+		t.Fatalf("legacy settings leaked to another model: %v %v", config, err)
+	}
+}
+
+func TestCanvasAgentSDKRecordsOutputPhaseOnlyForSuccessfulStreams(t *testing.T) {
+	for _, stream := range []bool{true, false} {
+		for _, failed := range []bool{true, false} {
+			w := memoryWorker(t, nil)
+			w.req.APIMode, w.req.Stream = "responses", stream
+			w.service.model = func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
+				if err := request.BeforeDispatch(); err != nil {
+					return nil, err
+				}
+				result := map[string]any{"text_response": "done", "output_duration_ms": int64(2000), "usage": map[string]any{"input_tokens": 20, "output_tokens": 40, "output_tokens_details": map[string]any{"reasoning_tokens": 10}}}
+				if failed {
+					return result, errors.New("failed")
+				}
+				return result, nil
+			}
+			_, _ = w.sdkForwardModel(map[string]any{"messages": []map[string]any{{"role": "user", "content": "analyze"}}})
+			attempts := util.AsMapSlice(w.assistant()["modelAttempts"])
+			if len(attempts) != 1 {
+				t.Fatalf("attempt missing: %v", attempts)
+			}
+			_, hasDuration := attempts[0]["outputDurationMs"]
+			if hasDuration != (stream && !failed) {
+				t.Fatalf("invalid output duration: %v", attempts)
+			}
+			if usage, ok := attempts[0]["usage"].(map[string]int64); !ok || usage["reasoning_tokens"] != 10 {
+				t.Fatalf("reasoning usage lost: %v", attempts)
+			}
+		}
 	}
 }

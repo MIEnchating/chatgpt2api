@@ -1,12 +1,12 @@
 import * as React from "react";
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@phosphor-icons/react";
 import { Spinner } from "./spinner";
 
 import { Button } from "./button";
 import { cn } from "@/lib/utils";
 
 type FileUploadButtonProps = React.ComponentProps<"button"> & {
-  icon: LucideIcon;
+  icon: Icon;
   loading?: boolean;
 };
 

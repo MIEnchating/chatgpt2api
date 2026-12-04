@@ -1,6 +1,10 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/task
 import { Children, useEffect, useState, type ReactNode } from "react";
-import { CircleCheck, Clock, CircleAlert, Pause, Square } from "lucide-react";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { PauseCircleIcon as Pause } from "@phosphor-icons/react/dist/csr/PauseCircle";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
 import { AGENT_RUN_STATE, type AgentRunStatus } from "@/lib/agent-run-state";
 import { Spinner } from "@/components/ui/spinner";
 import {

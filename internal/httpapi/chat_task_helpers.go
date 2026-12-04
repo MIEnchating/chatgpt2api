@@ -26,6 +26,11 @@ func (a *App) runLoggedChatTaskWithContext(ctx context.Context, identity service
 
 // runLoggedChatTaskCaptured lets sensitive agent inputs use a metadata-only audit record.
 func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Identity, payload map[string]any, endpoint, summary string, requestCapture auditRequestCapture) (map[string]any, error) {
+	defaultMode := "chat"
+	if endpoint == "/api/agent-model" {
+		defaultMode = "responses"
+	}
+	a.applyUserTextCallMethod(identity, payload, defaultMode)
 	ctx, _ = protocol.WithAccountUsageTracker(ctx)
 	start := time.Now()
 	payload["owner_id"] = identityScope(identity)
@@ -37,6 +42,10 @@ func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Id
 	if err := a.attachRelayAPIKeyForIdentity(ctx, identity, payload); err != nil {
 		a.logCall(ctx, identity, summary, http.MethodPost, endpoint, model, start, "failed", protocolErrorHTTPStatus(err), err.Error(), nil, requestCapture)
 		return nil, err
+	}
+	resolved, _, resolveErr := a.resolveTextCallMethod(payload)
+	if resolveErr == nil {
+		payload = resolved
 	}
 	result, err := a.executeChatTaskRequest(ctx, payload)
 	data := chatCompletionTaskData(result)
@@ -63,7 +72,7 @@ func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Id
 func chatCompletionTaskData(result map[string]any) map[string]any {
 	for _, item := range util.AsMapSlice(result["data"]) {
 		data := map[string]any{}
-		for _, key := range []string{"finish_reason", "usage", "response_items"} {
+		for _, key := range []string{"finish_reason", "usage", "response_items", "output_duration_ms"} {
 			if value, ok := item[key]; ok {
 				data[key] = value
 			}
@@ -90,6 +99,9 @@ func chatCompletionTaskData(result map[string]any) map[string]any {
 		if value, ok := result["usage"]; ok {
 			data["usage"] = value
 		}
+		if value, ok := result["output_duration_ms"]; ok {
+			data["output_duration_ms"] = value
+		}
 		if text := chatCompletionContentRawText(message["content"]); text != "" {
 			data["text_response"] = text
 		}
@@ -106,12 +118,30 @@ func chatCompletionTaskData(result map[string]any) map[string]any {
 	return map[string]any{}
 }
 
+// chatOutputClock observes output chunks only, excluding request wait and terminal usage events.
+type chatOutputClock struct{ first, last time.Time }
+
+func (c *chatOutputClock) observe(now time.Time) {
+	if c.first.IsZero() {
+		c.first = now
+	}
+	c.last = now
+}
+
+func (c chatOutputClock) durationMS() int64 {
+	if c.first.IsZero() {
+		return 0
+	}
+	return c.last.Sub(c.first).Milliseconds()
+}
+
 func collectRelayChatTaskStream(payload map[string]any, stream *protocol.StreamResult) (map[string]any, error) {
 	created := time.Now().Unix()
 	model := ""
 	var text strings.Builder
 	var reasoning strings.Builder
 	var finishReason string
+	var outputClock chatOutputClock
 	var usage any
 	toolCalls := map[int]*chatCompletionToolCallParts{}
 	onProgress := relayTextTaskProgressCallback(payload)
@@ -119,6 +149,16 @@ func collectRelayChatTaskStream(payload map[string]any, stream *protocol.StreamR
 	for item := range stream.Items {
 		if item == nil {
 			continue
+		}
+		hasOutput := chatCompletionStreamTextDelta(item) != ""
+		for _, choice := range util.AsMapSlice(item["choices"]) {
+			delta := util.StringMap(choice["delta"])
+			if util.Clean(delta["reasoning_content"]) != "" || len(util.AsMapSlice(delta["tool_calls"])) > 0 {
+				hasOutput = true
+			}
+		}
+		if hasOutput {
+			outputClock.observe(time.Now())
 		}
 		if value, ok := item["usage"]; ok && value != nil {
 			usage = value
@@ -159,6 +199,9 @@ func collectRelayChatTaskStream(payload map[string]any, stream *protocol.StreamR
 	}
 	content := text.String()
 	data := map[string]any{}
+	if duration := outputClock.durationMS(); duration > 0 {
+		data["output_duration_ms"] = duration
+	}
 	if finishReason != "" {
 		data["finish_reason"] = finishReason
 	}

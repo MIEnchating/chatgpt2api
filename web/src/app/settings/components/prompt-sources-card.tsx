@@ -7,7 +7,13 @@ import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 
-import { ExternalLink, Eye, Pencil, Plus, RefreshCcw, Save, Trash2 } from "lucide-react";
+import { ArrowSquareOutIcon as ExternalLink } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowCounterClockwiseIcon as RefreshCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { useMemo, useState, type FormEvent } from "react";
 
 import { normalizePromptMarketSources, type PromptMarketSourceConfig } from "@/app/image/banana-prompts";
@@ -164,8 +170,8 @@ export function PromptSourcesCard() {
   return (
     <>
       <SettingsPanel
-        title="提示词来源"
-        description="管理提示词库的数据来源，并按需检查远端内容。"
+        title="素材来源"
+        description="管理素材库的数据来源，并按需检查远端内容。"
         action={
           <div className="flex flex-wrap items-center justify-end gap-2">
             <Button type="button" variant="outline" size="sm" onClick={openNewSource}>
@@ -253,8 +259,8 @@ export function PromptSourcesCard() {
       <Dialog open={drawerOpen} onOpenChange={setDrawerOpen}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>{editingID ? "编辑提示词来源" : "新增提示词来源"}</DialogTitle>
-            <DialogDescription className="sr-only">配置提示词来源的名称、JSON 地址、主页和启用状态。</DialogDescription>
+            <DialogTitle>{editingID ? "编辑素材来源" : "新增素材来源"}</DialogTitle>
+            <DialogDescription className="sr-only">配置素材来源的名称、JSON 地址、主页和启用状态。</DialogDescription>
           </DialogHeader>
           <ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="py-1">
             <form id="prompt-source-form" onSubmit={submitSource} className="flex flex-col gap-5">

@@ -2,7 +2,8 @@
 
 import { I18nProvider } from "@videojs/react/i18n";
 import zhCN from "@videojs/react/i18n/locales/zh-CN";
-import { Video, VideoPlayer, VideoSkin } from "@videojs/react/video";
+import { Video, VideoPlayer } from "@videojs/react/video";
+import { VideoSkin } from "./videojs/default-video/skin";
 import "@videojs/react/video/skin.css";
 
 import { cn } from "@/lib/utils";

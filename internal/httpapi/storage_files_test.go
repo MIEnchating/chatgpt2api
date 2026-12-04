@@ -18,37 +18,55 @@ import (
 	"chatgpt2api/internal/util"
 )
 
-func TestTemporaryMediaUploadRequiresIdentityAndMedia(t *testing.T) {
+func TestStorageUploadOnlyAcceptsCollectionPath(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	_, token := createPasswordUserSession(t, app, "temporary-uploader", "Password123!", "Uploader")
-	for _, authenticated := range []bool{false, true} {
-		var body bytes.Buffer
-		writer := multipart.NewWriter(&body)
-		header := make(textproto.MIMEHeader)
-		header.Set("Content-Disposition", `form-data; name="file"; filename="note.txt"`)
-		header.Set("Content-Type", "text/plain")
-		part, err := writer.CreatePart(header)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if _, err := part.Write([]byte("private note")); err != nil {
-			t.Fatal(err)
-		}
-		if err := writer.Close(); err != nil {
-			t.Fatal(err)
-		}
-		request := httptest.NewRequest(http.MethodPost, "/api/files/temporary", &body)
-		request.Header.Set("Content-Type", writer.FormDataContentType())
-		want := http.StatusUnauthorized
-		if authenticated {
+	identity, token := createPasswordUserSession(t, app, "storage-uploader", "Password123!", "Uploader")
+	for _, contentType := range []string{"text/plain", "image/png", "video/mp4", "audio/mpeg"} {
+		for _, path := range []string{"/api/files/temporary", "/api/files/unconfigured-upload", "/api/files"} {
+			var body bytes.Buffer
+			writer := multipart.NewWriter(&body)
+			header := make(textproto.MIMEHeader)
+			header.Set("Content-Disposition", `form-data; name="file"; filename="selected-file"`)
+			header.Set("Content-Type", contentType)
+			part, err := writer.CreatePart(header)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := part.Write([]byte("selected file contents")); err != nil {
+				t.Fatal(err)
+			}
+			if err := writer.Close(); err != nil {
+				t.Fatal(err)
+			}
+			request := httptest.NewRequest(http.MethodPost, path, &body)
+			request.Header.Set("Content-Type", writer.FormDataContentType())
 			setRequestAuthCookie(request, token)
-			want = http.StatusBadRequest
-		}
-		response := httptest.NewRecorder()
-		app.Handler().ServeHTTP(response, request)
-		if response.Code != want {
-			t.Fatalf("authenticated=%v: status %d, want %d: %s", authenticated, response.Code, want, response.Body.String())
+			response := httptest.NewRecorder()
+			app.Handler().ServeHTTP(response, request)
+			want := http.StatusMethodNotAllowed
+			if path == "/api/files" {
+				want = http.StatusOK
+			}
+			if response.Code != want {
+				t.Fatalf("%s %s: status %d, want %d: %s", path, contentType, response.Code, want, response.Body.String())
+			}
+			if path != "/api/files" {
+				continue
+			}
+			var uploaded struct {
+				Object service.UploadedStorageObject `json:"object"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &uploaded); err != nil {
+				t.Fatal(err)
+			}
+			if uploaded.Object.ID == "" || uploaded.Object.StorageKey != "server:"+uploaded.Object.ID {
+				t.Fatalf("upload did not use configured storage: %#v", uploaded.Object)
+			}
+			object, err := app.myAssets.ReadStorageObjectForIdentity(identity.ID, false, uploaded.Object.ID)
+			if err != nil || object.CreatedBy != identity.ID {
+				t.Fatalf("uploaded object ownership: %#v, %v", object, err)
+			}
 		}
 	}
 }
@@ -419,7 +437,7 @@ func TestProfileStorageMeasureHonorsDisabledUserProviders(t *testing.T) {
 	setRequestAuthCookie(request, userToken)
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
-	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "管理员未启用用户自定义素材存储") {
+	if response.Code != http.StatusForbidden || !strings.Contains(response.Body.String(), "管理员未启用用户自定义资产存储") {
 		t.Fatalf("disabled user provider measure status = %d body = %s", response.Code, response.Body.String())
 	}
 }
@@ -450,14 +468,14 @@ func TestWriteStorageServiceErrorClassifiesAndRedactsFailures(t *testing.T) {
 			name:        "provider unavailable",
 			err:         fmt.Errorf("provider secret-name: %w", service.ErrStorageProviderUnavailable),
 			wantStatus:  http.StatusServiceUnavailable,
-			wantMessage: "素材存储服务暂时不可用",
+			wantMessage: "资产存储服务暂时不可用",
 			hidden:      "secret-name",
 		},
 		{
 			name:        "unknown backend failure",
 			err:         errors.New("postgres password=private-value"),
 			wantStatus:  http.StatusServiceUnavailable,
-			wantMessage: "素材存储服务暂时不可用",
+			wantMessage: "资产存储服务暂时不可用",
 			hidden:      "private-value",
 		},
 	}

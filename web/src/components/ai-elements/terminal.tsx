@@ -1,5 +1,5 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/terminal
-import { Terminal as TerminalIcon } from "lucide-react";
+import { TerminalWindowIcon as TerminalIcon } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import {
   CodeBlock,
   CodeBlockHeader,

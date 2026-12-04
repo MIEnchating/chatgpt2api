@@ -114,11 +114,13 @@ func TestCanvasAgentWorkflowFingerprintTracksReviewedContent(t *testing.T) {
 		t.Fatal("fingerprint is not deterministic")
 	}
 	for name, mutate := range map[string]func(*CanvasNode){
-		"prompt": func(n *CanvasNode) { n.Prompt = "changed" },
-		"title":  func(n *CanvasNode) { n.Title = "changed" },
-		"size":   func(n *CanvasNode) { n.GenerationSize = "16:9" },
-		"model":  func(n *CanvasNode) { n.GenerationModel = "other" },
-		"refs":   func(n *CanvasNode) { n.GenerationReferenceURLs = []string{"https://example.test/r.png"} },
+		"prompt":         func(n *CanvasNode) { n.Prompt = "changed" },
+		"title":          func(n *CanvasNode) { n.Title = "changed" },
+		"size":           func(n *CanvasNode) { n.GenerationSize = "16:9" },
+		"model":          func(n *CanvasNode) { n.GenerationModel = "other" },
+		"outputFormat":   func(n *CanvasNode) { n.GenerationOutputFormat = "webp" },
+		"workflowInputs": func(n *CanvasNode) { n.GenerationWorkflowInputs = map[string]any{"seed": 7} },
+		"refs":           func(n *CanvasNode) { n.GenerationReferenceURLs = []string{"https://example.test/r.png"} },
 	} {
 		changed := node
 		mutate(&changed)

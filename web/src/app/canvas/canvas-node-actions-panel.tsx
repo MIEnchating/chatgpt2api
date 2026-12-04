@@ -1,25 +1,23 @@
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
-import {
-  Brush,
-  Camera,
-  MoreHorizontal,
-  Film,
-  Download,
-  Eye,
-  FileText,
-  FolderPlus,
-  Grid2X2,
-  ImagePlus,
-  Lock,
-  LockOpen,
-  Music,
-  Scissors,
-  Upload,
-  ZoomIn,
-  type LucideIcon,
-} from "lucide-react";
+import { PaintBrushIcon as Brush } from "@phosphor-icons/react/dist/csr/PaintBrush";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { FolderPlusIcon as FolderPlus } from "@phosphor-icons/react/dist/csr/FolderPlus";
+import { SquaresFourIcon as Grid2X2 } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { LockKeyIcon as Lock } from "@phosphor-icons/react/dist/csr/LockKey";
+import { LockKeyOpenIcon as LockOpen } from "@phosphor-icons/react/dist/csr/LockKeyOpen";
+import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { ScissorsIcon as Scissors } from "@phosphor-icons/react/dist/csr/Scissors";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { MagnifyingGlassPlusIcon as ZoomIn } from "@phosphor-icons/react/dist/csr/MagnifyingGlassPlus";
+import type { Icon } from "@phosphor-icons/react";
 import { useRef } from "react";
 
 import { cn } from "@/lib/utils";
@@ -66,7 +64,7 @@ export function CanvasNodeQuickActions({
   convertingDraft?: boolean;
 }) {
   const actionClosedRef = useRef(false);
-  type QuickAction = { key: string; label: string; icon: LucideIcon; disabled?: boolean; onClick: () => void };
+  type QuickAction = { key: string; label: string; icon: Icon; disabled?: boolean; onClick: () => void };
   const hasMedia = Boolean(node.url);
   const hasPrompt = Boolean((node.type === "panorama" ? node.panorama_source_prompt || node.prompt : node.prompt)?.trim());
   const imageLike = node.type === "image" || node.type === "panorama";
@@ -84,7 +82,7 @@ export function CanvasNodeQuickActions({
       { key: "angle", label: "多角度", icon: Camera, disabled: busy || !imageEditingSupported, onClick: () => onImageOperation("angle") },
     ]);
     groups.push([
-      { key: "save-asset", label: "存入我的素材", icon: FolderPlus, onClick: onSaveAsset },
+      { key: "save-asset", label: "存入我的资产", icon: FolderPlus, onClick: onSaveAsset },
     ]);
   } else if (node.type === "video" && hasMedia) {
     if (onConvertDraft) groups.push([{ key: "convert-draft", label: "生成正片（1080p）", icon: Film, disabled: busy || convertingDraft, onClick: onConvertDraft }]);
@@ -95,17 +93,17 @@ export function CanvasNodeQuickActions({
       { key: "extract-audio", label: "分离音频", icon: Music, disabled: busy, onClick: () => onMediaOperation("extract-audio") },
     ]);
     groups.push([
-      { key: "save-asset", label: "存入我的素材", icon: FolderPlus, onClick: onSaveAsset },
+      { key: "save-asset", label: "存入我的资产", icon: FolderPlus, onClick: onSaveAsset },
     ]);
   } else if (node.type === "audio" && hasMedia) {
     groups.push([
       { key: "trim-audio", label: "截取音频", icon: Scissors, disabled: busy, onClick: () => onMediaOperation("trim-audio") },
-      { key: "save-asset", label: "存入我的素材", icon: FolderPlus, onClick: onSaveAsset },
+      { key: "save-asset", label: "存入我的资产", icon: FolderPlus, onClick: onSaveAsset },
     ]);
   } else if (node.type === "text") {
     groups.push([
       { key: "text-to-image", label: "生成图片", icon: ImagePlus, disabled: !hasPrompt, onClick: onTextToImage },
-      { key: "save-asset", label: "存入我的素材", icon: FolderPlus, disabled: !hasPrompt, onClick: onSaveAsset },
+      { key: "save-asset", label: "存入我的资产", icon: FolderPlus, disabled: !hasPrompt, onClick: onSaveAsset },
     ]);
   } else if (node.type === "director") {
     groups.push([

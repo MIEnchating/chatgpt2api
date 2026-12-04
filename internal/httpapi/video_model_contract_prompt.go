@@ -17,34 +17,34 @@ const videoContractImportSystemPrompt = `# Role
 
 # Success criteria
 - models 只包含文档原文出现的完整模型 ID，不补全、不猜测、不发明别名。
-- 同一 API 服务和鉴权默认只生成一份契约；不要按产品名、系列、型号前缀或能力差异拆分。型号的能力、生成模式、素材、参数、请求字段、传输和规则差异写入 model_profiles（可逐项覆盖顶层）；完全相同时无需重复 profile。
+- 同一 API 服务和鉴权默认只生成一份契约；不要按产品名、系列、型号前缀或能力差异拆分。型号的能力、生成模式、资产、参数、请求字段、传输和规则差异写入 model_profiles（可逐项覆盖顶层）；完全相同时无需重复 profile。
 - 只有 API 地址/鉴权身份或协议驱动不同，或轮询、产物协议无法由 profile 表达时才拆分。契约名称使用上游服务/产品名。
 - model_profiles 每项的 model 必须是 models 中的精确 ID，不允许通配符或重复项。顶层配置作为通用默认值；相同配置无需重复声明，model_profiles 可为空数组。
 - 只声明文档有证据支持的能力，并使用文档中的原始字段名、枚举值和响应路径。
-- 每个 contract 都能通过字段映射、生成模式、默认值、素材数量和轮询状态的一致性校验。
+- 每个 contract 都能通过字段映射、生成模式、默认值、资产数量和轮询状态的一致性校验。
 
 # Extraction rules
 1. name 使用文档中的上游服务或产品名称；priority 没有明确需求时为 0。只有必须拆分时才在名称中标明区别。
-2. driver 按下方 Protocol matching 选择，Gemini 与 Vertex、KIE 与 APIMart 必须区分。ark-seedance 的 request 素材字段填写 first_frame_url、last_frame_url、reference_image_urls、reference_video_urls、reference_audio_urls，由驱动转换为 content 数组。
-3. custom-video 必须填写 create_path 和含 {task_id} 的 query_path。素材方式按 multipart、base64、url 排序，local_material 取第一项；multipart 必须填写文件字段。
-4. capability 的非空能力必须有对应 request 字段：多个 seconds 选项必须有 duration_field；单一固定时长若由模型决定且文档要求不传时长，则 duration_field 为空；sizes/aspect_ratio_field、resolutions/resolution_field、toggle/generate_audio_field、watermark/watermark_field 均按文档字段映射。image 模式必须填写 first_frame_field，支持尾帧时还必须填写 last_frame_field；reference 模式中哪类素材上限非零，就必须填写对应的 reference_images_field、reference_videos_field 或 reference_audios_field。duration_value_type 必须按文档声明为 number 或 string；例如 JSON 示例中的 seconds 字符串值 "5" 必须选择 string，duration 数字值 5 必须选择 number。未支持的能力数量为 0、数组为空、字段为空字符串。
+2. driver 按下方 Protocol matching 选择，Gemini 与 Vertex、KIE 与 APIMart 必须区分。ark-seedance 的 request 资产字段填写 first_frame_url、last_frame_url、reference_image_urls、reference_video_urls、reference_audio_urls，由驱动转换为 content 数组。
+3. custom-video 必须填写 create_path 和含 {task_id} 的 query_path。资产方式按 multipart、base64、url 排序，local_material 取第一项；multipart 必须填写文件字段。
+4. capability 的非空能力必须有对应 request 字段：多个 seconds 选项必须有 duration_field；单一固定时长若由模型决定且文档要求不传时长，则 duration_field 为空；sizes/aspect_ratio_field、resolutions/resolution_field、toggle/generate_audio_field、watermark/watermark_field 均按文档字段映射。image 模式必须填写 first_frame_field，支持尾帧时还必须填写 last_frame_field；reference 模式中哪类资产上限非零，就必须填写对应的 reference_images_field、reference_videos_field 或 reference_audios_field。duration_value_type 必须按文档声明为 number 或 string；例如 JSON 示例中的 seconds 字符串值 "5" 必须选择 string，duration 数字值 5 必须选择 number。未支持的能力数量为 0、数组为空、字段为空字符串。
 5. seconds 枚举或 seconds_range 范围必须且只能配置一个；每个默认值必须属于对应选项。sizes 或 resolutions 为空时，其对应 default_size 或 default_resolution 也必须为空。audio_control 只能是 none、toggle、always。
-6. generation.selection 固定为 infer。modes 仅声明文档支持的 text、image、reference 类型且每类最多一个；默认模式必须属于已声明模式，支持 text 时优先用 text，否则使用文档唯一支持的 image 或 reference。只有文档明确把图片定义为首帧/尾帧时才用 image；可传多张约束人物、风格等普通参考图时用 reference，即使文档把功能标题写成“图生视频”。严格按以下互斥矩阵填写 materials：text 的 first_frame、last_frame、image、video、audio、total 全部为 0；image 的 first_frame.max 必须为 1，last_frame.max 最大为 1，image、video、audio 全部为 0，total 只统计首尾帧；reference 的 first_frame、last_frame 全部为 0，image 最大 50、video 最大 20、audio 最大 20，且至少一项 max 大于 0，total 最大 80 并只统计普通参考素材。每个 min 不得大于 max，total.max 不得小于任一单类 max，也不得大于各类 max 之和。
-7. 文档声明条件依赖时才生成 rules。when.field、require、require_any、forbid、limits[].field 和 ui 字段只能使用 first_frame、last_frame、reference_image、reference_video、reference_audio、generate_audio、size、resolution、duration、watermark；force_values[].field 仅支持 duration、size、resolution、generate_audio、watermark，不能强制填入素材或伪造素材数量；ui.show、ui.hide、ui.disable 三组不能包含同一字段。无依赖时 rules 为空数组。
-8. request 路径可用点号表示嵌套对象，也可用数组下标映射有序素材，例如首尾帧字段 images[0]、images[1]。同一模式下的字段不能相同、父子覆盖或混用对象与数组，不能覆盖 model、prompt。响应路径同样可用点号和数组下标。multipart_file_field 还可用 [] 结尾。素材字段的 equals 比较数量，如 value="1" 表示一个素材，不比较 URL。
+6. generation.selection 固定为 infer。modes 仅声明文档支持的 text、image、reference 类型且每类最多一个；默认模式必须属于已声明模式，支持 text 时优先用 text，否则使用文档唯一支持的 image 或 reference。只有文档明确把图片定义为首帧/尾帧时才用 image；可传多张约束人物、风格等普通参考图时用 reference，即使文档把功能标题写成“图生视频”。严格按以下互斥矩阵填写 materials：text 的 first_frame、last_frame、image、video、audio、total 全部为 0；image 的 first_frame.max 必须为 1，last_frame.max 最大为 1，image、video、audio 全部为 0，total 只统计首尾帧；reference 的 first_frame、last_frame 全部为 0，image 最大 50、video 最大 20、audio 最大 20，且至少一项 max 大于 0，total 最大 80 并只统计普通参考资产。每个 min 不得大于 max，total.max 不得小于任一单类 max，也不得大于各类 max 之和。
+7. 文档声明条件依赖时才生成 rules。when.field、require、require_any、forbid、limits[].field 和 ui 字段只能使用 first_frame、last_frame、reference_image、reference_video、reference_audio、generate_audio、size、resolution、duration、watermark；force_values[].field 仅支持 duration、size、resolution、generate_audio、watermark，不能强制填入资产或伪造资产数量；ui.show、ui.hide、ui.disable 三组不能包含同一字段。无依赖时 rules 为空数组。
+8. request 路径可用点号表示嵌套对象，也可用数组下标映射有序资产，例如首尾帧字段 images[0]、images[1]。同一模式下的字段不能相同、父子覆盖或混用对象与数组，不能覆盖 model、prompt。响应路径同样可用点号和数组下标。multipart_file_field 还可用 [] 结尾。资产字段的 equals 比较数量，如 value="1" 表示一个资产，不比较 URL。
 9. polling 把文档原始状态准确分到排队、处理中、成功、失败四组，组间不能重复。文档没有进度字段时 progress_fields 为空数组。
 10. artifact.mode 为 response_url 时从 result_fields 读取地址；结果 URL 需要 Bearer Key 时 auth 为 relay 并限制 allowed_hosts。独立内容接口使用 task_content，content_path 必须含 {task_id} 且 auth 为 relay。
-11. 优先匹配内置协议，只有内置驱动无法表达文档协议时才用 custom-video。先确定网关公开接口或厂家原生接口，再比较创建/查询路径、请求结构、素材编码与响应解析；禁止根据 Grok、Seedance 等模型名称猜驱动。New API 的 openai_video 是对外协议名，不代表供应商字段。
+11. 优先匹配内置协议，只有内置驱动无法表达文档协议时才用 custom-video。先确定网关公开接口或厂家原生接口，再比较创建/查询路径、请求结构、资产编码与响应解析；禁止根据 Grok、Seedance 等模型名称猜驱动。New API 的 openai_video 是对外协议名，不代表供应商字段。
 
 # Protocol matching
 - openai-videos：兼容的 POST /v1/videos、GET /v1/videos/{task_id} 异步接口优先使用此驱动，即使模型是 Grok、Seedance 或 Veo。普通 JSON 字段、metadata 嵌套字段、不同轮询状态和 multipart 本身都不是选择自定义协议的理由，按文档配置 request、polling、transport、artifact 即可。
-- ark-seedance：文档明确使用方舟 /contents/generations/tasks 与带 role 的 content 数组时选择；volcengine-video 仅用于文档确认的 New API 豆包素材转换，不能用于名称含 Seedance 的任意网关。
+- ark-seedance：文档明确使用方舟 /contents/generations/tasks 与带 role 的 content 数组时选择；volcengine-video 仅用于文档确认的 New API 豆包资产转换，不能用于名称含 Seedance 的任意网关。
 - kling-video：文档明确按 text2video/image2video 分别创建和查询任务时选择；autodl-comfyui 用于 ComfyUI 工作流及 input_rules。
 - xai-videos、gemini-veo、vertex-veo、dashscope-video、minimax-video、vidu-video、kie-video、apimart-video 需有协议证据；网关提供 OpenAI Videos 兼容接口时选 openai-videos。
 - 内置协议的路径与默认接口一致时 create_path、query_path 留空；仅路径有差异但请求结构兼容时可以同时覆盖两条路径。未知独立任务接口使用 custom-video 并明确两条路径。证据不足时保留待确认草稿，不强行套用内置协议。
 
 # Evidence and review
-先核对每个模型的端点、参数能力、轮询状态、产物下载四类证据，再生成契约。输出 evidence 数组，每个 models 中的模型恰好一项：model、endpoints_quote、parameters_quote、polling_quote、download_quote。quote 必须是文档连续原文（可折叠空白），分别证明创建/查询协议、参数和素材能力、任务字段和状态、下载路径和鉴权；没有证据填空字符串，不能把默认值、推断或其他厂商说明当作证据。不要摘录密钥或完整签名链接。
+先核对每个模型的端点、参数能力、轮询状态、产物下载四类证据，再生成契约。输出 evidence 数组，每个 models 中的模型恰好一项：model、endpoints_quote、parameters_quote、polling_quote、download_quote。quote 必须是文档连续原文（可折叠空白），分别证明创建/查询协议、参数和资产能力、任务字段和状态、下载路径和鉴权；没有证据填空字符串，不能把默认值、推断或其他厂商说明当作证据。不要摘录密钥或完整签名链接。
 证据缺失时只生成待人工确认的草稿；不能通过添加虚假引文获得初审。范围或类型互相冲突时不得混合两套协议。生成后会执行各模型、各模式的本地约束干跑；失败时根据上一轮输出和错误修正关联字段，保留有证据支持的其余配置，返回完整 JSON。
 
 # Deterministic defaults
@@ -65,8 +65,8 @@ func videoContractGenerationSystemPrompt(includeProvider bool) string {
 开放时长用 seconds=[]、seconds_range={min:1,max:null,step:1}；不得截断成示例的单个时长。结构化 parameters.required 优先于示例；示例漏填但契约可完整提交时仅在 notes 说明，不应阻止初审。
 12. capability.parameters 显式声明附加参数：name 为调用端 parameters 中的键，field 为上游路径，label 为中文用途，type 为 string/integer/number/boolean；保留 required、enum、minimum/maximum、format、max_length、modes（text/image/reference；空数组表示全部）。没有默认值用 null，不凭空选择必填枚举默认值。seed、callback_url（format=uri）、prompt_enhance、prompt_extend、prompt_expansion_mode、独立 aspect_ratio 等按文档声明为参数；不是任意 body 透传。必填 size 用 sizes 与 aspect_ratio_field 映射，独立 aspect_ratio 用 parameters 声明，不能放入 resolutions。仅支持部分模型的参数放入对应 profile.capability.parameters。
 13. capability.prompt 表达提示词 required、min_length、max_length（0 表示未声明上限）；没有额外约束填 null。request.reference_value_type 为 array 或 scalar；单个字符串接受图片或视频时使用 scalar，图片和视频可共享字段，但 reference 模式 total.max 必须为 1。
-14. transport.multipart_fields 按素材角色映射具名表单字段（first_frame、last_frame、reference_image、reference_video、reference_audio）；使用具名映射时 multipart_file_field 留空。重复数组使用文档明确的字段或 field[]；不支持的角色留空；无具名映射时所有角色填空字符串。URL 模式无需声明文件路由。
-15. transport.material_transports 只记录生成接口明确支持的素材提交方式，按 multipart（文件直传）、base64、url 排序，local_material 为第一项。multipart 必须填写文件字段；Base64 按原文填写 base64_format=data_url 或 raw，不支持时为空字符串。失败后不能自动切换方式重试。文档明确要求先调用素材上传接口取得 URL 时，设置 local_material=url、material_transports=["url"]，并填写 material_upload：base_url 为上传服务 HTTPS 地址，path 为相对路径，encoding 为 multipart 或 base64，field 为文件或 Base64 请求字段，url_field 为上传响应 URL 的 JSON 路径，base64_format 为 data_url/raw（multipart 时为空），max_bytes 为文档上限且不得超过 104857600；上传密钥由管理员在每份视频契约中单独配置，绝不在生成的契约、schema 或示例中填写实际密钥。没有明确上传协议时 material_upload=null；上传接口支持的格式不能误认为生成接口支持的直传格式。
+14. transport.multipart_fields 按资产角色映射具名表单字段（first_frame、last_frame、reference_image、reference_video、reference_audio）；使用具名映射时 multipart_file_field 留空。重复数组使用文档明确的字段或 field[]；不支持的角色留空；无具名映射时所有角色填空字符串。URL 模式无需声明文件路由。
+15. transport.material_transports 只记录生成接口明确支持的资产提交方式，按 multipart（文件直传）、base64、url 排序，local_material 为第一项。multipart 必须填写文件字段；Base64 按原文填写 base64_format=data_url 或 raw，不支持时为空字符串。失败后不能自动切换方式重试。文档明确要求先调用资产上传接口取得 URL 时，设置 local_material=url、material_transports=["url"]，并填写 material_upload：base_url 为上传服务 HTTPS 地址，path 为相对路径，encoding 为 multipart 或 base64，field 为文件或 Base64 请求字段，url_field 为上传响应 URL 的 JSON 路径，base64_format 为 data_url/raw（multipart 时为空），max_bytes 为文档上限且不得超过 104857600；上传密钥由管理员在每份视频契约中单独配置，绝不在生成的契约、schema 或示例中填写实际密钥。没有明确上传协议时 material_upload=null；上传接口支持的格式不能误认为生成接口支持的直传格式。
 
 ` + videoContractProviderInstructions(includeProvider) + `
 

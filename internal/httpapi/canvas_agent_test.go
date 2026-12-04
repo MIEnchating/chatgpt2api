@@ -563,7 +563,7 @@ func TestCanvasAgentHTTPExternalToolsValidateAndShareRunSnapshots(t *testing.T) 
 			if snapshot.AgentRun.ToolResult["ok"] != true {
 				t.Fatal(snapshot.AgentRun.ToolResult)
 			}
-			review := send("/api/canvas/agent-tools/review-answers?project_id="+doc.ID, []byte(`{"sessionId":"s","prompts":{},"answer":"确认"}`), true)
+			review := send("/api/canvas/agent-tools/review-answers?project_id="+doc.ID, []byte(`{"sessionId":"s","reviewedNodes":[],"answer":"确认"}`), true)
 			if review.Code != 400 {
 				t.Fatalf("approved nonexistent review: %d", review.Code)
 			}

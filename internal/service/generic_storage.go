@@ -35,7 +35,7 @@ const (
 
 var (
 	ErrInvalidStorageRange            = errors.New("requested storage range is invalid")
-	ErrLocalStorageCapacityExceeded   = errors.New("服务器本机素材容量已达到上限")
+	ErrLocalStorageCapacityExceeded   = errors.New("服务器本机资产容量已达到上限")
 	ErrStorageObjectAccessDenied      = errors.New("storage object access denied")
 	ErrStorageProviderUnavailable     = errors.New("storage provider is unavailable")
 	ErrUserStorageProviderDisabled    = errors.New("user storage providers are disabled")

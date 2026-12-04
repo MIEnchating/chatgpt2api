@@ -131,7 +131,7 @@ func reviewGeneratedVideoContracts(output, source string) (videoContractGenerati
 			label string
 			quote *string
 		}{
-			{"创建与查询端点", evidence.Endpoints}, {"参数与素材能力", evidence.Parameters},
+			{"创建与查询端点", evidence.Endpoints}, {"参数与资产能力", evidence.Parameters},
 			{"轮询字段与状态", evidence.Polling}, {"产物下载与鉴权", evidence.Download},
 		} {
 			if topic.quote == nil {

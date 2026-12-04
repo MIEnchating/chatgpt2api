@@ -1,11 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { uploadStorageObject } from "../src/services/api/storage.ts";
 
 import {
   inspectMediaBlobMetadata,
   inspectVideoBlobMetadata,
   VIDEO_METADATA_TIMEOUT_MS,
 } from "../src/services/file-storage.ts";
+
+test("file uploads submit only to the site storage collection and preserve cancellation", async () => {
+  const originalFetch = globalThis.fetch;
+  const controller = new AbortController();
+  const file = new File(["private file contents"], "selected.txt", { type: "text/plain" });
+  let calls = 0;
+  globalThis.fetch = async (url, options) => {
+    calls++;
+    assert.equal(url, "/api/files");
+    assert.equal(options.method, "POST");
+    assert.equal(options.credentials, "include");
+    assert.equal(options.signal, controller.signal);
+    const parts = [...options.body.entries()];
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0][0], "file");
+    assert.equal(parts[0][1].name, file.name);
+    assert.equal(await parts[0][1].text(), "private file contents");
+    return Response.json({ object: { id: "stored", storageKey: "server:stored", url: "/api/files/stored/content" } });
+  };
+  try {
+    const result = await uploadStorageObject(file, file.name, "上传失败", controller.signal);
+    assert.equal(result.storageKey, "server:stored");
+    controller.abort();
+    await assert.rejects(uploadStorageObject(file, file.name, "上传失败", controller.signal), { name: "AbortError" });
+    assert.equal(calls, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
 
 test("media metadata dispatches once to the matching shared inspector", async () => {
   const calls = [];

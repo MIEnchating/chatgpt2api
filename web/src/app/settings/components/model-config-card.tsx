@@ -1,5 +1,7 @@
 "use client";
 
+import { ModelCallMethodDialog } from "./model-call-method-dialog";
+
 import { LoadingState } from "@/components/ui/loading-state";
 
 import { LabeledField } from "@/components/labeled-field";
@@ -12,8 +14,22 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { SortableList, SortableItem, SortableHandle } from "@/components/sortable-list";
-import { AudioLines, ArrowDown, ArrowUp, Clapperboard, Image as ImageIcon, ListPlus, PencilLine, Plus, RefreshCw, Save, Settings2, TextCursorInput, Trash2, WandSparkles } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { FilmSlateIcon as Clapperboard } from "@phosphor-icons/react/dist/csr/FilmSlate";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { ListPlusIcon as ListPlus } from "@phosphor-icons/react/dist/csr/ListPlus";
+import { PencilLineIcon as PencilLine } from "@phosphor-icons/react/dist/csr/PencilLine";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TextboxIcon as TextCursorInput } from "@phosphor-icons/react/dist/csr/Textbox";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { MagicWandIcon as WandSparkles } from "@phosphor-icons/react/dist/csr/MagicWand";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -47,11 +63,10 @@ import { filterModelsByCapability, type ModelCapability } from "@/lib/model-capa
 import { cn } from "@/lib/utils";
 import { hydrateModelPriceQuotes, mergeModelPriceQuotes, modelPriceQuotesFromResponses, type ModelPriceQuotes, type ModelPriceQuote } from "@/lib/model-pricing";
 import type { StoredAuthSession } from "@/lib/auth-session";
-import { automaticModelGroup, groupModelsByFamily, renameModelGroup } from "@/lib/model-groups";
 
 import { useSettingsStore } from "../store";
 import { SettingsPanel, SettingsSection } from "@/components/settings-panel";
-import { ImageModelDefinitionDialog } from "./image-model-definition-dialog";
+
 import { imageProtocolLabels, type ImageModelDefinitions } from "@/lib/image-model-definitions";
 
 type ModelKind = "text" | "image" | "video" | "audio";
@@ -96,17 +111,6 @@ function ModelPrice({ quotes }: { quotes?: ModelPriceQuote[] }) {
       <span key={text} className="whitespace-pre-line break-words">{text}</span>
     )) : <span>未获取价格</span>}
   </div>;
-}
-
-function ModelGroupInput({ label, value, placeholder, onChange }: { label: string; value: string; placeholder?: string; onChange: (value: string) => void }) {
-  const [draft, setDraft] = useState(value);
-  useEffect(() => setDraft(value), [value]);
-  return <Input aria-label={label} value={draft} placeholder={placeholder} maxLength={128}
-    onChange={(event) => setDraft(event.target.value)} onBlur={() => { onChange(draft.trim()); setDraft(value); }}
-    onKeyDown={(event) => {
-      if (event.key === "Enter") event.currentTarget.blur();
-      if (event.key === "Escape") { event.stopPropagation(); setDraft(value); }
-    }} />;
 }
 
 type GlobalModelListProps = {
@@ -628,14 +632,11 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
   const isSavingConfig = useSettingsStore((state) => state.isSavingConfig);
   const saveConfig = useSettingsStore((state) => state.saveConfig);
   const setImageModels = useSettingsStore((state) => state.setImageModels);
-  const setImageModelDefinitions = useSettingsStore((state) => state.setImageModelDefinitions);
-  const [definitionModel, setDefinitionModel] = useState("");
+  const [callMethodModel, setCallMethodModel] = useState<{ model: string; kind: ModelKind } | null>(null);
   const setVideoModels = useSettingsStore((state) => state.setVideoModels);
   const setTextModels = useSettingsStore((state) => state.setTextModels);
   const setAudioModels = useSettingsStore((state) => state.setAudioModels);
   const setModelCapabilities = useSettingsStore((state) => state.setModelCapabilities);
-  const setModelGroups = useSettingsStore((state) => state.setModelGroups);
-  const [groupsOpen, setGroupsOpen] = useState(false);
   const [addDialogOpen, setAddDialogOpen] = useState(false);
   const [addDialogKind, setAddDialogKind] = useState<ModelKind>("image");
   const [priceState, setPriceState] = useState<{ sessionKey: string; byKind: Partial<Record<ModelKind, ModelPriceQuotes>> }>({ sessionKey: session.key, byKind: {} });
@@ -725,9 +726,6 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
   const audioModels = normalizeModelNames(config?.audio_models, []);
   const modelsByKind: Record<ModelKind, string[]> = { text: textModels, image: imageModels, video: videoModels, audio: audioModels };
   const capabilities = config?.model_capabilities || {};
-  const modelGroups = config?.model_groups || { overrides: {}, order: [] };
-  const allModels = Array.from(new Set([...textModels, ...imageModels, ...videoModels, ...audioModels]));
-  const groups = groupModelsByFamily(allModels.map((value) => ({ value })), modelGroups);
 
   if (isLoadingConfig || !config) {
     return (
@@ -748,7 +746,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
 
   function addModels(kind: ModelKind, additions: string[]) {
     updateModels(kind, [...modelsByKind[kind], ...additions]);
-    if (kind === "image" && additions.length === 1) setDefinitionModel(additions[0]);
+    if (kind === "image" && additions.length === 1) setCallMethodModel({ kind, model: additions[0] });
   }
 
   function openAddDialog(kind: ModelKind) {
@@ -768,7 +766,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
             <Button type="button" size="sm" variant="outline" onClick={() => void refreshPrices()} disabled={isRefreshingPrices}>
               {isRefreshingPrices ? <Spinner /> : <RefreshCw />}更新价格
             </Button>
-            <Button type="button" size="sm" variant="outline" onClick={() => setGroupsOpen(true)}><Settings2 />模型分组</Button>
+            <Button asChild size="sm" variant="outline"><Link to="/settings#model-groups"><Settings2 />模型分组</Link></Button>
             <Button type="button" size="sm" aria-label="保存模型配置" onClick={() => void saveConfig()} disabled={isSavingConfig}>
               {isSavingConfig ? <Spinner /> : <Save />}保存
             </Button>
@@ -795,7 +793,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
                 onChange={(models) => updateModels(kind, models)}
                 onAdd={() => openAddDialog(kind)}
                 onClear={() => updateModels(kind, [])}
-                onConfigure={kind === "image" ? setDefinitionModel : undefined}
+                onConfigure={model => setCallMethodModel({ model, kind })}
                 definitions={kind === "image" ? config.image_model_definitions : undefined}
                 capabilities={capabilities}
                 onCapabilityChange={(model, capability) => setModelCapabilities({ ...capabilities, [model]: capability })}
@@ -805,31 +803,6 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
         </Tabs>
         <p className="pt-4 text-xs leading-5 text-muted-foreground">价格单位为 USD，获取模型时同步更新；账户优惠以实际结算为准。</p>
       </SettingsPanel>
-      <Dialog open={groupsOpen} onOpenChange={setGroupsOpen}>
-        <DialogContent className="w-[min(92vw,720px)] sm:max-w-none">
-          <DialogHeader><DialogTitle>模型分组</DialogTitle><DialogDescription>修改分组名称可整组重命名，同名分组会合并。模型所属分组留空时自动分组；拖动分组调整全站显示顺序。完成后点击“保存”生效。</DialogDescription></DialogHeader>
-          <ScrollArea className="min-h-0 max-h-[65dvh]" contentClassName="space-y-4 py-2">
-            <SortableList values={groups.map((group) => group.name)} onReorder={(order) => setModelGroups({ ...modelGroups, order })} aria-label="模型分组排序" className="space-y-4">
-              {(order) => order.map((name) => {
-                const group = groups.find((item) => item.name === name);
-                if (!group) return null;
-                return <SortableItem key={name} value={name} label={name} className="space-y-2">
-                  <div className="flex items-center gap-2"><SortableHandle aria-label={`拖动 ${name} 分组排序`} /><div className="w-48 min-w-0"><ModelGroupInput label={`${name} 分组名称`} value={name} onChange={(newName) => setModelGroups(renameModelGroup(allModels, modelGroups, name, newName))} /></div><span className="text-xs text-muted-foreground">{group.options.length}</span></div>
-                  <div className="space-y-2 pl-8">{group.options.map(({ value }) => <div key={value} className="grid min-w-0 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(9rem,12rem)]">
-                    <code className="break-all text-xs">{value}</code><ModelGroupInput label={`${value} 的分组`} value={modelGroups.overrides[value] || ""} placeholder={automaticModelGroup(value)} onChange={(groupName) => {
-                      const overrides = { ...modelGroups.overrides };
-                      if (groupName) overrides[value] = groupName;
-                      else delete overrides[value];
-                      setModelGroups({ ...modelGroups, overrides });
-                    }} />
-                  </div>)}</div>
-                </SortableItem>;
-              })}
-            </SortableList>
-          </ScrollArea>
-          <DialogFooter><Button type="button" onClick={() => setGroupsOpen(false)}>完成</Button></DialogFooter>
-        </DialogContent>
-      </Dialog>
       <AddModelDialog
         modelsByKind={modelsByKind}
         capabilities={capabilities}
@@ -840,18 +813,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
         session={session}
         initialKind={addDialogKind}
       />
-      {definitionModel ? <ImageModelDefinitionDialog
-        key={definitionModel}
-        model={definitionModel}
-        definition={config.image_model_definitions?.[definitionModel]}
-        onClose={() => setDefinitionModel("")}
-        onChange={(definition) => {
-          const definitions = { ...config.image_model_definitions };
-          if (definition) definitions[definitionModel] = definition;
-          else delete definitions[definitionModel];
-          setImageModelDefinitions(definitions);
-        }}
-      /> : null}
+      {callMethodModel ? <ModelCallMethodDialog {...callMethodModel} sessionKey={session.key} onClose={() => setCallMethodModel(null)} /> : null}
     </>
   );
 }

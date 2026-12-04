@@ -4,7 +4,10 @@ import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 import { Label } from "@/components/ui/label";
 import { LibraryWorkspace } from "@/components/library-workspace";
-import { LayoutGrid, List, Folder, Tags } from "lucide-react";
+import { SquaresFourIcon as LayoutGrid } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { ListIcon as List } from "@phosphor-icons/react/dist/csr/List";
+import { FolderSimpleIcon as Folder } from "@phosphor-icons/react/dist/csr/FolderSimple";
+import { TagIcon as Tags } from "@phosphor-icons/react/dist/csr/Tag";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Item } from "@/components/ui/item";
 
@@ -18,7 +21,18 @@ import { Toggle } from "@/components/ui/toggle";
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { AudioLines, Download, FileText, Globe2, Image as ImageIcon, LockKeyhole, MoreHorizontal, Plus, RefreshCw, Trash2, Video, X } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 
 import { AssetCard, AssetListRow, AssetPreview } from "@/app/assets/asset-display";
@@ -65,7 +79,7 @@ const visibilityOptions: Array<{ value: "all" | MyAssetVisibility; label: string
 export default function AssetsPage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/assets");
   const sessionRevision = useAuthSessionRevision();
-  if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) return <LoadingState label="正在加载我的素材..." />;
+  if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) return <LoadingState label="正在加载我的资产..." />;
   return <AssetsContent key={`${session.key}:${sessionRevision}`} session={session} />;
 }
 
@@ -136,7 +150,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
     void fetchVisibleMyAssets(scope, controller.signal)
       .then((items) => { if (!controller.signal.aborted) setVisibleRemoteAssets(items.filter((item) => item.owned !== true)); })
       .catch((error) => {
-        if (!controller.signal.aborted) setVisibleError(error instanceof Error ? error.message : "共享素材暂时不可用");
+        if (!controller.signal.aborted) setVisibleError(error instanceof Error ? error.message : "共享资产暂时不可用");
       })
       .finally(() => { if (!controller.signal.aborted) setVisibleLoading(false); });
     return () => controller.abort();
@@ -206,7 +220,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
     if (!signal || signal.aborted) return;
     if (!canManageAsset(deleting)) {
       setDeleting(null);
-      return toast.error("只能删除自己的素材");
+      return toast.error("只能删除自己的资产");
     }
     setDeleteBusy(true);
     try {
@@ -220,13 +234,13 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
           await createAssetStorageCleanup(assets.filter((item) => item.id !== deleting.id), signal)(deleting);
         } catch (error) {
           if (signal.aborted) return;
-          toast.warning(error instanceof Error ? `素材记录已删除，文件清理失败：${error.message}` : "素材记录已删除，文件稍后清理");
+          toast.warning(error instanceof Error ? `资产记录已删除，文件清理失败：${error.message}` : "资产记录已删除，文件稍后清理");
         }
       }
       if (signal.aborted) return;
       if (preview?.id === deleting.id) setPreview(null);
       setSelectedKeys((current) => { const next = new Set(current); next.delete(assetListKey(deleting)); return next; });
-      toast.success("素材已删除");
+      toast.success("资产已删除");
       setDeleting(null);
     } catch (error) {
       if (signal.aborted) return;
@@ -256,10 +270,10 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
         await downloadMyAsset(asset);
         completed += 1;
       }
-      if (!signal.aborted) toast.success(`已下载 ${completed} 个素材`);
+      if (!signal.aborted) toast.success(`已下载 ${completed} 个资产`);
     } catch (error) {
       if (signal.aborted) return;
-      toast.error(error instanceof Error ? `已下载 ${completed} 个，剩余素材下载失败：${error.message}` : "批量下载失败");
+      toast.error(error instanceof Error ? `已下载 ${completed} 个，剩余资产下载失败：${error.message}` : "批量下载失败");
     } finally {
       setBulkActionBusy(false);
     }
@@ -362,12 +376,12 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       setSelectedKeys((current) => new Set([...current].filter((key) => !deletedKeys.has(key))));
       setBulkDeleteOpen(false);
       if (failedCount) {
-        toast.error(`已删除 ${deletedKeys.size} 个素材，${failedCount} 个删除失败${firstError instanceof Error ? `：${firstError.message}` : ""}`);
+        toast.error(`已删除 ${deletedKeys.size} 个资产，${failedCount} 个删除失败${firstError instanceof Error ? `：${firstError.message}` : ""}`);
       } else {
-        toast.success(`已删除 ${deletedKeys.size} 个素材`);
+        toast.success(`已删除 ${deletedKeys.size} 个资产`);
       }
       const cleanupFailures = cleanupResults.filter((result) => result.status === "rejected").length;
-      if (cleanupFailures) toast.warning(`${cleanupFailures} 个素材文件清理失败，素材记录已删除`);
+      if (cleanupFailures) toast.warning(`${cleanupFailures} 个资产文件清理失败，资产记录已删除`);
     } catch (error) {
       if (signal.aborted) return;
       toast.error(error instanceof Error ? error.message : "批量删除失败");
@@ -377,7 +391,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   };
 
 
-  const sectionTitle = groupFilter === "ungrouped" ? "未分类素材" : groupFilter !== "all" ? groupState.groups.find((group) => group.id === groupFilter)?.name || "素材标签" : kind === "all" ? "全部素材" : `${kindOptions.find((option) => option.value === kind)?.label}素材`;
+  const sectionTitle = groupFilter === "ungrouped" ? "未分类资产" : groupFilter !== "all" ? groupState.groups.find((group) => group.id === groupFilter)?.name || "资产标签" : kind === "all" ? "全部资产" : `${kindOptions.find((option) => option.value === kind)?.label}资产`;
   const createAsset = () => navigate("/assets/new");
 
   const Display = view === "list" ? AssetListRow : AssetCard;
@@ -418,12 +432,12 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   });
 
   return (
-    <ManagementPage data-assets-layout aria-label="我的素材">
+    <ManagementPage data-assets-layout aria-label="我的资产">
       <LibraryWorkspace
-        title="我的素材"
+        title="我的资产"
         sidebar={
           <>
-            <nav aria-label="素材类型" className="space-y-1">
+            <nav aria-label="资产类型" className="space-y-1">
               {kindOptions.map((option) => {
                 const Icon = option.value === "all" ? Folder : option.icon;
                 return (
@@ -438,7 +452,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                     }}
                   >
                     <Icon />
-                    {option.value === "all" ? "全部素材" : option.label}
+                    {option.value === "all" ? "全部资产" : option.label}
                   </Button>
                 );
               })}
@@ -467,7 +481,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                 }}
               >
                 <Tags />
-                未分类素材
+                未分类资产
               </Button>
               {groupState.groups.map((group) => (
                 <div key={group.id} className="flex min-w-0 items-center gap-1">
@@ -520,13 +534,13 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   />
                   <Button onClick={createAsset}>
                     <Plus />
-                    新增素材
+                    新增资产
                   </Button>
                 </div>
               </div>
               <div data-asset-toolbar-row className="flex min-w-0 items-start gap-3">
                 <ScrollAreaRoot type="auto" className="relative h-12 min-w-0 flex-1 overflow-hidden">
-                  <ScrollAreaViewport ref={toolbarViewportRef} className="h-full w-full [&>div]:block!" tabIndex={0} role="region" aria-label="素材操作">
+                  <ScrollAreaViewport ref={toolbarViewportRef} className="h-full w-full [&>div]:block!" tabIndex={0} role="region" aria-label="资产操作">
                     <div data-asset-selection-toolbar={hasSelection ? true : undefined} className="flex h-9 w-max min-w-full items-center gap-2">
                       {view === "grid" || hasSelection ? <Label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs has-disabled:cursor-not-allowed">
                         <Checkbox
@@ -566,7 +580,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                             disabled={!visibilityManageableAssets.length || bulkActionBusy}
                             onValueChange={(value: MyAssetVisibility) => void updateSelectedVisibility(value)}
                           >
-                            <SelectTrigger className="w-28 shrink-0" aria-label="设置所选素材可见范围">
+                            <SelectTrigger className="w-28 shrink-0" aria-label="设置所选资产可见范围">
                               <SelectValue
                                 placeholder="可见范围"
                                 className="inline-flex min-w-0 items-center whitespace-nowrap [&>svg]:shrink-0"
@@ -605,7 +619,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                           </Button>
                         </div>
                       </> : (
-                        <div role="group" aria-label="素材可见范围" className="flex items-center gap-1">
+                        <div role="group" aria-label="资产可见范围" className="flex items-center gap-1">
                           {visibilityOptions.map((option) => {
                             const Icon = option.icon;
                             return (
@@ -625,7 +639,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   </ScrollAreaViewport>
                   <ScrollBar orientation="horizontal" />
                 </ScrollAreaRoot>
-                <div role="group" aria-label="素材视图" className="ml-auto flex items-center gap-1">
+                <div role="group" aria-label="资产视图" className="ml-auto flex items-center gap-1">
                   <Button
                     variant={view === "grid" ? "secondary" : "ghost"}
                     size="icon"
@@ -654,9 +668,9 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
             >
               <div data-asset-content className="flex min-w-0 w-full flex-col gap-[var(--page-section-gap)]">
                 {[
-                  { name: "自有素材", error: loadError, retry: reload },
+                  { name: "自有资产", error: loadError, retry: reload },
                   { name: "生成图片", error: managedError, retry: () => setManagedReloadKey((value) => value + 1) },
-                  { name: "共享素材", error: visibleError, retry: () => setVisibleReloadKey((value) => value + 1) },
+                  { name: "共享资产", error: visibleError, retry: () => setVisibleReloadKey((value) => value + 1) },
                 ].map(({ name, error, retry }) => error ? (
                   <Alert key={name} variant="destructive" role="alert" className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 break-words">{name}读取失败：{error}</span>
@@ -673,11 +687,11 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   </Alert>
                 ) : null)}
                 {!initialLoadComplete ? (
-                  <LoadingState className="min-h-80" label="正在同步素材…" />
+                  <LoadingState className="min-h-80" label="正在同步资产…" />
                 ) : visibleAssets.length ? (
                   <>
                     {view === "list" ? (
-                      <Table aria-label="素材列表" className="table-fixed">
+                      <Table aria-label="资产列表" className="table-fixed">
                         <TableHeader>
                           <TableRow>
                             <TableHead className="w-10">
@@ -704,8 +718,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                 ) : (loadError || managedError || visibleError) && allAssets.length === 0 ? null : (
                   <EmptyState
                     icon={ImageIcon}
-                    title={allAssets.length ? "没有找到匹配的素材" : "还没有可用素材"}
-                    description={allAssets.length ? "调整搜索词或筛选条件后再试" : "上传或生成的素材会统一显示在这里"}
+                    title={allAssets.length ? "没有找到匹配的资产" : "还没有可用资产"}
+                    description={allAssets.length ? "调整搜索词或筛选条件后再试" : "上传或生成的资产会统一显示在这里"}
                     className="min-h-80"
                     action={
                       allAssets.length ? (
@@ -727,7 +741,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                           }}
                         >
                           <Plus />
-                          新增素材
+                          新增资产
                         </Button>
                       )
                     }
@@ -759,7 +773,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(open) => !open && !deleteBusy && setDeleting(null)}
-        title="删除素材？"
+        title="删除资产？"
         description={<>{deleting?.managedPath ? `确定永久删除生成图片“${deleting.title}”吗？` : `确定删除“${deleting?.title}”吗？删除后会同步到当前账号。`}</>}
         confirmLabel="删除"
         busy={deleteBusy}
@@ -769,8 +783,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       <ConfirmDialog
         open={bulkDeleteOpen}
         onOpenChange={(open) => !bulkActionBusy && setBulkDeleteOpen(open)}
-        title="批量删除素材？"
-        description={<>将永久删除选中的 {deletableSelectedAssets.length} 个自有素材。共享素材和无删除权限的素材不会被删除。</>}
+        title="批量删除资产？"
+        description={<>将永久删除选中的 {deletableSelectedAssets.length} 个自有资产。共享资产和无删除权限的资产不会被删除。</>}
         confirmLabel={`删除 ${deletableSelectedAssets.length} 项`}
         busy={bulkActionBusy}
         destructive

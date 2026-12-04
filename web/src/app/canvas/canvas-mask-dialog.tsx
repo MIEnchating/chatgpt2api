@@ -5,7 +5,11 @@ import { ItemMedia } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { Brush, Eraser, RotateCcw, WandSparkles, X } from "lucide-react";
+import { PaintBrushIcon as Brush } from "@phosphor-icons/react/dist/csr/PaintBrush";
+import { EraserIcon as Eraser } from "@phosphor-icons/react/dist/csr/Eraser";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { MagicWandIcon as WandSparkles } from "@phosphor-icons/react/dist/csr/MagicWand";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";

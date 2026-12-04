@@ -157,15 +157,15 @@ export const IMAGE_QUALITY_OPTIONS = [
 
 export const IMAGE_WORKBENCH_QUALITY_OPTIONS = [
   { value: "", label: "自动" },
-  { value: "high", label: "高" },
-  { value: "medium", label: "中" },
   { value: "low", label: "低" },
+  { value: "medium", label: "中" },
+  { value: "high", label: "高" },
 ] as const;
 
 export function imageWorkbenchQualityOptions(model: string) {
   const definition = configuredImageModel(model);
   if (!definition && !isGPTImage26(model)) return IMAGE_WORKBENCH_QUALITY_OPTIONS;
-  const options = [IMAGE_WORKBENCH_QUALITY_OPTIONS[0], { value: "max", label: "最高" }, { value: "xhigh", label: "超高" }, ...IMAGE_WORKBENCH_QUALITY_OPTIONS.slice(1)];
+  const options = [...IMAGE_WORKBENCH_QUALITY_OPTIONS, { value: "xhigh", label: "超高" }, { value: "max", label: "最高" }];
   return definition ? options.filter((option) => option.value === "" || definition.quality_values.includes(option.value)) : options;
 }
 

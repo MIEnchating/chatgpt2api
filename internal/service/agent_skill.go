@@ -260,7 +260,7 @@ func validAgentSkillPath(filename string) bool {
 func defaultAgentSkills() []AgentSkill {
 	return []AgentSkill{
 		{ID: "system-storyboard", Name: "分镜创作", Description: "将故事目标转成可审阅的剧本和分镜节点。", Content: "先阅读当前画布和用户要求，确认主题、受众、画幅与总时长。将完整剧本保存在文本节点，逐镜描述时间、画面、机位、对白和声音。为角色与场景建立一致性参考。按用户选择的自动生成设置创建或生成媒体；未确认的重大创作选择先询问。需要分镜格式时读取 references/storyboard.md。", Files: map[string]string{"references/storyboard.md": "每个镜头包含：序号、起止时间、主体动作、构图/机位、对白/旁白、环境声、参考节点。相邻镜头总时长连续，人物服饰和场景光线保持一致。"}, Scope: "system", Enabled: true, Revision: 1},
-		{ID: "system-product", Name: "产品视觉", Description: "围绕产品参考素材建立一致的商业视觉方案。", Content: "以用户的产品参考为事实来源，先确认用途、受众、画幅、品牌色和必保留细节。不可改写产品商标、包装文字和结构。先给出可选择的视觉方向，再按确认方向创建主视觉及系列图片，保留每张图的来源连线。按当前生成开关决定是否提交媒体任务。", Scope: "system", Enabled: true, Revision: 1},
-		{ID: "system-organize", Name: "整理画布", Description: "按创作关系检查并整理节点、连线和分组。", Content: "先查询画布节点和连线，按角色、场景、分镜、成品划分分组。仅在用户要求排列时改变布局，保留所有节点内容和生成参数，不主动删除。说明发现的重复素材、缺失引用和失败任务，并请用户明确需要删除的节点。", Scope: "system", Enabled: true, Revision: 1},
+		{ID: "system-product", Name: "产品视觉", Description: "围绕产品参考资产建立一致的商业视觉方案。", Content: "以用户的产品参考为事实来源，先确认用途、受众、画幅、品牌色和必保留细节。不可改写产品商标、包装文字和结构。先给出可选择的视觉方向，再按确认方向创建主视觉及系列图片，保留每张图的来源连线。按当前生成开关决定是否提交媒体任务。", Scope: "system", Enabled: true, Revision: 1},
+		{ID: "system-organize", Name: "整理画布", Description: "按创作关系检查并整理节点、连线和分组。", Content: "先查询画布节点和连线，按角色、场景、分镜、成品划分分组。仅在用户要求排列时改变布局，保留所有节点内容和生成参数，不主动删除。说明发现的重复资产、缺失引用和失败任务，并请用户明确需要删除的节点。", Scope: "system", Enabled: true, Revision: 1},
 	}
 }

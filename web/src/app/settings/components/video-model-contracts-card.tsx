@@ -41,7 +41,36 @@ import { VIDEO_RULE_SCENARIOS } from "./video-contract-rule-scenarios";
 import { AutoDLContractImport } from "./autodl-contract-import";
 import { VideoContractPluginDialog, type VideoContractPluginTarget } from "./video-contract-plugin-dialog";
 import { VideoContractVersionsDialog } from "./video-contract-versions-dialog";
-import { AudioLines, Braces, CheckCircle2, CheckCheck, ChevronDown, CircleAlert, CircleHelp, Code2, Copy, Download, Eye, FileText, Film, FlaskConical, History, ImagePlus, LayoutGrid, MoreHorizontal, Pencil, Plus, Power, PowerOff, ShieldCheck, SlidersHorizontal, Table2, Trash2, Upload, Video, WandSparkles, X } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { BracketsCurlyIcon as Braces } from "@phosphor-icons/react/dist/csr/BracketsCurly";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { ChecksIcon as CheckCheck } from "@phosphor-icons/react/dist/csr/Checks";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { QuestionIcon as CircleHelp } from "@phosphor-icons/react/dist/csr/Question";
+import { CodeIcon as Code2 } from "@phosphor-icons/react/dist/csr/Code";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
+import { FlaskIcon as FlaskConical } from "@phosphor-icons/react/dist/csr/Flask";
+import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { SquaresFourIcon as LayoutGrid } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { PowerIcon as Power } from "@phosphor-icons/react/dist/csr/Power";
+import { PowerIcon as PowerOff } from "@phosphor-icons/react/dist/csr/Power";
+import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
+import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TableIcon as Table2 } from "@phosphor-icons/react/dist/csr/Table";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { MagicWandIcon as WandSparkles } from "@phosphor-icons/react/dist/csr/MagicWand";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 import { AUTH_SESSION_CHANGE_EVENT } from "@/lib/auth-session";
 import { getCachedAuthSession } from "@/lib/session";
@@ -143,7 +172,7 @@ type ContractDraft = {
 
 const VIDEO_CONTRACT_EDITOR_SECTIONS = [
   { id: "basic", label: "基本信息", description: "契约与模型匹配", icon: Film },
-  { id: "capability", label: "模型能力", description: "参数、素材与规则", icon: SlidersHorizontal },
+  { id: "capability", label: "模型能力", description: "参数、资产与规则", icon: SlidersHorizontal },
   { id: "request", label: "上游接口", description: "请求映射与结果读取", icon: Upload },
   { id: "preview", label: "效果预览", description: "查看创作参数面板", icon: Eye },
 ];
@@ -710,7 +739,7 @@ function ContractReferenceMaterialPreview({ contract, ruleValues }: { contract: 
   return (
     <section data-contract-material-preview className="space-y-3 border-b border-border pb-3.5">
       <div className="flex items-center justify-between gap-3">
-        <h4 className="text-xs font-semibold text-foreground">参考素材</h4>
+        <h4 className="text-xs font-semibold text-foreground">参考资产</h4>
         <span className="text-[11px] text-muted-foreground">合计上限 {contract.capability.references.total}</span>
       </div>
       {visibleFrameLimit > 0 ? (
@@ -774,7 +803,8 @@ function ContractParameterPreview({ contract }: { contract: VideoModelContract }
 
 type VideoModelContractEditorProps = {
   sessionKey: string;
-  item: ManagedVideoModelContract;
+  item?: ManagedVideoModelContract;
+  initialContract?: VideoModelContract;
   onClose: () => void;
   onDraftSaved: (items: ManagedVideoModelContract[]) => void;
   onPublished: (items: ManagedVideoModelContract[]) => void;
@@ -830,7 +860,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
   const detailsRef = useRef<HTMLDivElement>(null);
   const [editingItem, setEditingItem] = useState<ManagedVideoModelContract | null>(editor?.item ?? null);
   const [readOnly, setReadOnly] = useState(false);
-  const [draft, setDraft] = useState<ContractDraft>(() => editor ? draftFromContract(editor.item.draft || editor.item.contract, editor.item.draft_enabled ?? editor.item.enabled) : newDraft());
+  const [draft, setDraft] = useState<ContractDraft>(() => editor?.initialContract ? draftFromContract(editor.initialContract, true) : editor?.item ? draftFromContract(editor.item.draft || editor.item.contract, editor.item.draft_enabled ?? editor.item.enabled) : newDraft());
   const currentDraftRef = useRef(draft);
   currentDraftRef.current = draft;
   const [deletingItem, setDeletingItem] = useState<ManagedVideoModelContract | null>(null);
@@ -865,7 +895,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
     bundle: VideoModelContractTransferDocument;
   } | null>(null);
   const [versionsItem, setVersionsItem] = useState<ManagedVideoModelContract | null>(null);
-  const [previewInput, setPreviewInput] = useState(() => editor ? previewInputJSON(editor.item.draft || editor.item.contract) : "{}");
+  const [previewInput, setPreviewInput] = useState(() => editor?.initialContract ? previewInputJSON(editor.initialContract) : editor?.item ? previewInputJSON(editor.item.draft || editor.item.contract) : "{}");
   const [previewSubmitResponse, setPreviewSubmitResponse] = useState("{}");
   const [previewQueryResponse, setPreviewQueryResponse] = useState("{}");
   const [previewResult, setPreviewResult] = useState<VideoModelContractPreviewResult | null>(null);
@@ -906,14 +936,14 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
       const data = await fetchAdminVideoModelContracts({ signal: controller.signal });
       if (controller.signal.aborted || contractLoadVersionRef.current !== requestVersion) return;
       if (!commitItems(targetSessionKey, data.items)) return;
-      if (reset && editorRef.current) {
-        const latest = data.items.find((item) => item.id === editorRef.current!.item.id);
+      if (reset && editorRef.current?.item) {
+        const latest = data.items.find((item) => item.id === editorRef.current!.item!.id);
         if (!latest) {
           toast.error("此视频契约已被删除");
           editorRef.current.onClose();
           return;
         }
-        const contract = latest.draft || latest.contract;
+        const contract = editorRef.current.initialContract || latest.draft || latest.contract;
         setEditingItem(latest);
         setDraft(draftFromContract(contract, latest.draft_enabled ?? latest.enabled));
         setPreviewInput(previewInputJSON(contract));
@@ -1987,7 +2017,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
               <Badge variant="secondary">{formatDurationRange(item.contract.capability.seconds)}</Badge>
               <Badge variant="secondary" className="whitespace-normal">{item.contract.model_profiles?.length ? `${item.contract.model_profiles.length} 个模型独立配置` : item.contract.capability.resolutions.join(" / ") || "上游默认清晰度"}</Badge>
               <Badge variant="secondary">{item.contract.capability.sizes.length > 0 ? `${item.contract.capability.sizes.length} 种画幅` : "上游默认画幅"}</Badge>
-              {referenceTypes > 0 ? <Badge variant="secondary">{referenceTypes} 类参考素材</Badge> : null}
+              {referenceTypes > 0 ? <Badge variant="secondary">{referenceTypes} 类参考资产</Badge> : null}
               {item.contract.rules.length > 0 ? <Badge variant="outline">{item.contract.rules.length} 条规则</Badge> : null}
             </div>
           </TableCell>
@@ -2018,7 +2048,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
             <div className="min-w-0 space-y-1"><dt className="text-xs text-muted-foreground">视频时长</dt><dd className="font-medium">{formatDurationRange(item.contract.capability.seconds)}</dd></div>
             <div className="min-w-0 space-y-1"><dt className="text-xs text-muted-foreground">清晰度</dt><dd className="break-words font-medium">{item.contract.model_profiles?.length ? `${item.contract.model_profiles.length} 个模型独立配置` : item.contract.capability.resolutions.join(" / ") || "上游默认"}</dd></div>
             <div className="min-w-0 space-y-1"><dt className="text-xs text-muted-foreground">画幅比例</dt><dd className="font-medium">{item.contract.capability.sizes.length > 0 ? `${item.contract.capability.sizes.length} 种画幅` : "上游默认"}</dd></div>
-            <div className="min-w-0 space-y-1"><dt className="text-xs text-muted-foreground">参考素材</dt><dd className="font-medium">{referenceTypes > 0 ? `${referenceTypes} 类参考素材` : "纯文本输入"}</dd></div>
+            <div className="min-w-0 space-y-1"><dt className="text-xs text-muted-foreground">参考资产</dt><dd className="font-medium">{referenceTypes > 0 ? `${referenceTypes} 类参考资产` : "纯文本输入"}</dd></div>
           </dl>
           <div className="flex flex-wrap items-center gap-1.5">
             {item.contract.generation.modes.map((mode) => <Badge key={mode.id} variant="secondary">{mode.label}</Badge>)}
@@ -2200,7 +2230,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
           <DialogHeader >
             <div className="flex items-start gap-3">
               <ItemMedia variant="icon" className="flex size-11 shrink-0 items-center justify-center"><CheckCircle2 className="size-5" /></ItemMedia>
-              <div className="space-y-1.5"><DialogTitle>审核生成的契约</DialogTitle><DialogDescription>已生成 {generatedContracts.length} 份草稿，覆盖 {new Set(generatedContracts.flatMap((contract) => contract.models)).size} 个模型。确认参数和素材要求后发布。</DialogDescription></div>
+              <div className="space-y-1.5"><DialogTitle>审核生成的契约</DialogTitle><DialogDescription>已生成 {generatedContracts.length} 份草稿，覆盖 {new Set(generatedContracts.flatMap((contract) => contract.models)).size} 个模型。确认参数和资产要求后发布。</DialogDescription></div>
             </div>
           </DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
           {generatedDryRun.some(item => item.limitations?.length || item.notes?.length) ? <Collapsible ><CollapsibleTrigger asChild><Button type="button" variant="ghost" className="w-full justify-start whitespace-normal cursor-pointer h-auto min-h-8">功能限制与配置说明（不阻止初审）</Button></CollapsibleTrigger><CollapsibleContent forceMount className="data-[state=closed]:hidden"><ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-muted-foreground">{generatedDryRun.flatMap(item => [...(item.limitations || []), ...(item.notes || [])]).map((note,index) => <li key={index}>{note}</li>)}</ul></CollapsibleContent></Collapsible> : null}

@@ -10,7 +10,8 @@ import { Badge } from "@/components/ui/badge";
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { CheckCircle2, ClipboardList } from "lucide-react";
+import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { ClipboardTextIcon as ClipboardList } from "@phosphor-icons/react/dist/csr/ClipboardText";
 import { ClipboardTextIcon } from "@phosphor-icons/react/dist/csr/ClipboardText";
 import { ClockIcon } from "@phosphor-icons/react/dist/csr/Clock";
 import { useNavigate } from "react-router-dom";

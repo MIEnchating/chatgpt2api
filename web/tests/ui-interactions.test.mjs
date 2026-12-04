@@ -230,11 +230,11 @@ test("video contract help icons explain only technical fields", () => {
   assert.match(videoRequestSource, /metadata\.duration/);
   assert.match(videoRequestSource, /时长的发送格式/);
   assert.match(videoRequestSource, /生成方式参数/);
-  assert.match(videoRequestSource, /上游支持的素材提交方式/);
+  assert.match(videoRequestSource, /上游支持的资产提交方式/);
   assert.match(videoRequestSource, /按接口文档勾选/);
   assert.match(videoRequestSource, /接收文件的表单字段/);
   assert.match(videoRequestSource, /多个文件使用相同字段名逐个发送/);
-  assert.match(videoRequestSource, /允许本地文件与外部素材网址一起提交/);
+  assert.match(videoRequestSource, /允许本地文件与外部资产网址一起提交/);
   assert.match(videoRulesSource, /至少提供一项/);
   for (const label of ["查询频率", "最长等待时间", "任务编号取自", "生成状态取自", "完成进度取自（选填）", "哪些值表示排队中", "哪些值表示生成中", "哪些值表示已完成", "哪些值表示失败", "遇到其他状态时", "失败原因取自（选填）", "视频下载地址取自"]) {
     assert.match(videoContractsSource, new RegExp(`label="${label}" help=`));
@@ -479,11 +479,11 @@ test("multi-image workflow history uses one durable batch and persistent clearin
   assert.match(workflowSource, /const seriesRun: WorkflowSeriesRun = \{[\s\S]*?id: taskID\("workflow-series-images"\)/);
   assert.match(workflowSource, /batch_task_id: localTaskID,[\s\S]*?batch_index: batchIndex,[\s\S]*?batch_count: batchCount/);
   assert.match(workflowSource, /await clearWorkflowTaskHistory\(\[\.\.\.excludedBatchIDs\], canDeleteAssets, signal\)/);
-  assert.match(workflowTaskDialogsSource, />一并删除关联素材</);
+  assert.match(workflowTaskDialogsSource, />一并删除关联资产</);
   assert.match(workflowTaskDialogsSource, /onClearCompleted: \(includeAssets: boolean\) => Promise<boolean>/);
   assert.match(workflowSource, /result\.result_urls[\s\S]*\.map\(getManagedImagePathFromUrl\)/);
   assert.match(workflowSource, /await deleteManagedImages\(assetPaths\)/);
-  assert.match(workflowTaskDialogsSource, /clearAssets \? "清理记录和素材" : "仅清理记录"/);
+  assert.match(workflowTaskDialogsSource, /clearAssets \? "清理记录和资产" : "仅清理记录"/);
   assert.doesNotMatch(workflowSource, /onClearCompleted=\{\(\) => setTasks/);
 });
 

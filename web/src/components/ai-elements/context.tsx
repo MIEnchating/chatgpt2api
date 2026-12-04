@@ -8,6 +8,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from "@/components/ui/hover-card";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Progress } from "@/components/ui/progress";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 
@@ -17,10 +18,7 @@ export function Context({
   limit,
   rows,
   compacting = false,
-  reported = false,
-  measured = false,
   pendingLabel = "正在估算",
-  description,
   actions,
 }: {
   tokens?: number;
@@ -28,16 +26,13 @@ export function Context({
   limit?: number;
   rows: { label: string; value: string }[];
   compacting?: boolean;
-  reported?: boolean;
-  measured?: boolean;
   pendingLabel?: string;
-  description?: string;
   actions?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const status = error ? "用量估算失败" : tokens === undefined ? pendingLabel : undefined;
   const percent =
-    tokens !== undefined && limit && limit > 0 ? Math.round((tokens / limit) * 1000) / 10 : undefined;
+    !error && tokens !== undefined && Number.isFinite(tokens) && tokens >= 0 && limit !== undefined && Number.isFinite(limit) && limit > 0 ? Math.round((tokens / limit) * 1000) / 10 : undefined;
   const progress =
     percent === undefined ? undefined : Math.max(0, Math.min(100, percent));
   const circumference = 2 * Math.PI * 9.5;
@@ -53,6 +48,7 @@ export function Context({
           size="icon-sm"
           variant="ghost"
           aria-label="查看上下文"
+          title={percent === undefined ? `上下文用量：${status || "上限未知"}` : `上下文用量：${percent}%`}
           onClick={actions ? undefined : () => setOpen(true)}
         >
           <svg
@@ -112,17 +108,13 @@ export function Context({
             <span className="min-w-0 break-words text-right font-medium tabular-nums">{row.value}</span>
           </div>)}
         </div>
-        <p className="border-t pt-3 text-xs leading-5 text-muted-foreground">
-          {description || (error ? `${error}，请重新打开面板重试。` : tokens === undefined ? "正在估算当前对话和画布的上下文用量。" : measured ? "最近一次上游返回的实际输入 token，包含系统指令和工具定义。配置上限与执行记录存储上限分别计算。" : reported
-            ? "最近一次模型输入的估算，包含系统指令和工具定义。"
-            : "可见对话和画布内容的估算；运行后更新模型输入统计。")}
-        </p>
+
         {actions}
   </> : null;
   const layout = "flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-3 p-4";
   if (actions) return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>{trigger}</PopoverTrigger>
-    {open ? <PopoverContent side="top" align="end" className={layout}>{content}</PopoverContent> : null}
+    {open ? <PopoverContent side="top" align="end" className="w-80 max-w-[calc(100vw-2rem)] overflow-hidden p-0"><div className="min-h-0 min-w-0"><ScrollArea className="max-h-[min(80dvh,var(--radix-popover-content-available-height))]" contentClassName="flex flex-col gap-3 p-4">{content}</ScrollArea></div></PopoverContent> : null}
   </Popover>;
   return (
     <HoverCard open={open} onOpenChange={setOpen} openDelay={100} closeDelay={100}>

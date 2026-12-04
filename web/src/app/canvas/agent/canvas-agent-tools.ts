@@ -5,6 +5,7 @@ import { nanoid } from "nanoid";
 import type { CanvasAgentPhase } from "./canvas-agent-types";
 
 const CANVAS_AGENT_ACTION_NAMES = [
+  "search_prompts",
   "get_canvas_summary",
   "get_selected_nodes",
   "query_canvas_nodes",
@@ -106,6 +107,9 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
       normalized = { explanation: optionalString(input.explanation), steps };
       break;
     }
+    case "search_prompts":
+      normalized = { keyword: optionalString(input.keyword), category: optionalString(input.category), limit: input.limit };
+      break;
     case "query_canvas_nodes":
       normalized = { ...input, page: input.page ?? 1, pageSize: input.pageSize ?? 20 };
       break;

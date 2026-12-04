@@ -1,6 +1,7 @@
 package service
 
 import (
+	"chatgpt2api/internal/util"
 	"context"
 	"errors"
 	"strings"
@@ -72,5 +73,46 @@ func TestWaitCanvasAgentTaskReportsMissingTask(t *testing.T) {
 	_, err := WaitCanvasAgentTask(ctx, svc, Identity{ID: "alice", Role: AuthRoleUser}, "absent", nil, nil)
 	if err == nil || !strings.Contains(err.Error(), "absent") {
 		t.Fatalf("WaitCanvasAgentTask() error = %v, want missing task error", err)
+	}
+}
+
+func TestWaitCanvasAgentTaskPublishesPerImageSnapshotAndPropagatesObserverError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	release := make(chan struct{})
+	defer close(release)
+	ready := make(chan struct{})
+	handler := func(ctx context.Context, _ Identity, payload map[string]any) (map[string]any, error) {
+		payload[imageOutputCallbackPayloadKey].(func([]map[string]any))([]map[string]any{{"url": "/first.png"}, {}})
+		close(ready)
+		select {
+		case <-release:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	svc := newTestImageTaskService(t, handler, handler, handler, func() int { return 30 })
+	identity := Identity{ID: "alice", Role: AuthRoleUser}
+	if _, err := svc.SubmitGeneration(ctx, identity, "slots", "draw", "gpt-image-2", "1024x1024", "high", "https://base.test", 2); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-ready:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	stopped := errors.New("observer stopped")
+	var snapshot map[string]any
+	observed := withCanvasAgentTaskObserver(ctx, func(task map[string]any) error { snapshot = task; return stopped })
+	if _, err := WaitCanvasAgentTask(observed, svc, identity, "slots", nil, nil); !errors.Is(err, stopped) {
+		t.Fatal(err)
+	}
+	statuses := util.AsStringSlice(snapshot["output_statuses"])
+	if len(statuses) != 2 || statuses[0] != "success" || util.AsMapSlice(snapshot["data"])[0]["url"] != "/first.png" {
+		t.Fatal(snapshot)
+	}
+	if task := svc.ListTasks(identity, []string{"slots"})["items"].([]map[string]any)[0]; task["status"] == TaskStatusCancelled {
+		t.Fatal("observer cancelled original task")
 	}
 }

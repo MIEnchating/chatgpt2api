@@ -1,6 +1,13 @@
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent } from "@/components/ui/empty";
-import { Camera, Compass, ImagePlus, MousePointer2, Music, Settings2, Type, Video } from "lucide-react";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
+import { CompassIcon as Compass } from "@phosphor-icons/react/dist/csr/Compass";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { CursorIcon as MousePointer2 } from "@phosphor-icons/react/dist/csr/Cursor";
+import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import type { CanvasCreatableNodeType } from "./canvas-workspace-controls";
 
 const START_ACTIONS = [
@@ -26,7 +33,7 @@ export function CanvasEmptyState({ onCreate }: { onCreate: (type: CanvasCreatabl
           <Icon className="shrink-0 text-muted-foreground" />{label}
         </Button>)}
       </div>
-      <EmptyDescription className="flex items-center justify-center gap-1.5"><MousePointer2 className="size-3.5 shrink-0" />也可以双击空白处添加，或直接拖入素材</EmptyDescription>
+      <EmptyDescription className="flex items-center justify-center gap-1.5"><MousePointer2 className="size-3.5 shrink-0" />也可以双击空白处添加，或直接拖入资产</EmptyDescription>
       </EmptyContent>
   </Empty>;
 }

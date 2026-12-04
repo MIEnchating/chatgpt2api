@@ -1,5 +1,6 @@
 import type { ComponentProps, ReactNode } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { CaretLeftIcon as ChevronLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 
 import { Button } from "@/components/ui/button";
 import {

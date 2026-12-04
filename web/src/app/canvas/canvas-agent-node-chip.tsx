@@ -1,5 +1,8 @@
 import { Button } from "@/components/ui/button";
-import { AudioLines, FileText, ImageIcon, Video } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import type { CanvasNode } from "@/services/api/canvas";
 import { cn } from "@/lib/utils";

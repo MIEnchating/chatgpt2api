@@ -9,7 +9,14 @@ import { TooltipButton } from "@/components/ui/tooltip";
 import type { CanvasAgentTextTask } from "./agent/canvas-agent-types";
 import { canvasAgentTextTaskRows } from "./agent/canvas-agent-sessions";
 import { fetchCanvasAgentTextTask, type CanvasAgentTextTaskDetail, type CanvasNode } from "@/services/api/canvas";
-import { Check, ChevronRight, Circle, Clock3, ListChecks, ListCollapse, RotateCcw, TriangleAlert } from "lucide-react";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
+import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/dist/csr/ListChecks";
+import { ListBulletsIcon as ListCollapse } from "@phosphor-icons/react/dist/csr/ListBullets";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { WarningIcon as TriangleAlert } from "@phosphor-icons/react/dist/csr/Warning";
 import { useEffect, useState } from "react";
 
 const taskStatus = {

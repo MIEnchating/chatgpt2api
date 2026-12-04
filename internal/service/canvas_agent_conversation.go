@@ -46,7 +46,7 @@ func canvasAgentReadOnlyRequest(text string) bool {
 	text = strings.TrimRight(text, "。？！?!.,，")
 	return slices.Contains([]string{
 		"总结当前画布", "总结一下当前画布", "概览当前画布", "查看当前画布", "列出当前画布的节点",
-		"画布里有哪些节点", "当前画布有哪些节点", "当前画布里有什么", "当前画布里有哪些素材",
+		"画布里有哪些节点", "当前画布有哪些节点", "当前画布里有什么", "当前画布里有哪些资产",
 		"总结选中的节点", "选中的节点有哪些", "what is on this canvas", "summarize this canvas", "list the canvas nodes",
 	}, text)
 }
@@ -54,7 +54,7 @@ func canvasAgentReadOnlyRequest(text string) bool {
 var canvasAgentReadOnlyTools = []string{
 	"get_canvas_summary", "query_canvas_nodes", "list_references", "get_reference", "get_selected_nodes",
 	"get_node", "get_upstream_nodes", "get_downstream_nodes", "get_connected_nodes", "get_media_task_status", "get_generation_task",
-	"search_agent_history", "get_agent_history_message",
+	"search_prompts", "search_agent_history", "get_agent_history_message",
 	"review_canvas_nodes",
 }
 

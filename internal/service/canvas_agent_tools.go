@@ -194,7 +194,7 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 		return result, nil
 	}
 	if w.missingCanvasReferences(args) {
-		return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用素材"), nil
+		return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用资产"), nil
 	}
 	reviewNodeIDs := w.workflowReviewNodeIDs()
 	if len(reviewNodeIDs) > 0 {
@@ -212,9 +212,11 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 	id := util.Clean(args["nodeId"])
 	ok := map[string]any{"ok": true}
 	if id != "" && w.node(id) == nil {
-		return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用素材"), nil
+		return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用资产"), nil
 	}
 	switch name {
+	case "search_prompts":
+		return w.searchPrompts(args)
 	case "plan_canvas_text_tasks":
 		return w.planCanvasTextEditTasks(args), nil
 	case "list_canvas_text_tasks":
@@ -437,7 +439,7 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 		for _, key := range []string{"approvedNodeIds", "referenceNodeIds"} {
 			for _, nid := range agentStrings(args[key]) {
 				if w.node(nid) == nil {
-					return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用素材"), nil
+					return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用资产"), nil
 				}
 			}
 		}
@@ -952,16 +954,21 @@ func (w *canvasAgentWorker) generateNode(id string) (map[string]any, error) {
 	if err != nil || job == nil {
 		return result, err
 	}
-	var progressErr error
-	task, err := w.service.media(w.ctx, w.identity, job.node, job.metadata, func(progress int) error {
-		if progressErr == nil {
-			progressErr = w.generationProgress(job, progress)
+	var updateErr error
+	task, err := w.service.media(withCanvasAgentTaskObserver(w.ctx, func(task map[string]any) error {
+		if updateErr == nil {
+			updateErr = w.generationTaskSnapshot(job, task)
 		}
-		return progressErr
+		return updateErr
+	}), w.identity, job.node, job.metadata, func(progress int) error {
+		if updateErr == nil {
+			updateErr = w.generationProgress(job, progress)
+		}
+		return updateErr
 	})
 	// An observer failure does not end the independently running paid task.
-	if progressErr != nil {
-		return nil, progressErr
+	if updateErr != nil {
+		return nil, updateErr
 	}
 	return w.finishGeneration(job, task, err)
 }
@@ -985,7 +992,7 @@ func (w *canvasAgentWorker) prepareGeneration(id string) (*canvasAgentGeneration
 		return nil, w.canvasChangedResult("目标节点已被移除，未提交生成"), nil
 	}
 	if w.canvasChanged {
-		result := w.canvasChangedResult("画布已变化，本次未发起新的生成请求，正在重新核对素材和参数")
+		result := w.canvasChangedResult("画布已变化，本次未发起新的生成请求，正在重新核对资产和参数")
 		result["submitted"], result["taskId"] = false, n.TaskID
 		return nil, result, nil
 	}
@@ -1062,11 +1069,12 @@ func (w *canvasAgentWorker) prepareGeneration(id string) (*canvasAgentGeneration
 				current.GenerationStatus = firstAgentString(previousStatus, "idle")
 			}
 		}
-		result := w.canvasChangedResult("目标节点或依赖素材已变化，未提交生成，正在重新核对")
+		result := w.canvasChangedResult("目标节点或依赖资产已变化，未提交生成，正在重新核对")
 		result["submitted"] = false
 		result["taskId"] = previousTaskID
 		return nil, result, nil
 	}
+	w.bindGenerationReviewResult(node)
 	tokenName := w.req.RelayTokens[node.Type]
 	if node.Type == "video" {
 		tokenName = w.req.VideoRelayTokens[node.GenerationVideoModel]
@@ -1093,13 +1101,14 @@ func (w *canvasAgentWorker) finishGeneration(job *canvasAgentGeneration, task ma
 			current.GenerationStatus = "idle"
 			current.GenerationProgress = 0
 		}
-		result := w.canvasChangedResult("生成结果与当前目标节点或依赖素材的状态不一致，尚未写回画布；已保留当前内容和原任务记录，未重新提交生成，需核对实际输入和已有结果")
+		result := w.canvasChangedResult("生成结果与当前目标节点或依赖资产的状态不一致，尚未写回画布；已保留当前内容和原任务记录，未重新提交生成，需核对实际输入和已有结果")
 		result["taskId"], result["submitted"], result["resultAvailable"] = taskID, true, err == nil
 		result["changedFields"] = canvasAgentGenerationChanges(submitted, w.doc, id)
 		return result, nil
 	}
 	n := w.node(id)
-	if err != nil {
+	_, _ = w.updateGenerationReviewSlots(job, task)
+	if err != nil && len(util.AsStringSlice(task["output_statuses"])) == 0 {
 		if w.ctx.Err() == nil {
 			n.GenerationStatus = "error"
 			n.GenerationError = err.Error()
@@ -1127,10 +1136,31 @@ func (w *canvasAgentWorker) finishGeneration(job *canvasAgentGeneration, task ma
 	if len(data) == 0 {
 		return failEmpty("任务没有返回媒体结果")
 	}
-	for _, item := range data {
-		if mediaURL(item) == "" {
+	statuses := util.AsStringSlice(task["output_statuses"])
+	partial := err != nil
+	validData := []map[string]any{}
+	for index, item := range data {
+		if len(statuses) > 0 && (index >= len(statuses) || statuses[index] != TaskStatusSuccess) {
+			partial = true
+			continue
+		}
+		if mediaURL(item) == "" || isImageTaskPreviewData(item) {
+			if len(statuses) > 0 {
+				partial = true
+				continue
+			}
 			return failEmpty("任务没有返回可用媒体地址")
 		}
+		validData = append(validData, item)
+	}
+	if len(statuses) > len(validData) {
+		partial = true
+	}
+	if len(validData) == 0 {
+		if err != nil {
+			return failEmpty(err.Error())
+		}
+		return failEmpty("任务没有返回可用媒体地址")
 	}
 	n.GenerationStatus = "success"
 	n.GenerationProgress = 100
@@ -1140,33 +1170,27 @@ func (w *canvasAgentWorker) finishGeneration(job *canvasAgentGeneration, task ma
 			sources = append(sources, edge.FromNodeID)
 		}
 	}
-	for i, item := range data {
-		url := mediaURL(item)
+	for i, item := range validData {
 		if i == 0 {
-			n.URL = url
-			n.StorageKey = util.Clean(item["storageKey"])
-			n.NaturalWidth = util.ToInt(item["width"], 0)
-			n.NaturalHeight = util.ToInt(item["height"], 0)
-			n.MediaMetadata = nil
-			n.MediaProbeError = util.Clean(item["media_probe_error"])
-			if raw, ok := item["media_metadata"]; ok {
-				data, err := json.Marshal(raw)
-				var metadata CanvasMediaMetadata
-				if err == nil && json.Unmarshal(data, &metadata) == nil && metadata.Width > 0 && metadata.Height > 0 && metadata.DurationMS > 0 {
-					n.MediaMetadata = &metadata
-				}
-			}
+			canvasAgentApplyMediaData(n, item)
 		} else {
 			child := *n
 			child.ID = node.Type + "-" + newCanvasProjectID()
-			child.URL = url
-			child.StorageKey = util.Clean(item["storageKey"])
+			canvasAgentApplyMediaData(&child, item)
 			child.Y += float64(i) * (child.Height + 72)
 			w.addNode(child, sources)
 		}
 	}
+	n = w.node(id)
+	if partial {
+		n.GenerationStatus = "error"
+		n.GenerationError = "部分图片生成失败，已保留成功结果"
+	}
 	w.state["pendingTaskIds"] = slices.DeleteFunc(agentStrings(w.state["pendingTaskIds"]), func(id string) bool { return id == taskID })
 	w.state["completedTaskIds"] = append(agentStrings(w.state["completedTaskIds"]), taskID)
 	w.clearWorkflowReview([]string{id})
+	if partial {
+		return map[string]any{"ok": false, "code": "partial_media", "message": n.GenerationError, "nodeId": id, "taskId": taskID, "status": "error", "submitted": true}, nil
+	}
 	return map[string]any{"ok": true, "nodeId": id, "taskId": taskID, "status": "success", "submitted": true}, nil
 }

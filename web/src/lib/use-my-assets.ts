@@ -25,7 +25,7 @@ export function useMyAssets(scope: string, enabled: boolean) {
     const mutationScope = { scope, controller: new AbortController() };
     mutationScopeRef.current = mutationScope;
     return () => {
-      mutationScope.controller.abort(new DOMException("素材操作所属会话已失效", "AbortError"));
+      mutationScope.controller.abort(new DOMException("资产操作所属会话已失效", "AbortError"));
       if (mutationScopeRef.current === mutationScope) {
         mutationScopeRef.current = null;
       }
@@ -57,9 +57,9 @@ export function useMyAssets(scope: string, enabled: boolean) {
       })
       .catch((error) => {
         if (!active || controller.signal.aborted || activeScopeRef.current !== scope) return;
-        const message = error instanceof Error ? error.message : "云端素材读取失败";
+        const message = error instanceof Error ? error.message : "云端资产读取失败";
         setLoadError(message);
-        toast.error(`云端素材读取失败：${message}`);
+        toast.error(`云端资产读取失败：${message}`);
       })
       .finally(() => {
         if (pendingLoadMutationsRef.current === loadMutations) pendingLoadMutationsRef.current = null;
@@ -79,7 +79,7 @@ export function useMyAssets(scope: string, enabled: boolean) {
     const previous = queues.get(queueKey) || Promise.resolve();
     const request = previous.catch(() => undefined).then(() => {
       if (!mutationScope || mutationScopeRef.current !== mutationScope || mutationScope.scope !== requestScope || mutationScope.controller.signal.aborted) {
-        throw new DOMException("素材操作所属会话已失效", "AbortError");
+        throw new DOMException("资产操作所属会话已失效", "AbortError");
       }
       return mutation(mutationScope.controller.signal);
     });

@@ -242,11 +242,11 @@ test("Codex tool dispatch receives persisted backend progress and its result ove
   assert.equal(calls[1].path, "/api/canvas/agent-runs?history=active&project_id=project&run_id=run");
   assert.equal(calls[1].stream, true);
 });
-test("workflow approval sends the user's actual answer and reviewed fingerprints separately", async () => {
+test("workflow approval sends the user's actual answer and reviewed node snapshots separately", async () => {
   calls = []; handler = () => snapshot("success");
-  await answerBackendWorkflowReview("project", "session", { poster: "fingerprint" }, "暂不生成，先修改颜色");
+  await answerBackendWorkflowReview("project", "session", [{ id: "poster", prompt: "用户修改后的提示词", generation_model: "image-reviewed" }], "暂不生成，先修改颜色");
   assert.equal(calls[0].path, "/api/canvas/agent-tools/review-answers?history=active&project_id=project");
-  assert.deepEqual(calls[0].options.body, { sessionId: "session", prompts: { poster: "fingerprint" }, answer: "暂不生成，先修改颜色" });
+  assert.deepEqual(calls[0].options.body, { sessionId: "session", reviewedNodes: [{ id: "poster", prompt: "用户修改后的提示词", generation_model: "image-reviewed" }], answer: "暂不生成，先修改颜色" });
 });
 test("missing or replaced tool results never masquerade as successful execution", async () => {
   calls = []; handler = () => ({ document: { ...snapshot("error").document, agent_run: { id: "run", status: "error", error: "服务已重启，执行已暂停；请检查已有结果后继续。" } } });

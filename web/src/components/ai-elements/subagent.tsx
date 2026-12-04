@@ -1,6 +1,9 @@
 import { Spinner } from "@/components/ui/spinner";
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/subagent
-import { Bot, CircleCheck, Circle, CircleAlert } from "lucide-react";
+import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
 import {
   Trace,
   TraceCollapsible,

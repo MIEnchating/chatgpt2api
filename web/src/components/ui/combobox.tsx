@@ -12,7 +12,9 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from "@/components/ui/input-group"
-import { CheckIcon, ChevronDownIcon, XIcon } from "lucide-react"
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { CaretDownIcon as ChevronDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { DismissableLayer } from "@radix-ui/react-dismissable-layer"
 import { useFocusScopeBranch } from "@radix-ui/react-focus-scope"
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer"
@@ -31,7 +33,7 @@ function ComboboxTrigger({
   return (
     <ComboboxPrimitive.Trigger
       data-slot="combobox-trigger"
-      className={cn("[&_svg:not([class*='size-'])]:size-4", className)}
+      className={cn("text-foreground [&_svg:not([class*='size-'])]:size-4", className)}
       {...props}
     >
       {children}

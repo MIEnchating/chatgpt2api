@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ArrowRight, Monitor, RotateCw, Server } from "lucide-react";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { MonitorIcon as Monitor } from "@phosphor-icons/react/dist/csr/Monitor";
+import { ArrowClockwiseIcon as RotateCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { HardDrivesIcon as Server } from "@phosphor-icons/react/dist/csr/HardDrives";
 
 import { LabeledField } from "@/components/labeled-field";
 import { PasswordInput } from "@/components/password-input";

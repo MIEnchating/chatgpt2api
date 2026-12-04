@@ -50,6 +50,7 @@ func (w *canvasAgentWorker) runTool(call map[string]any) {
 	w.checkpoint = util.Clean(w.session["contextCheckpoint"])
 	if w.req.MediaChoice != "" {
 		w.state["mediaGenerationDeferred"] = w.req.MediaChoice != "generate"
+		w.recordGenerationReview("media-choice:"+w.req.AssistantID, w.manualGenerationReviewIDs(), w.req.MediaChoice == "generate")
 	}
 	w.batchCalls = []map[string]any{call}
 	found := false
@@ -107,9 +108,9 @@ func (w *canvasAgentWorker) failTool(cause error) {
 }
 
 type CanvasAgentWorkflowReviewAnswer struct {
-	SessionID string            `json:"sessionId"`
-	Prompts   map[string]string `json:"prompts"`
-	Answer    string            `json:"answer"`
+	SessionID     string       `json:"sessionId"`
+	ReviewedNodes []CanvasNode `json:"reviewedNodes"`
+	Answer        string       `json:"answer"`
 }
 
 // Answers come from the user's confirmation UI, never from model tool arguments.
@@ -134,21 +135,30 @@ func (s *CanvasAgentService) AnswerWorkflowReview(identity Identity, project str
 	if err != nil {
 		return doc, err
 	}
-	w := &canvasAgentWorker{persisted: cloneCanvasAgentDocument(doc), service: s, ctx: s.ctx, identity: identity, doc: doc, session: session, state: agentMap(session["agentState"]), messages: util.AsMapSlice(session["protocolMessages"]), checkpoint: util.Clean(session["contextCheckpoint"]), req: CanvasAgentRequest{SessionID: answer.SessionID}}
+	w := &canvasAgentWorker{persisted: cloneCanvasAgentDocument(doc), service: s, ctx: s.ctx, identity: identity, doc: doc, session: session, state: agentMap(session["agentState"]), messages: util.AsMapSlice(session["protocolMessages"]), checkpoint: util.Clean(session["contextCheckpoint"]), req: CanvasAgentRequest{SessionID: answer.SessionID, AssistantID: doc.AgentRun.AssistantID}}
 	ids := w.workflowReviewUnapprovedIDs()
 	if len(ids) == 0 {
 		return doc, invalidCanvasDocument("当前没有待审核的系列提示词")
 	}
 	if canvasAgentWorkflowReviewApproved(answer.Answer) {
-		if len(ids) != len(answer.Prompts) {
+		if len(ids) != len(answer.ReviewedNodes) {
 			return doc, invalidCanvasDocument("系列已变化，请重新读取并审核提示词")
 		}
+		reviewed := make(map[string]CanvasNode, len(answer.ReviewedNodes))
+		for _, node := range answer.ReviewedNodes {
+			if _, exists := reviewed[node.ID]; exists {
+				return doc, invalidCanvasDocument("审核节点重复，请重新审核")
+			}
+			reviewed[node.ID] = node
+		}
 		for _, id := range ids {
-			if answer.Prompts[id] != canvasAgentWorkflowFingerprint(*w.node(id)) {
+			node, ok := reviewed[id]
+			if !ok || canvasAgentWorkflowFingerprint(node) != canvasAgentWorkflowFingerprint(*w.node(id)) {
 				return doc, invalidCanvasDocument("提示词已变化，请重新读取并审核")
 			}
 		}
 	}
+	w.recordGenerationReview("workflow-review:"+doc.AgentRun.ID, ids, canvasAgentWorkflowReviewApproved(answer.Answer))
 	if strings.TrimSpace(answer.Answer) == "" || !canvasAgentWorkflowReviewApproved(answer.Answer) {
 		w.state["mediaGenerationDeferred"] = true
 	} else {

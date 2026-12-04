@@ -13,7 +13,10 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 	delete(body, "reasoning_enabled")
 	delete(body, "max_output_tokens")
 	mode := util.Clean(payload["api_mode"])
-	if mode != "" && mode != "chat" && mode != "responses" {
+	if mode == "messages" || mode == "gemini" {
+		return NativeChatTaskRequest(payload, mode)
+	}
+	if mode != "" && !ValidChatAPIMode(mode) {
 		return "", nil, fmt.Errorf("unsupported chat API mode %q", mode)
 	}
 	effort := "none"
@@ -25,6 +28,17 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 			effort = "low"
 		}
 	}
+	explicitEffort, hasEffort := payload["reasoning_effort"]
+	if hasEffort {
+		value, ok := explicitEffort.(string)
+		if !ok || value == "" || value == "auto" {
+			return "", nil, fmt.Errorf("invalid reasoning_effort")
+		}
+		if err := ValidateChatReasoningEffort(util.Clean(payload["model"]), value); err != nil {
+			return "", nil, err
+		}
+		effort = value
+	}
 	if mode != "responses" {
 		messages := make([]map[string]any, 0)
 		for _, message := range util.AsMapSlice(payload["messages"]) {
@@ -32,8 +46,12 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 			delete(item, "response_items")
 			messages = append(messages, item)
 		}
+		if len(messages) == 0 && util.Clean(payload["prompt"]) != "" {
+			messages = append(messages, map[string]any{"role": "user", "content": payload["prompt"]})
+		}
+		delete(body, "prompt")
 		body["messages"] = messages
-		if _, set := payload["reasoning_enabled"]; set {
+		if _, set := payload["reasoning_enabled"]; set || hasEffort {
 			body["reasoning_effort"] = effort
 		}
 		if limit, set := payload["max_output_tokens"]; set {
@@ -44,11 +62,13 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 	delete(body, "messages")
 	delete(body, "prompt")
 	delete(body, "n")
+	delete(body, "reasoning_effort")
+	delete(body, "stream_options")
 	body["store"] = false
 	body["include"] = []string{"reasoning.encrypted_content"}
-	if _, set := payload["reasoning_enabled"]; set {
+	if _, set := payload["reasoning_enabled"]; set || hasEffort {
 		body["reasoning"] = map[string]any{"effort": effort}
-		if payload["reasoning_enabled"] == true {
+		if payload["reasoning_enabled"] == true || hasEffort {
 			util.StringMap(body["reasoning"])["summary"] = "auto"
 		}
 	}
@@ -66,7 +86,7 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 			return "", nil, fmt.Errorf("unsupported conversation role %q", role)
 		}
 		if role == "assistant" {
-			if items := util.AsMapSlice(message["response_items"]); len(items) > 0 {
+			if items := util.AsMapSlice(message["response_items"]); len(items) > 0 && items[0]["type"] != "native" {
 				for _, item := range items {
 					switch item["type"] {
 					case "message", "function_call", "reasoning":

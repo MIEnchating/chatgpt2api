@@ -4,6 +4,7 @@ import { CANVAS_NODE_DEFAULT_SIZE } from "@/app/canvas/canvas-node-specs";
 import { DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS } from "./canvas-agent-memory";
 import type {
   CanvasAgentConfig,
+  CanvasAgentModelSettings,
   CanvasInsertAssetPayload,
   CanvasPendingAgentAsset,
 } from "@/app/canvas/agent/canvas-agent-types";
@@ -16,19 +17,32 @@ export function defaultCanvasAgentStarterConfig(): CanvasAgentConfig {
   return normalizeCanvasAgentConfig(null);
 }
 
-export function normalizeCanvasAgentConfig(value: Partial<CanvasAgentConfig> | null | undefined): CanvasAgentConfig {
+export function normalizeCanvasAgentConfig(value: Partial<CanvasAgentConfig> | null | undefined, selectedModel = value?.textModel): CanvasAgentConfig {
+  const legacy = value as (Partial<CanvasAgentConfig> & { contextWindowTokens?: number; textReasoningEffort?: CanvasAgentModelSettings["reasoningEffort"]; textReasoningEnabled?: boolean }) | null | undefined;
+  const entries: [string, CanvasAgentModelSettings][] = Object.entries(value?.modelSettings || {}).filter(([, item]) => item && typeof item === "object").map(([model, item]): [string, CanvasAgentModelSettings] => [model, {
+    contextWindowTokens: Number.isSafeInteger(item.contextWindowTokens) && item.contextWindowTokens! > 1 ? item.contextWindowTokens : DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS,
+    reasoningEffort: ["auto", "low", "medium", "high"].includes(item.reasoningEffort || "") ? item.reasoningEffort : "auto",
+    autoCompact: item.autoCompact !== false,
+  }]);
+  // Migrate the previous canvas-wide settings once to their selected model.
+  if (!value?.modelSettings && selectedModel && (legacy?.contextWindowTokens !== undefined || legacy?.textReasoningEffort !== undefined || legacy?.textReasoningEnabled !== undefined)) {
+    entries.push([selectedModel, {
+      contextWindowTokens: Number.isSafeInteger(legacy.contextWindowTokens) && legacy.contextWindowTokens! > 1 ? legacy.contextWindowTokens : DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS,
+      reasoningEffort: ["auto", "low", "medium", "high"].includes(legacy.textReasoningEffort || "") ? legacy.textReasoningEffort : legacy.textReasoningEnabled === true ? "medium" : "auto",
+      autoCompact: true,
+    }]);
+  }
   return {
+    modelSettings: Object.fromEntries(entries),
     ...(typeof value?.textModel === "string" && value.textModel.trim() ? { textModel: value.textModel } : {}),
     ...(typeof value?.imageModel === "string" && value.imageModel.trim() ? { imageModel: value.imageModel } : {}),
     ...(typeof value?.videoModel === "string" && value.videoModel.trim() ? { videoModel: value.videoModel } : {}),
     ...(typeof value?.codexModel === "string" && value.codexModel.trim() ? { codexModel: value.codexModel } : {}),
     ...(typeof value?.codexEffort === "string" && value.codexEffort.trim() ? { codexEffort: value.codexEffort } : {}),
-    contextWindowTokens: value?.contextWindowTokens && Number.isSafeInteger(value.contextWindowTokens) && value.contextWindowTokens > 1 ? value.contextWindowTokens : DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS,
     modelRequestLimit: value?.modelRequestLimit && Number.isInteger(value.modelRequestLimit) && value.modelRequestLimit > 0 && value.modelRequestLimit <= 1000 ? value.modelRequestLimit : 0,
-    autoGenerateMedia: value?.autoGenerateMedia !== false,
-    textApiMode: value?.textApiMode === "chat" ? "chat" : "responses",
-    textReasoningEnabled: value?.textReasoningEnabled === true,
-    textStreaming: value?.textStreaming === undefined || value?.textStreaming === true,
+    readOnly: value?.readOnly === true,
+    autoGenerateMedia: value?.autoGenerateMedia === true,
+    textStreaming: true,
     activeSkillIds: Array.isArray(value?.activeSkillIds) ? [...new Set(value.activeSkillIds.filter((id) => typeof id === "string" && id.trim()))] : [],
   };
 }
@@ -55,7 +69,7 @@ export function createCanvasPendingAgentAsset(
       title: payload.title,
       label,
       ...(payload.kind === "text" ? { text: payload.content } : {}),
-      ...(payload.kind === "image" ? { dataUrl: payload.dataUrl } : {}),
+      ...(payload.kind === "image" ? { dataUrl: payload.dataUrl, thumbnailUrl: payload.thumbnailUrl } : {}),
       ...(payload.kind === "video" || payload.kind === "audio" ? { url: payload.url } : {}),
       ...(payload.kind !== "text" ? { storageKey: payload.storageKey, mimeType: payload.mimeType } : {}),
     },
@@ -75,7 +89,7 @@ export function canvasInsertPayloadFromMyAsset(asset: MyAsset): CanvasInsertAsse
     source: "asset" as const,
   };
   if (asset.kind === "image") {
-    return { kind: "image", dataUrl: asset.url || asset.coverUrl || "", width: asset.width, height: asset.height, ...common };
+    return { kind: "image", dataUrl: asset.url || asset.coverUrl || "", thumbnailUrl: asset.coverUrl, width: asset.width, height: asset.height, ...common };
   }
   if (asset.kind === "video") {
     return { kind: "video", url: asset.url || "", width: asset.width, height: asset.height, durationMs: asset.durationMs, ...common };
@@ -123,6 +137,7 @@ export function canvasPendingAgentAssetNode(
     title,
     prompt: payload.kind === "text" ? payload.content : payload.kind === "image" ? payload.title : "",
     url,
+    ...(payload.kind === "image" && payload.thumbnailUrl ? { thumbnail_url: payload.thumbnailUrl } : {}),
     ...(payload.kind !== "text" ? {
       storage_key: payload.storageKey,
       bytes: payload.bytes,

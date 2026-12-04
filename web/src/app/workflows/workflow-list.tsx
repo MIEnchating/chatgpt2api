@@ -1,4 +1,11 @@
-import { Copy, Globe2, LockKeyhole, MoreHorizontal, Pencil, Play, Trash2, Workflow } from "lucide-react";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
+import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { FlowArrowIcon as Workflow } from "@phosphor-icons/react/dist/csr/FlowArrow";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -35,9 +42,10 @@ export function WorkflowList({
       </TableHeader>
       <TableBody>
         {items.map((workflow) => (
-          <TableRow key={workflow.id}>
+          <TableRow data-item-surface key={workflow.id}>
             <TableCell className="max-w-0 py-3">
               <Button
+                data-item-action
                 variant="ghost"
                 className="h-auto w-full justify-start gap-3 px-0 py-2 text-left"
                 aria-label={`运行工作流：${workflow.name}`}

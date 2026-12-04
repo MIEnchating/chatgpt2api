@@ -3,7 +3,9 @@
 import { Spinner } from "@/components/ui/spinner";
 
 import { useEffect, useState } from "react";
-import { CircleHelp, RefreshCw, X } from "lucide-react";
+import { QuestionIcon as CircleHelp } from "@phosphor-icons/react/dist/csr/Question";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel, FieldError, FieldDescription } from "@/components/ui/field";

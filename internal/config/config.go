@@ -45,6 +45,7 @@ var settingEnvKeys = map[string]string{
 	"proxy":                          "PROXY",
 	"image_models":                   "IMAGE_MODELS",
 	"image_model_definitions":        "IMAGE_MODEL_DEFINITIONS",
+	"model_call_methods":             "MODEL_CALL_METHODS",
 	"model_capabilities":             "MODEL_CAPABILITIES",
 	"model_groups":                   "MODEL_GROUPS",
 	"video_models":                   "VIDEO_MODELS",
@@ -224,6 +225,9 @@ func NewStore() (*Store, error) {
 	s.data = settingsFromEnvValues(envFileValues)
 	for key, value := range settingsFromEnvValues(processEnvValues) {
 		s.data[key] = value
+	}
+	if _, err := decodeModelCallMethods(s.data["model_call_methods"]); err != nil {
+		return nil, err
 	}
 	if _, err := decodeImageModelDefinitions(s.data["image_model_definitions"]); err != nil {
 		return nil, err
@@ -699,6 +703,7 @@ func (s *Store) ModelCapabilities() map[string]string {
 type ModelGroups struct {
 	Overrides map[string]string `json:"overrides"`
 	Order     []string          `json:"order"`
+	Icons     map[string]string `json:"icons,omitempty"`
 }
 
 func normalizeModelGroups(value any) ModelGroups {
@@ -717,6 +722,19 @@ func normalizeModelGroups(value any) ModelGroups {
 		model, group = strings.TrimSpace(model), strings.TrimSpace(group)
 		if model != "" && group != "" && len(model) <= 256 && len(group) <= 128 {
 			result.Overrides[model] = group
+		}
+	}
+	for group, icon := range input.Icons {
+		group = strings.TrimSpace(group)
+		if group == "" || len(group) > 128 {
+			continue
+		}
+		switch icon {
+		case "none", "openai", "anthropic", "google", "xai", "deepseek", "alibaba", "bytedance", "minimax", "kling", "moonshot", "zhipu", "tencent", "runway", "luma", "stability", "flux", "agnes":
+			if result.Icons == nil {
+				result.Icons = map[string]string{}
+			}
+			result.Icons[group] = icon
 		}
 	}
 	seen := map[string]bool{}
@@ -786,6 +804,7 @@ func (s *Store) Get() map[string]any {
 	data["image_task_timeout_seconds"] = snapshot.ImageTaskTimeoutSeconds()
 	data["image_models"] = snapshot.ImageModels()
 	data["image_model_definitions"] = snapshot.ImageModelDefinitions()
+	data["model_call_methods"] = snapshot.ModelCallMethods()
 	data["model_capabilities"] = snapshot.ModelCapabilities()
 	data["model_groups"] = snapshot.ModelGroups()
 	data["video_models"] = snapshot.VideoModels()
@@ -1032,6 +1051,9 @@ func (s *Store) settingValueFromData(data map[string]any, key string, fallback a
 
 func (s *Store) validateSettingsUpdateLocked(data map[string]any) error {
 	if _, err := translation.Models(util.Clean(s.settingValueFromData(data, "relay_parameter_translation", ""))); err != nil {
+		return err
+	}
+	if _, err := decodeModelCallMethods(s.settingValueFromData(data, "model_call_methods", nil)); err != nil {
 		return err
 	}
 	if _, err := decodeImageModelDefinitions(s.settingValueFromData(data, "image_model_definitions", nil)); err != nil {
@@ -1559,6 +1581,8 @@ func stringifySettingEnvValue(settingKey string, value any) string {
 		value = normalizePromptSourcesValue(value)
 	case "storage":
 		value = normalizeStorageSetting(value)
+	case "model_call_methods":
+		value, _ = decodeModelCallMethods(value)
 	case "image_model_definitions":
 		value, _ = decodeImageModelDefinitions(value)
 	case "model_groups":

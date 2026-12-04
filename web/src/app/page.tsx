@@ -1,7 +1,7 @@
 "use client";
 
 import { Navigate } from "react-router-dom";
-import { ShieldAlert } from "lucide-react";
+import { ShieldWarningIcon as ShieldAlert } from "@phosphor-icons/react/dist/csr/ShieldWarning";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";

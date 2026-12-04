@@ -2,7 +2,7 @@
 
 import { createContext, useContext, useRef, useState, type ComponentProps, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { Reorder, useDragControls, useReducedMotion } from "motion/react";
-import { GripVertical } from "lucide-react";
+import { DotsSixVerticalIcon as GripVertical } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
 
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";

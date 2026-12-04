@@ -1,3 +1,7 @@
+import * as callMethods from "../src/lib/model-call-methods.ts";
+import * as agentModelSettings from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
+import * as agentMemory from "../src/app/canvas/agent/canvas-agent-memory.ts";
+import { canvasAgentGenerationSources } from "../src/app/canvas/agent/canvas-agent-generation-review.ts";
 import assert from "node:assert/strict";
 import { canvasDocumentValuesEqual } from "../src/app/canvas/canvas-document-equality.ts";
 import { readFileSync } from "node:fs";
@@ -71,9 +75,10 @@ function loadSource(path, imports = {}, globals = {}, extra = "") {
 
 function descendants(node) {
   if (!node || typeof node !== "object") return [];
-  const children = node.type === "LabeledField" && typeof node.props?.children === "function"
+  let children = node.type === "LabeledField" && typeof node.props?.children === "function"
     ? node.props.children("test-field")
     : node.props?.children;
+  if (node.type === "CanvasNodeInputContent") children = [node.props.header, children, node.props.feedback, node.props.toolbar];
   return [node, ...[children].flat(Infinity).flatMap(descendants)];
 }
 
@@ -103,6 +108,45 @@ test("Agent recovery checks saved tasks silently and keeps live progress and ret
   const recovered = AgentExecutionRecovery(props);
   assert.equal(recovered.props["data-agent-execution-recovery"], true);
   descendants(recovered).find(node => node.type === "Button" && node.props.onClick).props.onClick();
+  assert.equal(opened, 1);
+});
+
+test("text node opens a read-only full result and copies the exact content", () => {
+  const state = hooks();
+  const { CanvasTextNode } = loadSource("../src/app/canvas/canvas-text-node.tsx", { react: state.react });
+  const props = { node: { title: "文本结果", prompt: " 第一行\n第二行 " }, onRetry() {} };
+  const render = () => state.render(CanvasTextNode, props);
+  let tree = render();
+  const nodes = descendants(tree);
+  assert.equal(nodes.find(node => node.type === "CodeBlockCopyButton").props.value, props.node.prompt);
+  assert.equal(nodes.some(node => node.props?.contentEditable || node.type === "textarea"), false);
+  assert.equal(nodes.find(node => node.type === "Dialog").props.open, false);
+  nodes.find(node => node.props?.["aria-label"] === "打开文本节点").props.onClick();
+  tree = render();
+  assert.equal(descendants(tree).find(node => node.type === "Dialog").props.open, true);
+  assert.equal(descendants(tree).find(node => node.props?.["aria-label"] === "复制全文").props.value, props.node.prompt);
+  descendants(tree).find(node => node.type === "Dialog").props.onOpenChange(false);
+  tree = render();
+  let stopped = false;
+  descendants(tree).find(node => node.props?.onDoubleClick).props.onDoubleClick({ stopPropagation() { stopped = true; } });
+  assert.equal(stopped, true);
+  assert.equal(descendants(render()).find(node => node.type === "Dialog").props.open, true);
+});
+
+test("a simple text result click opens its input without interrupting selection or scrollbar use", () => {
+  const state = hooks();
+  let selectionCollapsed = true, opened = 0;
+  class Target { constructor(scrollbar = false) { this.scrollbar = scrollbar; } closest() { return this.scrollbar; } }
+  const { CanvasTextNode } = loadSource("../src/app/canvas/canvas-text-node.tsx", { react: state.react }, { Element: Target, window: { getSelection: () => ({ isCollapsed: selectionCollapsed }) } });
+  const tree = state.render(CanvasTextNode, { node: { prompt: "选中内容" }, onRetry() {}, onActivate() { opened++; } });
+  const scroll = descendants(tree).find(node => node.type === "ScrollArea" && node.props.onClick);
+  scroll.props.onClick({ target: new Target() });
+  assert.equal(opened, 1);
+  selectionCollapsed = false;
+  scroll.props.onClick({ target: new Target() });
+  assert.equal(opened, 1);
+  selectionCollapsed = true;
+  scroll.props.onClick({ target: new Target(true) });
   assert.equal(opened, 1);
 });
 
@@ -321,7 +365,7 @@ test("reference media attachments separate preview, removal and uploading states
     const state = hooks();
     let removed = 0;
     const { ReferenceMediaCard } = loadSource("../src/components/generation/reference-media-card.tsx", { react: state.react });
-    const props = { kind, src: "/isolated-media", label: "参考素材", onRemove: () => removed++ };
+    const props = { kind, src: "/isolated-media", label: "参考资产", onRemove: () => removed++ };
     const find = (tree, type) => descendants(tree).find(node => node.type === type);
     let tree = state.render(ReferenceMediaCard, props);
     assert.equal(tree.type, "Attachment");
@@ -581,8 +625,7 @@ test("model categories keep draft order and additions isolated until the shared 
   assert.deepEqual(list("audio").models, []);
   assert.equal(store.getState().config.default_audio_model, "");
   for (const kind of ["text", "image", "video"]) assert.deepEqual(list(kind).models, [`${kind}-b`, `${kind}-a`, `${kind}-c`]);
-  assert.equal(list("image").onConfigure instanceof Function, true);
-  assert.equal(list("video").onConfigure, undefined);
+  for (const kind of kinds) assert.equal(typeof list(kind).onConfigure, "function");
 });
 
 test("shared AI model selection normalizes options without replacing unavailable values", () => {
@@ -856,6 +899,28 @@ test("config mention selection inserts a serialized token at the caret before co
   assert.deepEqual(calls, ["remove mention", "前缀 @[node:image-one]  后缀", "image-one"]);
   assert.equal(editor.childNodes[1].dataset.referenceNodeId, "image-one");
   assert.equal(editor.childNodes[1].contentEditable, "false");
+});
+
+test("Agent prompt placeholder hides while editing and returns after an empty blur", () => {
+  const state = hooks();
+  const { CanvasAgentPromptChipInput } = loadSource("../src/app/canvas/canvas-agent-prompt-chip-input.tsx", {
+    react: state.react,
+    "./use-contenteditable-reference-targets": { useContentEditableReferenceTargets: () => [] },
+  });
+  const props = { value: "", references: [], onChange() {}, placeholder: "Describe your task" };
+  const render = () => state.render(CanvasAgentPromptChipInput, props);
+  const placeholder = tree => descendants(tree).find(node => node.props?.children === props.placeholder);
+  const editor = tree => descendants(tree).find(node => node.props?.contentEditable);
+  let tree = render();
+  assert.ok(placeholder(tree));
+  editor(tree).props.onFocus();
+  tree = render();
+  assert.equal(placeholder(tree), undefined);
+  editor(tree).props.onBlur();
+  tree = render();
+  assert.ok(placeholder(tree));
+  props.value = "Keep this draft";
+  assert.equal(placeholder(render()), undefined);
 });
 
 test("pending references neither duplicate committed tokens nor revive unavailable nodes", () => {
@@ -2216,8 +2281,8 @@ test("only management entries can be pinned while creation and resource links st
     { href: "/studio", group: "creation", label: "创作台" },
     { href: "/canvas", group: "creation", label: "无限画布" },
     { href: "/workflows", group: "creation", label: "工作流" },
-    { href: "/prompt-library", group: "resources", label: "提示词库" },
-    { href: "/assets", group: "resources", label: "我的素材" },
+    { href: "/prompt-library", group: "resources", label: "素材库" },
+    { href: "/assets", group: "resources", label: "我的资产" },
     { href: "/users", group: "management", label: "用户管理" },
     { href: "/logs", group: "management", label: "日志管理" },
   ] };
@@ -2239,43 +2304,46 @@ test("only management entries can be pinned while creation and resource links st
 });
 
 
-test("Agent run settings skip closed forms and preserve protocol changes across busy runs", () => {
+test("Agent creation modes expose a single selection and map to the existing execution flags", () => {
+  const state = hooks(), writes = [];
+  const { CanvasAgentModePicker } = loadSource("../src/app/canvas/canvas-agent-composer.tsx", { react: state.react });
+  let config = { readOnly: false, autoGenerateMedia: false };
+  const render = (disabled = false) => descendants(state.render(CanvasAgentModePicker, { ...config, disabled, onChange: patch => { writes.push(patch); config = patch; } }));
+  let nodes = render();
+  assert.equal(nodes.find(node => node.type === "InputGroupButton").props["aria-label"], "Agent 模式：确认后生成");
+  const choose = value => render().find(node => node.type === "DropdownMenuRadioGroup").props.onValueChange(value);
+  choose("analyze");
+  assert.deepEqual(config, { readOnly: true, autoGenerateMedia: false });
+  assert.equal(render().find(node => node.type === "InputGroupButton").props["aria-label"], "Agent 模式：仅分析");
+  choose("auto");
+  assert.deepEqual(config, { readOnly: false, autoGenerateMedia: true });
+  choose("confirm");
+  assert.deepEqual(config, { readOnly: false, autoGenerateMedia: false });
+  const count = writes.length;
+  choose("confirm"); choose("invalid");
+  nodes = render(true);
+  nodes.find(node => node.type === "DropdownMenuRadioGroup").props.onValueChange("auto");
+  assert.equal(writes.length, count);
+  assert.equal(nodes.find(node => node.type === "InputGroupButton").props.disabled, true);
+  assert.ok(nodes.filter(node => node.type === "DropdownMenuRadioItem").every(node => node.props.disabled));
+  render().find(node => node.type === "DropdownMenu").props.onOpenChange(true);
+  assert.equal(render().find(node => node.type === "DropdownMenu").props.open, true);
+  render(true); state.effects.forEach(effect => effect());
+  assert.equal(render().find(node => node.type === "DropdownMenu").props.open, false, "Finishing a run cannot reopen a mode menu");
+});
+
+test("Codex media settings preserve automatic generation without protocol controls", () => {
   const state = hooks();
   const { CanvasAgentRunSettings } = loadSource("../src/app/canvas/canvas-agent-run-settings.tsx", { react: state.react });
-  let config = { autoGenerateMedia: false, textApiMode: "responses", textStreaming: true, textReasoningEnabled: true };
-  let writes = 0;
-  const render = (busy = false, mode = "native") => descendants(state.render(CanvasAgentRunSettings, {
-    config, mode, busy, onChange: patch => { writes++; config = { ...config, ...patch }; },
-  }));
-  let nodes = render();
-  assert.equal(nodes.some(node => node.type === "DialogContent"), false);
-  nodes.find(node => node.props?.["aria-label"] === "运行设置").props.onClick();
-  nodes = render();
-  assert.ok(nodes.some(node => node.type === "DialogContent"));
-  nodes.find(node => node.type === "RadioGroup").props.onValueChange("chat");
-  assert.equal(config.textApiMode, "chat");
-  assert.equal(config.textReasoningEnabled, false);
-  nodes = render();
-  const reasoning = nodes.find(node => node.type?.name === "RunSetting" && node.props.label === "深入思考");
-  assert.equal(reasoning.props.disabled, true);
-  assert.equal(reasoning.props.checked, false);
-  nodes.find(node => node.type?.name === "RunSetting" && node.props.label === "自动生成媒体").props.onCheckedChange(true);
-  nodes.find(node => node.type === "Button" && node.props.children === "完成").props.onClick();
+  let config = { autoGenerateMedia: false };
+  const render = (busy = false) => descendants(state.render(CanvasAgentRunSettings, { config, busy, onChange: patch => { config = { ...config, ...patch }; } }));
+  render().find(node => node.props?.["aria-label"] === "媒体生成设置").props.onClick();
+  const nodes = render();
+  nodes.find(node => node.type === "Switch").props.onCheckedChange(true);
+  assert.equal(config.autoGenerateMedia, true);
+  assert.equal(nodes.some(node => node.type === "ModelCallMethodSelector" || node.type === "Input" || node.type === "Select"), false);
+  render(true); state.effects.forEach(effect => effect());
   assert.equal(render().some(node => node.type === "DialogContent"), false);
-  render().find(node => node.props?.["aria-label"] === "运行设置").props.onClick();
-  nodes = render();
-  assert.equal(nodes.find(node => node.type === "RadioGroup").props.value, "chat");
-  assert.equal(nodes.find(node => node.type?.name === "RunSetting" && node.props.label === "自动生成媒体").props.checked, true);
-  nodes = render(true);
-  assert.equal(nodes.some(node => node.type === "DialogContent"), false);
-  assert.equal(nodes.find(node => node.props?.["aria-label"] === "运行设置").props.disabled, true);
-  state.effects.forEach(effect => effect());
-  assert.equal(render().some(node => node.type === "DialogContent"), false, "A completed run must not reopen the settings");
-  render().find(node => node.props?.["aria-label"] === "运行设置").props.onClick();
-  nodes = render(false, "codex");
-  assert.ok(nodes.some(node => node.type?.name === "RunSetting" && node.props.label === "自动生成媒体"));
-  assert.equal(nodes.some(node => node.type === "RadioGroup"), false);
-  assert.equal(writes, 2, "Opening and closing the dialog must not rewrite saved settings");
 });
 
 test("closed prompt dialogs skip their content and preserve filters when reopened", () => {
@@ -2301,7 +2369,7 @@ test("closed prompt dialogs skip their content and preserve filters when reopene
   nodes = render(true);
   assert.equal(nodes.find(node => node.type === "Combobox").props.value.id, "alpha-source");
   assert.ok(nodes.some(node => node.type === "SearchInput" && node.props.value === "雨夜"));
-  assert.ok(render(false, "page").some(node => node.props?.["aria-label"] === "提示词库"));
+  assert.ok(render(false, "page").some(node => node.props?.["aria-label"] === "素材库"));
 });
 
 test("prompt category selection uses shared list navigation and searches both names and IDs", () => {
@@ -2651,9 +2719,10 @@ test("navigation highlights the active route and fills its icon", () => {
 
 test("navigation icons switch from outline to solid when active", () => {
   const { NavigationIcon } = loadSource("../src/components/navigation-icon.tsx");
-  for (const name of ["home", "canvas", "workflow", "book", "folder", "users", "shield", "logs", "settings"]) {
+  for (const name of ["home", "canvas", "workflow", "material", "asset", "users", "shield", "logs", "settings"]) {
     const outline = NavigationIcon({ name, className: "icon-size" });
     const solid = NavigationIcon({ name, active: true, className: "icon-size" });
+    assert.ok(outline.type);
     assert.equal(outline.type, solid.type);
     assert.equal(outline.props.weight, "regular");
     assert.equal(solid.props.weight, "fill");
@@ -2777,10 +2846,10 @@ test("asset list preserves selection and only exposes allowed mutations", () => 
   const { AssetListRow } = loadSource("../src/app/assets/asset-display.tsx", { "@/app/assets/asset-library": { formatAssetCreatedTime: value => value } });
   for (const kind of ["text", "image"]) {
     const calls = [];
-    const props = { asset: { id: "one", title: "素材", kind, createdAt: "today" }, onOpen: () => calls.push("open"), onCopy: () => calls.push("copy"), onDownload: () => calls.push("download"), onSelectedChange: value => calls.push(value) };
+    const props = { asset: { id: "one", title: "资产", kind, createdAt: "today" }, onOpen: () => calls.push("open"), onCopy: () => calls.push("copy"), onDownload: () => calls.push("download"), onSelectedChange: value => calls.push(value) };
     const nodes = descendants(AssetListRow(props));
     nodes.find(node => node.type === "Checkbox").props.onCheckedChange(true);
-    nodes.find(node => node.props?.["aria-label"] === "查看素材 素材").props.onClick();
+    nodes.find(node => node.props?.["aria-label"] === "查看资产 资产").props.onClick();
     const menu = nodes.filter(node => node.type === "DropdownMenuItem");
     assert.equal(menu.length, 2);
     menu[1].props.onSelect();
@@ -2811,7 +2880,7 @@ test("asset card selection and compact actions stay independent and respect avai
   for (const kind of ["image", "text"]) {
     const calls = [];
     const props = {
-      asset: { id: "one", title: "素材", kind, content: "素材完整文本", createdAt: "today", visibility: "private", owned: true, source: "创作台" },
+      asset: { id: "one", title: "资产", kind, content: "资产完整文本", createdAt: "today", visibility: "private", owned: true, source: "创作台" },
       onOpen: () => calls.push("open"), onDownload: () => calls.push("download"),
       onSelectedChange: value => calls.push(value),
     };
@@ -2827,14 +2896,14 @@ test("asset card selection and compact actions stay independent and respect avai
       assert.deepEqual(copied, [props.asset.content]);
       assert.deepEqual(calls, [true]);
     } else {
-      action("下载素材").props.onClick();
+      action("下载资产").props.onClick();
     }
-    assert.equal(action("编辑素材"), undefined);
-    assert.equal(action("删除素材"), undefined);
+    assert.equal(action("编辑资产"), undefined);
+    assert.equal(action("删除资产"), undefined);
     nodes = descendants(state.render(AssetCard, { ...props, onEdit: () => calls.push("edit"), onDelete: () => calls.push("delete") }));
-    action("编辑素材").props.onClick();
-    action("删除素材").props.onClick();
-    action("查看素材 素材").props.onClick();
+    action("编辑资产").props.onClick();
+    action("删除资产").props.onClick();
+    action("查看资产 资产").props.onClick();
     assert.deepEqual(calls, [true, ...(kind === "text" ? [] : ["download"]), "edit", "delete", "open"]);
     const model = nodes.find(node => node.props?.["data-asset-model"] !== undefined);
     assert.ok(descendants(model).some(node => node.props?.children === "complete-model-name"));
@@ -2893,7 +2962,7 @@ test("bulk tag actions are directly available and preserve addition, disabled st
   const nodes = render();
   assert.ok(button(nodes, "新建标签"));
   assert.equal(button(nodes, "添加到标签").props.disabled, false);
-  assert.equal(nodes.some(node => node.props?.["aria-label"] === "所选素材标签操作"), false);
+  assert.equal(nodes.some(node => node.props?.["aria-label"] === "所选资产标签操作"), false);
   nodes.find(node => node.type === "DropdownMenuItem").props.onSelect();
   await flush();
   assert.deepEqual(mutations, [["PATCH", { id: "tag", add: ["self:a", "self:b"] }]]);
@@ -2936,7 +3005,7 @@ test("tag row menus rename and delete only their own tag while preserving the ac
         const confirmation = nodes.find(node => node.type === "ConfirmDialog");
         assert.equal(confirmation.props.open, true);
         assert.equal(confirmation.props.title, "删除标签“标签2”？");
-        assert.match(confirmation.props.description, /所有素材和其他标签都会保留/);
+        assert.match(confirmation.props.description, /所有资产和其他标签都会保留/);
         confirmation.props.onOpenChange(false);
         assert.deepEqual(mutations, [], "cancel never deletes tags");
         nodes = render();
@@ -3053,7 +3122,7 @@ test("canvas conversation memoization refreshes attachments, checkpoints and act
   });
   const compare = comparisons[0];
   assert.equal(typeof compare, "function");
-  const request = { id: "request", role: "user", text: "参考素材", references: [{ id: "asset", type: "image", url: "/image", title: "参考图" }] };
+  const request = { id: "request", role: "user", text: "参考资产", references: [{ id: "asset", type: "image", url: "/image", title: "参考图" }] };
   const props = { task: { id: "request", request, replies: [] }, runStatus: "running" };
   assert.equal(compare(props, props), true);
   const withRequest = patch => ({ ...props, task: { ...props.task, request: { ...request, ...patch } } });
@@ -3077,6 +3146,8 @@ test("canvas node updates skip plain history but refresh node chips, workflows a
   const next = { ...initial, nodes: [{ id: "node", title: "新名称" }], components: {}, renderText() {} };
   assert.equal(compare(initial, next), true);
   assert.equal(compare(initial, { ...next, inheritedIDs: new Set([reply.id]) }), false);
+  const reviewed = { ...initial.task, replies: [{ ...reply, generationReviews: [{ id: "review", choice: "generate", items: [{ node: { id: "node", type: "image" } }] }] }] };
+  assert.equal(compare({ ...initial, task: reviewed }, { ...next, task: reviewed }), false);
   const delivered = { ...initial.task, replies: [{ ...reply, deliverableNodeIds: ["node"] }] };
   assert.equal(compare({ ...initial, task: delivered }, { ...next, task: delivered }), false);
   for (const text of ["查看 `node`", "参考 ```node``` 节点"]) {
@@ -3104,6 +3175,7 @@ test("Agent run snapshot updates skip historical tasks and refresh only the affe
     "./canvas-document-equality": { canvasDocumentValuesEqual },
     react: { lazy, ...state.react, memo: (component, comparator) => { if (comparator) compare = comparator; return component; } },
     "@/lib/use-stable-callback": { useStableCallback: callback => callback },
+    "./agent/canvas-agent-generation-review": { canvasAgentGenerationSources },
     "./agent/canvas-agent-task-groups": { canvasAgentTaskGroups: () => tasks },
     "./agent/canvas-agent-timing": { canvasAgentTaskTimings: () => new Map() },
     "./agent/canvas-agent-presentation": {
@@ -3153,7 +3225,6 @@ test("canvas message copies preserve edit, retry and message visibility rules", 
   const { CanvasAgentTaskItem } = loadSource("../src/app/canvas/canvas-agent-conversation.tsx", {
     react: { lazy, memo: component => component, useCallback: callback => callback, useMemo: create => create() },
     "./agent/canvas-agent-run-state": { canvasAgentMessageRunStatus: message => message.status, canvasAgentResultStatusUnknown: message => message?.text.startsWith("执行状态待核实：") === true },
-    "./agent/canvas-agent-diagnostics": { canvasAgentTurnDiagnostic: () => ({ requests: 0, operations: [] }) },
   }, {}, "\nexport { CanvasAgentTaskItem };\n");
   const request = { id: "request", role: "user", text: "原始消息" };
   const props = {
@@ -3280,16 +3351,16 @@ test("text asset preview copying follows the displayed asset content", () => {
   const { AssetPreview } = loadSource("../src/app/assets/asset-display.tsx", {
     react: state.react,
     "@/app/assets/asset-library": { assetPrompt: () => "", assetModel: () => "", formatAssetCreatedTime: value => value },
-    "@/app/assets/asset-media": { assetMediaSummary: () => "文本素材" },
+    "@/app/assets/asset-media": { assetMediaSummary: () => "文本资产" },
   });
-  const asset = { id: "isolated", title: "文本素材", kind: "text", tags: [], content: "完整文本\n第二行" };
+  const asset = { id: "isolated", title: "文本资产", kind: "text", tags: [], content: "完整文本\n第二行" };
   const render = content => descendants(state.render(AssetPreview, { asset: { ...asset, content }, onClose() {}, onDownload() {} }));
   const copy = render(asset.content).find(node => node.type === "CodeBlockCopyButton");
   assert.equal(copy.props.value, asset.content);
   assert.equal(copy.props.children, "复制文本");
   assert.equal(copy.props.variant, "outline");
   assert.equal(copy.props.size, "default");
-  assert.equal(render("切换后的素材文本").find(node => node.type === "CodeBlockCopyButton").props.value, "切换后的素材文本");
+  assert.equal(render("切换后的资产文本").find(node => node.type === "CodeBlockCopyButton").props.value, "切换后的资产文本");
 });
 
 test("prompt source row and detail copies retain their own prompt text", async () => {
@@ -3525,7 +3596,7 @@ test("canvas closed overlays skip content work and retain reopen and action beha
   assert.equal(projectReads, 0); assert.equal(nodeReads, 0);
   state.stopTargetNodeID = "script";
   let nodes = descendants(render("Boolean(stopTargetNodeID)"));
-  assert.ok(nodes.some(node => node.type === "DialogDescription" && node.props.children.join("").includes("脚本及其素材")));
+  assert.ok(nodes.some(node => node.type === "DialogDescription" && node.props.children.join("").includes("脚本及其资产")));
   nodes.find(node => node.type === "Button" && node.props.children[0] === "停止").props.onClick();
   nodes.find(node => node.type === "Button" && node.props.children[0] === "继续生成").props.onClick();
   assert.equal(state.stopTargetNodeID, "");
@@ -3677,4 +3748,794 @@ test("prompt frame measures content and resize changes without resetting listene
   height=200;resize();flushFrames();assert.equal(textarea.style.measuredHeight,'200px');
   listeners.get('input')();for(const slot of slots)slot?.cleanup?.();
   assert.equal(listeners.size,0);assert.equal(frames.size,0);assert.equal(disconnected,1);
+});
+
+test("global notifications supply the same icon family for every status and close action", () => {
+  const { default: App } = loadSource("../src/App.tsx", {
+    "react-dom": { createPortal: child => child },
+    "@/lib/use-color-theme": { useColorTheme: () => "dark" },
+    "@/lib/overlay-layers": { OVERLAY_LAYER: { notification: 10 } },
+  }, { document: { body: {} } });
+  const toaster = descendants(App()).find(node => node.type === "Toaster");
+  assert.deepEqual(Object.keys(toaster.props.icons).sort(), ["close", "error", "info", "loading", "success", "warning"]);
+  assert.equal(toaster.props.icons.success.type, "CheckCircleIcon");
+  assert.equal(toaster.props.icons.error.type, "WarningCircleIcon");
+  assert.equal(toaster.props.icons.loading.type, "Spinner");
+  assert.equal(toaster.props.icons.close.type, "XIcon");
+  assert.equal(toaster.props.closeButton, true);
+  assert.equal(toaster.props.theme, "dark");
+});
+
+function generationReviewFixture(onPersist = async () => {}) {
+  const state = hooks(), changed = [], answered = [];
+  const context = (_id, _nodes, _connections, prompt) => ({ prompt, referenceImageURLs: [], referenceVideoURLs: [], referenceAudioURLs: [], firstFrameURL: null, lastFrameURL: null });
+  const { CanvasAgentGenerationReview } = loadSource("../src/app/canvas/canvas-agent-generation-review.tsx", {
+    react: state.react,
+    "@/lib/use-relay-token-preferences": { useRelayTokenPreferences: () => ({ tokenNameForModel: () => "fixture" }) },
+    "./canvas-generation-context": { buildCanvasGenerationContext: context, canvasGenerationReferenceImageURLs: () => [], canvasVideoGenerationReferences: () => ({ referenceImageURLs: [] }) },
+    "./canvas-audio": { canvasAudioReferences: () => [] },
+    "@/lib/video-model-capabilities": { supportsVideoFrameReferences: () => false },
+  }, { window: new EventTarget(), Error });
+  let props = {
+    nodeIDs: ["poster"], nodes: [{ id: "poster", type: "image", title: "海报", prompt: "原始提示词", generation_model: "image-a", generation_status: "idle" }], connections: [],
+    mediaModels: { image: { options: ["image-a", "image-b"] }, video: { options: [] } }, audioModels: [], generation: { imageModel: "image-a" }, busy: false,
+    onChange: (id, patch) => { changed.push({ id, patch }); props = { ...props, nodes: props.nodes.map(node => node.id === id ? { ...node, ...patch } : node) }; },
+    onPersist, onAnswer: (generate, nodes) => { answered.push({ generate, nodes }); return true; },
+  };
+  const render = patch => { props = { ...props, ...patch }; return state.render(CanvasAgentGenerationReview, props); };
+  const button = (tree, label) => descendants(tree).find(node => node.type === "Button" && node.props.children === label);
+  return { state, render, button, answered, changed, props: () => props };
+}
+
+const flushReviewPromises = () => new Promise(resolve => setImmediate(resolve));
+
+test("generation review edits the real nodes, saves once, and keeps edits after a failed save", async () => {
+  let rejectSave, saves = 0;
+  const f = generationReviewFixture(() => { saves++; return new Promise((_, reject) => { rejectSave = reject; }); });
+  let tree = f.render();
+  descendants(tree).find(node => node.type === "InputGroupTextarea").props.onChange({ target: { value: "修改后的提示词" } });
+  tree = f.render();
+  descendants(tree).find(node => node.type === "ModelPicker").props.onValueChange("image-b");
+  tree = f.render();
+  descendants(tree).find(node => node.type === "CanvasImageParameterPopover").props.onChange({ generation_count: 2 });
+  tree = f.render();
+  f.button(tree, "确认并生成").props.onClick();
+  f.button(tree, "确认并生成").props.onClick();
+  assert.equal(saves, 1);
+  assert.equal(f.button(f.render(), "暂不生成").props.disabled, true);
+  rejectSave(new Error("保存失败"));
+  await flushReviewPromises();
+  tree = f.render();
+  assert.equal(f.answered.length, 0);
+  assert.equal(descendants(tree).find(node => node.type === "AlertDescription").props.children, "保存失败");
+  assert.equal(descendants(tree).find(node => node.type === "InputGroupTextarea").props.value, "修改后的提示词");
+  tree = f.render({ onPersist: async () => { saves++; } });
+  f.button(tree, "确认并生成").props.onClick();
+  await flushReviewPromises();
+  assert.equal(saves, 2);
+  assert.equal(f.answered.length, 1);
+  assert.equal(f.answered[0].generate, true);
+  assert.equal(f.answered[0].nodes[0].prompt, "修改后的提示词");
+  assert.equal(f.answered[0].nodes[0].generation_model, "image-b");
+  assert.equal(f.answered[0].nodes[0].generation_count, 2);
+});
+
+test("generation review cannot approve changed or deleted content while a save is pending", async () => {
+  for (const change of ["prompt", "delete", "reference"]) {
+    let finish;
+    const f = generationReviewFixture(() => new Promise(resolve => { finish = resolve; }));
+    const tree = f.render();
+    f.button(tree, "确认并生成").props.onClick();
+    if (change === "delete") f.render({ nodes: [] });
+    else if (change === "reference") f.render({ nodes: f.props().nodes.map(node => ({ ...node, generation_reference_urls: ["/new.png"] })) });
+    else f.render({ nodes: f.props().nodes.map(node => ({ ...node, prompt: "其他操作修改" })) });
+    finish();
+    await flushReviewPromises();
+    assert.equal(f.answered.length, 0, change);
+    assert.match(descendants(f.render()).filter(node => node.type === "AlertDescription").map(node => node.props.children).join(" "), /已变化/);
+  }
+});
+
+test("generation review cancels late approval after leaving the card and defers without authorizing generation", async () => {
+  let finish;
+  const f = generationReviewFixture(() => new Promise(resolve => { finish = resolve; }));
+  let tree = f.render();
+  const cleanup = f.state.effects[0]();
+  f.button(tree, "确认并生成").props.onClick();
+  cleanup(); finish();
+  await flushReviewPromises();
+  assert.equal(f.answered.length, 0);
+  const deferred = generationReviewFixture();
+  tree = deferred.render();
+  deferred.button(tree, "暂不生成").props.onClick();
+  await flushReviewPromises();
+  assert.equal(deferred.answered.length, 1);
+  assert.equal(deferred.answered[0].generate, false);
+});
+
+test("Codex generation review uses the inline card and rejects stale or aborted confirmation", async () => {
+  const state = hooks();
+  const { useCanvasCodexApproval } = loadSource("../src/app/canvas/agent/use-canvas-codex-approval.tsx", { react: state.react });
+  let current = state.render(useCanvasCodexApproval);
+  const first = current.ask({ title: "审核", generationNodeIDs: ["a"] }, new AbortController().signal);
+  current = state.render(useCanvasCodexApproval);
+  const oldRequest = current.generationReview;
+  assert.equal(current.dialog, null);
+  assert.deepEqual([...oldRequest.generationNodeIDs], ["a"]);
+  const controller = new AbortController();
+  const second = current.ask({ title: "新的审核", generationNodeIDs: ["b"] }, controller.signal);
+  assert.equal((await first).accepted, false);
+  current = state.render(useCanvasCodexApproval);
+  assert.equal(current.answerGeneration(oldRequest, { accepted: true }), false);
+  controller.abort();
+  assert.equal((await second).accepted, false);
+  assert.equal(state.render(useCanvasCodexApproval).generationReview, null);
+  const third = current.ask({ title: "审核修改后的内容", generationNodeIDs: ["c"] }, new AbortController().signal);
+  current = state.render(useCanvasCodexApproval);
+  assert.equal(current.answerGeneration(current.generationReview, { accepted: true, reviewedNodes: [{ id: "c", prompt: "新的提示词" }] }), true);
+  assert.equal((await third).reviewedNodes[0].prompt, "新的提示词");
+});
+
+test("prompt candidates quote the selected content without triggering a run", () => {
+  const state = hooks(), quoted = [];
+  const item = { id: "favorite:one", title: "海盐海报", prompt: "保留原文", category: "海报", source: "已收藏 · 海报集", tags: ["香氛"] };
+  const { CanvasAgentPromptSearch } = loadSource("../src/app/canvas/canvas-agent-prompt-search.tsx", {
+    react: state.react,
+    "./agent/canvas-agent-prompt-search": { canvasAgentPromptCandidates: () => [item] },
+  });
+  const searchTree = state.render(CanvasAgentPromptSearch, { entry: { id: "search", status: "success", tool: { name: "search_prompts", input: { keyword: "海盐", category: "海报" }, output: { total: 1, items: [item] } } }, onUsePrompt: text => quoted.push(text) });
+  const candidate = descendants(searchTree).find(node => node.type?.name === "PromptCandidate");
+  const tree = state.render(candidate.type, candidate.props);
+  const quote = descendants(tree).find(node => node.type === "Button" && node.props.children === "引用到输入框");
+  quote.props.onClick();
+  assert.deepEqual(quoted, ["提示词参考：海盐海报\n来源：已收藏 · 海报集\n\n保留原文"]);
+  assert.equal(descendants(tree).find(node => node.type === "CodeBlockCopyButton").props.value, "保留原文");
+  item.truncated = true;
+  const partial = state.render(CanvasAgentPromptSearch, { entry: { id: "search", status: "success", tool: { name: "search_prompts", input: {}, output: {} } }, onUsePrompt: text => quoted.push(text) });
+  const partialCandidate = descendants(partial).find(node => node.type?.name === "PromptCandidate");
+  descendants(state.render(partialCandidate.type, partialCandidate.props)).find(node => node.type === "Button" && node.props.children === "引用到输入框").props.onClick();
+  assert.match(quoted[1], /提示词参考（节选）/);
+});
+
+test("generation result previews use the recorded task and disable locating a removed node", () => {
+  const state = hooks(), focused = [];
+  const { CanvasAgentGenerationResults } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": {
+      canvasAgentReviewedSlots: () => [], canvasAgentMediaInfo: () => "", canvasAgentGenerationSummary: () => "", canvasAgentGenerationTime: () => undefined, canvasAgentResultNeedsVerification: () => false,
+      canvasAgentReviewedStatus: () => "已完成",
+      canvasAgentReviewedResult: item => item.result,
+      canvasAgentReviewedOutputs: item => [item.result],
+    },
+  });
+  const node = { id: "poster", type: "image", title: "确认的海报", prompt: "原始提示词" };
+  const review = { id: "review", choice: "generate", items: [{ node, result: { ...node, task_id: "first", generation_status: "success", url: "/first.png" } }] };
+  const props = { review, nodes: [{ ...node, task_id: "second", url: "/second.png" }], onFocusNode: id => focused.push(id) };
+  let tree = state.render(CanvasAgentGenerationResults, props);
+  assert.equal(descendants(tree).find(node => node.type?.name === "CanvasAgentResultMedia").props.node.url, "/first.png");
+  descendants(tree).find(node => node.type === "Button" && node.props.children === "定位").props.onClick();
+  assert.deepEqual(focused, ["poster"]);
+  tree = state.render(CanvasAgentGenerationResults, { ...props, nodes: [] });
+  assert.equal(descendants(tree).find(node => node.type === "Button" && node.props.children === "定位").props.disabled, true);
+  tree = state.render(CanvasAgentGenerationResults, { ...props, review: { ...review, choice: "defer" } });
+  assert.equal(descendants(tree).some(node => node.type?.name === "CanvasAgentResultMedia"), false);
+});
+
+test("batch download snapshots only recorded outputs, prevents duplicate clicks and permits retry after failure", async () => {
+  const state = hooks(), calls = [], errors = [];
+  let rejectDownload;
+  const { CanvasAgentGenerationResults } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": {
+      canvasAgentReviewedSlots: () => [], canvasAgentGenerationSummary: () => "", canvasAgentGenerationTime: () => undefined, canvasAgentResultNeedsVerification: () => false,
+      canvasAgentReviewedStatus: () => "部分完成", canvasAgentReviewedResult: item => item.result, canvasAgentReviewedOutputs: item => item.outputs,
+    },
+    "./canvas-media-download": { downloadCanvasDeliverables(ids, nodes, name) { calls.push({ ids, nodes, name }); return new Promise((_, reject) => { rejectDownload = reject; }); } },
+    sonner: { toast: { error: message => errors.push(message) } },
+  }, { structuredClone, Error });
+  const original = { id: "poster", type: "image", title: "海报", task_id: "old", url: "/old.png", generation_status: "success" };
+  const other = { ...original, id: "second", url: "/second.png" };
+  const review = { id: "review", choice: "generate", items: [{ node: original, result: original, outputs: [original, other] }] };
+  const props = { review, nodes: [{ ...original, task_id: "new", url: "/replacement.png" }] };
+  const button = tree => descendants(tree).find(item => item.type === "Button" && [item.props.children].flat().includes("下载本批成品（2）"));
+  let tree = state.render(CanvasAgentGenerationResults, props);
+  button(tree).props.onClick(); button(tree).props.onClick();
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].ids, ["poster", "second"]);
+  assert.equal(calls[0].name, "本批成品.zip");
+  assert.equal(calls[0].nodes[0].url, "/old.png");
+  original.url = "/changed-during-download.png";
+  assert.equal(calls[0].nodes[0].url, "/old.png");
+  rejectDownload(new Error("下载中断")); await flushReviewPromises();
+  assert.deepEqual(errors, ["下载中断"]);
+  tree = state.render(CanvasAgentGenerationResults, props);
+  assert.equal(button(tree).props.disabled, false);
+  button(tree).props.onClick();
+  assert.equal(calls.length, 2);
+  rejectDownload(new Error("cancelled")); await flushReviewPromises();
+});
+
+test("result actions download the recorded media once, keep retry after failure, and reference without generating", async () => {
+  let resolveDownload, rejectDownload;
+  const downloads = [], references = [], errors = [];
+  const state = hooks();
+  const { CanvasAgentResultMedia } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": { canvasAgentMediaInfo: () => "" },
+    "./canvas-media-download": { downloadCanvasNodeMedia: node => { downloads.push(node); return new Promise((resolve, reject) => { resolveDownload = resolve; rejectDownload = reject; }); } },
+    sonner: { toast: { error: message => errors.push(message) } },
+  }, { Error }, "\nexport { CanvasAgentResultMedia };\n");
+  const node = { id: "image", type: "image", title: "成品", task_id: "original", url: "/original.png", generation_status: "success" };
+  const props = { node, label: "成品", active: true, disabled: false, onPreview() {}, onAddReference: item => references.push(item) };
+  const button = (tree, text) => descendants(tree).find(item => item.type === "Button" && [item.props.children].flat().includes(text));
+  let tree = state.render(CanvasAgentResultMedia, props);
+  button(tree, "加入参考").props.onClick();
+  assert.equal(references[0], node);
+  assert.equal(downloads.length, 0);
+  button(tree, "下载").props.onClick(); button(tree, "下载").props.onClick();
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].url, "/original.png");
+  assert.equal(button(state.render(CanvasAgentResultMedia, props), "下载中…").props.disabled, true);
+  rejectDownload(new Error("网络中断")); await flushReviewPromises();
+  assert.deepEqual(errors, ["网络中断"]);
+  tree = state.render(CanvasAgentResultMedia, props);
+  button(tree, "下载").props.onClick();
+  resolveDownload(); await flushReviewPromises();
+  assert.equal(downloads.length, 2);
+  tree = state.render(CanvasAgentResultMedia, { ...props, disabled: true });
+  assert.equal(button(tree, "加入参考").props.disabled, true);
+});
+
+test("result cards reuse approved prompts and preview all images in their original order", () => {
+  const state = hooks(), reused = [];
+  const { CanvasAgentGenerationResults } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": {
+      canvasAgentReviewedSlots: () => [], canvasAgentMediaInfo: () => "", canvasAgentGenerationSummary: () => "", canvasAgentGenerationTime: () => undefined, canvasAgentResultNeedsVerification: () => false,
+      canvasAgentReviewedStatus: () => "已完成", canvasAgentReviewedResult: item => item.result,
+      canvasAgentReviewedOutputs: item => [item.result, ...(item.outputs || [])],
+    },
+  });
+  const node = { id: "one", type: "image", title: "图片", prompt: "确认时的提示词" };
+  const review = { id: "review", choice: "generate", items: [{ node, result: { ...node, url: "/one.png" }, outputs: [{ ...node, id: "two", url: "/two.png" }] }] };
+  const props = { review, nodes: [], active: true, onReusePrompt: prompt => reused.push(prompt) };
+  let tree = state.render(CanvasAgentGenerationResults, props);
+  descendants(tree).find(item => item.type === "Button" && [item.props.children].flat().includes("复用提示词")).props.onClick();
+  assert.deepEqual(reused, ["确认时的提示词"]);
+  const thumbs = descendants(tree).filter(item => item.type?.name === "CanvasAgentResultMedia");
+  thumbs[1].props.onPreview();
+  tree = state.render(CanvasAgentGenerationResults, props);
+  let lightbox = descendants(tree).find(item => item.type === "ImageLightbox");
+  assert.deepEqual(Array.from(lightbox.props.images, item => item.src), ["/one.png", "/two.png"]);
+  assert.equal(lightbox.props.currentIndex, 1);
+  lightbox.props.onIndexChange(0);
+  tree = state.render(CanvasAgentGenerationResults, props);
+  lightbox = descendants(tree).find(item => item.type === "ImageLightbox");
+  assert.equal(lightbox.props.currentIndex, 0);
+  tree = state.render(CanvasAgentGenerationResults, { ...props, active: false });
+  assert.equal(descendants(tree).some(item => item.type === "ImageLightbox"), false);
+});
+
+test("reference gallery skips non-image attachments and keeps selection by attachment identity", () => {
+  const state = hooks();
+  const { CanvasAgentAttachments } = loadSource("../src/app/canvas/canvas-agent-attachments.tsx", { react: state.react });
+  const images = [{ id: "one", type: "image", title: "参考一", url: "/one.png" }, { id: "audio", type: "audio", title: "声音", url: "/one.mp3" }, { id: "two", type: "image", title: "参考二", dataUrl: "/two.png" }];
+  const props = { attachments: images };
+  let tree = state.render(CanvasAgentAttachments, props);
+  descendants(tree).filter(node => node.type?.name === "CanvasAgentAttachmentChip")[2].props.onPreview("/two.png");
+  tree = state.render(CanvasAgentAttachments, props);
+  let lightbox = descendants(tree).find(node => node.type === "ImageLightbox");
+  assert.equal(lightbox.props.images.length, 2);
+  assert.equal(lightbox.props.currentIndex, 1);
+  tree = state.render(CanvasAgentAttachments, { attachments: images.slice(1) });
+  lightbox = descendants(tree).find(node => node.type === "ImageLightbox");
+  assert.equal(lightbox.props.currentIndex, 0);
+  tree = state.render(CanvasAgentAttachments, { attachments: images.slice(0, 1) });
+  assert.equal(descendants(tree).some(node => node.type === "ImageLightbox"), false);
+  state.effects.forEach(effect => effect());
+  tree = state.render(CanvasAgentAttachments, { attachments: images });
+  assert.equal(descendants(tree).some(node => node.type === "ImageLightbox"), false, "Restoring a removed attachment cannot reopen its preview");
+  descendants(tree).filter(node => node.type?.name === "CanvasAgentAttachmentChip")[0].props.onPreview();
+  tree = state.render(CanvasAgentAttachments, { attachments: images, active: false });
+  assert.equal(descendants(tree).some(node => node.type === "ImageLightbox"), false);
+  state.effects.forEach(effect => effect());
+  tree = state.render(CanvasAgentAttachments, { attachments: images, active: true });
+  assert.equal(descendants(tree).some(node => node.type === "ImageLightbox"), false, "Opening the panel cannot reopen its old preview");
+});
+
+test("inline audio and video players mount only while their Agent panel is active", () => {
+  for (const kind of ["video", "audio"]) {
+    const state = hooks();
+    const { CanvasAgentResultMedia } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", { react: { ...state.react, lazy: () => "MediaVideoPlayer" }, "./agent/canvas-agent-generation-review": { canvasAgentMediaInfo: () => "" } }, {}, "\nexport { CanvasAgentResultMedia };\n");
+    const props = { node: { id: kind, type: kind, url: `/media.${kind === "audio" ? "mp3" : "mp4"}` }, label: kind, active: true };
+    let tree = state.render(CanvasAgentResultMedia, props);
+    assert.equal(descendants(tree).some(item => item.type === (kind === "audio" ? "audio" : "MediaVideoPlayer")), true);
+    tree = state.render(CanvasAgentResultMedia, { ...props, active: false });
+    assert.equal(descendants(tree).some(item => item.type === "audio" || item.type === "MediaVideoPlayer"), false);
+  }
+});
+
+test("adding result references deduplicates repeated actions and preserves existing draft attachments", () => {
+  const state = hooks();
+  const { useCanvasAgentAttachments } = loadSource("../src/app/canvas/use-canvas-agent-attachments.ts", { react: state.react });
+  const render = () => state.render(useCanvasAgentAttachments, "session");
+  const reference = { id: "first", type: "image", url: "/first.png", storageKey: "stored-first" };
+  render().addReference(reference); render().addReference(reference);
+  render().addReference({ ...reference, id: "second-click" });
+  render().addReference({ id: "other", type: "image", url: "/other.png" });
+  assert.deepEqual(Array.from(render().attachments, item => item.url), ["/first.png", "/other.png"]);
+});
+
+test("inline media cleanup pauses playback even after the DOM element has been removed", () => {
+  const state = hooks();
+  class Media { paused = 0; pause() { this.paused++; } }
+  const { CanvasAgentResultMedia } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": { canvasAgentMediaInfo: () => "" },
+  }, { HTMLMediaElement: Media }, "\nexport { CanvasAgentResultMedia };\n");
+  const tree = state.render(CanvasAgentResultMedia, { node: { id: "audio", type: "audio", url: "/audio.wav" }, label: "配音", active: true });
+  const cleanups = state.effects.map(effect => effect()).filter(cleanup => typeof cleanup === "function");
+  const media = new Media();
+  tree.props.onPlayCapture({ target: media });
+  cleanups.forEach(cleanup => cleanup());
+  assert.equal(media.paused, 1);
+  cleanups.forEach(cleanup => cleanup());
+  assert.equal(media.paused, 1);
+});
+
+test("result metadata reads cached media on mount and observes later native metadata events", () => {
+  const state = hooks();
+  class Media { static HAVE_METADATA = 1; readyState = 4; duration = 4; }
+  class Video extends Media {}
+  class Image {}
+  const { CanvasAgentResultMedia } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": { canvasAgentMediaInfo: (_, measured) => measured ? `${measured.duration} 秒` : "" },
+  }, { HTMLMediaElement: Media, HTMLVideoElement: Video, HTMLImageElement: Image, MutationObserver: class { observe() {} disconnect() {} } }, "\nexport { CanvasAgentResultMedia };\n");
+  const props = { node: { id: "audio", type: "audio", url: "/audio.wav" }, label: "配音", active: true };
+  const tree = state.render(CanvasAgentResultMedia, props);
+  const media = new Media(), listeners = new Map();
+  tree.props.ref.current = {
+    querySelector: () => media,
+    addEventListener(name, listener, capture) { assert.equal(capture, true); listeners.set(name, listener); },
+    removeEventListener(name) { listeners.delete(name); },
+  };
+  const cleanups = state.effects.map(effect => effect()).filter(cleanup => typeof cleanup === "function");
+  const info = () => descendants(state.render(CanvasAgentResultMedia, props)).find(node => "data-agent-media-info" in (node.props || {})).props.children;
+  assert.equal(info(), "4 秒");
+  media.duration = 7;
+  listeners.get("loadedmetadata")({ target: media });
+  assert.equal(info(), "7 秒");
+  cleanups.forEach(cleanup => cleanup());
+  assert.equal(listeners.size, 0);
+});
+
+test("saving a historical result preserves its media identity, deduplicates assets and never stores generation time as media duration", async () => {
+  const assets = [], saved = [];
+  const { saveCanvasNodeAsset } = loadSource("../src/app/canvas/canvas-node-asset.ts", {
+    "@/lib/my-assets": { fetchMyAssets: async () => assets, createMyAsset: value => value, upsertMyAsset: async value => { saved.push(value); assets.push(value); } },
+    "./canvas-node-info": { canvasNodeFallbackTitle: () => "成品" },
+  }, { Error });
+  const node = { id: "task:output:0", type: "image", title: "原成品", url: "/original.png", storage_key: "stored-original", mime_type: "image/png", natural_width: 1024, natural_height: 768, bytes: 2048, duration_ms: 99999 };
+  assert.equal(await saveCanvasNodeAsset(node, "account", "project"), true);
+  assert.equal(saved[0].url, "/original.png");
+  assert.equal(saved[0].storageKey, "stored-original");
+  assert.equal(saved[0].width, 1024);
+  assert.equal(saved[0].durationMs, undefined);
+  assert.equal(saved[0].visibility, "private");
+  assert.equal(await saveCanvasNodeAsset(node, "account", "project"), false);
+  assert.equal(saved.length, 1);
+  await saveCanvasNodeAsset({ ...node, type: "video", url: "/clip.mp4", media_metadata: { width: 1920, height: 1080, duration_ms: 4200 } }, "account", "project");
+  assert.equal(saved[1].durationMs, 4200);
+  assert.equal(saved[1].width, 1920);
+});
+
+test("result asset action suppresses duplicate clicks and remains available after a failed save", async () => {
+  const state = hooks();
+  let calls = 0, reject;
+  const errors = [];
+  const { CanvasAgentResultMedia } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": { canvasAgentMediaInfo: () => "" },
+    sonner: { toast: { error: error => errors.push(error) } },
+  }, { Error }, "\nexport { CanvasAgentResultMedia };\n");
+  const node = { id: "original", type: "image", url: "/original.png" };
+  const props = { node, label: "原成品", active: true, onSaveResult: async received => { assert.equal(received, node); calls++; return new Promise((_, fail) => { reject = fail; }); } };
+  const tree = state.render(CanvasAgentResultMedia, props);
+  const save = descendants(tree).find(node => node.type === "Button" && node.props.children?.includes("存入资产"));
+  save.props.onClick(); save.props.onClick();
+  assert.equal(calls, 1);
+  reject(new Error("save failed"));
+  await flush();
+  assert.deepEqual(errors, ["save failed"]);
+  const next = descendants(state.render(CanvasAgentResultMedia, props)).find(node => node.type === "Button" && node.props.children?.includes("存入资产"));
+  assert.equal(next.props.disabled, undefined);
+});
+
+test("Agent panel resizing clamps width, uses release coordinates and isolates pointer cancellation", () => {
+  for (const end of ["pointerup", "pointercancel", "blur"]) {
+    const state = hooks(), window = Object.assign(new EventTarget(), { innerWidth: 1200 });
+    const frames = new Map(), widths = [];
+    const panel = { getBoundingClientRect: () => ({ width: 500, right: 1100 }), parentElement: { getBoundingClientRect: () => ({ left: 0 }) } };
+    const { useCanvasAgentPanelResize } = loadSource("../src/app/canvas/use-canvas-agent-panel-resize.ts", { react: state.react }, {
+      window, requestAnimationFrame: callback => { frames.set(1, callback); return 1; }, cancelAnimationFrame: id => frames.delete(id),
+    });
+    const render = () => state.render(() => useCanvasAgentPanelResize({ current: panel }, 500, value => widths.push(value), true));
+    render().start({ button: 0, isPrimary: true, pointerId: 1, clientX: 600, preventDefault() {}, stopPropagation() {} });
+    const dispatch = (name, pointerId, clientX) => window.dispatchEvent(Object.assign(new Event(name), { pointerId, clientX }));
+    dispatch("pointermove", 2, 0);
+    dispatch("pointerup", 2, 0);
+    assert.equal(render().resizing, true);
+    dispatch("pointermove", 1, 550);
+    dispatch("pointermove", 1, 500);
+    assert.equal(frames.size, 1);
+    dispatch(end, 1, 350);
+    assert.equal(widths.at(-1), end === "pointerup" ? 750 : 600);
+    assert.equal(render().resizing, false);
+    assert.equal(frames.size, 0);
+    const count = widths.length;
+    dispatch("pointermove", 1, 0);
+    assert.equal(widths.length, count);
+    const key = key => ({ key, preventDefault() {}, stopPropagation() {} });
+    render().keyDown(key("End")); assert.equal(widths.at(-1), 760);
+    render().keyDown(key("Home")); assert.equal(widths.at(-1), 320);
+    window.innerWidth = 390;
+    render().start({ button: 0, isPrimary: true, pointerId: 1, clientX: 200, preventDefault() {}, stopPropagation() {} });
+    assert.equal(render().resizing, false);
+  }
+});
+
+test("disposing a panel resize cancels pending width writes and removes pointer listeners", () => {
+  const state = hooks(), window = Object.assign(new EventTarget(), { innerWidth: 1200 });
+  const frames = new Map(), widths = [];
+  const { useCanvasAgentPanelResize } = loadSource("../src/app/canvas/use-canvas-agent-panel-resize.ts", { react: state.react }, {
+    window, requestAnimationFrame: callback => { frames.set(1, callback); return 1; }, cancelAnimationFrame: id => frames.delete(id),
+  });
+  const panel = { getBoundingClientRect: () => ({ width: 500, right: 1000 }) };
+  const resize = state.render(() => useCanvasAgentPanelResize({ current: panel }, 500, value => widths.push(value), true));
+  const cleanup = state.effects[0]();
+  resize.start({ button: 0, isPrimary: true, pointerId: 1, clientX: 500, preventDefault() {}, stopPropagation() {} });
+  window.dispatchEvent(Object.assign(new Event("pointermove"), { pointerId: 1, clientX: 400 }));
+  assert.equal(frames.size, 1);
+  cleanup();
+  assert.equal(frames.size, 0);
+  window.dispatchEvent(Object.assign(new Event("pointerup"), { pointerId: 1, clientX: 300 }));
+  assert.deepEqual(widths, []);
+});
+
+test("combined model and reasoning picker remembers each model and locks unavailable choices", () => {
+  const state = hooks();
+  const { CanvasAgentReasoningPicker } = loadSource("../src/app/canvas/canvas-agent-reasoning-picker.tsx", { react: state.react, "./agent/canvas-agent-model-settings": agentModelSettings });
+  let config = { modelSettings: { "gpt-6.1-sol": { reasoningEffort: "high" } } };
+  const models = [{ value: "gpt-6.1-sol", label: "gpt-6.1-sol" }, { value: "custom-model", label: "custom-model" }];
+  const changes = [];
+  const render = (model = "gpt-6.1-sol", disabled = false) => descendants(state.render(CanvasAgentReasoningPicker, { config, model, models, disabled, onModelChange: value => changes.push(value), onChange: patch => { config = { ...config, ...patch }; } }));
+  let nodes = render();
+  assert.equal(nodes.find(node => node.type === "Slider").props["aria-valuetext"], "高");
+  nodes.find(node => node.type === "Slider").props.onValueChange([1]);
+  assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "low");
+  nodes.find(node => node.type === "CanvasAgentModelPicker").props.onChange("custom-model");
+  assert.deepEqual(changes, ["custom-model"]);
+  nodes = render("custom-model");
+  assert.equal(nodes.some(node => node.type === "Slider"), false);
+  assert.equal(nodes.find(node => node.type === "InputGroupButton").props.disabled, false);
+  assert.equal(config.modelSettings["custom-model"], undefined);
+  nodes = render("gpt-6.1-sol", true);
+  nodes.find(node => node.type === "Slider").props.onValueChange([3]);
+  assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "low");
+  nodes = render();
+  nodes.find(node => node.type === "Button" && node.props.children === "自动").props.onClick();
+  assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "auto");
+  assert.equal(nodes.some(node => node.props?.["aria-label"] === "恢复自动思考"), false);
+});
+
+test("Agent context budget validates changes, saves presets and blocks edits during execution", () => {
+  const state = hooks();
+  const { CanvasAgentContextBudget } = loadSource("../src/app/canvas/canvas-agent-context-budget.tsx", {
+    react: state.react, "./agent/canvas-agent-memory": agentMemory,
+  });
+  let value = 128000;
+  let autoCompact = true;
+  const writes = [];
+  const render = (disabled = false) => descendants(state.render(CanvasAgentContextBudget, { value, disabled, autoCompact, onAutoCompactChange: next => { autoCompact = next; }, onChange: next => { writes.push(next); value = next; } }));
+  let nodes = render();
+  for (const invalid of ["", "1", "1.5", "-1", "100000000"]) {
+    nodes.find(node => node.type === "Input").props.onChange({ target: { value: invalid } });
+    nodes = render();
+    assert.equal(nodes.find(node => node.type === "Button" && node.props.children === "保存预算").props.disabled, true);
+    assert.ok(nodes.some(node => node.props?.role === "alert"));
+  }
+  assert.deepEqual(writes, []);
+  nodes.find(node => node.type === "Input").props.onChange({ target: { value: "64000" } });
+  nodes = render();
+  assert.equal(nodes.find(node => node.type === "Button" && node.props.children === "保存预算").props.disabled, false);
+  nodes.find(node => node.type === "Button" && node.props.children === "保存预算").props.onClick();
+  assert.deepEqual(writes, [64000]);
+  render(); nodes = render();
+  assert.equal(nodes.find(node => node.type === "Input").props.value, "64000");
+  assert.ok(nodes.some(node => node.type === "p" && JSON.stringify(node.props.children).includes("51,200")));
+  nodes.find(node => node.type === "Button" && Array.isArray(node.props.children) && node.props.children[0] === 32).props.onClick();
+  assert.equal(value, 32000);
+  render(); nodes = render(true);
+  assert.ok(nodes.filter(node => ["Input", "Button"].includes(node.type)).every(node => node.props.disabled));
+  nodes = render();
+  nodes.find(node => node.type === "Button" && node.props.children === "恢复默认").props.onClick();
+  assert.equal(value, agentMemory.DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS);
+  render().find(node => node.type === "Switch").props.onCheckedChange(false);
+  assert.equal(autoCompact, false);
+  assert.equal(render(true).find(node => node.type === "Switch").props.disabled, true);
+});
+
+test("image reload aborts on source change and late pixels cannot replace the next image", async () => {
+  const state = hooks(), reloads = [], released = [], revoked = [];
+  let completeReload;
+  const { AuthenticatedImage } = loadSource("../src/components/authenticated-image.tsx", {
+    react: state.react,
+    "@/lib/authenticated-image": {
+      resolveImageRequestURL: src => src,
+      shouldUseAuthenticatedImageFallback: () => true,
+      retainCachedAuthenticatedImage: () => null,
+      releaseCachedAuthenticatedImage: key => released.push(key),
+      fetchCachedAuthenticatedImage: async src => ({ key: src, objectURL: `blob:${src}` }),
+      fetchAuthenticatedImageBlob: (src, signal, reload) => {
+        reloads.push({ src, signal, reload });
+        return new Promise(resolve => { completeReload = resolve; });
+      },
+    },
+  }, { AbortController, URL: { createObjectURL: () => "blob:reloaded", revokeObjectURL: value => revoked.push(value) } });
+  const render = src => descendants(state.render(AuthenticatedImage, { src, alt: "Result", retryable: true }));
+  let nodes = render("/images/first.png");
+  let cleanup = state.effects.at(-1)();
+  await flush();
+  nodes = render("/images/first.png");
+  nodes.find(node => node.type === "img").props.onError({});
+  nodes = render("/images/first.png");
+  nodes.find(node => node.type === "Button").props.onClick({ preventDefault() {}, stopPropagation() {} });
+  render("/images/first.png");
+  cleanup();
+  cleanup = state.effects.at(-1)();
+  assert.equal(reloads.length, 1);
+  assert.equal(reloads[0].reload, true);
+  assert.equal(reloads[0].signal.aborted, false);
+  render("/images/next.png");
+  cleanup();
+  const nextCleanup = state.effects.at(-1)();
+  assert.equal(reloads[0].signal.aborted, true);
+  completeReload(new Blob(["late pixels"]));
+  await flush();
+  nodes = render("/images/next.png");
+  assert.equal(nodes.find(node => node.type === "img").props.src, "blob:/images/next.png");
+  assert.equal(reloads.length, 1, "Changing the image restores normal cache behavior");
+  assert.deepEqual(revoked, [], "A cancelled response cannot create a temporary object URL");
+  nextCleanup();
+  assert.deepEqual(released, ["/images/first.png", "/images/next.png"]);
+});
+
+test("Agent usage summary hides absent metrics and renders reported zero values", async () => {
+  const state = hooks();
+  const diagnostics = await import("../src/app/canvas/agent/canvas-agent-diagnostics.ts");
+  const { CanvasAgentUsage } = loadSource("../src/app/canvas/canvas-agent-usage.tsx", { react: state.react, "./agent/canvas-agent-diagnostics": diagnostics });
+  assert.equal(state.render(CanvasAgentUsage, { replies: [] }), null);
+  const nodes = descendants(state.render(CanvasAgentUsage, { replies: [{ modelAttempts: [{ runId: "run", requestId: "req", attempt: 1, usage: { input_tokens: 0, output_tokens: 0 } }] }] }));
+  assert.ok(nodes.some(node => node.props?.["aria-label"] === "输入 0 Token"));
+  assert.ok(nodes.some(node => node.props?.["aria-label"] === "输出 0 Token"));
+  assert.equal(nodes.some(node => node.props?.["aria-label"]?.startsWith("缓存命中率")), false);
+});
+
+test("prompt expansion renders one copy and preserves full copy/reference content", () => {
+  const state = hooks(), quoted = [];
+  const { PromptCandidate } = loadSource("../src/app/canvas/canvas-agent-prompt-search.tsx", { react: state.react }, {}, "\nexport { PromptCandidate };\n");
+  const item = { id:"one",title:"海报",prompt:"第一行\n第二行\n第三行",source:"我的素材",category:"",tags:[] };
+  const render = () => descendants(state.render(PromptCandidate, { item, onUsePrompt:value=>quoted.push(value) }));
+  let nodes = render();
+  assert.equal(nodes.filter(node=>node.type === "p" && node.props.children === item.prompt).length,1);
+  assert.equal(nodes.some(node=>node.type === "CollapsibleContent"),false);
+  nodes.find(node=>node.type === "Collapsible").props.onOpenChange(true);
+  nodes = render();
+  assert.equal(nodes.filter(node=>node.type === "p" && node.props.children === item.prompt).length,1);
+  assert.equal(nodes.find(node=>node.type === "CodeBlockCopyButton").props.value,item.prompt);
+  nodes.find(node=>node.type === "Button" && node.props.children === "引用到输入框").props.onClick();
+  assert.ok(quoted[0].endsWith(item.prompt));
+  nodes.find(node=>node.type === "Collapsible").props.onOpenChange(false);
+  assert.equal(render().some(node=>node.type === "CollapsibleContent"),false);
+});
+
+test("Agent result thumbnails preserve original download/reference identity", () => {
+  const state = hooks(), downloads = [], references = [];
+  const { CanvasAgentResultMedia } = loadSource("../src/app/canvas/canvas-agent-generation-results.tsx", {
+    react: { ...state.react, lazy: () => "MediaVideoPlayer" },
+    "./agent/canvas-agent-generation-review": { canvasAgentMediaInfo: () => "" },
+    "./canvas-media-download": { downloadCanvasNodeMedia: async node => downloads.push(node) },
+  }, {}, "\nexport { CanvasAgentResultMedia };\n");
+  const node = { id:"original",type:"image",url:"/images/original.png",thumbnail_url:"/image-thumbnails/original.jpg",natural_width:4096,natural_height:4096 };
+  const nodes = descendants(state.render(CanvasAgentResultMedia, { node,label:"成品",active:true,disabled:false,onAddReference:value=>references.push(value),onPreview(){} }));
+  const image = nodes.find(item=>item.type === "AuthenticatedImage");
+  assert.equal(image.props.src,node.thumbnail_url);
+  assert.equal(image.props.loading,"lazy");
+  nodes.find(item=>item.type === "Button" && [item.props.children].flat().includes("下载")).props.onClick();
+  nodes.find(item=>item.type === "Button" && [item.props.children].flat().includes("加入参考")).props.onClick();
+  assert.equal(downloads[0],node);
+  assert.equal(references[0],node);
+});
+
+test("session usage includes unmounted history, deduplicates requests and excludes a misleading aggregate speed", async () => {
+  const state = hooks();
+  const diagnostics = await import("../src/app/canvas/agent/canvas-agent-diagnostics.ts");
+  const { CanvasAgentUsage } = loadSource("../src/app/canvas/canvas-agent-usage.tsx", { react:state.react,"./agent/canvas-agent-diagnostics":diagnostics });
+  const earlier = { runId:"r1",requestId:"old",attempt:1,status:"success",purpose:"turn",outputDurationMs:1000,usage:{input_tokens:100,output_tokens:20,cache_read_tokens:50} };
+  const recent = { ...earlier,requestId:"new",usage:{input_tokens:200,output_tokens:40,cache_read_tokens:50} };
+  const nodes = descendants(state.render(CanvasAgentUsage, {scope:"session",inherited:true,replies:[{modelAttempts:[earlier]},{modelAttempts:[earlier,recent]}]}));
+  assert.ok(nodes.some(node=>node.props?.["aria-label"] === "当前对话累计用量"));
+  assert.ok(nodes.some(node=>node.props?.["aria-label"] === "输入 300 Token"));
+  assert.ok(nodes.some(node=>node.props?.["aria-label"] === "输出 60 Token"));
+  assert.equal(nodes.some(node=>node.props?.["aria-label"]?.startsWith("输出速度")),false);
+  assert.ok(nodes.some(node=>node.type === "TooltipHint" && node.props.content.includes("分支继承")));
+});
+
+
+test("history timestamps use the reported update and omit missing or invalid dates", () => {
+  const state = hooks();
+  const { CanvasHistoryStats } = loadSource("../src/app/canvas/canvas-agent-panel.tsx", {
+    react: { ...state.react, lazy, memo: component => component },
+    "./agent/canvas-agent-history": { canvasAgentHistoryStatsLabel: () => "3 轮" },
+  }, {}, "\nexport { CanvasHistoryStats };\n");
+  const timestamp = "2026-12-02T09:14:00Z";
+  const nodes = descendants(state.render(CanvasHistoryStats, { summary: { updated_at: timestamp } }));
+  assert.equal(nodes.find(node => node.type === "time").props.dateTime, timestamp);
+  for (const updated_at of [undefined, "invalid"]) {
+    assert.equal(descendants(state.render(CanvasHistoryStats, { summary: { updated_at } })).some(node => node.type === "time"), false);
+  }
+});
+
+test("message markdown defaults to settled and forwards explicit streaming state", () => {
+  const state = hooks();
+  const { MessageResponse } = loadSource("../src/components/ai-elements/message.tsx", { react: { ...state.react, memo: component => component } });
+  for (const isAnimating of [undefined, true, false]) {
+    const rendered = state.render(MessageResponse, { children: "正在输出 **内容", ...(isAnimating === undefined ? {} : { isAnimating }) });
+    assert.equal(rendered.props.isAnimating, isAnimating === true);
+  }
+});
+
+test("execution text animates only the identified streaming entry", () => {
+  const state = hooks();
+  const { CanvasAgentExecutionTrace } = loadSource("../src/app/canvas/canvas-agent-execution-trace.tsx", {
+    react: { ...state.react, memo: component => component },
+    "./agent/canvas-agent-operation-groups": { canvasAgentOperationGroups: entries => entries },
+  });
+  const entries = [{ id: "past", type: "text", text: "之前的说明" }, { id: "live", type: "text", text: "正在回复" }];
+  for (const streamingTextID of ["live", undefined]) {
+    const calls = [];
+    state.render(CanvasAgentExecutionTrace, { entries, nodes: [], running: Boolean(streamingTextID), streamingTextID, renderText: (text, streaming) => calls.push([text, streaming]) });
+    assert.deepEqual(calls, [["之前的说明", false], ["正在回复", streamingTextID === "live"]]);
+  }
+});
+
+test("only the current visible running reply animates and model completion ends streaming", async () => {
+  const state = hooks();
+  const runState = await import("../src/app/canvas/agent/canvas-agent-run-state.ts");
+  const presentation = await import("../src/app/canvas/agent/canvas-agent-presentation.ts");
+  const { CanvasAgentTaskItem } = loadSource("../src/app/canvas/canvas-agent-conversation.tsx", {
+    react: { ...state.react, lazy, memo: component => component },
+    "./agent/canvas-agent-run-state": runState,
+    "./agent/canvas-agent-presentation": presentation,
+  }, {}, "\nexport { CanvasAgentTaskItem };\n");
+  const reply = { id: "reply", role: "assistant", text: "正在输出", status: "running" };
+  const props = { task: { id: "task", replies: [reply] }, latestAssistantID: reply.id, inheritedIDs: new Set(), nodes: [], busy: true, editDisabled: true, protocolPresentation: { sources: [], reasoning: [] }, timings: new Map(), displayTraces: new Map(), renderText: (text, streaming) => ({ type: "rendered-text", props: { text, streaming } }) };
+  const render = patch => descendants(state.render(CanvasAgentTaskItem, { ...props, ...patch }));
+  assert.equal(render().find(node => node.type === "rendered-text").props.streaming, true);
+  for (const patch of [{ active: false }, { latestAssistantID: "another" }, { run: { assistantId: reply.id, status: "success" } }, { run: { assistantId: reply.id, status: "cancelled" } }, { run: { assistantId: reply.id, status: "error" } }, { run: { assistantId: reply.id, status: "waiting" } }, { run: { assistantId: reply.id, status: "interrupted" } }]) {
+    assert.equal(render(patch).some(node => node.props?.streaming === true || node.props?.isAnimating === true), false);
+  }
+  const completedModel = { ...reply, modelAttempts: [{ purpose: "turn", status: "success" }] };
+  assert.equal(render({ task: { ...props.task, replies: [completedModel] } }).find(node => node.type === "rendered-text").props.streaming, false);
+  const trace = [{ id: "text", type: "text", text: reply.text }, { id: "tool", type: "operation", kind: "read", label: "读取画布", status: "running" }];
+  const duringTool = render({ displayTraces: new Map([[reply.id, trace]]), task: { ...props.task, replies: [{ ...reply, trace }] } });
+  assert.equal(duringTool.find(node => node.type === "CanvasAgentExecutionTrace").props.streamingTextID, undefined);
+  const nativeReply = { ...reply, text: "工具完成后的新回复", trace, modelAttempts: [{ purpose: "turn", status: "running" }] };
+  const nativeText = render({ displayTraces: new Map([[reply.id, trace]]), task: { ...props.task, replies: [nativeReply] } });
+  assert.equal(nativeText.find(node => node.type === "rendered-text").props.streaming, true);
+  assert.equal(nativeText.find(node => node.type === "CanvasAgentExecutionTrace").props.streamingTextID, undefined);
+  const duringText = render({ displayTraces: new Map([[reply.id, trace.slice(0, 1)]]), task: { ...props.task, replies: [{ ...reply, trace: trace.slice(0, 1) }] } });
+  assert.equal(duringText.find(node => node.type === "CanvasAgentExecutionTrace").props.streamingTextID, "text");
+});
+
+test("attachment chips display lazy thumbnails while previewing the original", () => {
+  const state = hooks(), previews = [];
+  const { CanvasAgentAttachmentChip } = loadSource("../src/app/canvas/canvas-agent-attachments.tsx", { react: state.react });
+  const attachment = { id: "photo", type: "image", title: "参考图片", url: "/original.png", thumbnailUrl: "/thumb.jpg" };
+  const render = item => descendants(state.render(CanvasAgentAttachmentChip, { attachment: item, onPreview: url => previews.push(url) }));
+  const nodes = render(attachment);
+  assert.equal(nodes.find(node => node.type === "AuthenticatedImage").props.src, "/thumb.jpg");
+  assert.equal(nodes.find(node => node.type === "AuthenticatedImage").props.loading, "lazy");
+  nodes.find(node => node.type === "AttachmentTrigger").props.onClick({ stopPropagation() {}, currentTarget: {} });
+  assert.deepEqual(previews, ["/original.png"]);
+  assert.equal(render({ ...attachment, thumbnailUrl: undefined }).find(node => node.type === "AuthenticatedImage").props.src, "/original.png");
+});
+
+test("Agent composer pastes all images as one ordered batch without swallowing normal text", () => {
+  const state = hooks(), batches = [];
+  const { CanvasAgentPromptChipInput } = loadSource("../src/app/canvas/canvas-agent-prompt-chip-input.tsx", {
+    react: state.react,
+    "./use-contenteditable-reference-targets": { useContentEditableReferenceTargets: () => [] },
+  });
+  const props = { value: "保留原草稿", references: [], onChange() {}, onPasteImages: files => batches.push(files) };
+  const handler = () => descendants(state.render(CanvasAgentPromptChipInput, props)).find(node => node.props?.contentEditable).props.onPaste;
+  const first = { name: "first.png", type: "image/png" }, second = { name: "second.jpg", type: "image/jpeg" };
+  let prevented = 0, stopped = 0;
+  handler()({ clipboardData: { files: [first, { type: "text/plain" }, second], getData: () => "ignored clipboard text" }, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+  assert.equal(batches.length, 1);
+  assert.deepEqual(batches[0], [first, second]);
+  assert.equal(prevented, 1); assert.equal(stopped, 1);
+  handler()({ clipboardData: { files: [{ type: "text/plain" }], getData: () => "" }, preventDefault() { prevented++; }, stopPropagation() { stopped++; } });
+  assert.equal(batches.length, 1);
+  assert.equal(prevented, 1);
+});
+
+test("failed submission matching follows draft contents, scope and the original tail messages", () => {
+  const state = hooks();
+  const { matchingFailedSubmission } = loadSource("../src/app/canvas/canvas-agent-panel.tsx", {
+    react: { ...state.react, lazy, memo: component => component },
+    "./canvas-document-equality": { canvasDocumentValuesEqual },
+  }, {}, "\nexport { matchingFailedSubmission };\n");
+  const draft = { text: "同一草稿", references: [{ id: "image", url: "/original.png" }], nodes: [], engine: "native" };
+  const failed = { accountKey: "account", canvasID: "canvas", sessionID: "session", userID: "user", assistantID: "assistant", draft };
+  const request = { accountKey: failed.accountKey, canvasID: failed.canvasID, sessionID: failed.sessionID, draft: structuredClone(draft) };
+  const messages = [{ id: "user", role: "user", text: draft.text }, { id: "assistant", role: "assistant", text: "保存失败" }];
+  assert.equal(matchingFailedSubmission(failed, request, messages), failed);
+  for (const patch of [{ accountKey: "another" }, { canvasID: "another" }, { sessionID: "another" }, { draft: { ...draft, text: "已修改" } }, { draft: { ...draft, references: [] } }, { draft: { ...draft, engine: "codex" } }]) {
+    assert.equal(matchingFailedSubmission(failed, { ...request, ...patch }, messages), undefined);
+  }
+  assert.equal(matchingFailedSubmission(failed, request, [...messages, { id: "new" }]), undefined);
+  assert.equal(matchingFailedSubmission(null, request, messages), undefined);
+});
+
+test("context ring exposes valid percentages accessibly without a redundant text label", () => {
+  const state = hooks();
+  const { Context } = loadSource("../src/components/ai-elements/context.tsx", { react: state.react });
+  const render = props => descendants(state.render(Context, { rows: [], ...props }));
+  for (const [tokens, expected] of [[0, "0%"], [755, "75.5%"], [1250, "125%"]]) {
+    const nodes = render({ tokens, limit: 1000 });
+    const button = nodes.find(node => node.props?.["aria-label"] === "查看上下文");
+    assert.equal(descendants(button).some(node => node.type === "span"), false);
+    assert.equal(nodes.find(node => node.props?.role === "progressbar").props["aria-valuetext"], expected);
+    assert.equal(nodes.find(node => node.props?.role === "progressbar").props["aria-valuenow"], Math.min(tokens / 10, 100));
+  }
+  for (const props of [{}, { tokens: 0 }, { tokens: 20, limit: 0 }, { tokens: NaN, limit: 1000 }, { tokens: -1, limit: 1000 }, { tokens: 30, limit: Infinity }, { tokens: 30, limit: 100, error: "估算失败" }]) {
+    assert.equal(render(props).some(node => node.type === "span" && [node.props.children].flat().join("").endsWith("%")), false);
+  }
+});
+
+test("Agent markdown requests compact code controls while other message callers keep their defaults", () => {
+  const state = hooks();
+  const { AssistantMarkdown } = loadSource("../src/app/canvas/canvas-agent-conversation.tsx", { react: { ...state.react, lazy, memo: component => component } }, {}, "\nexport { AssistantMarkdown };\n");
+  const agent = state.render(AssistantMarkdown, { children: "```js\nconst answer = 42;\n```", isAnimating: true });
+  assert.equal(agent.props.lineNumbers, false);
+  assert.equal(agent.props.controls.code.copy, true);
+  assert.equal(agent.props.controls.code.download, false);
+  assert.equal(agent.props.controls.table, undefined);
+  assert.equal(agent.props.isAnimating, true);
+  const { MessageResponse } = loadSource("../src/components/ai-elements/message.tsx", { react: { ...state.react, memo: component => component } });
+  const forwarded = state.render(MessageResponse, agent.props);
+  assert.equal(forwarded.props.lineNumbers, false);
+  assert.equal(forwarded.props.controls, agent.props.controls);
+  const regular = state.render(MessageResponse, { children: "normal reply" });
+  assert.equal(regular.props.controls, undefined);
+  assert.equal(regular.props.lineNumbers, undefined);
+});
+
+
+
+test("compact usage exposes exact counts and details through accessible icon metrics", async () => {
+  const state = hooks();
+  const diagnostics = await import("../src/app/canvas/agent/canvas-agent-diagnostics.ts");
+  const { CanvasAgentUsage } = loadSource("../src/app/canvas/canvas-agent-usage.tsx", { react: state.react, "./agent/canvas-agent-diagnostics": diagnostics });
+  const replies = [{ modelAttempts: [{ runId: "run", requestId: "req", attempt: 1, purpose: "turn", status: "success", outputDurationMs: 1000, usage: { input_tokens: 565945, output_tokens: 1381, reasoning_tokens: 0, cache_read_tokens: 435212 } }] }];
+  const nodes = descendants(state.render(CanvasAgentUsage, { replies }));
+  const metrics = nodes.filter(node => node.type === "span" && node.props["aria-label"]);
+  assert.equal(metrics.length, 5);
+  assert.equal(metrics[0].props["aria-label"], "输入 565945 Token");
+  assert.ok(metrics.every(node => node.props.tabIndex === 0));
+  assert.ok(nodes.some(node => node.type === "span" && node.props.children === "565.9K"));
+  assert.ok(nodes.some(node => node.type === "TooltipHint" && node.props.content.includes("输入 565945 Token")));
+  assert.equal(nodes.some(node => node.type === "span" && node.props.children === "本轮用量"), false);
 });

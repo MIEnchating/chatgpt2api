@@ -53,3 +53,19 @@ export async function executeCanvasAgentResumedAction(messages: readonly CanvasA
   }
   return previous || execute(action);
 }
+
+export function canvasAgentManualMediaNodeIDs(messages: readonly CanvasAgentProtocolMessage[], nodes: readonly { id: string; generation_status?: string }[]) {
+  const latest = new Map<string, CanvasAgentToolResult>();
+  for (const message of messages) {
+    if (message.role !== "tool") continue;
+    try {
+      const result = JSON.parse(message.content);
+      if (typeof result.nodeId === "string") latest.set(result.nodeId, { ...latest.get(result.nodeId), ...result });
+    } catch { /* Invalid results cannot authorize generation. */ }
+  }
+  return canvasAgentPendingMediaNodeIDs(messages).filter(id => {
+    const result = latest.get(id);
+    const node = nodes.find(item => item.id === id);
+    return node && result?.submitted === false && (node.generation_status || result.status) === "idle";
+  });
+}

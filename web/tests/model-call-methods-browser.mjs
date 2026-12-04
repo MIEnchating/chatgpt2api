@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import { mkdir, readFile } from "node:fs/promises";
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
+const baseURL = process.env.CANVAS_BENCHMARK_URL || "http://127.0.0.1:8002";
+const screenshotDir = process.env.CALL_METHOD_SCREENSHOTS;
+if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
+const video = JSON.parse(await readFile(new URL("../../internal/protocol/video_model_contracts.json", import.meta.url), "utf8")).contracts[0];
+const html = `<!doctype html><html lang="zh-CN" class="dark"><head><meta charset="utf-8"><link rel="stylesheet" href="/src/app/globals.css"></head><body><div id="root"></div><script type="module">
+import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>t=>t;window.__vite_plugin_react_preamble_installed__=true;
+const React=(await import('/node_modules/.vite/deps/react.js')).default;
+const {createRoot}=(await import('/node_modules/.vite/deps/react-dom_client.js')).default;
+const {ModelCallMethodDialog}=await import('/src/app/settings/components/model-call-method-dialog.tsx');
+const {CanvasAgentReasoningPicker}=await import('/src/app/canvas/canvas-agent-reasoning-picker.tsx');
+const {useSettingsStore}=await import('/src/app/settings/store.ts');
+const {installModelCallMethods}=await import('/src/lib/model-call-methods.ts');
+const {installVideoModelContracts}=await import('/src/lib/video-model-contracts.ts');
+installVideoModelContracts([${JSON.stringify(video)}]);
+window.readImages=()=>useSettingsStore.getState().config.image_model_definitions;
+const {Button}=await import('/src/components/ui/button.tsx');
+const {TooltipProvider}=await import('/src/components/ui/tooltip.tsx');
+useSettingsStore.setState({config:{model_call_methods:{definitions:[],text_models:{}},image_model_definitions:{}}});
+window.readMethods=()=>useSettingsStore.getState().config.model_call_methods;
+const e=React.createElement;
+function App(){const [open,setOpen]=React.useState(false),[kind,setKind]=React.useState('text'),[config,setConfig]=React.useState({textModel:'claude-sonnet-4-5',modelSettings:{}}),[model,setModel]=React.useState('claude-sonnet-4-5');window.agentConfig=config;return e(TooltipProvider,null,e('main',{className:'p-8 flex flex-wrap items-center gap-3'},e('h1',{className:'w-full text-xl font-semibold'},'模型调用方式与 Agent 运行设置'),e(Button,{onClick:()=>{setKind('text');setOpen(true)}},'设置模型调用方式'),e(Button,{onClick:()=>{setKind('image');setOpen(true)}},'设置图片调用方式'),e(Button,{onClick:()=>{setKind('video');setOpen(true)}},'设置视频调用方式'),e(Button,{variant:'outline',onClick:()=>installModelCallMethods(window.readMethods())},'保存模型设置'),e(Button,{variant:'outline',onClick:()=>setModel(model==='claude-sonnet-4-5'?'gemini-2.5-pro':'claude-sonnet-4-5')},'切换模型'),e('span',{},model),e(CanvasAgentReasoningPicker,{config,model,disabled:false,onChange:patch=>setConfig(current=>({...current,...patch}))}),open?e(ModelCallMethodDialog,{model:kind==='text'?'claude-sonnet-4-5':kind+'-test',kind,sessionKey:'fixture',onClose:()=>setOpen(false)}):null));}
+createRoot(document.getElementById('root')).render(e(App));
+</script></body></html>`;
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox"] });
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, colorScheme: "dark" });
+  try {
+    await context.route(url => url.origin === new URL(baseURL).origin && !url.pathname.startsWith('/__call-methods'), async route => {
+      if (/^\/(api|auth)\//.test(new URL(route.request().url()).pathname)) return route.fulfill({ json: { config: {}, items: [], preferences: {} } });
+      const response = await route.fetch({ maxRetries: 2 }); await route.fulfill({ response });
+    });
+    const page = await context.newPage(); const errors = [];
+    page.setDefaultTimeout(30000);
+    page.on('pageerror', error => { errors.push(error.message); console.error('PAGE', error.message); });
+    page.on('console', message => { if (message.type() === 'error') console.error('CONSOLE', message.text()); });
+    page.on('requestfailed', request => console.error('FAILED', request.url(), request.failure()?.errorText));
+    await page.route('**/__call-methods', route => route.fulfill({ contentType: 'text/html; charset=utf-8', body: html }));
+    await page.goto(`${baseURL}/__call-methods`);
+    await page.getByRole('button', { name: '设置模型调用方式', exact: true }).click();
+    const selector = page.getByRole('dialog', { name: '选择调用方式' });
+    await selector.getByRole('button', { name: /Messages · Anthropic 原生/ }).waitFor();
+    assert.equal(await selector.getByRole('button', { name: /当前使用/ }).count(), 1);
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/text-methods-dark.png` });
+    await selector.getByRole('button', { name: '另存', exact: true }).nth(2).click();
+    await page.getByLabel('名称', { exact: true }).fill('我的 Messages');
+    await page.getByLabel('接口路径', { exact: true }).fill('/v1/provider/messages');
+    await page.getByRole('button', { name: '保存配置', exact: true }).click();
+    await selector.getByRole('tab', { name: '自定义', exact: true }).click();
+    await selector.getByRole('button', { name: /我的 Messages/ }).click();
+    const methods = await page.evaluate(() => window.readMethods());
+    assert.equal(methods.definitions.length, 1);
+    assert.equal(methods.text_models['claude-sonnet-4-5'], methods.definitions[0].id);
+    await page.getByRole('button', { name: '保存模型设置', exact: true }).click();
+    await page.getByRole('button', { name: '设置模型调用方式', exact: true }).click();
+    const download = page.waitForEvent('download');
+    await selector.getByRole('button', { name: '导出自定义配置' }).click();
+    assert.equal((await download).suggestedFilename(), 'model-call-methods.json');
+    const bundle = { format: 'chatgpt2api-call-methods', version: 1, definitions: [{ id: 'custom:imported', name: '导入的 Gemini', kind: 'text', protocol: 'gemini', path: '/v1beta/models/{model}:generateContent' }] };
+    await page.locator('input[type=file]').setInputFiles({ name: 'methods.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(bundle)) });
+    await page.getByRole('button', { name: '合并配置', exact: true }).click();
+    assert.equal((await page.evaluate(() => window.readMethods())).definitions.length, 2);
+    await selector.getByRole('button', { name: '关闭', exact: true }).first().click();
+    await page.getByRole('button', { name: '保存模型设置', exact: true }).click();
+    assert.equal(await page.getByRole('button', { name: '运行设置', exact: true }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: '思考强度：自动', exact: true }).isDisabled(), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.getByRole('button', { name: '设置图片调用方式', exact: true }).click();
+    await page.getByRole('dialog', { name: '选择调用方式' }).getByRole('button', { name: /Grok Images/ }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/image-methods-light.png` });
+    await page.getByRole('dialog', { name: '选择调用方式' }).getByRole('button', { name: /Grok Images/ }).click();
+    assert.equal((await page.evaluate(() => window.readImages()))['image-test'].protocol, 'xai-image');
+    await page.getByRole('button', { name: '设置视频调用方式', exact: true }).click();
+    await page.getByRole('dialog', { name: '选择调用方式' }).getByRole('button', { name: '另存', exact: true }).click();
+    await page.getByRole('dialog', { name: '添加视频契约', exact: true }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/video-method-editor-light.png` });
+    assert.deepEqual(errors, []);
+    console.log('PASS: text selector, custom copy/edit, import/export, administrator protocol configuration, mobile layout, image adapter selection and video preset editor');
+  } finally { await context.unrouteAll({ behavior: 'ignoreErrors' }); await context.close(); }
+} finally { await browser.close(); }

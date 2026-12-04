@@ -22,8 +22,9 @@ vm.runInNewContext(compiled, {
     if (name === "react/jsx-runtime") return { jsx: (type, props) => ({ type, props }) };
     if (name === "@videojs/react/i18n") return { I18nProvider: "I18nProvider" };
     if (name === "@videojs/react/i18n/locales/zh-CN") return { default: zhCN };
-    if (name === "@videojs/react/video") return { Video: "Video", VideoPlayer: "VideoPlayer", VideoSkin: "VideoSkin" };
+    if (name === "@videojs/react/video") return { Video: "Video", VideoPlayer: "VideoPlayer" };
     if (name === "@videojs/react/video/skin.css") return {};
+    if (name === "./videojs/default-video/skin") return { VideoSkin: "VideoSkin" };
     if (name === "@/lib/utils") return { cn: (...classes) => classes.filter(Boolean).join(" ") };
     throw new Error(`Unexpected import: ${name}`);
   },

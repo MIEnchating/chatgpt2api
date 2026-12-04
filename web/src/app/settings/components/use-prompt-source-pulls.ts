@@ -69,7 +69,7 @@ export function usePromptSourcePulls(sources: PromptMarketSourceConfig[]) {
     if (isPullingAll) return;
     const enabledSources = sources.filter((source) => source.enabled);
     if (enabledSources.length === 0) {
-      toast.info("没有已启用的提示词来源");
+      toast.info("没有已启用的素材来源");
       return;
     }
     setIsPullingAll(true);
@@ -78,7 +78,7 @@ export function usePromptSourcePulls(sources: PromptMarketSourceConfig[]) {
       const succeeded = results.filter((result) => result.ok).length;
       const failed = results.filter((result) => !result.ok && !result.skipped).length;
       if (failed > 0) toast.error(`拉取完成：${succeeded} 个成功，${failed} 个失败`);
-      else toast.success(`已拉取 ${succeeded} 个提示词来源`);
+      else toast.success(`已拉取 ${succeeded} 个素材来源`);
     } finally {
       setIsPullingAll(false);
     }

@@ -1,5 +1,5 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { XIcon } from "lucide-react"
+import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 
 import * as React from "react"
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer"

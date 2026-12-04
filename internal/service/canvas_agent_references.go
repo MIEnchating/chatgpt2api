@@ -75,5 +75,5 @@ func canvasAgentReference(doc CanvasDocument, session map[string]any, id, source
 			}
 		}
 	}
-	return nil, fmt.Errorf("找不到引用 %s，请重新选择素材", id)
+	return nil, fmt.Errorf("找不到引用 %s，请重新选择资产", id)
 }

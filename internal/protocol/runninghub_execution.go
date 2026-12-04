@@ -34,7 +34,7 @@ func workflowMediaSource(input model.WorkflowRunInput, id string) (string, error
 		return "", errors.New("媒体类型无效")
 	}
 	if index >= len(items) {
-		return "", errors.New("媒体索引超出素材数量")
+		return "", errors.New("媒体索引超出资产数量")
 	}
 	return items[index], nil
 }

@@ -1,3 +1,5 @@
+import type { TextAPIMode } from "@/lib/model-call-methods";
+import type { CanvasNode } from "@/services/api/canvas";
 import { canvasAgentActionTrace } from "./canvas-agent-trace";
 import { canvasAgentPlan, resolveCanvasAgentQuestion, canvasAgentQuestionMediaChoice, canvasAgentUserMediaChoice } from "./canvas-agent-interaction";
 import { canvasAgentPendingMediaNodeIDs } from "./canvas-agent-execution";
@@ -13,7 +15,8 @@ export type CanvasAgentRuntimeEvent = { status: CanvasAssistantMessageStatus; la
 export type RunCanvasAgentInput = {
   conversationOnly?: boolean;
   model: string;
-  apiMode?: "chat" | "responses";
+  apiMode?: TextAPIMode;
+  callMethodId?: string;
   reasoningEnabled?: boolean;
   stream?: boolean;
   contextCheckpoint?: string;
@@ -28,7 +31,8 @@ export type RunCanvasAgentInput = {
   editPreviousRequest?: boolean;
   mediaGenerationChoice?: "generate" | "defer";
   onMediaGenerationChoice?: (choice: "generate" | "defer") => void;
-  onWorkflowReviewAnswer?: (answer: string) => Promise<CanvasAgentState>;
+  getWorkflowReviewNodeIDs?: () => string[];
+  onWorkflowReviewAnswer?: (answer: string, reviewedNodes: CanvasNode[]) => Promise<CanvasAgentState>;
   references: CanvasAssistantReference[];
   getContext: (state: CanvasAgentState) => CanvasAgentContext;
   executeAction: (action: CanvasAgentAction, onProgress?: (result: CanvasAgentToolResult) => void) => Promise<CanvasAgentToolResult>;

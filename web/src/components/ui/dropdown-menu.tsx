@@ -1,5 +1,6 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { CheckIcon, ChevronRightIcon } from "lucide-react"
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
+import { CaretRightIcon as ChevronRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 
 import * as React from "react"
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer"

@@ -18,7 +18,7 @@ export function videoWorkbenchReferenceLimitError(model: string, imageCount: num
   if (imageCount > limits.image) return `当前模型参考图最多 ${limits.image} 张`;
   if (videoCount > limits.video) return `当前模型参考视频最多 ${limits.video} 个`;
   if (audioCount > limits.audio) return `当前模型参考音频最多 ${limits.audio} 个`;
-  if (limits.total > 0 && imageCount + videoCount + audioCount > limits.total) return `当前模型参考素材合计最多 ${limits.total} 个`;
+  if (limits.total > 0 && imageCount + videoCount + audioCount > limits.total) return `当前模型参考资产合计最多 ${limits.total} 个`;
   return "";
 }
 
@@ -206,7 +206,7 @@ function normalizeVisibleVideoRequest(visibleInput: VideoReferenceCombinationInp
   const lastFrame = String(visibleInput.lastFrameURL || "").trim();
   const capability = contract.capability;
   if (!videoContractGenerationMode(contract, kind)) {
-    throw new Error(`当前视频模型不支持${kind === "image" ? "图生视频" : kind === "reference" ? "参考素材生视频" : "文生视频"}`);
+    throw new Error(`当前视频模型不支持${kind === "image" ? "图生视频" : kind === "reference" ? "参考资产生视频" : "文生视频"}`);
   }
   const materialError = videoContractMaterialError(contract, kind, contractMaterialCounts(visibleInput, kind));
   if (materialError) throw new Error(materialError);

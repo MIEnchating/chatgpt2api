@@ -1,5 +1,9 @@
 import { Card } from "@/components/ui/card";
-import { Eye, Maximize, Minus, Plus, RefreshCw } from "lucide-react";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { ArrowsOutIcon as Maximize } from "@phosphor-icons/react/dist/csr/ArrowsOut";
+import { MinusIcon as Minus } from "@phosphor-icons/react/dist/csr/Minus";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
@@ -130,7 +134,7 @@ export default function SharedCanvasPage() {
       <header className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-3"><Card className="min-w-0 max-w-full px-4 py-3 gap-0"><h1 className="truncate text-sm font-semibold">{document.title}</h1><p className="mt-1 flex items-center gap-1.5 text-xs text-muted-foreground"><Eye className="size-3.5" />只读分享</p></Card></header>
       {!nodes.length ? <EmptyState compact title="画布暂无内容" className="pointer-events-none absolute inset-0" /> : null}
       <Card data-share-interactive className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 p-1.5 flex-row"><Button size="icon" variant="ghost" aria-label="缩小" onClick={() => zoom(1 / 1.2)}><Minus /></Button><span className="min-w-12 text-center text-xs tabular-nums">{Math.round(viewport.zoom * 100)}%</span><Button size="icon" variant="ghost" aria-label="放大" onClick={() => zoom(1.2)}><Plus /></Button><Button variant="ghost" onClick={() => fit(document)}><Maximize  />适合屏幕</Button></Card>
-      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}><DialogContent className="sm:max-w-5xl"><DialogHeader><DialogTitle>{preview?.title || "图片预览"}</DialogTitle><DialogDescription>只读查看画布素材</DialogDescription></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">{preview ? <img src={preview.url} alt={preview.title || "画布图片"} className="max-h-[75dvh] w-full object-contain" /> : null}</ScrollArea></DialogContent></Dialog>
+      <Dialog open={previewOpen} onOpenChange={setPreviewOpen}><DialogContent className="sm:max-w-5xl"><DialogHeader><DialogTitle>{preview?.title || "图片预览"}</DialogTitle><DialogDescription>只读查看画布资产</DialogDescription></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">{preview ? <img src={preview.url} alt={preview.title || "画布图片"} className="max-h-[75dvh] w-full object-contain" /> : null}</ScrollArea></DialogContent></Dialog>
     </>}
   </div>;
 }
@@ -154,5 +158,5 @@ const SharedCanvasScene = memo(function SharedCanvasScene({ nodes, connections, 
 });
 
 function MediaPlaceholder() {
-  return <EmptyState compact title="暂无素材" className="h-full min-h-0 p-3" />;
+  return <EmptyState compact title="暂无资产" className="h-full min-h-0 p-3" />;
 }

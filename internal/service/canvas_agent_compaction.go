@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/util"
 )
 
@@ -17,6 +18,7 @@ type CanvasAgentCompactionRequest struct {
 	Model             string `json:"model"`
 	RelayTokenName    string `json:"relayTokenName"`
 	APIMode           string `json:"apiMode"`
+	CallMethodID      string `json:"callMethodId"`
 	ModelRequestLimit int    `json:"modelRequestLimit"`
 }
 
@@ -28,8 +30,8 @@ type CanvasAgentCompactionResult struct {
 func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, project string, request CanvasAgentCompactionRequest) (result CanvasAgentCompactionResult, err error) {
 	owner := canvasAgentOwner(identity)
 	key := agentKey(owner, project)
-	req := CanvasAgentRequest{ID: uuid.NewString(), SessionID: request.SessionID, Model: request.Model, RelayTokenName: request.RelayTokenName, APIMode: request.APIMode, ModelRequestLimit: request.ModelRequestLimit, ReadOnly: true}
-	if req.SessionID == "" || req.Model == "" || req.RelayTokenName == "" || req.APIMode != "chat" && req.APIMode != "responses" || req.ModelRequestLimit < 0 || req.ModelRequestLimit > 1000 {
+	req := CanvasAgentRequest{ID: uuid.NewString(), SessionID: request.SessionID, Model: request.Model, RelayTokenName: request.RelayTokenName, APIMode: request.APIMode, CallMethodID: request.CallMethodID, ModelRequestLimit: request.ModelRequestLimit, ReadOnly: true}
+	if req.SessionID == "" || req.Model == "" || req.RelayTokenName == "" || !protocol.ValidChatAPIMode(req.APIMode) || req.ModelRequestLimit < 0 || req.ModelRequestLimit > 1000 {
 		return result, invalidCanvasDocument("无效的上下文整理请求")
 	}
 
@@ -115,7 +117,7 @@ func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, pro
 		return result, ErrCanvasAgentBusy
 	}
 	config := map[string]any{"sessionId": w.sdkStoreName(), "compact": true, "tools": w.tools()}
-	if err = canvasAgentContextWindow(doc.AgentConfig, config); err != nil {
+	if err = canvasAgentContextWindow(doc.AgentConfig, req.Model, config); err != nil {
 		return result, err
 	}
 	if err = w.sdk.retainCompactedContext(false); err != nil {

@@ -55,12 +55,12 @@ func (s *MyAssetService) MutateGroup(ownerID, operation string, input MyAssetGro
 		return nil, errors.New("invalid group operation")
 	}
 	if len(input.Add) > 10000 || len(input.Remove) > 10000 {
-		return nil, errors.New("标签最多包含 10000 个素材")
+		return nil, errors.New("标签最多包含 10000 个资产")
 	}
 	for _, keys := range [][]string{input.Add, input.Remove} {
 		for _, key := range keys {
 			if len(key) > 2048 || strings.TrimSpace(key) == "" {
-				return nil, errors.New("素材标识无效")
+				return nil, errors.New("资产标识无效")
 			}
 		}
 	}
@@ -124,7 +124,7 @@ func (s *MyAssetService) MutateGroup(ownerID, operation string, input MyAssetGro
 			})
 			keys = cleanMyAssetStrings(keys, 10001)
 			if len(keys) > 10000 {
-				return nil, errors.New("标签最多包含 10000 个素材")
+				return nil, errors.New("标签最多包含 10000 个资产")
 			}
 			document.groups[index].AssetKeys = keys
 		}

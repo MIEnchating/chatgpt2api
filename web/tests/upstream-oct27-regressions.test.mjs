@@ -64,7 +64,7 @@ test("media loading rejects old URLs and corrects a frame even when metadata was
 
 test("video sound defaults respect explicit node choices and model audio support", () => {
   for (const control of ["toggle", "always", "unsupported"]) {
-    const parameters = callback("../src/app/canvas/page.tsx", "canvasVideoParameters", {
+    const parameters = callback("../src/app/canvas/canvas-video-parameters.ts", "canvasVideoParameters", {
       ...videoModelCapabilities,
       videoAudioControl: () => control,
     });

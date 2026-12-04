@@ -161,6 +161,7 @@ export type CanvasAssistantReference = {
   title: string;
   label?: string;
   dataUrl?: string;
+  thumbnailUrl?: string;
   url?: string;
   storageKey?: string;
   mimeType?: string;
@@ -169,7 +170,7 @@ export type CanvasAssistantReference = {
 
 export type CanvasInsertAssetPayload =
   | { kind: "text"; content: string; title: string; assetId?: string; source?: "asset" | "library" }
-  | { kind: "image"; dataUrl: string; title: string; storageKey?: string; assetId?: string; width?: number; height?: number; bytes?: number; mimeType?: string; source?: "asset" | "library" }
+  | { kind: "image"; dataUrl: string; thumbnailUrl?: string; title: string; storageKey?: string; assetId?: string; width?: number; height?: number; bytes?: number; mimeType?: string; source?: "asset" | "library" }
   | { kind: "video"; url: string; title: string; storageKey?: string; assetId?: string; width?: number; height?: number; bytes?: number; mimeType?: string; durationMs?: number; source?: "asset" | "library" }
   | { kind: "audio"; url: string; title: string; storageKey?: string; assetId?: string; bytes?: number; mimeType?: string; durationMs?: number; source?: "asset" | "library" };
 

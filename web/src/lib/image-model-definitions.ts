@@ -39,7 +39,7 @@ export function imageAdapterDefaults(protocol: ImageAdapterProtocol): ImageModel
       : ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
     resolutions: protocol === "xai-image" ? ["1k", "2k"] : ["1k", "2k", "4k"],
     quality_values: protocol === "openai-image" ? ["low", "medium", "high"] : [],
-    max_reference_images: protocol === "google-gemini-image" ? 14 : 4,
+    max_reference_images: protocol === "openai-image" ? 16 : protocol === "google-gemini-image" ? 14 : 4,
     max_output_count: 15,
     streaming: protocol === "openai-image",
     mask: protocol === "openai-image",

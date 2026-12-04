@@ -1233,40 +1233,49 @@ func TestCanvasAgentPublishesMediaProgressBeforeCompletion(t *testing.T) {
 }
 
 func TestCanvasAgentProgressSaveFailureKeepsOriginalTaskRecoverable(t *testing.T) {
-	var w *canvasAgentWorker
-	storageFailure := errors.New("progress storage unavailable")
-	var firstTaskID string
-	w = parallelAgentWorker(t, func(_ context.Context, _ Identity, node CanvasNode, _ map[string]any, progress func(int) error) (map[string]any, error) {
-		if firstTaskID != "" {
-			if node.TaskID != firstTaskID {
-				t.Fatal("progress observer failure caused a new paid task ID")
+	for _, update := range []string{"progress", "snapshot"} {
+		t.Run(update, func(t *testing.T) {
+			var w *canvasAgentWorker
+			storageFailure := errors.New("progress storage unavailable")
+			var firstTaskID string
+			w = parallelAgentWorker(t, func(ctx context.Context, _ Identity, node CanvasNode, _ map[string]any, progress func(int) error) (map[string]any, error) {
+				if firstTaskID != "" {
+					if node.TaskID != firstTaskID {
+						t.Fatal("progress observer failure caused a new paid task ID")
+					}
+					return map[string]any{"data": []map[string]any{{"url": "/original-task.png"}}}, nil
+				}
+				firstTaskID = node.TaskID
+				failed := false
+				w.service.canvas.store = &countingCanvasDocumentBackend{documents: w.service.canvas.store, saves: map[string]int{}, failSave: func(string) error {
+					if !failed {
+						failed = true
+						return storageFailure
+					}
+					return nil
+				}}
+				if update == "snapshot" {
+					observer := ctx.Value(canvasAgentTaskObserverKey{}).(func(map[string]any) error)
+					return nil, observer(map[string]any{"id": node.TaskID, "output_statuses": []string{TaskStatusRunning}})
+				}
+				return nil, progress(37)
+			})
+			created, err := w.createCanvasWorkflow([]map[string]any{parallelImageStep("progress")})
+			if err != nil {
+				t.Fatal(err)
 			}
-			return map[string]any{"data": []map[string]any{{"url": "/original-task.png"}}}, nil
-		}
-		firstTaskID = node.TaskID
-		failed := false
-		w.service.canvas.store = &countingCanvasDocumentBackend{documents: w.service.canvas.store, saves: map[string]int{}, failSave: func(string) error {
-			if !failed {
-				failed = true
-				return storageFailure
+			id := agentStrings(created["nodeIds"])[0]
+			w.recordGenerationReview("review", []string{id}, true)
+			_, err = w.generateNode(id)
+			if !errors.Is(err, storageFailure) {
+				t.Fatalf("progress persistence failure not returned: %v", err)
 			}
-			return nil
-		}}
-		return nil, progress(37)
-	})
-	created, err := w.createCanvasWorkflow([]map[string]any{parallelImageStep("progress")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	id := agentStrings(created["nodeIds"])[0]
-	_, err = w.generateNode(id)
-	if !errors.Is(err, storageFailure) {
-		t.Fatalf("progress persistence failure not returned: %v", err)
-	}
-	if node := w.node(id); node.TaskID != firstTaskID || node.GenerationStatus != "loading" || !slices.Contains(agentStrings(w.state["pendingTaskIds"]), firstTaskID) {
-		t.Fatalf("observer failure falsely ended the original paid task: node=%+v state=%v", node, w.state)
-	}
-	if result, err := w.generateNode(id); err != nil || result["ok"] != true || w.node(id).URL != "/original-task.png" {
-		t.Fatalf("failed to resume the existing task: result=%v err=%v", result, err)
+			if node := w.node(id); node.TaskID != firstTaskID || node.GenerationStatus != "loading" || !slices.Contains(agentStrings(w.state["pendingTaskIds"]), firstTaskID) {
+				t.Fatalf("observer failure falsely ended the original paid task: node=%+v state=%v", node, w.state)
+			}
+			if result, err := w.generateNode(id); err != nil || result["ok"] != true || w.node(id).URL != "/original-task.png" {
+				t.Fatalf("failed to resume the existing task: result=%v err=%v", result, err)
+			}
+		})
 	}
 }

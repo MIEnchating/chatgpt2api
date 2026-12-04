@@ -11,7 +11,10 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { useEffect, useRef, useState } from "react";
 import { SortableList, SortableItem } from "@/components/sortable-list";
 import { ListIcon } from "@phosphor-icons/react/dist/csr/List";
-import { LogOut, Pin, ShieldCheck, UserCircle2 } from "lucide-react";
+import { SignOutIcon as LogOut } from "@phosphor-icons/react/dist/csr/SignOut";
+import { PushPinIcon as Pin } from "@phosphor-icons/react/dist/csr/PushPin";
+import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
+import { UserCircleIcon as UserCircle2 } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { NavigationIcon, type NavigationIconName } from "@/components/navigation-icon";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 
@@ -39,8 +42,8 @@ const navItems: NavItem[] = [
   { href: "/studio", group: "creation", icon: "home", label: "创作台" },
   { href: "/canvas", group: "creation", icon: "canvas", label: "无限画布" },
   { href: "/workflows", group: "creation", icon: "workflow", label: "工作流" },
-  { href: "/prompt-library", group: "resources", icon: "book", label: "提示词库" },
-  { href: "/assets", group: "resources", icon: "folder", label: "我的素材" },
+  { href: "/prompt-library", group: "resources", icon: "material", label: "素材库" },
+  { href: "/assets", group: "resources", icon: "asset", label: "我的资产" },
   { href: "/users", group: "management", icon: "users", label: "用户管理" },
   { href: "/rbac", group: "management", icon: "shield", label: "角色权限" },
   { href: "/logs", group: "management", icon: "logs", label: "日志管理" },
@@ -157,7 +160,7 @@ function ManagementNavigationMenu({ items, pathname, pinnedPaths, onTogglePin, o
               <Button asChild variant={itemActive ? "secondary" : "ghost"} className="min-h-11 min-w-0 flex-1 justify-start">
                 <NavLink to={item.href} onPointerEnter={() => onPreloadRoute(item.href)} onFocus={() => onPreloadRoute(item.href)} onClick={() => { cancelClose(); setOpen(false); }}><NavigationIcon name={item.icon} active={itemActive} className="size-4.5" /><span>{item.label}</span></NavLink>
               </Button>
-              <TooltipHint content={`${pinned ? "取消置顶" : "置顶"}${item.label}`}><Button variant="ghost" size="icon-sm" aria-pressed={pinned} aria-label={`${pinned ? "取消置顶" : "置顶"}${item.label}`} onClick={() => onTogglePin(item.href)}><Pin className={pinned ? "fill-current" : undefined} /></Button></TooltipHint>
+              <TooltipHint content={`${pinned ? "取消置顶" : "置顶"}${item.label}`}><Button variant="ghost" size="icon-sm" aria-pressed={pinned} aria-label={`${pinned ? "取消置顶" : "置顶"}${item.label}`} onClick={() => onTogglePin(item.href)}><Pin /></Button></TooltipHint>
             </div>;
           })}
         </nav>
@@ -390,7 +393,7 @@ export function TopNav({ onPreloadRoute }: { onPreloadRoute: (pathname: string) 
       </Button></TooltipHint></div>
       <div className="md:hidden">
         <Popover open={navigationOpen} onOpenChange={setNavigationOpen}>
-          <PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label="打开导航菜单"><ListIcon className="size-5.5 dark:text-white" aria-hidden="true" /></Button></PopoverTrigger>
+          <PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label="打开导航菜单"><ListIcon className="size-5.5" aria-hidden="true" /></Button></PopoverTrigger>
           <PopoverContent align="start" className="w-56">
             <ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="flex flex-col gap-1 py-1">
               <nav aria-label="移动端主导航" className="flex flex-col gap-1">

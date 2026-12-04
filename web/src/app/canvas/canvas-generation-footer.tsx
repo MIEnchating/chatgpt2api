@@ -1,6 +1,8 @@
 import { Spinner } from "@/components/ui/spinner";
-import { TooltipHint } from "@/components/ui/tooltip";
-import { ArrowUp, Sparkles, Square } from "lucide-react";
+import { TooltipButton, TooltipHint } from "@/components/ui/tooltip";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
 
 import { InputGroupButton } from "@/components/ui/input-group";
 import { cn } from "@/lib/utils";
@@ -32,22 +34,8 @@ export function CanvasGenerationFooter({
   return (
     <div className={cn("shrink-0", className)}>
       <div className="flex items-center justify-end gap-2">
-        {optimization ? (
-          <InputGroupButton
-            type="button"
-            variant="outline"
-            size="sm"
-            className="min-w-0"
-            disabled={optimization.disabled || running}
-            aria-busy={optimization.loading}
-            aria-label={optimization.loading ? "正在优化提示词" : "优化提示词"}
-            onClick={optimization.onClick}
-          >
-            {optimization.loading ? <Spinner /> : <Sparkles />}
-            {optimization.loading ? "正在优化" : "优化提示词"}
-          </InputGroupButton>
-        ) : null}
         <TooltipHint content={actionLabel}><InputGroupButton
+          key={running ? "stop" : "generate"}
           type="button"
           size="icon-sm"
           variant={running ? "destructive" : "default"}
@@ -57,9 +45,15 @@ export function CanvasGenerationFooter({
           aria-label={actionLabel}
           onClick={running ? onStop : onGenerate}
         >
-          {stopping ? <Spinner /> : running ? <Square className="fill-current" /> : <ArrowUp  />}
+          {stopping ? <Spinner /> : running ? <Square weight="fill" /> : <ArrowUp  />}
         </InputGroupButton></TooltipHint>
       </div>
     </div>
   );
+}
+
+export function CanvasPromptOptimizationButton({ action }: { action: CanvasPromptOptimizationAction }) {
+  return <TooltipButton tooltip={action.loading ? "正在优化提示词" : "优化提示词"} aria-label={action.loading ? "正在优化提示词" : "优化提示词"} disabled={action.disabled || action.loading} aria-busy={action.loading} onClick={action.onClick}>
+    {action.loading ? <Spinner /> : <Sparkles />}
+  </TooltipButton>;
 }

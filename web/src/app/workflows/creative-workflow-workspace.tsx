@@ -18,7 +18,20 @@ import { ImageIcon as WorkflowImageIcon } from "@phosphor-icons/react/dist/csr/I
 import { PlusCircleIcon } from "@phosphor-icons/react/dist/csr/PlusCircle";
 import { SquaresFourIcon } from "@phosphor-icons/react/dist/csr/SquaresFour";
 import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
-import { Bot, ChevronDown, Copy, Globe2, Image as ImageIcon, Layers3, LayoutGrid, List, LockKeyhole, Pencil, Play, Plus, Trash2, Workflow as WorkflowIcon } from "lucide-react";
+import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { StackIcon as Layers3 } from "@phosphor-icons/react/dist/csr/Stack";
+import { SquaresFourIcon as LayoutGrid } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { ListIcon as List } from "@phosphor-icons/react/dist/csr/List";
+import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { FlowArrowIcon as WorkflowIcon } from "@phosphor-icons/react/dist/csr/FlowArrow";
 import { toast } from "sonner";
 import { buildSeriesPromptDraftRequest, createBlankWorkflow, createDefaultInputValues, createProductDetailWorkflow, createStarterWorkflows, composeWorkflowReferencePrompt, isWorkflowModelConfigured, mergeWorkflowRunMetadata, normalizeWorkflow, parseWorkflowSeriesDrafts, workflowGenerationDefaultsFromPreferences, renderWorkflowPrompt, resolveWorkflowRuntime, resolveWorkflowTextModel, type WorkflowGenerationDefaults, type WorkflowSeriesDraft } from "@/app/workflows/workflow-runtime";
 import {
@@ -375,7 +388,7 @@ function CreativeWorkflowWorkspaceContent({
           )));
         }
         const errors = [
-          visible.status === "rejected" ? "共享素材读取失败" : "",
+          visible.status === "rejected" ? "共享资产读取失败" : "",
           images.status === "rejected" ? "生成图片读取失败" : "",
         ];
         setAssetLibraryError(errors.filter(Boolean).join("、"));
@@ -849,7 +862,7 @@ function CreativeWorkflowWorkspaceContent({
       return;
     }
     if (asset.kind !== "image" || !asset.url) {
-      toast.error("视频或音频素材不能作为工作流参考图");
+      toast.error("视频或音频资产不能作为工作流参考图");
       return;
     }
     const reference = {
@@ -1375,13 +1388,13 @@ function CreativeWorkflowWorkspaceContent({
             deletedAssetCount = assetResult.deleted;
           } catch (error) {
             if (!isCurrentWorkspace()) return false;
-            toast.error(error instanceof Error ? `任务记录已清理，但关联素材删除失败：${error.message}` : "任务记录已清理，但关联素材删除失败");
+            toast.error(error instanceof Error ? `任务记录已清理，但关联资产删除失败：${error.message}` : "任务记录已清理，但关联资产删除失败");
             return true;
           }
         }
       }
-      if (canDeleteAssets) toast.success(`已清理 ${removableTaskIDs.size} 条任务记录，并删除 ${deletedAssetCount} 个关联素材`);
-      else toast.success(`已清理 ${removableTaskIDs.size} 条任务记录，关联素材已保留`);
+      if (canDeleteAssets) toast.success(`已清理 ${removableTaskIDs.size} 条任务记录，并删除 ${deletedAssetCount} 个关联资产`);
+      else toast.success(`已清理 ${removableTaskIDs.size} 条任务记录，关联资产已保留`);
       return true;
     } catch (error) {
       if (isCurrentWorkspace()) toast.error(error instanceof Error ? error.message : "任务记录清理失败");
@@ -1591,7 +1604,7 @@ function CreativeWorkflowWorkspaceContent({
                         setModeFilter(value);
                       }}
                     >
-                      <Icon weight={active ? "fill" : "regular"} className="size-4.5 dark:text-white" aria-hidden="true" />
+                      <Icon className="size-4.5 dark:text-white" aria-hidden="true" />
                       {label}
                     </Button>
                   );
@@ -1611,7 +1624,7 @@ function CreativeWorkflowWorkspaceContent({
                         setModeFilter("all");
                       }}
                     >
-                      <FolderSimpleIcon weight={category === item ? "fill" : "regular"} className="size-4.5 dark:text-white" aria-hidden="true" />
+                      <FolderSimpleIcon className="size-4.5 dark:text-white" aria-hidden="true" />
                       <span className="truncate">{item}</span>
                     </Button>
                   ))}
@@ -1622,7 +1635,7 @@ function CreativeWorkflowWorkspaceContent({
           footer={
             !hideTaskList ? (
               <Button variant="ghost" className="h-11 w-full justify-start" aria-label="任务记录" onClick={() => setTaskHistoryOpen(true)}>
-                {runningTaskCount ? <Spinner className="size-4.5 dark:text-white" /> : <FileTextIcon weight={taskHistoryOpen ? "fill" : "regular"} className="size-4.5 dark:text-white" aria-hidden="true" />}任务记录
+                {runningTaskCount ? <Spinner className="size-4.5 dark:text-white" /> : <FileTextIcon className="size-4.5 dark:text-white" aria-hidden="true" />}任务记录
                 {runningTaskCount ? <Badge variant="secondary">{runningTaskCount}</Badge> : null}
               </Button>
             ) : null
@@ -1893,7 +1906,7 @@ function CreativeWorkflowWorkspaceContent({
       {assetPickerTarget ? <WorkflowAssetPicker
         assets={assetLibrary}
         loading={assetLoading || assetLibraryLoading}
-        error={[ownAssetError && "自有素材读取失败", assetLibraryError].filter(Boolean).join("、")}
+        error={[ownAssetError && "自有资产读取失败", assetLibraryError].filter(Boolean).join("、")}
         onRetry={() => {
           if (ownAssetError) reloadOwnAssets();
           if (assetLibraryError) setAssetLibraryAttempt((attempt) => attempt + 1);
@@ -1950,16 +1963,16 @@ function WorkflowAssetPicker({ assets, loading, error, onRetry, imageOnly = fals
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="w-[min(94vw,900px)] sm:max-w-none">
-        <DialogHeader><DialogTitle>选择素材</DialogTitle><DialogDescription>{imageOnly ? "选择图片作为工作流的持久风格模板。" : "选择文本填入变量或提示词，选择图片作为参考图。"}</DialogDescription></DialogHeader>
-        <SearchInput value={query} onValueChange={setQuery} placeholder="搜索素材名称、内容或标签" />
+        <DialogHeader><DialogTitle>选择资产</DialogTitle><DialogDescription>{imageOnly ? "选择图片作为工作流的持久风格模板。" : "选择文本填入变量或提示词，选择图片作为参考图。"}</DialogDescription></DialogHeader>
+        <SearchInput value={query} onValueChange={setQuery} placeholder="搜索资产名称、内容或标签" />
         <ScrollArea data-slot="dialog-body" className="min-h-0 max-h-[min(58dvh,560px)] flex-1" contentClassName="grid gap-3 py-1">
           {error ? <Alert variant="destructive" role="alert" className="flex flex-wrap items-center gap-2"><AlertDescription className="min-w-0 flex-1">{error}</AlertDescription><Button variant="outline" size="sm" onClick={onRetry} disabled={loading}>重试</Button></Alert> : null}
           {loading && !filtered.length ? (
-            <LoadingState className="h-48" label="正在加载素材" />
+            <LoadingState className="h-48" label="正在加载资产" />
           ) : filtered.length ? (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {filtered.map((asset) => (
-                <Button variant="outline" key={assetListKey(asset)} type="button" aria-label={`插入素材 ${asset.title}`} className="block h-auto justify-start whitespace-normal p-0 min-w-0 overflow-hidden text-left" onClick={() => onInsert(asset)}>
+                <Button variant="outline" key={assetListKey(asset)} type="button" aria-label={`插入资产 ${asset.title}`} className="block h-auto justify-start whitespace-normal p-0 min-w-0 overflow-hidden text-left" onClick={() => onInsert(asset)}>
                   <div className="flex aspect-[4/3] items-center justify-center overflow-hidden bg-muted/50">
                     {asset.kind === "image" && asset.url ? <AuthenticatedImage src={asset.coverUrl || asset.url} alt={asset.title} className="size-full object-cover" placeholderClassName="min-h-0" /> : <p className="line-clamp-6 p-4 text-xs leading-5 text-muted-foreground">{asset.content}</p>}
                   </div>
@@ -1968,7 +1981,7 @@ function WorkflowAssetPicker({ assets, loading, error, onRetry, imageOnly = fals
               ))}
             </div>
           ) : error ? null : (
-            <EmptyState icon={ImageIcon} title={query.trim() ? "没有匹配的素材" : "暂无可用素材"} description={query.trim() ? "试试其他关键词，或清除搜索查看全部素材。" : "在「我的素材」中添加素材后，即可在这里引用。"} action={query.trim() ? <Button variant="outline" size="sm" onClick={() => setQuery("")}>清除搜索</Button> : undefined} />
+            <EmptyState icon={ImageIcon} title={query.trim() ? "没有匹配的资产" : "暂无可用资产"} description={query.trim() ? "试试其他关键词，或清除搜索查看全部资产。" : "在「我的资产」中添加资产后，即可在这里引用。"} action={query.trim() ? <Button variant="outline" size="sm" onClick={() => setQuery("")}>清除搜索</Button> : undefined} />
           )}
         </ScrollArea>
       </DialogContent>

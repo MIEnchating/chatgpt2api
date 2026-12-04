@@ -64,7 +64,7 @@ func (w *canvasAgentWorker) scriptTool(name string, args map[string]any) (map[st
 	var project CanvasScriptProject
 	input, valid := args["scriptProject"].(map[string]any)
 	if err := json.Unmarshal([]byte(agentJSON(input)), &project); err != nil || !valid || input == nil {
-		return agentError("invalid_script", "请提供完整的脚本镜头及素材结构"), nil
+		return agentError("invalid_script", "请提供完整的脚本镜头及资产结构"), nil
 	}
 	if project.Shots == nil {
 		project.Shots = []CanvasScriptShot{}
@@ -197,7 +197,7 @@ func (w *canvasAgentWorker) scriptBinding(kind string, args map[string]any, sour
 					continue
 				}
 				if slices.Contains(sources, node.ID) {
-					return binding, fmt.Errorf("脚本生成必须提供 scriptNodeId 和 assetId 或 shotId，创建时同步关联素材或镜头")
+					return binding, fmt.Errorf("脚本生成必须提供 scriptNodeId 和 assetId 或 shotId，创建时同步关联资产或镜头")
 				}
 				for _, shot := range node.ScriptProject.Shots {
 					if shot.SourceNodeID != "" && slices.Contains(sources, shot.SourceNodeID) {
@@ -220,17 +220,17 @@ func (w *canvasAgentWorker) scriptBinding(kind string, args map[string]any, sour
 	}
 	if binding.AssetID != "" {
 		if kind != "image" {
-			return binding, fmt.Errorf("脚本素材只能关联图片节点")
+			return binding, fmt.Errorf("脚本资产只能关联图片节点")
 		}
 		for _, asset := range script.ScriptProject.Assets {
 			if asset.ID == binding.AssetID {
 				if asset.ImageNodeID != "" {
-					return binding, fmt.Errorf("素材已有图片关联，请读取并复用原节点；替换时先明确更新脚本关联")
+					return binding, fmt.Errorf("资产已有图片关联，请读取并复用原节点；替换时先明确更新脚本关联")
 				}
 				return binding, nil
 			}
 		}
-		return binding, fmt.Errorf("脚本中不存在指定素材")
+		return binding, fmt.Errorf("脚本中不存在指定资产")
 	}
 	if kind != "text" && kind != "image" && kind != "video" {
 		return binding, fmt.Errorf("镜头只能关联文本、图片或视频节点")
@@ -347,12 +347,12 @@ func (w *canvasAgentWorker) prepareScriptGeneration(id string) map[string]any {
 			for _, assetID := range canvasScriptShotAssetIDs(shot) {
 				index := slices.IndexFunc(project.Assets, func(asset CanvasScriptAsset) bool { return asset.ID == assetID })
 				if index < 0 {
-					return agentError("script_assets_not_ready", "镜头引用的脚本素材不存在，请先核对脚本")
+					return agentError("script_assets_not_ready", "镜头引用的脚本资产不存在，请先核对脚本")
 				}
 				asset := project.Assets[index]
 				image := w.node(asset.ImageNodeID)
 				if image == nil || image.Type != "image" || image.URL == "" || image.GenerationStatus == "loading" || image.GenerationStatus == "error" {
-					return agentError("script_assets_not_ready", fmt.Sprintf("镜头所需素材「%s」尚无可用设定图，请先生成或关联图片并等待成功", asset.Name))
+					return agentError("script_assets_not_ready", fmt.Sprintf("镜头所需资产「%s」尚无可用设定图，请先生成或关联图片并等待成功", asset.Name))
 				}
 				if !slices.Contains(references, image.ID) {
 					references = append(references, image.ID)
@@ -373,7 +373,7 @@ func (w *canvasAgentWorker) prepareScriptGeneration(id string) map[string]any {
 			}
 		}
 		if _, err := w.scriptBinding(node.Type, map[string]any{}, sources); err != nil {
-			return agentError("invalid_script_binding", "该生成节点尚未关联脚本素材或镜头，请先用 update_script_node 关联已有节点")
+			return agentError("invalid_script_binding", "该生成节点尚未关联脚本资产或镜头，请先用 update_script_node 关联已有节点")
 		}
 	}
 	if len(references) == 0 {

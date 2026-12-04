@@ -61,7 +61,7 @@ test('Markdown includes all visible turns and excludes private execution payload
   messages.push({ role: 'assistant', text: '最终交付' });
   const markdown = canvasAgentSessionMarkdown({ title: '完整 # 对话', messages, protocolMessages: [{ role: 'system', content: 'private prompt' }] });
   assert.match(markdown, /^# 完整 # 对话\n/);
-  assert.match(markdown, /轮次 0[\s\S]*素材：产品图[\s\S]*轮次 29/);
+  assert.match(markdown, /轮次 0[\s\S]*资产：产品图[\s\S]*轮次 29/);
   assert.match(markdown, /<details>[\s\S]*更新分镜 · 已完成[\s\S]*<\/details>/);
   assert.match(markdown, /const x = 1\n```\n\n## 助手\n\n最终交付\n$/);
   assert.doesNotMatch(markdown, /hidden reasoning|private|authenticated-file/);
@@ -97,4 +97,35 @@ test('steering appears with the original request and preserves its reply', () =>
   assert.deepEqual(canvasAgentTaskGroups([original, steering, reply]), [
     { id: 'u', request: original, steering: [steering], replies: [reply] },
   ]);
+});
+
+test('turn usage counts retries and summaries once, without filling in unreported metrics', async () => {
+  const { canvasAgentTurnUsage } = await import('../src/app/canvas/agent/canvas-agent-diagnostics.ts');
+  const first = { runId: 'run', requestId: 'first', attempt: 1, purpose: 'turn', usage: { input_tokens: 100, output_tokens: 20, cache_read_tokens: 40 } };
+  const summary = { runId: 'run', requestId: 'summary', attempt: 1, purpose: 'summary', usage: { input_tokens: 50, output_tokens: 10, cache_read_tokens: 20 } };
+  assert.deepEqual(canvasAgentTurnUsage([{ modelAttempts: [first, summary] }, { modelAttempts: [first] }]), { input: 150, output: 30, reasoning: undefined, outputTokensPerSecond: undefined, cacheRate: 40, partial: false });
+  const partial = canvasAgentTurnUsage([{ modelAttempts: [first, { runId: 'run', requestId: 'second', attempt: 2 }] }]);
+  assert.equal(partial.partial, true);
+  assert.equal(partial.input, 100);
+  assert.equal(canvasAgentTurnUsage([{ modelAttempts: [{ ...first, usage: { input_tokens: 10, cache_read_tokens: 12 } }] }]).cacheRate, undefined);
+  assert.equal(canvasAgentTurnUsage([{ modelAttempts: [{ ...first, usage: { input_tokens: 10 } }] }]).output, undefined);
+  assert.equal(canvasAgentTurnUsage([]).input, undefined);
+  assert.equal(canvasAgentTurnUsage([{ modelAttempts: [{ ...first, usage: { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0 } }] }]).output, 0);
+});
+
+test('output speed uses the latest completed turn output phase and reasoning remains part of output', async () => {
+  const { canvasAgentTurnUsage } = await import('../src/app/canvas/agent/canvas-agent-diagnostics.ts');
+  const turn = { runId:'run',requestId:'reply',attempt:1,purpose:'turn',status:'success',elapsedMs:90000,outputDurationMs:2000,usage:{input_tokens:100,output_tokens:100,reasoning_tokens:30} };
+  const summary = {...turn,requestId:'summary',purpose:'summary',outputDurationMs:10};
+  let usage = canvasAgentTurnUsage([{modelAttempts:[turn,summary]}]);
+  assert.equal(usage.outputTokensPerSecond,50);
+  assert.equal(usage.output,200);
+  assert.equal(usage.reasoning,60);
+  for (const patch of [{outputDurationMs:undefined},{outputDurationMs:0},{outputDurationMs:-1},{outputDurationMs:NaN}]) {
+    assert.equal(canvasAgentTurnUsage([{modelAttempts:[turn,{...turn,requestId:'new',...patch}]}]).outputTokensPerSecond,undefined);
+  }
+  usage = canvasAgentTurnUsage([{modelAttempts:[turn,{...turn,requestId:'failed',status:'error'}]}]);
+  assert.equal(usage.outputTokensPerSecond,50);
+  assert.equal(canvasAgentTurnUsage([{modelAttempts:[{...turn,usage:{output_tokens:10,reasoning_tokens:30}}]}]).reasoning,undefined);
+  assert.equal(canvasAgentTurnUsage([{modelAttempts:[{...turn,usage:{output_tokens:10,reasoning_tokens:0}}]}]).reasoning,0);
 });

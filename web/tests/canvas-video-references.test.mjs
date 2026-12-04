@@ -16,7 +16,7 @@ test("reference-only MiniMax contracts do not offer an unsupported first-frame m
   const html = renderReferences({});
   assert.doesNotMatch(html, /aria-label="参考模式"/);
   assert.doesNotMatch(html, />首帧</);
-  assert.match(html, /不添加参考素材时使用文生视频/);
+  assert.match(html, /不添加参考资产时使用文生视频/);
 });
 
 test("contracts with both material modes offer frames and multimodal references", () => {
@@ -27,5 +27,5 @@ test("contracts with both material modes offer frames and multimodal references"
 });
 
 test("material-required contracts do not advertise text generation", () => {
-  assert.doesNotMatch(renderReferences({ supportsText: false }), /不添加参考素材时使用文生视频/);
+  assert.doesNotMatch(renderReferences({ supportsText: false }), /不添加参考资产时使用文生视频/);
 });

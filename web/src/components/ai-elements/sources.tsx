@@ -1,5 +1,6 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/sources
-import { ArrowUpRight, Globe } from "lucide-react";
+import { ArrowUpRightIcon as ArrowUpRight } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
+import { GlobeIcon as Globe } from "@phosphor-icons/react/dist/csr/Globe";
 import {
   Trace,
   TraceCollapsible,

@@ -51,3 +51,32 @@ test("later turns can explicitly reuse earlier attachments with current metadata
   assert.deepEqual(canvasAgentAttachmentURLs(canvasAgentSessionAttachments(messages), "image"), ["/old-url"]);
   assert.deepEqual(canvasAgentSessionAttachments([]), []);
 });
+
+test("attachment thumbnails are presentation metadata and never replace original generation inputs", () => {
+  const attachment = canvasAgentAttachment({ kind: "image", title: "product.png", dataUrl: "/images/product.png", thumbnailUrl: "/image-thumbnails/product.jpg", storageKey: "server:product" });
+  assert.equal(attachment.thumbnailUrl, "/image-thumbnails/product.jpg");
+  assert.equal(attachment.url, "/images/product.png");
+  assert.deepEqual(canvasAgentAttachmentURLs([attachment], "image"), ["/images/product.png"]);
+});
+
+test("thumbnail references survive reload, refresh with bound nodes and remain frozen for attachments", async () => {
+  const { syncCanvasAgentSessions, clearCanvasAgentSessionReferences, parseCanvasAgentSessions } = await import("../src/app/canvas/agent/canvas-agent-sessions.ts");
+  const { createCanvasAgentState } = await import("../src/app/canvas/agent/canvas-agent-runtime.ts");
+  const { canvasAgentResultReference } = await import("../src/app/canvas/agent/canvas-agent-generation-review.ts");
+  const { buildAllCanvasResourceReferences } = await import("../src/app/canvas/canvas-resources.ts");
+  const node = { id: "image", type: "image", title: "结果", url: "/images/original.png", thumbnail_url: "/image-thumbnails/small.jpg", generation_status: "success" };
+  const attachment = canvasAgentResultReference(node);
+  assert.equal(attachment.thumbnailUrl, node.thumbnail_url);
+  assert.equal(buildAllCanvasResourceReferences([node])[0].previewURL, node.url);
+  assert.equal(buildAllCanvasResourceReferences([node])[0].thumbnailURL, node.thumbnail_url);
+  const session = { id: "session", title: "测试", createdAt: "2026-12-03T00:00:00Z", updatedAt: "2026-12-03T00:00:00Z", agentState: createCanvasAgentState(), protocolMessages: [], messages: [{ id: "user", role: "user", text: "原始引用", references: [{ ...attachment, id: "image", source: undefined }, attachment] }] };
+  const parsed = parseCanvasAgentSessions(JSON.parse(JSON.stringify([session])))[0];
+  assert.equal(parsed.messages[0].references[0].thumbnailUrl, node.thumbnail_url);
+  const changed = syncCanvasAgentSessions([parsed], [{ ...node, thumbnail_url: "/image-thumbnails/new.jpg" }])[0];
+  assert.equal(changed.messages[0].references[0].thumbnailUrl, "/image-thumbnails/new.jpg");
+  assert.equal(changed.messages[0].references[1].thumbnailUrl, node.thumbnail_url);
+  const cleared = clearCanvasAgentSessionReferences([changed], new Set([node.id]))[0];
+  assert.equal(cleared.messages[0].references[0].thumbnailUrl, undefined);
+  assert.equal(cleared.messages[0].references[1].thumbnailUrl, node.thumbnail_url);
+  assert.throws(() => parseCanvasAgentSessions([{ ...session, messages: [{ ...session.messages[0], references: [{ ...attachment, thumbnailUrl: 42 }] }] }]), /对话记录数据无效/);
+});

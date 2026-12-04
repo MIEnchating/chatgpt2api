@@ -136,13 +136,13 @@ test("technical defaults remain optional while delivery parameters are explicit"
 test("static advertising avoids film planning while promotional video and drama receive the relevant skills", () => {
   const context = { project: { id: "test", title: "test", nodeCount: 0, connectionCount: 0 }, agentState: { phase: "intake", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [] }, selectedNodeIds: [], nodes: [], connections: [], tasks: [], generation: {} };
   const poster = buildCanvasAgentSkillPrompt("intake", "制作一张竖版平面广告海报", context);
-  assert.match(poster, /【图片与视觉素材 Skill/);
+  assert.match(poster, /【图片与视觉资产 Skill/);
   assert.doesNotMatch(poster, /【总创作流程 Skill|【视频.*Skill/);
   const promo = buildCanvasAgentSkillPrompt("intake", "制作十秒宣传视频", context);
   assert.match(promo, /【视频/);
   assert.match(promo, /不强制先生成图片/);
   const drama = buildCanvasAgentSkillPrompt("intake", "制作三集短剧，先做人设参考图再生成视频", context);
-  assert.match(drama, /【图片与视觉素材 Skill/);
+  assert.match(drama, /【图片与视觉资产 Skill/);
   assert.match(drama, /【视频/);
   assert.match(drama, /按实际依赖组合/);
 });
@@ -177,7 +177,7 @@ test("silent-only video contracts reject an audible request", () => {
 
 
 test("image reference limits match the configured image model", () => {
-  assert.equal(canvasAgentMediaCapabilities("test-image", "").image.maxReferenceImages, 4);
+  assert.equal(canvasAgentMediaCapabilities("test-image", "").image.maxReferenceImages, 16);
   assert.equal(canvasAgentMediaCapabilities("test-gemini", "").image.maxReferenceImages, 14);
 });
 

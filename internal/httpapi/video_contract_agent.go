@@ -91,7 +91,7 @@ func videoContractProtocolCatalog() []map[string]any {
 		case protocol.VideoContractDriverArk:
 			entry["request"] = "方舟原生 content 数组与 role 转换；仅用于明确声明此结构的文档"
 		case protocol.VideoContractDriverVolcengine:
-			entry["request"] = "New API 豆包专用素材转换；不能仅依据 Seedance 模型名称选用"
+			entry["request"] = "New API 豆包专用资产转换；不能仅依据 Seedance 模型名称选用"
 		case protocol.VideoContractDriverAutoDL:
 			entry["request"] = "依赖线路的 AutoDL 工作流与 input_rules，静态契约无法验证完整运行请求"
 		case protocol.VideoContractDriverCustom:

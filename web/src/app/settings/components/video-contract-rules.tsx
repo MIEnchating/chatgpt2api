@@ -1,6 +1,8 @@
 import { Item } from "@/components/ui/item";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
-import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -40,7 +42,7 @@ function RuleAssignments({ kind, values, disabled, onChange }: {
   const options = kind === "force" ? FORCE_FIELDS : FIELDS;
   const available = options.filter((field) => values[field.value] === undefined);
   return <div className="space-y-2">
-    <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">{kind === "force" ? "自动设为指定值" : "素材数量上限"}</span><Button type="button" variant="ghost" size="sm" disabled={disabled || available.length === 0} onClick={() => {
+    <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">{kind === "force" ? "自动设为指定值" : "资产数量上限"}</span><Button type="button" variant="ghost" size="sm" disabled={disabled || available.length === 0} onClick={() => {
       const field = available[0]?.value;
       if (field) onChange({ ...values, [field]: kind === "limits" ? 1 : field === "duration" ? "5" : field === "size" ? "16:9" : field === "resolution" ? "720p" : "true" });
     }}><Plus  />添加</Button></div>

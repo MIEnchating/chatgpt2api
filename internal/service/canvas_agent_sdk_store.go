@@ -82,7 +82,7 @@ func (w *canvasAgentWorker) sdkConfig() (map[string]any, error) {
 	if !w.readOnly {
 		config["completionTool"] = "finish_task"
 	}
-	if err := canvasAgentContextWindow(w.doc.AgentConfig, config); err != nil {
+	if err := canvasAgentContextWindow(w.doc.AgentConfig, w.req.Model, config); err != nil {
 		return nil, err
 	}
 	if found {
@@ -194,21 +194,37 @@ func (w *canvasAgentWorker) sdkConfig() (map[string]any, error) {
 	return config, nil
 }
 
-func canvasAgentContextWindow(raw json.RawMessage, config map[string]any) error {
-	var preferences struct {
+func canvasAgentContextWindow(raw json.RawMessage, model string, config map[string]any) error {
+	type modelSettings struct {
 		ContextWindowTokens *float64 `json:"contextWindowTokens"`
+		AutoCompact         *bool    `json:"autoCompact"`
+	}
+	var preferences struct {
+		modelSettings
+		TextModel     string                   `json:"textModel"`
+		ModelSettings map[string]modelSettings `json:"modelSettings"`
 	}
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, &preferences); err != nil {
-			return fmt.Errorf("读取 Agent 上下文配置失败: %w", err)
+			return fmt.Errorf("读取 Agent 模型配置失败: %w", err)
 		}
 	}
-	if window := preferences.ContextWindowTokens; window != nil {
+	// Migrate the old canvas-wide budget to its selected model before resolution.
+	if preferences.ModelSettings == nil {
+		selected := preferences.TextModel
+		if selected == "" {
+			selected = model
+		}
+		preferences.ModelSettings = map[string]modelSettings{selected: preferences.modelSettings}
+	}
+	settings := preferences.ModelSettings[model]
+	if window := settings.ContextWindowTokens; window != nil {
 		if !finiteCanvasNumber(*window) || *window < 2 || *window > 1<<53-1 || math.Trunc(*window) != *window {
 			return errors.New("Agent 上下文上限必须是大于 1 的安全整数")
 		}
 		config["contextWindowTokens"] = *window
 	}
+	config["autoCompact"] = settings.AutoCompact == nil || *settings.AutoCompact
 	return nil
 }
 

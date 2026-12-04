@@ -241,7 +241,7 @@ func NormalizeVideoModelContract(contract VideoModelContract) (VideoModelContrac
 	materialPriority := []string{"multipart", "base64", "url"}
 	for _, method := range contract.Transport.MaterialTransports {
 		if !slices.Contains(materialPriority, method) {
-			return VideoModelContract{}, fmt.Errorf("不支持的素材提交方式 %q", method)
+			return VideoModelContract{}, fmt.Errorf("不支持的资产提交方式 %q", method)
 		}
 	}
 	slices.SortFunc(contract.Transport.MaterialTransports, func(a, b string) int {
@@ -481,7 +481,7 @@ func validateVideoContractGeneration(generation VideoModelContractGeneration) er
 		}{
 			{"首帧", mode.Materials.FirstFrame}, {"尾帧", mode.Materials.LastFrame},
 			{"参考图片", mode.Materials.Image}, {"参考视频", mode.Materials.Video},
-			{"参考音频", mode.Materials.Audio}, {"素材合计", mode.Materials.Total},
+			{"参考音频", mode.Materials.Audio}, {"资产合计", mode.Materials.Total},
 		}
 		for _, item := range ranges {
 			if item.value.Min < 0 || item.value.Max < 0 || item.value.Min > item.value.Max || item.value.Max > 80 {
@@ -494,21 +494,21 @@ func validateVideoContractGeneration(generation VideoModelContractGeneration) er
 		switch mode.Kind {
 		case "text":
 			if mode.Materials.FirstFrame.Max+mode.Materials.LastFrame.Max+mode.Materials.Image.Max+mode.Materials.Video.Max+mode.Materials.Audio.Max > 0 {
-				return fmt.Errorf("文生视频模式不能接收素材")
+				return fmt.Errorf("文生视频模式不能接收资产")
 			}
 		case "image":
 			if mode.Materials.FirstFrame.Max == 0 {
 				return fmt.Errorf("图生视频模式必须支持首帧")
 			}
 			if mode.Materials.Image.Max+mode.Materials.Video.Max+mode.Materials.Audio.Max > 0 {
-				return fmt.Errorf("图生视频模式不能配置普通参考素材")
+				return fmt.Errorf("图生视频模式不能配置普通参考资产")
 			}
 		case "reference":
 			if mode.Materials.FirstFrame.Max+mode.Materials.LastFrame.Max > 0 {
-				return fmt.Errorf("参考素材生视频模式不能配置首尾帧")
+				return fmt.Errorf("参考资产生视频模式不能配置首尾帧")
 			}
 			if mode.Materials.Image.Max+mode.Materials.Video.Max+mode.Materials.Audio.Max == 0 {
-				return fmt.Errorf("参考素材生视频模式必须支持至少一类参考素材")
+				return fmt.Errorf("参考资产生视频模式必须支持至少一类参考资产")
 			}
 		}
 		materialMax := mode.Materials.FirstFrame.Max + mode.Materials.LastFrame.Max + mode.Materials.Image.Max + mode.Materials.Video.Max + mode.Materials.Audio.Max
@@ -518,10 +518,10 @@ func validateVideoContractGeneration(generation VideoModelContractGeneration) er
 		largestMaterialMax = maxInt(largestMaterialMax, mode.Materials.Video.Max)
 		largestMaterialMax = maxInt(largestMaterialMax, mode.Materials.Audio.Max)
 		if mode.Materials.Total.Max < largestMaterialMax || mode.Materials.Total.Max > materialMax {
-			return fmt.Errorf("生成模式 %s 的素材总上限必须介于单类上限和各类上限之和之间", mode.Label)
+			return fmt.Errorf("生成模式 %s 的资产总上限必须介于单类上限和各类上限之和之间", mode.Label)
 		}
 		if mode.Materials.Total.Max < materialMin {
-			return fmt.Errorf("生成模式 %s 的素材总上限不能小于各类素材下限之和", mode.Label)
+			return fmt.Errorf("生成模式 %s 的资产总上限不能小于各类资产下限之和", mode.Label)
 		}
 	}
 	if _, exists := ids[strings.ToLower(generation.DefaultMode)]; !exists {
@@ -654,10 +654,10 @@ func ValidateVideoContractModeMaterials(contract VideoModelContract, kind string
 	}
 	total := counts.FirstFrame + counts.LastFrame + counts.Image + counts.Video + counts.Audio
 	if total < mode.Materials.Total.Min {
-		return fmt.Errorf("%s至少需要 %d 个素材", mode.Label, mode.Materials.Total.Min)
+		return fmt.Errorf("%s至少需要 %d 个资产", mode.Label, mode.Materials.Total.Min)
 	}
 	if total > mode.Materials.Total.Max {
-		return fmt.Errorf("%s素材合计最多支持 %d 个", mode.Label, mode.Materials.Total.Max)
+		return fmt.Errorf("%s资产合计最多支持 %d 个", mode.Label, mode.Materials.Total.Max)
 	}
 	return nil
 }
@@ -783,7 +783,7 @@ func videoGenerationKindLabel(kind string) string {
 	case "image":
 		return "图生视频"
 	case "reference":
-		return "参考素材生视频"
+		return "参考资产生视频"
 	default:
 		return "该生成模式"
 	}
@@ -814,7 +814,7 @@ func ValidateVideoModelContract(contract VideoModelContract) error {
 		return fmt.Errorf("传输驱动仅支持 %s", strings.Join(SupportedVideoContractDrivers(), "、"))
 	}
 	if !slices.Contains([]string{"multipart", "base64", "url"}, contract.Transport.LocalMaterial) {
-		return fmt.Errorf("本地素材提交方式仅支持 multipart、base64 或 url")
+		return fmt.Errorf("本地资产提交方式仅支持 multipart、base64 或 url")
 	}
 	if !slices.Contains([]string{"", "data_url", "raw"}, contract.Transport.Base64Format) {
 		return fmt.Errorf("Base64 格式仅支持 data_url 或 raw")
@@ -823,7 +823,7 @@ func ValidateVideoModelContract(contract VideoModelContract) error {
 		return err
 	}
 	if contract.Transport.MaterialUpload != nil && contract.Driver == VideoContractDriverAutoDL {
-		return fmt.Errorf("AutoDL 素材上传由工作流管理，不能配置供应商预上传")
+		return fmt.Errorf("AutoDL 资产上传由工作流管理，不能配置供应商预上传")
 	}
 	if contract.Transport.LocalMaterial == "multipart" {
 		if len(contract.Transport.MultipartFields) == 0 && !videoContractMultipartFieldPattern.MatchString(contract.Transport.MultipartFileField) {
@@ -837,7 +837,7 @@ func ValidateVideoModelContract(contract VideoModelContract) error {
 		return fmt.Errorf("视频产物获取方式仅支持 response_url 或 task_content")
 	}
 	if contract.Driver == VideoContractDriverVolcengine && contract.Transport.LocalMaterial != "url" {
-		return fmt.Errorf("New API Seedance 素材必须使用 URL，不能使用文件直传")
+		return fmt.Errorf("New API Seedance 资产必须使用 URL，不能使用文件直传")
 	}
 	if !stringSliceContains([]string{"none", "relay"}, contract.Artifact.Auth) {
 		return fmt.Errorf("视频产物鉴权仅支持 none 或 relay")
@@ -890,13 +890,13 @@ func ValidateVideoModelContract(contract VideoModelContract) error {
 	}
 	limits := capability.References
 	if limits.Image < 0 || limits.Image > 50 || limits.Video < 0 || limits.Video > 20 || limits.Audio < 0 || limits.Audio > 20 || limits.Total < 0 || limits.Total > 80 || capability.FirstFrameImageLimit < 0 || capability.FirstFrameImageLimit > 2 {
-		return fmt.Errorf("参考素材数量超出允许范围")
+		return fmt.Errorf("参考资产数量超出允许范围")
 	}
 	if limits.Total > 0 && (limits.Total < maxInt(limits.Image, limits.Video, limits.Audio) || limits.Total > limits.Image+limits.Video+limits.Audio) {
-		return fmt.Errorf("参考素材总上限必须介于单类上限和各类上限之和之间")
+		return fmt.Errorf("参考资产总上限必须介于单类上限和各类上限之和之间")
 	}
 	if !capability.ReferenceMode && limits.Image+limits.Video+limits.Audio > 0 {
-		return fmt.Errorf("配置参考素材上限时必须启用多模态参考模式")
+		return fmt.Errorf("配置参考资产上限时必须启用多模态参考模式")
 	}
 	if err := validateVideoContractGeneration(contract.Generation); err != nil {
 		return err

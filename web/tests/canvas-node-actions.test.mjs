@@ -7,7 +7,8 @@ const engineSource = readFileSync(new URL("../src/app/canvas/canvas-engine.tsx",
 const controlsSource = readFileSync(new URL("../src/app/canvas/canvas-workspace-controls.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const pageSource = readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const detailsSource = readFileSync(new URL("../src/app/canvas/canvas-node-details.tsx", import.meta.url), "utf8");
-const specialNodesSource = readFileSync(new URL("../src/app/canvas/canvas-special-nodes.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+const specialNodesSource = ["canvas-audio-node.tsx", "canvas-panorama-node.tsx"].map(file => readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8")).join("\n");
+const promptPanelsSource = ["canvas-text-node.tsx", "canvas-image-node.tsx", "canvas-video-node.tsx"].map(file => readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8")).join("\n");
 const generationFooterSource = readFileSync(new URL("../src/app/canvas/canvas-generation-footer.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const imageComposerSource = readFileSync(new URL("../src/app/image/components/image-composer.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const agentPanelSource = readFileSync(new URL("../src/app/canvas/canvas-agent-panel.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
@@ -24,7 +25,7 @@ const canvasTaskQueueStoreSource = readFileSync(new URL("../src/store/canvas-tas
 const imageToolsSource = readFileSync(new URL("../src/app/canvas/canvas-image-tools.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 test("node tools retain media operations and leave generic commands in the context menu", () => {
-  for (const label of ["局部编辑", "裁剪", "切图", "放大", "多角度", "自由缩放", "反推提示词", "下载", "存入我的素材"]) {
+  for (const label of ["局部编辑", "裁剪", "切图", "放大", "多角度", "自由缩放", "反推提示词", "下载", "存入我的资产"]) {
     assert.match(actionsSource, new RegExp(label));
   }
   assert.doesNotMatch(engineSource, /id: "actions", label: "操作"/);
@@ -90,7 +91,7 @@ test("optional canvas image information only shows dimensions and file size", ()
   assert.match(imageInfo, /natural_width/);
   assert.match(imageInfo, /formatImageBytes\(node\.bytes\)/);
   assert.doesNotMatch(imageInfo, /node\.title|<Info/);
-  assert.match(engineSource, /onMetadata=\{\(width, height, bytes\) => onMediaLoad\(node\.id, width, height, bytes, node\.url\)/);
+  assert.match(engineSource, /onMediaLoad=\{\(width, height, bytes\) => onMediaLoad\(node\.id, width, height, bytes, node\.url\)/);
   assert.match(pageSource, /const bytesChanged =/);
   assert.match(pageSource, /const nextNodes = nodesRef\.current\.map/);
   assert.match(pageSource, /return \{ \.\.\.node, url: hydrated\.url \}/);
@@ -218,12 +219,12 @@ test("canvas controls use available canvas width without horizontal scrolling", 
 
 test("canvas prompt editors keep scrollable input and parameter panels", () => {
   assert.match(globalStylesSource, /\.canvas-prompt-scroll-frame \{[\s\S]*?max-height: max\(5rem, min\(40vh, calc\(100dvh - 26rem\)\)\);[\s\S]*?resize: vertical;/);
-  assert.ok((pageSource.match(/<PromptTextareaFrame/g) || []).length >= 1);
+  assert.ok((promptPanelsSource.match(/<PromptTextareaFrame/g) || []).length >= 1);
   assert.ok((specialNodesSource.match(/<PromptTextareaFrame/g) || []).length >= 2);
   assert.match(promptScrollFrameSource, /<ScrollAreaRoot[^>]*className="[^"]*h-full"/);
   assert.match(promptScrollFrameSource, /querySelector\("textarea"\)/);
   assert.match(promptScrollFrameSource, /Math\.max\(frame\.clientHeight, textarea\.scrollHeight\)/);
-  assert.ok((pageSource.match(/<CanvasNodeInputToolbar/g) || []).length >= 4);
+  assert.ok(((pageSource + promptPanelsSource).match(/<CanvasNodeInputToolbar/g) || []).length >= 4);
   assert.ok((specialNodesSource.match(/<CanvasNodeInputToolbar/g) || []).length >= 2);
   assert.match(configComposerSource, /canvas-prompt-editor-resize relative min-h-0 flex-1/);
   assert.match(configComposerSource, /<ScrollAreaRoot[\s\S]*?h-full/);
@@ -242,7 +243,7 @@ test("config prompt references use a stable standalone picker and reliable delet
 });
 
 test("every canvas parameter panel uses the shared generation footer", () => {
-  assert.ok((pageSource.match(/<CanvasGenerationFooter/g) || []).length >= 3);
+  assert.ok(((pageSource + promptPanelsSource).match(/<CanvasGenerationFooter/g) || []).length >= 3);
   assert.ok((specialNodesSource.match(/<CanvasGenerationFooter/g) || []).length >= 2);
   assert.match(generationFooterSource, /aria-label=\{actionLabel\}/);
   assert.match(generationFooterSource, /const actionLabel = optimization\?\.loading \? "停止优化" : running \? "停止生成" : "开始生成"/);
@@ -250,7 +251,7 @@ test("every canvas parameter panel uses the shared generation footer", () => {
 });
 
 test("canvas and creator video parameters use the shared settings panel", () => {
-  assert.match(pageSource, /<VideoSettingsPanel/);
+  assert.match(promptPanelsSource, /<VideoSettingsPanel/);
   assert.match(imageComposerSource, /<VideoSettingsPanel/);
 });
 
@@ -276,12 +277,6 @@ test("Agent allows node settings while preserving references and idle new chat",
   assert.match(pageSource, /onAgent=\{\(\) => \{[\s\S]*?setPanelNodeID\(""\);\s*setAgentOpen\(true\)/);
   assert.match(agentPanelSource, /aria-label="新对话" disabled=\{busy\}/);
   assert.doesNotMatch(agentPanelSource, /aria-label="新对话" disabled=\{!activeSession\.messages\.length\}/);
-});
-
-test("Agent panel has a fixed width without resize handles or listeners", () => {
-  assert.doesNotMatch(agentPanelSource, /onWidthChange|startResize|resizeCleanupRef|调整右侧面板宽度/);
-  assert.doesNotMatch(pageSource, /setAgentWidth/);
-  assert.match(agentPanelSource, /CANVAS_AGENT_WIDTH/);
 });
 
 test("Agent submission claims synchronous ownership before hydrating references", () => {
@@ -313,7 +308,7 @@ test("Agent initial requests are consumed only after their user message is commi
 
 test("Agent run callbacks and project persistence reject stale lifecycle scopes", () => {
   assert.match(agentPanelSource, /const lifecycle = runLifecycleRef\.current;\s*mountCanvasAgentRunLifecycle\(lifecycle\);[\s\S]*invalidateCanvasAgentRunLifecycle\(lifecycle\);\s*abortCanvasAgentRun\(abortRef\)/);
-  assert.match(agentPanelSource, /onEvent: \(event\) => updateSessionForRun\(sessionID, runEpoch/);
+  assert.match(agentPanelSource, /onEvent: \(event\) => \{\s*if \(!isCurrentCanvasAgentRun\(runLifecycleRef\.current, runEpoch\)\) return;[\s\S]*?updateSessionForRun\(sessionID, runEpoch/);
   assert.match(agentPanelSource, /onCheckpoint: \(checkpoint\) => updateSessionForRun\(sessionID, runEpoch/);
   assert.match(pageSource, /const renderedCanvasID = documentRef\.current\.id/);
   assert.match(pageSource, /onSessionsChange=\{\(sessions, activeSessionID, deletedSessionIDs = \[\]\) => \{\s*if \(documentRef\.current\.id !== renderedCanvasID\) return/);

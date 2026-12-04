@@ -39,7 +39,8 @@ test("video generation results use a dedicated compact result workspace", () => 
   assert.match(imageResultsSource, /aspectRatio=\{turnFrameAspectRatio\}/);
   assert.match(imageResultsSource, /aspectRatio: turnFrameAspectRatio/);
   assert.doesNotMatch(imageResultsSource, /<video[\s\S]{0,120}controls/);
-  assert.match(mediaVideoPlayerSource, /VideoPlayer, VideoSkin/);
+  assert.match(mediaVideoPlayerSource, /import \{ Video, VideoPlayer \} from "@videojs\/react\/video"/);
+  assert.match(mediaVideoPlayerSource, /import \{ VideoSkin \} from "\.\/videojs\/default-video\/skin"/);
   assert.match(mediaVideoPlayerSource, /data-app-video-player/);
   assert.match(assetDisplaySource, /<MediaVideoPlayer src=\{mediaURL\}/);
   assert.doesNotMatch(assetDisplaySource, /asset\?\.kind === "video" \? <video src=\{mediaURL\} controls/);

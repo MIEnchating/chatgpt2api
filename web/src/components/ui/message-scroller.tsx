@@ -1,5 +1,5 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { ArrowDownIcon } from "lucide-react"
+import { ArrowDownIcon } from "@phosphor-icons/react/dist/csr/ArrowDown";
 
 import * as React from "react"
 import {

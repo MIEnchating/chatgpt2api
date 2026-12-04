@@ -19,7 +19,7 @@ export async function canvasMediaBlob(source: { url?: string; storage_key?: stri
   const id = source.storage_key?.startsWith("server:") ? source.storage_key.slice(7) : "";
   // Stored media uses our authenticated endpoint, including private cloud objects.
   const url = id ? `/api/files/${encodeURIComponent(id)}/content` : source.url;
-  if (!url) throw new Error("素材地址不存在");
+  if (!url) throw new Error("资产地址不存在");
   return fetchAuthenticatedImageBlob(url, signal);
 }
 
@@ -92,7 +92,7 @@ export async function extractCanvasAudio(blob: Blob, trim: CanvasAudioTrim | und
   signal.addEventListener("abort", abort, { once: true });
   try {
     const track = await input.getPrimaryAudioTrack();
-    if (!track) throw new Error("该素材没有音轨");
+    if (!track) throw new Error("该资产没有音轨");
     const duration = await track.computeDuration();
     if (trim) validateCanvasAudioTrim(trim, duration);
     signal.throwIfAborted();
@@ -106,7 +106,7 @@ export async function extractCanvasAudio(blob: Blob, trim: CanvasAudioTrim | und
       audio: { process: (sample) => { if (sample.timestamp < 0 && sample.timestamp > -1e-9) sample.setTimestamp(0); return sample; } },
     });
     signal.throwIfAborted();
-    if (!conversion.isValid) throw new Error("当前浏览器无法解码该素材的音频");
+    if (!conversion.isValid) throw new Error("当前浏览器无法解码该资产的音频");
     await conversion.execute();
     signal.throwIfAborted();
     if (!target.buffer) throw new Error("音频处理没有返回内容");

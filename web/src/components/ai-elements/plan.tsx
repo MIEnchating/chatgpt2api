@@ -1,5 +1,9 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/plan
-import { CircleCheck, Circle, CircleDot, Clock, Route } from "lucide-react";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
+import { RadioButtonIcon as CircleDot } from "@phosphor-icons/react/dist/csr/RadioButton";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
+import { PathIcon as Route } from "@phosphor-icons/react/dist/csr/Path";
 import { planProgressLabel } from "./plan-progress";
 import {
   Trace,

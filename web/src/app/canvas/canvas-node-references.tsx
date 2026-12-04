@@ -3,7 +3,13 @@ import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentGroup, AttachmentMedia, AttachmentTrigger } from "@/components/ui/attachment";
 import { useEffect, useState } from "react";
-import { AlignLeft, ArrowLeft, AtSign, Image as ImageIcon, Music, Video, X } from "lucide-react";
+import { TextAlignLeftIcon as AlignLeft } from "@phosphor-icons/react/dist/csr/TextAlignLeft";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { AtIcon as AtSign } from "@phosphor-icons/react/dist/csr/At";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { ImagePreview } from "@/components/image-preview";
@@ -17,7 +23,7 @@ export function CanvasNodeReferences({ inputs, allInputs, onFocus, onRemove }: {
 }) {
   const [activeReferenceID, setActiveReferenceID] = useState("");
   if (!inputs.length) return null;
-  return <AttachmentGroup data-canvas-reference-cards aria-label="引用的画布节点" className="shrink-0 gap-2 px-2.5 pr-10" onWheel={(event) => { event.stopPropagation(); }}>
+  return <AttachmentGroup data-canvas-reference-cards aria-label="引用的画布节点" className="shrink-0 gap-2 px-2.5 py-0 pr-20" onWheel={(event) => { event.stopPropagation(); }}>
     {inputs.map((input) => {
       const label = canvasConfigInputLabel(input, allInputs);
       const Icon = input.type === "audio" ? Music : input.type === "video" ? Video : input.type === "image" ? ImageIcon : AlignLeft;

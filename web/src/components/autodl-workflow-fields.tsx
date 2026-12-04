@@ -65,13 +65,13 @@ export function AutoDLWorkflowFields({ tokenName, model, value, onChange, disabl
   };
   return <Card className="grid min-w-0 gap-3 p-3">
     <div className="text-sm font-medium [overflow-wrap:anywhere]">{workflow.name || workflow.uuid}</div>
-    <p className="text-xs leading-5 text-muted-foreground">{workflow.kind === "video" ? "参数来自工作流规则。提示词、时长与参考素材使用画布和视频设置中的值。" : "参数来自工作流规则。提示词与连线音频会自动传入；音频也可填写公开 URL。"}</p>
+    <p className="text-xs leading-5 text-muted-foreground">{workflow.kind === "video" ? "参数来自工作流规则。提示词、时长与参考资产使用画布和视频设置中的值。" : "参数来自工作流规则。提示词与连线音频会自动传入；音频也可填写公开 URL。"}</p>
     {Object.entries(workflow.input_rules || {}).filter(([key]) => key !== "prompt" && key !== "prompt_text" && !(workflow.kind === "video" && (key === "duration" || /^(first_frame|last_frame|ref_image(?:_\d+)?|ref_audio(?:_\d+)?|ref_video(?:_\d+)?)$/.test(key)))).map(([key, rule]) => {
       const mediaRule = ["image", "audio", "video"].includes(rule.type);
       const current = value[key] ?? (mediaRule ? undefined : rule.default);
       return <LabeledField key={key} className="grid min-w-0 gap-2 text-xs leading-5 [overflow-wrap:anywhere]" label={<span>{parameterLabels[key] || key}{rule.required ? " *" : ""}</span>}>{(fieldId) => <>{rule.type === "boolean" ? <Checkbox id={fieldId} disabled={disabled} checked={current === true} onCheckedChange={(checked) => update(key, checked === true)} />
           : rule.options?.length ? <Select value={typeof current === "string" ? current : ""} disabled={disabled} onValueChange={(next) => update(key, next)}><SelectTrigger id={fieldId}><SelectValue placeholder="选择参数值" /></SelectTrigger><SelectContent>{rule.options.map((item) => <SelectItem key={item.label} value={item.label}>{item.label}</SelectItem>)}</SelectContent></Select>
-            : <Input id={fieldId} disabled={disabled} type={["integer", "number", "float"].includes(rule.type) ? "number" : mediaRule ? "url" : "text"} min={rule.min} max={rule.max} minLength={rule.min_length} maxLength={rule.max_length} placeholder={mediaRule ? "https:// 或通过连线提供素材" : undefined} step={rule.type === "integer" ? 1 : "any"} value={typeof current === "string" || typeof current === "number" ? current : ""} onChange={(event) => update(key, event.target.value === "" ? undefined : ["integer", "number", "float"].includes(rule.type) ? Number(event.target.value) : event.target.value)} />}</>}</LabeledField>;
+            : <Input id={fieldId} disabled={disabled} type={["integer", "number", "float"].includes(rule.type) ? "number" : mediaRule ? "url" : "text"} min={rule.min} max={rule.max} minLength={rule.min_length} maxLength={rule.max_length} placeholder={mediaRule ? "https:// 或通过连线提供资产" : undefined} step={rule.type === "integer" ? 1 : "any"} value={typeof current === "string" || typeof current === "number" ? current : ""} onChange={(event) => update(key, event.target.value === "" ? undefined : ["integer", "number", "float"].includes(rule.type) ? Number(event.target.value) : event.target.value)} />}</>}</LabeledField>;
     })}
   </Card>;
 }

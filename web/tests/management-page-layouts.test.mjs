@@ -105,7 +105,7 @@ test("switching roles protects unsaved authorization changes", () => {
 });
 
 test("management actions share the same row as their filters", () => {
-  assert.match(assetsSource, /data-asset-filter-bar[\s\S]*新增素材/);
+  assert.match(assetsSource, /data-asset-filter-bar[\s\S]*新增资产/);
   assert.match(usersSource, /data-user-toolbar[\s\S]*刷新[\s\S]*创建用户/);
   assert.match(logsSource, /<ManagementToolbar[^>]*>[\s\S]*刷新[\s\S]*<\/ManagementToolbar>/);
   assert.match(rbacSource, /<ManagementToolbar className="flex items-center gap-2[^"]*">[\s\S]*刷新角色权限[\s\S]*创建角色/);

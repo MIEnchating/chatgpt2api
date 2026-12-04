@@ -9,6 +9,7 @@ export type CanvasResourceReference = {
   label: string;
   title: string;
   previewURL?: string;
+  thumbnailURL?: string;
   text?: string;
   active: boolean;
 };
@@ -27,6 +28,7 @@ export function buildAllCanvasResourceReferences(nodes: readonly CanvasNode[]) {
       label,
       title: node.title || label,
       previewURL: node.url,
+      thumbnailURL: node.thumbnail_url,
       text: kind === "text" ? node.prompt : undefined,
       active: true,
     }];

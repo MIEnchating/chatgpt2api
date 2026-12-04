@@ -89,6 +89,7 @@ export function canvasAgentActionTrace(action: CanvasAgentAction, result: Canvas
   if (!pending && typeof result.message === "string") details.push(result.message.slice(0, 2000));
   return {
     id: `tool:${action.id}`, type: "operation", label, status,
+    ...(action.name === "search_prompts" ? { tool: { name: action.name, input: action.arguments, output: result } } : {}),
     kind: canvasAgentToolKind(action.name),
     detail: clipTraceDetail(uniqueTraceDetails(details).join("\n")),
     ...(typeof result.nodeId === "string" ? { nodeId: result.nodeId } : typeof action.arguments.nodeId === "string" ? { nodeId: action.arguments.nodeId } : {}),
@@ -176,7 +177,7 @@ export function canvasAgentToolKind(name: string): Extract<CanvasAgentTraceEntry
   if (name === "update_plan" || name === "set_agent_state") return "plan";
   if (name.includes("workflow")) return "workflow";
   if (name === "read_skill_file") return "file";
-  if (/^(get_|list_|query_)/.test(name)) return "read";
+  if (/^(get_|list_|query_|search_)/.test(name)) return "read";
   if (/^(generate_|run_)/.test(name) || name === "edit_image") return "generate";
   if (name.startsWith("create_")) return "create";
   if (/^(update_|delete_)/.test(name) || name === "arrange_nodes") return "edit";

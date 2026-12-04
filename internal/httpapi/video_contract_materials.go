@@ -32,7 +32,7 @@ func (a *App) encodeVideoContractBase64Materials(request map[string]any, contrac
 				return err
 			}
 			if !local {
-				return fmt.Errorf("Base64 素材必须先暂存为平台文件")
+				return fmt.Errorf("Base64 资产必须先暂存为平台文件")
 			}
 			encoded := base64.StdEncoding.EncodeToString(file.Data)
 			if contract.Transport.Base64Format != "raw" {

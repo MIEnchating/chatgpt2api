@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Download, LocateFixed } from "lucide-react";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { CrosshairIcon as LocateFixed } from "@phosphor-icons/react/dist/csr/Crosshair";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";

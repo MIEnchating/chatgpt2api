@@ -6,7 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Item } from "@/components/ui/item";
 
 import { useMemo, useState } from "react";
-import { KeyRound, Menu } from "lucide-react";
+import { KeyIcon as KeyRound } from "@phosphor-icons/react/dist/csr/Key";
+import { ListIcon as Menu } from "@phosphor-icons/react/dist/csr/List";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";

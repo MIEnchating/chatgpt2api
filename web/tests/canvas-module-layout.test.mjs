@@ -45,7 +45,7 @@ test("canvas node, asset, and prompt search share clearable, keyboard-aware sear
   assert.equal((sidePanel.match(/<SearchInput/g) || []).length, 3);
   assert.match(sidePanel, /role="status">\{filteredNodes\.length\} 个结果/);
   assert.match(sidePanel, /pressed=\{selected\}/);
-  assert.match(sidePanel, /点击插入，或将素材拖到画布指定位置/);
+  assert.match(sidePanel, /点击插入，或将资产拖到画布指定位置/);
 });
 
 test("asset picker keeps its results scrollable and distinguishes empty filters from an empty library", () => {
@@ -53,8 +53,8 @@ test("asset picker keeps its results scrollable and distinguishes empty filters 
   assert.match(picker, /<SearchInput/);
   assert.match(picker, /pressed=\{kind === item\.value\}/);
   assert.match(picker, /role="status">\{filtered\.length\} 个结果/);
-  assert.match(picker, /没有匹配的素材/);
-  assert.match(picker, /暂无可用素材/);
+  assert.match(picker, /没有匹配的资产/);
+  assert.match(picker, /暂无可用资产/);
   assert.match(picker, /<Toggle/);
 });
 

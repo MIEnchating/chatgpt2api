@@ -75,6 +75,31 @@ func TestChatTaskResponsesTruncationAndRefusal(t *testing.T) {
 	}
 }
 
+func TestChatTaskExplicitReasoningEffort(t *testing.T) {
+	for _, mode := range []string{"chat", "responses"} {
+		for _, effort := range []string{"low", "medium", "high"} {
+			_, body, err := ChatTaskRequest(map[string]any{"api_mode": mode, "model": "gpt-6.1-sol", "reasoning_enabled": false, "reasoning_effort": effort})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "chat" && body["reasoning_effort"] != effort {
+				t.Fatalf("effort lost: %v", body)
+			}
+			if mode == "responses" && (util.StringMap(body["reasoning"])["effort"] != effort || body["reasoning_effort"] != nil || util.StringMap(body["reasoning"])["summary"] != "auto") {
+				t.Fatalf("responses effort: %v", body)
+			}
+		}
+	}
+	for _, effort := range []any{true, "", "auto", "invalid", "ultra"} {
+		if _, _, err := ChatTaskRequest(map[string]any{"model": "gpt-6.1-sol", "reasoning_effort": effort}); err == nil {
+			t.Fatalf("accepted invalid effort %v", effort)
+		}
+	}
+	if _, _, err := ChatTaskRequest(map[string]any{"model": "unknown-custom-model", "reasoning_effort": "high"}); err == nil {
+		t.Fatal("unknown model capability was assumed")
+	}
+}
+
 func TestChatTaskReasoningEffortMatchesModelSupport(t *testing.T) {
 	for _, mode := range []string{"chat", "responses"} {
 		for _, model := range []string{"gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "test-model"} {

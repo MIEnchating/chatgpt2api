@@ -22,7 +22,19 @@ import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/component
 
 
 import { memo, useEffect, useRef, useState } from "react";
-import { AlertCircle, Brush, ChevronDown, CircleStop, Clock3, Download, Eye, Globe2, Lock, PencilLine, Plus, RotateCcw, Sparkles } from "lucide-react";
+import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { PaintBrushIcon as Brush } from "@phosphor-icons/react/dist/csr/PaintBrush";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { StopCircleIcon as CircleStop } from "@phosphor-icons/react/dist/csr/StopCircle";
+import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
+import { LockKeyIcon as Lock } from "@phosphor-icons/react/dist/csr/LockKey";
+import { PencilLineIcon as PencilLine } from "@phosphor-icons/react/dist/csr/PencilLine";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
 
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { ImagePreview } from "@/components/image-preview";

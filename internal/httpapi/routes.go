@@ -202,11 +202,11 @@ func (a *App) handleProfileAssets(w http.ResponseWriter, r *http.Request) {
 		if id := strings.TrimSpace(r.URL.Query().Get("id")); id != "" {
 			item, found, err := a.myAssets.Get(ownerID, id)
 			if err != nil {
-				util.WriteError(w, http.StatusServiceUnavailable, "素材暂时无法读取")
+				util.WriteError(w, http.StatusServiceUnavailable, "资产暂时无法读取")
 				return
 			}
 			if !found {
-				util.WriteError(w, http.StatusNotFound, "素材不存在")
+				util.WriteError(w, http.StatusNotFound, "资产不存在")
 				return
 			}
 			util.WriteJSON(w, http.StatusOK, map[string]any{"item": item})
@@ -916,7 +916,7 @@ func creationTaskRequestMetadata(body map[string]any) map[string]any {
 
 func chatTaskRequestMetadata(body map[string]any) map[string]any {
 	metadata := creationTaskRequestMetadata(body)
-	for _, key := range []string{"api_mode", "reasoning_enabled", "max_output_tokens", "stream"} {
+	for _, key := range []string{"api_mode", "call_method_id", "reasoning_enabled", "reasoning_effort", "max_output_tokens", "stream"} {
 		if value, ok := body[key]; ok {
 			metadata[key] = value
 		}

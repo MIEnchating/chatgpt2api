@@ -2,7 +2,15 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { ItemMedia } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
 import { Toggle } from "@/components/ui/toggle";
-import { AudioLines, ChevronLeft, ChevronRight, FileText, Image as ImageIcon, Plus, RefreshCw, Search, Video } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { CaretLeftIcon as ChevronLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -81,7 +89,7 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
     void fetchAssetGroups(controller.signal).then((items) => {
       if (!controller.signal.aborted) { setGroups(items); setGroupsLoaded(true); }
     }).catch((error) => {
-      if (!controller.signal.aborted) setGroupError(error instanceof Error ? error.message : "素材标签读取失败");
+      if (!controller.signal.aborted) setGroupError(error instanceof Error ? error.message : "资产标签读取失败");
     });
     return () => controller.abort();
   }, [groupAttempt, open, session.key]);
@@ -96,7 +104,7 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
         if (!controller.signal.aborted) setSharedAssets(visible.filter((asset) => asset.owned !== true));
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setSharedError(error instanceof Error ? error.message : "共享素材读取失败");
+        if (!controller.signal.aborted) setSharedError(error instanceof Error ? error.message : "共享资产读取失败");
       })
       .finally(() => {
         if (!controller.signal.aborted) setSharedLoading(false);
@@ -164,10 +172,10 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
   const sourceLoading = managedLoading || (tab === "my-assets" ? loading : sharedLoading);
   const sourceErrors = [
     tab === "my-assets"
-      ? { name: "自有素材", error: loadError, retry: reload }
-      : { name: "共享素材", error: sharedError, retry: () => setSharedAttempt((attempt) => attempt + 1) },
+      ? { name: "自有资产", error: loadError, retry: reload }
+      : { name: "共享资产", error: sharedError, retry: () => setSharedAttempt((attempt) => attempt + 1) },
     { name: "生成图片", error: managedError, retry: () => setManagedAttempt((attempt) => attempt + 1) },
-    { name: "素材标签", error: groupError, retry: () => setGroupAttempt((attempt) => attempt + 1) },
+    { name: "资产标签", error: groupError, retry: () => setGroupAttempt((attempt) => attempt + 1) },
   ];
 
   useEffect(() => setPage(1), [groupFilters, kind, query, tab]);
@@ -177,7 +185,7 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
   const insert = (asset: MyAsset) => {
     const payload = canvasInsertPayloadFromMyAsset(asset);
     const content = payload.kind === "text" ? payload.content : payload.kind === "image" ? payload.dataUrl : payload.url;
-    if (!content) return toast.error("素材内容不可用");
+    if (!content) return toast.error("资产内容不可用");
     onInsert(payload);
   };
 
@@ -186,23 +194,23 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
       <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
         <DialogContent className={cn("sm:max-w-none", cn("h-[min(760px,92dvh)]", "flex w-[min(94vw,960px)] max-w-none flex-col overflow-hidden"))}>
           <DialogHeader className="shrink-0">
-            <DialogTitle >选择素材</DialogTitle>
+            <DialogTitle >选择资产</DialogTitle>
             <DialogDescription >选择文本、图片、视频或音频，点击即可插入画布。</DialogDescription>
           </DialogHeader>
           <div className="shrink-0 space-y-3 border-b border-border/60 px-4 py-3 sm:px-6">
             <div className="flex items-center justify-between gap-3">
-              <div role="group" aria-label="素材来源" className="inline-flex shrink-0 gap-1 p-1">
-                {([{"value":"my-assets","label":"我的素材"},{"value":"library","label":"素材库"}] as const).map((item) => (
+              <div role="group" aria-label="资产来源" className="inline-flex shrink-0 gap-1 p-1">
+                {([{"value":"my-assets","label":"我的资产"},{"value":"library","label":"资产库"}] as const).map((item) => (
                   <Toggle  key={item.value} type="button" pressed={tab === item.value} onClick={() => setTab(item.value)} >{item.label}</Toggle>
                 ))}
               </div>
-              {tab === "my-assets" ? <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setCreateOpen(true)}><Plus  />新增素材</Button> : null}
+              {tab === "my-assets" ? <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setCreateOpen(true)}><Plus  />新增资产</Button> : null}
             </div>
             <div className="flex min-w-0 items-center gap-2">
-              <SearchInput containerClassName="min-w-0 flex-1"  value={query} onValueChange={setQuery} placeholder="搜索名称、内容或标签" aria-label="搜索素材" />
+              <SearchInput containerClassName="min-w-0 flex-1"  value={query} onValueChange={setQuery} placeholder="搜索名称、内容或标签" aria-label="搜索资产" />
               <MultiSelect className="w-36 shrink-0 sm:w-48" value={groupFilters} onValueChange={setGroupFilters} disabled={!groupsLoaded} placeholder="全部标签" options={[{ value: "ungrouped", label: "未标签" }, ...groups.map(group => ({ value: group.id, label: group.name }))]} />
             </div>
-            <ScrollAreaRoot role="group" data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden max-w-full" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain" aria-label="素材类型"><div className="min-w-0 flex w-max min-w-full gap-1">
+            <ScrollAreaRoot role="group" data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden max-w-full" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain" aria-label="资产类型"><div className="min-w-0 flex w-max min-w-full gap-1">
               {kinds.map((item) => <Toggle  key={item.value} type="button" pressed={kind === item.value} onClick={() => setKind(item.value)} className="shrink-0">{item.label}</Toggle>)}
             </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
           </div>
@@ -214,13 +222,13 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
               </Alert>
             ) : null)}
             {sourceLoading && !tabAssets.length ? (
-              <LoadingState className="h-72" label="正在加载素材" />
+              <LoadingState className="h-72" label="正在加载资产" />
             ) : visible.length ? (
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
                 {visible.map((asset) => <CanvasAssetCard key={assetListKey(asset)} asset={asset} onInsert={() => insert(asset)} />)}
               </div>
             ) : !tabAssets.length && (managedError || (tab === "my-assets" ? loadError : sharedError)) ? null : (
-              <EmptyState icon={Search} title={query || kind !== "all" || groupFilters.length > 0 ? "没有匹配的素材" : "暂无可用素材"} description={query || kind !== "all" || groupFilters.length > 0 ? "调整关键词、类型或标签后再试。" : "新增素材后，可以从这里插入画布。"} action={query || kind !== "all" || groupFilters.length > 0 ? <Button variant="outline" size="sm" onClick={() => { setQuery(""); setKind("all"); setGroupFilters([]); }}>清除筛选</Button> : tab === "my-assets" ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus />新增素材</Button> : undefined} />
+              <EmptyState icon={Search} title={query || kind !== "all" || groupFilters.length > 0 ? "没有匹配的资产" : "暂无可用资产"} description={query || kind !== "all" || groupFilters.length > 0 ? "调整关键词、类型或标签后再试。" : "新增资产后，可以从这里插入画布。"} action={query || kind !== "all" || groupFilters.length > 0 ? <Button variant="outline" size="sm" onClick={() => { setQuery(""); setKind("all"); setGroupFilters([]); }}>清除筛选</Button> : tab === "my-assets" ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus />新增资产</Button> : undefined} />
             )}
           </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
           <DialogFooter className="m-0 shrink-0 min-h-14 flex-row items-center justify-between sm:justify-between">
@@ -250,7 +258,7 @@ function CanvasAssetCard({ asset, onInsert }: { asset: MyAsset; onInsert: () => 
   const preview = asset.coverUrl || asset.url || "";
   const kindLabel = { text: "文本", image: "图片", video: "视频", audio: "音频" }[asset.kind];
   return (
-    <Button variant="outline" type="button" aria-label={`插入素材：${asset.title}`} title={asset.title} className="block h-auto justify-start whitespace-normal p-0 group min-w-0 overflow-hidden text-left" onClick={onInsert}>
+    <Button variant="outline" type="button" aria-label={`插入资产：${asset.title}`} title={asset.title} className="block h-auto justify-start whitespace-normal p-0 group min-w-0 overflow-hidden text-left" onClick={onInsert}>
       <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden border-b border-border/40 bg-muted/35">
         {asset.kind === "image" && preview ? <PickerMediaPreview key={preview} src={preview} kind="image" title={asset.title} /> : null}
         {asset.kind === "video" && asset.coverUrl && asset.coverUrl !== asset.url ? <PickerMediaPreview key={asset.coverUrl} src={asset.coverUrl} kind="image" title={asset.title} /> : null}
@@ -260,7 +268,7 @@ function CanvasAssetCard({ asset, onInsert }: { asset: MyAsset; onInsert: () => 
         <Badge variant="secondary" className="pointer-events-none absolute right-2 top-2 size-6 p-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Plus /></Badge>
       </div>
       <div className="space-y-1.5 p-2.5 sm:p-3">
-        <span className="line-clamp-2 min-h-8 break-words text-xs font-medium leading-4">{asset.title || "未命名素材"}</span>
+        <span className="line-clamp-2 min-h-8 break-words text-xs font-medium leading-4">{asset.title || "未命名资产"}</span>
         <span className="flex items-center gap-1 text-[10px] text-muted-foreground"><Icon  />{kindLabel}</span>
       </div>
     </Button>

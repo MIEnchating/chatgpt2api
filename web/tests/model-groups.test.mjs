@@ -1,6 +1,41 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { groupModelsByFamily, resolveModelGroupConfig, renameModelGroup } from "../src/lib/model-groups.ts";
+import { callMethodProvider, modelGroupProvider, modelProvider, modelProviders } from "../src/lib/model-providers.ts";
+import { readFileSync } from "node:fs";
+
+test("model and protocol branding identifies manufacturers without guessing unknown groups", () => {
+  for (const [model, provider] of [["gpt-6.1-sol", "openai"], ["sora-2", "openai"], ["claude-sonnet-4-5", "anthropic"], ["gemini-3.1-flash-image", "google"], ["grok-imagine-image", "xai"], ["deepseek-v3", "deepseek"], ["qwen3.8-flash", "alibaba"], ["wan2.6", "alibaba"], ["doubao-seedance-1", "bytedance"], ["minimax-hailuo-2.3", "minimax"], ["kling-v2", "kling"]]) assert.equal(modelProvider(model), provider);
+  assert.equal(modelProvider("Production"), undefined);
+  assert.equal(callMethodProvider("responses", "My proxy"), "openai");
+  assert.equal(callMethodProvider("messages", "My proxy"), "anthropic");
+  assert.equal(callMethodProvider("google-gemini-image", "My proxy"), "google");
+  assert.equal(callMethodProvider("xai-image", "My proxy"), "xai");
+  assert.equal(callMethodProvider("custom-video", "Dramaya Seedance A 视频"), "bytedance");
+  assert.equal(callMethodProvider("unknown", "Private integration"), undefined);
+});
+
+test("every manufacturer mark is a bundled SVG asset", () => {
+  for (const provider of Object.values(modelProviders)) assert.match(readFileSync(new URL(`../public/providers/${provider.icon}.svg`, import.meta.url), "utf8"), /<svg\s/);
+});
+
+test("saving, renaming and merging groups preserve configured icons", () => {
+  const models = ["gpt-one", "gemini-one"];
+  const config = { overrides: {}, order: ["GPT", "GEMINI"], icons: { GPT: "minimax", GEMINI: "google" } };
+  assert.deepEqual(resolveModelGroupConfig(models, config).icons, config.icons);
+  const renamed = renameModelGroup(models, config, "GPT", "Studio");
+  assert.deepEqual(renamed.icons, { Studio: "minimax", GEMINI: "google" });
+  const merged = renameModelGroup(models, config, "GPT", "GEMINI");
+  assert.deepEqual(merged.icons, { GEMINI: "google" });
+  assert.deepEqual(config.icons, { GPT: "minimax", GEMINI: "google" });
+});
+
+test("group branding uses only group names and explicit choices take precedence", () => {
+  assert.equal(modelGroupProvider("MiniMax / 海螺"), "minimax");
+  assert.equal(modelGroupProvider("MiniMax / 海螺", "google"), "google");
+  assert.equal(modelGroupProvider("MiniMax / 海螺", "none"), undefined);
+  assert.equal(modelGroupProvider("Production"), undefined);
+});
 
 test("groups model families without changing model identities or order", () => {
   const options = ["gpt-image-2", "gemini-3-image", "GPT-image-3", "vendor/model", "other"].map((value) => ({ value }));
@@ -51,4 +86,9 @@ test("renaming to an existing family merges members without duplicate order entr
   assert.deepEqual(groupModelsByFamily(models.map((value) => ({ value })), renamed)[0].options.map(({ value }) => value), models.slice(0, 2));
   assert.deepEqual(renameModelGroup(models, config, "GPT", "  "), config);
   assert.deepEqual(renameModelGroup(models, config, "GPT", "GPT"), config);
+});
+
+test("group resolution ignores inherited object properties for arbitrary model names", () => {
+ const names = ["constructor", "__proto__", "toString"];
+ assert.deepEqual(groupModelsByFamily(names.map(value => ({ value })), { overrides: {}, order: [] }).map(group => group.name), ["CONSTRUCTOR", "其他", "TOSTRING"]);
 });

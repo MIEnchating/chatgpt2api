@@ -3,7 +3,10 @@ import { ItemMedia } from "@/components/ui/item";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { FileText, Image as ImageIcon, Music2, Video } from "lucide-react";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { MusicNotesIcon as Music2 } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 
 import {
   appendContentEditableInline,
@@ -27,6 +30,7 @@ import type { CanvasAssistantReference } from "./agent/canvas-agent-types";
 const EMPTY_ATTACHMENTS: CanvasAssistantReference[] = [];
 
 type CanvasAgentPromptChipInputProps = {
+  active?: boolean;
   attachments?: CanvasAssistantReference[];
   onRemoveAttachments?: (ids: string[]) => void;
   value: string;
@@ -34,7 +38,7 @@ type CanvasAgentPromptChipInputProps = {
   onChange: (value: string) => void;
   onReferenceIDsChange?: (nodeIDs: string[]) => void;
   onSubmit?: (value?: string, referenceIDs?: string[]) => void;
-  onPasteImage?: (file: File) => void;
+  onPasteImages?: (files: File[]) => void;
   pendingReferences?: CanvasResourceReference[];
   className?: string;
   style?: CSSProperties;
@@ -49,8 +53,9 @@ type PromptToken =
   | { type: "text"; value: string }
   | { type: "reference"; label: string; value: string };
 
-export function CanvasAgentPromptContent({ value, references }: Pick<CanvasAgentPromptChipInputProps, "value" | "references">) {
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+export function CanvasAgentPromptContent({ value, references, active = true }: Pick<CanvasAgentPromptChipInputProps, "value" | "references" | "active">) {
+  const [imagePreview, setImagePreview] = useState<{ id: string; src: string; trigger: HTMLButtonElement } | null>(null);
+  useEffect(() => { if (!active || imagePreview && (!imagePreview.trigger.isConnected || !references.some(item => item.id === imagePreview.id && item.active && item.previewURL === imagePreview.src))) setImagePreview(null); }, [active, imagePreview, references, value]);
   const referenceByLabel = useMemo(() => new Map(references.filter(reference => reference.active).map(reference => [reference.label, reference])), [references]);
   const tokens = useMemo(() => parsePromptTokens(value, [...referenceByLabel.keys()]), [referenceByLabel, value]);
   return <div data-agent-prompt-content className="whitespace-pre-wrap break-words" onCopy={event => {
@@ -62,26 +67,27 @@ export function CanvasAgentPromptContent({ value, references }: Pick<CanvasAgent
     {tokens.map((token, index) => {
       const reference = token.type === "reference" ? referenceByLabel.get(token.label) : undefined;
       return reference ? <span key={index} data-ref-label={token.value} data-ref-node-id={reference.nodeID} data-tooltip={reference.text || reference.title} className="mx-px inline-flex max-w-40 items-center align-middle">
-        <CanvasAgentAttachmentChip attachment={{ id: reference.id, type: reference.kind, title: reference.kind === "text" ? reference.text || reference.title : reference.label, url: reference.previewURL }} onPreview={setImagePreview} />
+        <CanvasAgentAttachmentChip attachment={{ id: reference.id, type: reference.kind, title: reference.kind === "text" ? reference.text || reference.title : reference.label, url: reference.previewURL, thumbnailUrl: reference.thumbnailURL }} onPreview={(src, trigger) => setImagePreview({ id: reference.id, src, trigger })} />
       </span> : token.value;
     })}
-    {imagePreview ? <ImageLightbox images={[{ id: "agent-reference", src: imagePreview }]} currentIndex={0} open onOpenChange={open => { if (!open) setImagePreview(null); }} onIndexChange={() => undefined} /> : null}
+    {active && imagePreview ? <ImageLightbox returnFocus={imagePreview.trigger} images={[{ id: "agent-reference", src: imagePreview.src }]} currentIndex={0} open onOpenChange={open => { if (!open) setImagePreview(null); }} onIndexChange={() => undefined} /> : null}
   </div>;
 }
 
-export function CanvasAgentPromptChipInput({ value, references, onChange, onReferenceIDsChange, onSubmit, onPasteImage, pendingReferences, attachments = EMPTY_ATTACHMENTS, onRemoveAttachments, className, style, placeholder }: CanvasAgentPromptChipInputProps) {
+export function CanvasAgentPromptChipInput({ value, references, active = true, onChange, onReferenceIDsChange, onSubmit, onPasteImages, pendingReferences, attachments = EMPTY_ATTACHMENTS, onRemoveAttachments, className, style, placeholder }: CanvasAgentPromptChipInputProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const referenceTargets = useContentEditableReferenceTargets(editorRef, "[data-ref-node-id]");
   const composingRef = useRef(false);
   const mentionFrameRef = useRef<number | null>(null);
   const [isComposing, setIsComposing] = useState(false);
+  const [focused, setFocused] = useState(false);
   const initializedRef = useRef(false);
   const caretRef = useRef<Range | null>(null);
   const [attachmentTargets, setAttachmentTargets] = useState<Map<string, HTMLElement>>(new Map());
   const lastEmittedRef = useRef(value);
   const [mention, setMention] = useState<MentionState | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
-  const [imagePreview, setImagePreview] = useState<string | null>(null);
+  const [imagePreview, setImagePreview] = useState<{ id: string; src: string; trigger: HTMLButtonElement } | null>(null);
   useEffect(() => () => {
     if (mentionFrameRef.current !== null) cancelAnimationFrame(mentionFrameRef.current);
   }, []);
@@ -90,6 +96,9 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
   const referenceByLabel = useMemo(() => new Map(activeReferences.map((reference) => [reference.label, reference])), [activeReferences]);
   const activeLabels = useMemo(() => Array.from(new Set(activeReferences.map((reference) => reference.label))).sort((left, right) => right.length - left.length), [activeReferences]);
   const tokens = useMemo(() => parsePromptTokens(value, activeLabels), [activeLabels, value]);
+  useEffect(() => {
+    if (!active || imagePreview && (!imagePreview.trigger.isConnected || !activeReferences.some(item => item.id === imagePreview.id && item.previewURL === imagePreview.src) && !attachments.some(item => item.id === imagePreview.id && (item.url || item.dataUrl) === imagePreview.src))) setImagePreview(null);
+  }, [active, imagePreview, activeReferences, attachments, value]);
   const candidates = useMemo(() => {
     if (!mention) return [];
     const query = mention.query.trim().toLowerCase();
@@ -174,7 +183,7 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
       const chip = document.createElement("span");
       chip.contentEditable = "false";
       chip.dataset.attachmentId = attachment.id;
-      chip.className = "mx-0.5 my-0.5 inline-flex max-w-[calc(100%-0.5rem)] select-none items-center align-middle";
+      chip.className = "my-0.5 inline-flex max-w-full select-none items-center align-middle";
       const trailingSpace = document.createTextNode(" ");
       const range = caretRef.current;
       if (range && editor.contains(range.commonAncestorContainer)) {
@@ -262,7 +271,8 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
     const editor = editorRef.current;
     if (!editor) return;
     removeActiveContentEditableMention();
-    const leadingSpace = document.createTextNode(" ");
+    const textBeforeCaret = contentEditableTextBeforeCaret();
+    const leadingSpace = document.createTextNode(textBeforeCaret && !/\s$/.test(textBeforeCaret) ? " " : "");
     const chip = createReferenceChip(reference, `@${reference.label}`);
     const trailingSpace = document.createTextNode(" ");
     const selection = window.getSelection();
@@ -283,11 +293,11 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
     emitChange(serializePromptEditor(editor));
   }
 
-  const showPlaceholder = !isComposing && !value.trim() && !pendingReferences?.length && !attachments.length;
+  const showPlaceholder = !focused && !isComposing && !value.trim() && !pendingReferences?.length && !attachments.length;
 
   return (
     <div className="relative w-full">
-      {showPlaceholder && placeholder ? <div className="pointer-events-none absolute left-2.5 top-2 text-base text-muted-foreground md:text-sm">{placeholder}</div> : null}
+      {showPlaceholder && placeholder ? <div aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2 text-base text-muted-foreground md:text-sm">{placeholder}</div> : null}
       <div
         data-slot="input-group-control" ref={editorRef}
         contentEditable
@@ -297,7 +307,7 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
         aria-label={placeholder}
         className={`${className || ""} whitespace-pre-wrap break-words outline-none [&_[data-pending-reference=true]]:opacity-50`}
         style={{ ...style, cursor: "text" }}
-        onFocus={commitPendingReferences}
+        onFocus={() => { setFocused(true); commitPendingReferences(); }}
         onPointerDown={commitPendingReferences}
         onInput={(event) => {
           if (composingRef.current) return;
@@ -313,11 +323,11 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
           }
         }}
         onPaste={(event) => {
-          const image = Array.from(event.clipboardData.files).find((file) => file.type.startsWith("image/"));
-          if (image && onPasteImage) {
+          const images = Array.from(event.clipboardData.files).filter((file) => file.type.startsWith("image/"));
+          if (images.length && onPasteImages) {
             event.preventDefault();
             event.stopPropagation();
-            onPasteImage(image);
+            onPasteImages(images);
             return;
           }
           const text = event.clipboardData.getData("text/plain");
@@ -362,18 +372,18 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
           scheduleMention();
         }}
         onPointerUp={scheduleMention}
-        onBlur={closeMention}
+        onBlur={() => { setFocused(false); closeMention(); }}
       />
       {referenceTargets.map((target, index) => {
         const reference = activeReferences.find(item => item.nodeID === target.dataset.refNodeId);
         return reference ? createPortal(<CanvasAgentAttachmentChip
-          attachment={{ id: reference.id, type: reference.kind, title: reference.kind === "text" ? reference.text || reference.title : reference.label, url: reference.previewURL }}
-          onPreview={setImagePreview}
+          attachment={{ id: reference.id, type: reference.kind, title: reference.kind === "text" ? reference.text || reference.title : reference.label, url: reference.previewURL, thumbnailUrl: reference.thumbnailURL }}
+          onPreview={(src, trigger) => setImagePreview({ id: reference.id, src, trigger })}
         />, target, `${reference.id}:${index}`) : null;
       })}
       {attachments.map((attachment) => {
         const target = attachmentTargets.get(attachment.id);
-        return target ? createPortal(<CanvasAgentAttachmentChip attachment={attachment} onPreview={setImagePreview} onRemove={() => {
+        return target ? createPortal(<CanvasAgentAttachmentChip attachment={attachment} onPreview={(src, trigger) => setImagePreview({ id: attachment.id, src, trigger })} onRemove={() => {
           const editor = editorRef.current;
           if (!editor) return;
           const caret = document.createRange();
@@ -405,13 +415,13 @@ export function CanvasAgentPromptChipInput({ value, references, onChange, onRefe
           </span>
         </>}
       /> : null}
-      {imagePreview ? <ImageLightbox images={[{ id: "agent-reference", src: imagePreview }]} currentIndex={0} open onOpenChange={(open) => { if (!open) setImagePreview(null); }} onIndexChange={() => undefined} /> : null}
+      {active && imagePreview ? <ImageLightbox returnFocus={imagePreview.trigger} images={[{ id: "agent-reference", src: imagePreview.src }]} currentIndex={0} open onOpenChange={(open) => { if (!open) setImagePreview(null); }} onIndexChange={() => undefined} /> : null}
     </div>
   );
 }
 
 function ReferencePreview({ reference }: { reference: CanvasResourceReference }) {
-  if (reference.kind === "image" && reference.previewURL) return <AuthenticatedImage src={reference.previewURL} alt="" className="size-9 shrink-0 rounded-md object-cover" />;
+  if (reference.kind === "image" && reference.previewURL) return <AuthenticatedImage src={reference.thumbnailURL || reference.previewURL} loading="lazy" alt="" className="size-9 shrink-0 rounded-md object-cover" />;
   if (reference.kind === "video" && reference.previewURL) return <video src={reference.previewURL} className="size-9 shrink-0 rounded-md bg-black object-cover" muted preload="metadata" />;
   const Icon = reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
   return <ItemMedia variant="icon" className="grid size-9 shrink-0 place-items-center"><Icon className="size-4" /></ItemMedia>;
@@ -423,14 +433,15 @@ function createReferenceChip(reference: CanvasResourceReference, serializedLabel
   wrapper.dataset.refLabel = serializedLabel;
   wrapper.dataset.refNodeId = reference.nodeID;
   wrapper.dataset.tooltip = reference.text || reference.title;
-  wrapper.className = "mx-px inline-flex max-w-40 items-center align-middle";
+  wrapper.className = "inline-flex max-w-40 items-center align-middle";
   return wrapper;
 }
 
 function appendReferenceChip(editor: HTMLElement, reference: CanvasResourceReference, pending = false) {
   const chip = createReferenceChip(reference);
   if (pending) chip.dataset.pendingReference = "true";
-  appendContentEditableInline(editor, document.createTextNode(" "), chip, document.createTextNode(" "));
+  const text = editor.textContent || "";
+  appendContentEditableInline(editor, document.createTextNode(text && !/\s$/.test(text) ? " " : ""), chip, document.createTextNode(" "));
   editor.scrollTop = editor.scrollHeight;
 }
 

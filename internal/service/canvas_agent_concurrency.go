@@ -93,7 +93,7 @@ func (w *canvasAgentWorker) canvasChangedResult(message string) map[string]any {
 	w.canvasChanged = true
 	result := agentError("canvas_changed", message)
 	result["recoverable"] = true
-	result["nextAction"] = "此状态仅说明当前画布与执行快照不一致，无法确定变化来源，不得据此声称用户修改了画布。先重新读取相关节点和已有任务，核对实际输入及结果是否写回，再调整计划；不恢复已删除节点、不覆盖当前内容、不重复提交已有媒体任务。不受影响且已获授权的步骤直接继续；只有实际覆盖冲突、重新付费生成或必需素材存在歧义时才使用 ask_user_question 合并询问，不向用户索要内部 ID。"
+	result["nextAction"] = "此状态仅说明当前画布与执行快照不一致，无法确定变化来源，不得据此声称用户修改了画布。先重新读取相关节点和已有任务，核对实际输入及结果是否写回，再调整计划；不恢复已删除节点、不覆盖当前内容、不重复提交已有媒体任务。不受影响且已获授权的步骤直接继续；只有实际覆盖冲突、重新付费生成或必需资产存在歧义时才使用 ask_user_question 合并询问，不向用户索要内部 ID。"
 	return result
 }
 

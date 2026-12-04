@@ -23,6 +23,7 @@ export function canvasAgentAttachment(payload: CanvasInsertAssetPayload): Canvas
     label: payload.title,
     ...(payload.kind === "text" ? { text: payload.content } : {
       url: payload.kind === "image" ? payload.dataUrl : payload.url,
+      ...(payload.kind === "image" && payload.thumbnailUrl ? { thumbnailUrl: payload.thumbnailUrl } : {}),
       storageKey: payload.storageKey,
       mimeType: payload.mimeType,
     }),

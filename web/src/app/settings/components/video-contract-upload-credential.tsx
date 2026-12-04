@@ -55,7 +55,7 @@ export function VideoContractUploadCredential({ contractID, baseURL, disabled }:
           <Button type="button" size="sm" disabled={busy || !apiKey.trim() || !baseURL} onClick={() => void save(false)}>{busy ? <Spinner /> : null}保存密钥</Button>
           <Button type="button" size="sm" variant="outline" disabled={busy || !configured} onClick={() => setConfirmClear(true)}>清除密钥</Button>
         </div>
-        <ConfirmDialog open={confirmClear} onOpenChange={setConfirmClear} title="清除此契约的上传密钥？" description="清除后，此契约使用当前上传地址的本地素材任务将无法上传。" confirmLabel="清除密钥" destructive busy={busy} onConfirm={() => void save(true)} />
+        <ConfirmDialog open={confirmClear} onOpenChange={setConfirmClear} title="清除此契约的上传密钥？" description="清除后，此契约使用当前上传地址的本地资产任务将无法上传。" confirmLabel="清除密钥" destructive busy={busy} onConfirm={() => void save(true)} />
       </> : null}
       <FieldDescription>密钥按契约和上传地址单独保存，保存后立即生效；不包含在导出、复制和历史版本中。</FieldDescription>
     </> : <FieldDescription>先添加并发布契约，再打开契约配置上传密钥。</FieldDescription>}

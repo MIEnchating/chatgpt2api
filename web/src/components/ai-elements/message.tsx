@@ -8,7 +8,7 @@ import { Message as MessageRoot, MessageContent, MessageFooter, MessageHeader } 
 export function Message({ from, ...props }: Omit<ComponentProps<typeof MessageRoot>, "align"> & { from: "user" | "assistant" }) {
   return <MessageRoot data-ai-element="message" data-role={from} align={from === "user" ? "end" : "start"} {...props} />;
 }
-export const MessageResponse = memo(function MessageResponse({ children, components, className }: Pick<ComponentProps<typeof Streamdown>, "children" | "components" | "className">) {
+export const MessageResponse = memo(function MessageResponse({ children, components, className, isAnimating = false, lineNumbers, controls }: Pick<ComponentProps<typeof Streamdown>, "children" | "components" | "className" | "isAnimating" | "lineNumbers" | "controls">) {
   const hasCodeBlocks = typeof children === "string" && children.includes("```");
   const [codeHighlighter, setCodeHighlighter] = useState<import("@streamdown/code").CodeHighlighterPlugin>();
   useEffect(() => {
@@ -19,6 +19,6 @@ export const MessageResponse = memo(function MessageResponse({ children, compone
     });
     return () => { active = false; };
   }, [hasCodeBlocks]);
-  return <Streamdown data-ai-element="message-response" className={cn("min-w-0 break-words text-sm leading-6", className)} components={components} plugins={codeHighlighter ? { code: codeHighlighter } : {}} translations={markdownTranslations} linkSafety={{ enabled: false }} skipHtml>{children}</Streamdown>;
+  return <Streamdown data-ai-element="message-response" aria-busy={isAnimating} className={cn("min-w-0 break-words text-sm leading-6", className)} components={components} isAnimating={isAnimating} lineNumbers={lineNumbers} controls={controls} plugins={codeHighlighter ? { code: codeHighlighter } : {}} translations={markdownTranslations} linkSafety={{ enabled: false }} skipHtml>{children}</Streamdown>;
 });
 export { MessageContent, MessageFooter, MessageHeader };

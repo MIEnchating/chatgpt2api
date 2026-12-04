@@ -7,7 +7,17 @@ import { Button } from "@/components/ui/button";
 
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer";
 import { Dialog as DialogPrimitive } from "radix-ui";
-import { ChevronLeft, ChevronRight, Download, FlipHorizontal2, FlipVertical2, RefreshCw, RotateCcw, RotateCw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { CaretLeftIcon as ChevronLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { FlipHorizontalIcon as FlipHorizontal2 } from "@phosphor-icons/react/dist/csr/FlipHorizontal";
+import { FlipVerticalIcon as FlipVertical2 } from "@phosphor-icons/react/dist/csr/FlipVertical";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowClockwiseIcon as RotateCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
+import { MagnifyingGlassPlusIcon as ZoomIn } from "@phosphor-icons/react/dist/csr/MagnifyingGlassPlus";
+import { MagnifyingGlassMinusIcon as ZoomOut } from "@phosphor-icons/react/dist/csr/MagnifyingGlassMinus";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AuthenticatedImage } from "@/components/authenticated-image";
@@ -28,6 +38,7 @@ type ImageLightboxProps = {
   images: LightboxImage[];
   currentIndex: number;
   open: boolean;
+  returnFocus?: HTMLElement | null;
   onOpenChange: (open: boolean) => void;
   onIndexChange: (index: number) => void;
 };
@@ -75,7 +86,9 @@ export function ImageLightbox({
   open,
   onOpenChange,
   onIndexChange,
+  returnFocus,
 }: ImageLightboxProps) {
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   const layer = useOverlayLayer("modal");
   const current = images[currentIndex];
   const hasPrev = currentIndex > 0;
@@ -277,8 +290,17 @@ export function ImageLightbox({
           className="dark fixed inset-y-0 left-0 flex h-dvh w-screen flex-col text-foreground outline-none"
           tabIndex={-1}
           onOpenAutoFocus={(event) => {
+            const active = document.activeElement;
+            returnFocusRef.current = returnFocus || (active instanceof HTMLElement && active !== document.body ? active : null);
             event.preventDefault();
             (event.currentTarget as HTMLElement).focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={event => {
+            event.preventDefault();
+            const target = returnFocusRef.current;
+            if (target?.isConnected && !target.closest('[inert], [aria-hidden="true"]') && !target.matches(':disabled') && target.getClientRects().length) {
+              target.focus({ preventScroll: true });
+            }
           }}
           onPointerDownOutside={(e) => e.preventDefault()}
         >
@@ -324,6 +346,7 @@ export function ImageLightbox({
           >
             <div className="flex size-full items-center justify-center [container-type:size]">
             <AuthenticatedImage
+              retryable
               src={current.src}
               alt=""
               className={cn("max-h-full max-w-full rounded-lg object-contain", zoom > MIN_ZOOM ? "cursor-grab touch-none will-change-transform active:cursor-grabbing" : "cursor-zoom-in")}

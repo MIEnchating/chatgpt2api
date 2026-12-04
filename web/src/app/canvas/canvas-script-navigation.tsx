@@ -1,5 +1,6 @@
 import { useMemo } from "react";
-import { ChevronDown, FileText } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -18,7 +19,7 @@ export function CanvasScriptNavigation({ scripts, nodes, onFitScript, onFocusNod
     return node?.type === type ? node : undefined;
   };
   return <nav aria-label="当前制作导航" className="grid min-w-0 gap-2 border-t pt-2">
-    <p className="text-xs text-muted-foreground">按素材和镜头定位当前版本</p>
+    <p className="text-xs text-muted-foreground">按资产和镜头定位当前版本</p>
     {scripts.map(script => {
       const project = script.script_project;
       if (!project) return null;
@@ -30,9 +31,9 @@ export function CanvasScriptNavigation({ scripts, nodes, onFitScript, onFocusNod
         </div>
         <CollapsibleContent className="grid min-w-0 gap-3 pt-2">
           {project.assets.length ? <Collapsible className="min-w-0">
-            <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="w-full justify-between">素材 {project.assets.length}<ChevronDown /></Button></CollapsibleTrigger>
+            <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="w-full justify-between">资产 {project.assets.length}<ChevronDown /></Button></CollapsibleTrigger>
             <CollapsibleContent className="grid min-w-0 gap-1">
-              {project.assets.map(asset => <ScriptNavigationTarget key={asset.id} label={asset.name || "未命名素材"} accessibleLabel={`定位${title}素材：${asset.name || "未命名素材"}`} node={media(asset.image_node_id, "image")} onFocus={onFocusNode} />)}
+              {project.assets.map(asset => <ScriptNavigationTarget key={asset.id} label={asset.name || "未命名资产"} accessibleLabel={`定位${title}资产：${asset.name || "未命名资产"}`} node={media(asset.image_node_id, "image")} onFocus={onFocusNode} />)}
             </CollapsibleContent>
           </Collapsible> : null}
           {project.shots.map((shot, index) => <div key={shot.id} className="grid min-w-0 gap-1">

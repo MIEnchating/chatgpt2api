@@ -317,7 +317,7 @@ func validateVideoReferencePayloadURLs(request map[string]any, contract protocol
 			if isPublicReferenceURL(value) || allowLocalMaterial && isLocalVideoReferencePath(value) {
 				continue
 			}
-			return protocol.HTTPError{Status: http.StatusBadRequest, Message: "视频参考素材必须使用公网可访问的 HTTP 或 HTTPS URL"}
+			return protocol.HTTPError{Status: http.StatusBadRequest, Message: "视频参考资产必须使用公网可访问的 HTTP 或 HTTPS URL"}
 		}
 	}
 	return nil
@@ -334,13 +334,13 @@ func (a *App) relayVideoSubmitAt(ctx context.Context, baseURL, apiKey, createPat
 				for _, file := range files {
 					field := firstNonEmpty(file.Field, contract.Transport.MultipartFileField)
 					if seenFields[field] {
-						return nil, protocol.HTTPError{Status: http.StatusBadRequest, Message: "当前模型契约不允许同一字段提交多个本地素材"}
+						return nil, protocol.HTTPError{Status: http.StatusBadRequest, Message: "当前模型契约不允许同一字段提交多个本地资产"}
 					}
 					seenFields[field] = true
 				}
 			}
 			if hasExternalURLs && !contract.Transport.MultipartMixedURLs {
-				return nil, protocol.HTTPError{Status: http.StatusBadRequest, Message: "当前模型契约不允许本地素材与公网 URL 混用"}
+				return nil, protocol.HTTPError{Status: http.StatusBadRequest, Message: "当前模型契约不允许本地资产与公网 URL 混用"}
 			}
 			return a.relayVideoMultipart(ctx, baseURL, apiKey, createPath, request, contract.Transport.MultipartFileField, files)
 		}

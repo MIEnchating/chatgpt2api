@@ -6,7 +6,7 @@ import { ButtonGroup } from "@/components/ui/button-group";
 
 import { useEffect, useState } from "react";
 import { format, parse, subDays } from "date-fns";
-import { CalendarIcon } from "lucide-react";
+import { CalendarBlankIcon as CalendarIcon } from "@phosphor-icons/react/dist/csr/CalendarBlank";
 import type { DateRange } from "react-day-picker";
 
 import { Button } from "@/components/ui/button";

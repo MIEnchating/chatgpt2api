@@ -21,6 +21,7 @@ function deferred() {
 function config(title) {
   return {
     proxy: "",
+    model_call_methods: { definitions: [], text_models: {} },
     app_title: title,
     project_name: title,
     image_models: ["gpt-image-1"],
@@ -362,4 +363,16 @@ describe("settings store session isolation", () => {
     await store.getState().loadLogGovernance();
     expect([logReads, mediaReads]).toEqual([1, 1]);
   });
+});
+
+
+test("delegated settings saves exclude administrator model configuration", async () => {
+ let saved;
+ const store = createSettingsStore({ updateSettingsConfig: async payload => { saved = payload; return { config: payload }; }, fetchImageStorageGovernance: async () => ({ governance: {} }) });
+ store.getState().activateSession("delegated");
+ const user = config("User appearance"); delete user.model_call_methods;
+ store.setState({ config: user });
+ await store.getState().saveConfig();
+ expect(saved.app_title).toBe("User appearance");
+ for (const key of ["model_call_methods", "image_model_definitions", "model_capabilities", "model_groups", "text_models", "image_models", "video_models", "audio_models", "default_text_model", "default_image_model", "default_video_model", "default_audio_model"]) expect(Object.hasOwn(saved, key)).toBe(false);
 });

@@ -6,7 +6,16 @@ import { Item, ItemMedia } from "@/components/ui/item";
 import { Card } from "@/components/ui/card";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useEffect, useId, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ChevronDown, CircleCheck, Layers3, Play, Settings2, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { StackIcon as Layers3 } from "@phosphor-icons/react/dist/csr/Stack";
+import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import { isWorkflowModelConfigured, resolveWorkflowTextModel, type WorkflowSeriesDraft } from "@/app/workflows/workflow-runtime";
 import { buildImageSize } from "@/lib/image-options";
 import { Button } from "@/components/ui/button";
@@ -135,7 +144,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <h3 className="text-sm font-semibold">新产品实拍图</h3>
                 <div className="flex flex-wrap gap-2">
-                  <Button size="sm" variant="outline" onClick={onAssetsOpen}>我的素材</Button>
+                  <Button size="sm" variant="outline" onClick={onAssetsOpen}>我的资产</Button>
                   <Button size="sm" variant="outline" disabled={referenceBusy} onClick={() => inputRef.current?.click()}>
                     {referenceBusy ? <Spinner /> : <Upload />}
                     上传

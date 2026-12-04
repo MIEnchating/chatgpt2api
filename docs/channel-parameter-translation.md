@@ -2,7 +2,7 @@
 
 管理员可在「设置 → API 访问地址」下编辑默认中转规则。自定义 API 渠道不再提供独立参数转换规则，也不会套用管理员默认规则。配置通过服务端校验后保存。
 
-转换规则处理创作任务的请求和响应。模型仍须在全局模型配置中开放，图片面板参数由图片模型定义管理，视频能力、时长和参考素材约束仍由视频模型契约管理。转换配置不会自动开放模型或放宽面板限制。
+转换规则处理创作任务的请求和响应。模型仍须在全局模型配置中开放，图片面板参数由图片模型定义管理，视频能力、时长和参考资产约束仍由视频模型契约管理。转换配置不会自动开放模型或放宽面板限制。
 
 ## 示例
 
@@ -42,7 +42,7 @@
 
 - 外层可配置 `headers` 和共用 `poll`；每个模型配置一种请求方法以及 `result`、`error`、`poll`。
 - 请求支持 `url`、`headers`、`params`、`body`、`format` 和 `responseType`。
-- `format`：`json`（默认）、`formData`、`urlencoded`、`raw`。表单素材地址按普通字段发送，不自动下载为文件。
+- `format`：`json`（默认）、`formData`、`urlencoded`、`raw`。表单资产地址按普通字段发送，不自动下载为文件。
 - `responseType`：`json`（默认）、`text`、`blob`、`arraybuffer`。二进制接口返回错误 JSON 时不会作为媒体保存。
 - 相对 `url` 追加到渠道 Base URL 的既有路径后，不添加或删除 `/v1`。绝对 URL 使用原样地址。
 - 默认使用渠道 Key 的 Bearer 鉴权。请求中可以用 `{channelKey}` 设置其他鉴权格式；查询地址、请求头、参数和请求体支持 `{taskId}`。
@@ -51,7 +51,7 @@
 - 同站 `/videos/{id}/content` 下载沿用请求头和查询参数。跨来源重定向会被拒绝。
 - 视频结果中的 MP4、WebM、QuickTime Base64 Data URL 会先保存为本地视频文件，任务结果只持久化 `/videos/` 地址，避免大段 Base64 写入任务记录；无效数据会报错并清理临时文件。
 
-可用变量：`model`、`prompt`、`size`、`aspectRatio`、`quality`、`count`、`images`、`resolution`、`seconds`、`mode`、`draft`、`draft_task_id`、`negativePrompt`、`generateAudio`、`watermark`、`videos`、`audios`、`firstFrame`、`lastFrame`、`voice`、`audioFormat`、`speed`、`instructions`。素材变量为 URL/Data URL 数组，未提供的可选标量为 `undefined`。
+可用变量：`model`、`prompt`、`size`、`aspectRatio`、`quality`、`count`、`images`、`resolution`、`seconds`、`mode`、`draft`、`draft_task_id`、`negativePrompt`、`generateAudio`、`watermark`、`videos`、`audios`、`firstFrame`、`lastFrame`、`voice`、`audioFormat`、`speed`、`instructions`。资产变量为 URL/Data URL 数组，未提供的可选标量为 `undefined`。
 
 `aspectRatio` 按 `aspect_ratio`、`ratio`、`size` 的顺序取首个非空值，并转换为最简整数比例：`1536x1024` → `3:2`、`1920×1080` → `16:9`；`auto` 或无效尺寸得到空字符串。`size` 仍保留原始值。
 

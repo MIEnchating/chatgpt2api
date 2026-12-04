@@ -2,7 +2,14 @@ import { Badge } from "@/components/ui/badge";
 import { Slider } from "@/components/ui/slider";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { Download, Maximize, Maximize2, Pause, Play, Volume2, VolumeX, X } from "lucide-react";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { ArrowsOutIcon as Maximize } from "@phosphor-icons/react/dist/csr/ArrowsOut";
+import { ArrowsOutIcon as Maximize2 } from "@phosphor-icons/react/dist/csr/ArrowsOut";
+import { PauseCircleIcon as Pause } from "@phosphor-icons/react/dist/csr/PauseCircle";
+import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
+import { SpeakerHighIcon as Volume2 } from "@phosphor-icons/react/dist/csr/SpeakerHigh";
+import { SpeakerSlashIcon as VolumeX } from "@phosphor-icons/react/dist/csr/SpeakerSlash";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 

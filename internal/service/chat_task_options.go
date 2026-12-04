@@ -1,15 +1,33 @@
 package service
 
 import (
+	"chatgpt2api/internal/protocol"
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 )
 
 func ValidateChatTaskOptions(metadata map[string]any) error {
+	if value, exists := metadata["call_method_id"]; exists {
+		id, ok := value.(string)
+		if !ok || !protocol.ValidCallMethodID(id) {
+			return fmt.Errorf("无效的调用方式 ID")
+		}
+	}
+	if value, exists := metadata["reasoning_effort"]; exists {
+		effort, ok := value.(string)
+		if !ok || effort == "" || effort == "auto" {
+			return fmt.Errorf("reasoning_effort 必须是支持的思考强度")
+		}
+		if !slices.Contains([]string{"low", "medium", "high"}, effort) {
+			return fmt.Errorf("不支持的思考强度")
+		}
+	}
 	if value, exists := metadata["api_mode"]; exists {
-		if value != "chat" && value != "responses" {
-			return fmt.Errorf("api_mode 必须是 chat 或 responses")
+		mode, ok := value.(string)
+		if !ok || !protocol.ValidChatAPIMode(mode) {
+			return fmt.Errorf("api_mode 必须是 chat、responses、messages 或 gemini")
 		}
 	}
 	for _, key := range []string{"reasoning_enabled", "stream"} {

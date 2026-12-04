@@ -1,6 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
 import * as React from "react";
-import { Trash2 } from "lucide-react";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";

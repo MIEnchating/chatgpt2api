@@ -216,12 +216,12 @@ func validateVideoContractParameters(contract VideoModelContract) error {
 		}
 	}
 	if contract.Request.ReferenceValueType != "" && contract.Request.ReferenceValueType != "array" && contract.Request.ReferenceValueType != "scalar" {
-		return fmt.Errorf("参考素材编码仅支持 array 或 scalar")
+		return fmt.Errorf("参考资产编码仅支持 array 或 scalar")
 	}
 	if contract.Request.ReferenceValueType == "scalar" {
 		for _, mode := range contract.Generation.Modes {
 			if mode.Kind == "reference" && mode.Materials.Total.Max > 1 {
-				return fmt.Errorf("单值参考字段每次最多接受一份素材")
+				return fmt.Errorf("单值参考字段每次最多接受一份资产")
 			}
 		}
 	}
@@ -270,7 +270,7 @@ func validateVideoContractMultipartFields(contract VideoModelContract) error {
 				}
 				field := fields[roles[i+2]]
 				if previous, exists := routes[path]; exists && previous != field {
-					return fmt.Errorf("共用单值素材字段 %s 的文件路由必须一致", path)
+					return fmt.Errorf("共用单值资产字段 %s 的文件路由必须一致", path)
 				}
 				routes[path] = field
 			}

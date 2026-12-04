@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { ModelSelector, ModelSelectorContent, ModelSelectorEmpty, ModelSelectorGroup, ModelSelectorInput, ModelSelectorItem, ModelSelectorList, ModelSelectorName, ModelSelectorTrigger } from "@/components/ai-elements/model-selector";
 import { Button } from "@/components/ui/button";
 import { groupModelsByFamily, resolveModelGroupConfig } from "@/lib/model-groups";
@@ -60,7 +60,7 @@ export function ModelPicker({ id, label, value, options, onValueChange, disabled
 
   return <ModelSelector open={open && !unavailable} onOpenChange={changeOpen}>
     <ModelSelectorTrigger asChild>
-      <Button id={id} type="button" variant="outline" size="sm" disabled={unavailable} aria-label={label} className={cn("w-full min-w-0 justify-between", className)}>
+      <Button id={id} type="button" variant="outline" size="default" disabled={unavailable} aria-label={label} className={cn("w-full min-w-0 justify-between", className)}>
         <ModelSelectorName>{selected?.label || (models.length ? "选择模型" : placeholder)}</ModelSelectorName>
         <ChevronDown />
       </Button>

@@ -7,7 +7,11 @@ import { CodeBlock, CodeBlockHeader, CodeBlockTitle, CodeBlockActions, CodeBlock
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { PasswordInput } from "@/components/password-input";
 import { useEffect, useState } from "react";
-import { ChevronDown, Plug, ShieldCheck, Terminal, Unplug } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { PlugsConnectedIcon as Plug } from "@phosphor-icons/react/dist/csr/PlugsConnected";
+import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/dist/csr/ShieldCheck";
+import { TerminalWindowIcon as Terminal } from "@phosphor-icons/react/dist/csr/TerminalWindow";
+import { PlugsIcon as Unplug } from "@phosphor-icons/react/dist/csr/Plugs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";

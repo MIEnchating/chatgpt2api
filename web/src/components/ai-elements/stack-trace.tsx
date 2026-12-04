@@ -1,5 +1,5 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/stack-trace
-import { Bug } from "lucide-react";
+import { BugIcon as Bug } from "@phosphor-icons/react/dist/csr/Bug";
 import {
   Trace,
   TraceCollapsible,

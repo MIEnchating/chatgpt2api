@@ -6,7 +6,7 @@ import { InputGroup, InputGroupInput, InputGroupAddon } from "@/components/ui/in
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { VideoParameterInputs } from "./video-parameter-inputs";
 import type { VideoParameterValues } from "@/lib/video-model-contracts";
-import { LockKeyhole } from "lucide-react";
+import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
 import { useEffect, useState } from "react";
 
 import { ImageParameterLabel } from "@/components/generation/image-parameter-ui";
@@ -130,7 +130,7 @@ export function VideoSettingsPanel({
             </div>
             {usesDimensionInputs ? <div className="space-y-2">
               <VideoDimensionInputs value={displaySize} options={dimensionOptions} disabled={displaySize === "auto" || disabled("size")} onChange={(size) => onChange({ size })} />
-            </div> : <div className="grid grid-cols-3 gap-1.5 @min-[24rem]:grid-cols-4" role="group" aria-label="视频画幅比例">{sizeOptions.map((size) => { const ratio = videoWorkbenchRatioForSize(size); return <AspectRatioOptionButton key={size} active={displaySize === size} disabled={disabled("size")} label={videoComposerSizeLabel(size)} description={ratio === "adaptive" ? "自动匹配" : ratio} ratio={videoComposerAspectRatio(size)} onClick={() => onChange({ size })} />; })}</div>}
+            </div> : <div className="grid grid-cols-3 gap-1.5 @min-[24rem]:grid-cols-4" role="group" aria-label="视频画幅比例">{sizeOptions.map((size) => { const ratio = videoWorkbenchRatioForSize(size); return <AspectRatioOptionButton key={size} active={displaySize === size} disabled={disabled("size")} label={videoComposerSizeLabel(size)} description={ratio === "adaptive" ? "自动匹配" : ratio} ratio={videoComposerAspectRatio(size)} layout="preview" onClick={() => onChange({ size })} />; })}</div>}
           </section> : null}
 
           {!coreOnly && !hidden("duration") ? <section className="space-y-2.5">

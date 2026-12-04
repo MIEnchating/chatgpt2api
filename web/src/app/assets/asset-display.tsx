@@ -11,7 +11,20 @@ import { TableCell, TableRow } from "@/components/ui/table";
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useEffect, useRef, useState } from "react";
-import { AudioLines, Clock3, Copy, Cpu, Download, Eye, FileText, MoreHorizontal, Globe2, Image as ImageIcon, LockKeyhole, Pencil, Trash2, Video } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { CpuIcon as Cpu } from "@phosphor-icons/react/dist/csr/Cpu";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { toast } from "sonner";
 
 import { assetModel, assetPrompt, formatAssetCreatedTime } from "@/app/assets/asset-library";
@@ -40,6 +53,7 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
   return (
     <Card
       data-asset-card
+      data-item-surface
       data-selected={selected}
       className="group relative row-span-6 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden p-0"
     >
@@ -49,11 +63,11 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
             checked={selected}
             onCheckedChange={(checked) => onSelectedChange(checked === true)}
 
-            aria-label={`选择素材 ${asset.title}`}
+            aria-label={`选择资产 ${asset.title}`}
           />
         </Card>
       ) : null}
-      <Button variant="ghost" type="button" className="block h-auto justify-start whitespace-normal p-0 w-full overflow-hidden text-left" onClick={onOpen} aria-label={`查看素材 ${asset.title}`}>
+      <Button data-item-action variant="ghost" type="button" className="block h-auto justify-start whitespace-normal p-0 w-full overflow-hidden text-left" onClick={onOpen} aria-label={`查看资产 ${asset.title}`}>
         <div className="flex aspect-[16/10] items-center justify-center overflow-hidden bg-muted/35">
           {previewCoverURL ? (
             <AuthenticatedImage src={previewCoverURL} alt={asset.title} loading={eager ? "eager" : "lazy"} className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.025]" />
@@ -64,19 +78,19 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
           ) : asset.kind === "audio" ? (
             <div className="flex flex-col items-center gap-2 text-primary">
               <ItemMedia variant="icon" className="flex size-14 items-center justify-center"><AudioLines  /></ItemMedia>
-              <span className="text-xs font-medium">音频素材</span>
+              <span className="text-xs font-medium">音频资产</span>
             </div>
           ) : (
             <div className="flex w-full flex-col items-center gap-3 px-6 text-center">
               <ItemMedia variant="icon" className="flex size-12 items-center justify-center"><Icon  /></ItemMedia>
-              <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{asset.content || "文本素材"}</p>
+              <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{asset.content || "文本资产"}</p>
             </div>
           )}
         </div>
       </Button>
       <div data-asset-card-content className="row-span-4 grid min-h-0 min-w-0 grid-rows-subgrid items-start gap-2 p-3">
         <div className="min-w-0">
-          <h2 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5 text-foreground">{asset.title || "未命名素材"}</h2>
+          <h2 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5 text-foreground">{asset.title || "未命名资产"}</h2>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
           <Badge variant="outline">
@@ -108,9 +122,9 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
       <div data-asset-card-actions className="flex min-h-10 items-center gap-1 border-t border-border px-3 py-1.5">
         <Button type="button" variant="ghost" size="sm" className="px-0" onClick={onOpen}><Eye />查看</Button>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {onEdit ? <TooltipHint content="编辑素材"><Button type="button" variant="ghost" size="icon-sm" onClick={onEdit} aria-label="编辑素材"><Pencil /></Button></TooltipHint> : null}
-          {asset.kind === "text" ? <CodeBlockCopyButton size="sm" value={asset.content || ""} aria-label="复制文本">复制</CodeBlockCopyButton> : <Button type="button" variant="ghost" size="sm" onClick={onDownload} aria-label="下载素材"><Download />下载</Button>}
-          {onDelete ? <Button type="button" variant="ghost" size="sm" onClick={onDelete} aria-label="删除素材"><Trash2 />删除</Button> : null}
+          {onEdit ? <TooltipHint content="编辑资产"><Button type="button" variant="ghost" size="icon-sm" onClick={onEdit} aria-label="编辑资产"><Pencil /></Button></TooltipHint> : null}
+          {asset.kind === "text" ? <CodeBlockCopyButton size="sm" value={asset.content || ""} aria-label="复制文本">复制</CodeBlockCopyButton> : <Button type="button" variant="ghost" size="sm" onClick={onDownload} aria-label="下载资产"><Download />下载</Button>}
+          {onDelete ? <Button type="button" variant="ghost" size="sm" onClick={onDelete} aria-label="删除资产"><Trash2 />删除</Button> : null}
         </div>
       </div>
     </Card>
@@ -130,11 +144,11 @@ export function AssetListRow({
   const Icon =
     asset.kind === "text" ? FileText : asset.kind === "image" ? ImageIcon : asset.kind === "video" ? Video : AudioLines;
   return (
-    <TableRow data-state={selected ? "selected" : undefined}>
+    <TableRow data-item-surface data-state={selected ? "selected" : undefined}>
       <TableCell className="w-10">
         {onSelectedChange ? (
           <Checkbox
-            aria-label={`选择素材 ${asset.title}`}
+            aria-label={`选择资产 ${asset.title}`}
             checked={selected}
             onCheckedChange={(checked) => onSelectedChange(checked === true)}
           />
@@ -142,17 +156,18 @@ export function AssetListRow({
       </TableCell>
       <TableCell className="max-w-0 py-3">
         <Button
+          data-item-action
           variant="ghost"
           className="h-auto w-full justify-start gap-3 px-0 py-2 text-left font-normal"
           onClick={onOpen}
-          aria-label={`查看素材 ${asset.title}`}
+          aria-label={`查看资产 ${asset.title}`}
         >
           <Icon className="size-5 shrink-0" />
           <span className="min-w-0 truncate">{asset.title}</span>
         </Button>
       </TableCell>
       <TableCell className="hidden truncate text-muted-foreground md:table-cell">
-        {asset.ownerName && !asset.owned ? asset.ownerName : asset.source || "我的素材"}
+        {asset.ownerName && !asset.owned ? asset.ownerName : asset.source === "提示词库" ? "素材库" : asset.source || "我的资产"}
       </TableCell>
       <TableCell className="hidden text-xs text-muted-foreground xl:table-cell">
         {formatAssetCreatedTime(asset.updatedAt || asset.createdAt)}
@@ -228,7 +243,7 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
   return (
     <Dialog open={Boolean(asset)} onOpenChange={(value) => !value && onClose()}>
       <DialogContent className="flex h-[min(85dvh,680px)] w-[min(94vw,1120px)] max-w-none flex-col overflow-hidden sm:max-w-none">
-        <DialogHeader ><DialogTitle className="overflow-hidden whitespace-nowrap"><OverflowMarqueeText text={asset?.title || "素材详情"} play="always" delayMs={1500} /></DialogTitle><DialogDescription className="sr-only">素材详情</DialogDescription></DialogHeader>
+        <DialogHeader ><DialogTitle className="overflow-hidden whitespace-nowrap"><OverflowMarqueeText text={asset?.title || "资产详情"} play="always" delayMs={1500} /></DialogTitle><DialogDescription className="sr-only">资产详情</DialogDescription></DialogHeader>
         <div data-asset-preview-layout className="-mx-4 grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)] md:grid-rows-1">
           <div data-asset-preview-media className="flex h-[min(32dvh,240px)] min-h-0 min-w-0 items-center justify-center px-4 md:h-full md:pr-0">
             {asset?.kind === "image" ? (
@@ -236,13 +251,13 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
             ) : asset?.kind === "video" ? (
               <div className="flex size-full items-center justify-center [container-type:size]">
                 <div style={{ width: `min(100cqw, calc(100cqh * ${videoAspectRatio}))` }}>
-                  <MediaVideoPlayer src={mediaURL} title={asset.title || "素材视频"} aspectRatio={String(videoAspectRatio)} />
+                  <MediaVideoPlayer src={mediaURL} title={asset.title || "资产视频"} aspectRatio={String(videoAspectRatio)} />
                 </div>
               </div>
             ) : asset?.kind === "audio" ? (
               <div className="flex size-full min-h-0 flex-col items-center justify-center gap-4">
                 {coverURL ? <AuthenticatedImage src={coverURL} alt={asset.title} className="min-h-0 max-w-full flex-1 object-contain" /> : <AudioLines className="size-16 shrink-0" aria-hidden="true" />}
-                <audio src={mediaURL} controls aria-label={asset.title || "素材音频"} className="w-full shrink-0" />
+                <audio src={mediaURL} controls aria-label={asset.title || "资产音频"} className="w-full shrink-0" />
               </div>
             ) : asset?.kind === "text" ? (
               <ScrollArea className="h-full w-full" contentClassName="space-y-4 p-1" onWheel={(event) => event.stopPropagation()}>
@@ -251,7 +266,7 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
               </ScrollArea>
             ) : null}
           </div>
-        <ScrollAreaRoot data-asset-preview-scroll data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain" tabIndex={0} aria-label="素材详情内容"><div className="min-w-0 px-4 py-1 md:pl-1">
+        <ScrollAreaRoot data-asset-preview-scroll data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain" tabIndex={0} aria-label="资产详情内容"><div className="min-w-0 px-4 py-1 md:pl-1">
           <div className="space-y-4">
             {asset && asset.kind !== "text" && prompt ? <LabeledField label="提示词">{(id) => <Textarea id={id} key={asset.id} ref={promptRef} value={prompt} readOnly rows={6} className="resize-none" />}</LabeledField> : null}
             {asset ? <div className="grid gap-2 text-sm sm:grid-cols-2"><Info label="媒体信息" value={assetMediaSummary(asset)} />{assetModel(asset) ? <Info label="生成模型" value={assetModel(asset)} /> : null}{asset.tags.length ? <Info label="标签" value={asset.tags.join("、")} className="sm:col-span-2" /> : null}<Info label="来源" value={asset.source || "未标注"} /><Info label="创建时间" value={formatAssetCreatedTime(asset.createdAt)} /><Info label="可见范围" value={asset.visibility === "public" ? "公开" : "个人"} /><Info label="所有者" value={asset.ownerName || (asset.owned !== false ? "我" : "未知")} />{asset.note ? <Info label="备注" value={asset.note} className="sm:col-span-2" /> : null}</div> : null}

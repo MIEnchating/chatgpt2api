@@ -28,7 +28,7 @@ export function useCanvasCodexApproval() {
       signal.addEventListener("abort", cancel, { once: true });
     });
   }
-  const dialog = pending ? (
+  const dialog = pending && !pending.generationNodeIDs ? (
     <Dialog open={!!pending} onOpenChange={(open) => !open && settle({ accepted: false })}>
       <DialogContent className="max-h-[85dvh] sm:max-w-xl">
         <DialogHeader>
@@ -94,5 +94,9 @@ export function useCanvasCodexApproval() {
       </DialogContent>
     </Dialog>
   ) : null;
-  return { ask, dialog };
+  return { ask, dialog, generationReview: pending?.generationNodeIDs ? pending : null, answerGeneration: (request: CanvasCodexApproval, answer: CanvasCodexAnswer) => {
+    if (pendingRef.current !== request) return false;
+    settle(answer);
+    return true;
+  } };
 }

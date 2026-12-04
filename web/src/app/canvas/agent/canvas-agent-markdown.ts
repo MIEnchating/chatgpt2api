@@ -30,7 +30,7 @@ export function canvasAgentSessionMarkdown(session: CanvasAssistantSession) {
     }
     if (text.trim()) body.push(closeCodeFence(text));
     for (const reference of message.references || []) {
-      body.push(`- 素材：${inlineText(reference.title || reference.label || "未命名")}`);
+      body.push(`- 资产：${inlineText(reference.title || reference.label || "未命名")}`);
     }
     if (body.length) sections.push([`## ${message.role === "user" ? "用户" : "助手"}`, ...body].join("\n\n"));
   }

@@ -7,7 +7,24 @@ import { Badge } from "@/components/ui/badge";
 import { ItemMedia } from "@/components/ui/item";
 import { Toggle } from "@/components/ui/toggle";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { AudioLines, BookOpen, Camera, ChevronRight, Eye, FileText, FolderOpen, Group, Image as ImageIcon, Images, ArrowLeftToLine, Plus, RefreshCcw, Search, Settings2, Type, Video, type LucideIcon } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { BookOpenTextIcon as BookOpen } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
+import { SelectionAllIcon as Group } from "@phosphor-icons/react/dist/csr/SelectionAll";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { ImagesIcon as Images } from "@phosphor-icons/react/dist/csr/Images";
+import { ArrowLineLeftIcon as ArrowLeftToLine } from "@phosphor-icons/react/dist/csr/ArrowLineLeft";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowCounterClockwiseIcon as RefreshCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import type { Icon } from "@phosphor-icons/react";
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 
 import {
@@ -55,7 +72,7 @@ type CanvasSidePanelProps = {
 const PANEL_MIN_WIDTH = 260;
 const PANEL_MAX_WIDTH = 480;
 
-const NODE_META: Record<CanvasNode["type"], { label: string; icon: LucideIcon }> = {
+const NODE_META: Record<CanvasNode["type"], { label: string; icon: Icon }> = {
   image: { label: "图片", icon: ImageIcon },
   video: { label: "视频", icon: Video },
   audio: { label: "音频", icon: AudioLines },
@@ -255,11 +272,11 @@ function CanvasSidePanelContent({
           <TabsList className="h-auto min-w-0 flex-1" aria-label="画布侧栏">
             <TabsTrigger value="canvas" data-canvas-panel-tab="canvas" >画布</TabsTrigger>
             <TabsTrigger value="assets" data-canvas-panel-tab="assets" >生成历史</TabsTrigger>
-            <TabsTrigger value="prompts" data-canvas-panel-tab="prompts" >提示词库</TabsTrigger>
+            <TabsTrigger value="prompts" data-canvas-panel-tab="prompts" >素材库</TabsTrigger>
           </TabsList>
         </div>
 
-        <TabsContent value={tab} className="min-h-0 flex-1 overflow-hidden" aria-label={tab === "canvas" ? "画布节点" : tab === "assets" ? "生成历史" : "提示词库"}>
+        <TabsContent value={tab} className="min-h-0 flex-1 overflow-hidden" aria-label={tab === "canvas" ? "画布节点" : tab === "assets" ? "生成历史" : "素材库"}>
           {tab === "canvas" ? (
             <CanvasNodesTab nodes={nodes} selectedNodeIDs={selectedNodeIDs} onFocusNode={(nodeID) => { onFocusNode(nodeID); closeOnMobile(); }} />
           ) : tab === "assets" ? (
@@ -346,7 +363,7 @@ function CanvasNodesTab({ nodes, selectedNodeIDs, onFocusNode }: {
         </div>
       </div>
 
-      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 p-2">
+      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain [&>div]:block!"><div className="min-w-0 p-2">
         {treeRows.length ? (
           <div className="space-y-1">
             {treeRows.map(({ node, depth, hasChildren }) => (
@@ -407,7 +424,7 @@ const CanvasNodeRow = ({ ref, node, selected, onClick }: {
   );
 };
 
-function SidePanelEmpty({ icon: Icon, title, description, action }: { icon: LucideIcon; title: string; description: string; action?: { label: string; onClick: () => void } }) {
+function SidePanelEmpty({ icon: Icon, title, description, action }: { icon: Icon; title: string; description: string; action?: { label: string; onClick: () => void } }) {
   return <EmptyState compact icon={Icon} title={title} description={description} className="min-h-48" action={action ? <Button type="button" variant="outline" size="sm" onClick={action.onClick}>{action.label}</Button> : undefined} />;
 }
 
@@ -432,16 +449,16 @@ function CanvasAssetsTab({ images, loading, onInsert, onOpenAssets }: {
           <span className="text-sm font-semibold text-foreground">生成历史</span>
           <Badge variant="secondary" className="tabular-nums">{images.length}</Badge>
           <Button type="button" variant="ghost" size="sm" className="ml-auto" onClick={onOpenAssets}>
-            <FolderOpen  />全部素材
+            <FolderOpen  />全部资产
           </Button>
         </div>
-        <SearchInput value={query} onValueChange={setQuery}  placeholder="搜索素材名称或提示词" aria-label="搜索素材" />
-        <p className="text-[11px] text-muted-foreground">点击插入，或将素材拖到画布指定位置</p>
+        <SearchInput value={query} onValueChange={setQuery}  placeholder="搜索资产名称或提示词" aria-label="搜索资产" />
+        <p className="text-[11px] text-muted-foreground">点击插入，或将资产拖到画布指定位置</p>
       </div>
 
-      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 p-2.5">
+      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain [&>div]:block!"><div className="min-w-0 p-2.5">
         {loading && !images.length ? (
-          <div className="grid grid-cols-2 gap-2 p-0.5" aria-label="正在加载素材">
+          <div className="grid grid-cols-2 gap-2 p-0.5" aria-label="正在加载资产">
             {Array.from({ length: 4 }, (_, index) => <Skeleton key={index} className="aspect-square motion-reduce:animate-none" />)}
           </div>
         ) : filteredImages.length ? (
@@ -453,7 +470,7 @@ function CanvasAssetsTab({ images, loading, onInsert, onOpenAssets }: {
                   key={image.path}
                   type="button"
                   draggable
-                  aria-label={`插入素材：${title}`}
+                  aria-label={`插入资产：${title}`}
                   className="group relative block h-auto w-full min-w-0 overflow-hidden whitespace-normal p-0 text-left"
                   onDragStart={(event) => {
                     event.dataTransfer.setData("application/x-yunmian-image", JSON.stringify(image));
@@ -471,7 +488,7 @@ function CanvasAssetsTab({ images, loading, onInsert, onOpenAssets }: {
             })}
           </div>
         ) : (
-          images.length ? <SidePanelEmpty icon={Search} title="没有匹配的素材" description="试试名称、提示词或模型" action={query ? { label: "清除搜索", onClick: () => setQuery("") } : undefined} /> : <SidePanelEmpty icon={FolderOpen} title="暂无素材" description="生成或上传素材后，可从这里快速插入" action={{ label: "打开素材库", onClick: onOpenAssets }} />
+          images.length ? <SidePanelEmpty icon={Search} title="没有匹配的资产" description="试试名称、提示词或模型" action={query ? { label: "清除搜索", onClick: () => setQuery("") } : undefined} /> : <SidePanelEmpty icon={FolderOpen} title="暂无资产" description="生成或上传资产后，可从这里快速插入" action={{ label: "打开资产库", onClick: onOpenAssets }} />
         )}
       </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
     </div>
@@ -563,14 +580,14 @@ const CanvasPromptsTab = memo(function CanvasPromptsTab({ sessionKey, onInsert }
     <div className="flex h-full min-h-0 flex-col">
       <div className="shrink-0 space-y-2.5 border-b border-border/70 bg-muted/15 p-3">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-foreground">提示词库</span>
+          <span className="text-sm font-semibold text-foreground">素材库</span>
           <Badge variant="secondary" className="shrink-0 tabular-nums">{filteredPrompts.length}</Badge>
-          <TooltipHint content="刷新提示词库"><Button type="button" variant="ghost" size="icon" className="ml-auto" aria-label="刷新提示词库" disabled={loading} onClick={() => load(true)}>{loading ? <Spinner className="size-3.5" /> : <RefreshCcw className="size-3.5" />}</Button></TooltipHint>
+          <TooltipHint content="刷新素材库"><Button type="button" variant="ghost" size="icon" className="ml-auto" aria-label="刷新素材库" disabled={loading} onClick={() => load(true)}>{loading ? <Spinner className="size-3.5" /> : <RefreshCcw className="size-3.5" />}</Button></TooltipHint>
         </div>
         <SearchInput value={query} onValueChange={setQuery}  placeholder="搜索提示词" aria-label="搜索提示词" />
       </div>
 
-      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 p-2">
+      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain [&>div]:block!"><div className="min-w-0 p-2">
         <PromptMarketSourceAlert sources={failedSources} loading={loading} onRetry={() => load(true)} />
         {loading && !prompts.length ? (
           <LoadingState className="min-h-48" label="正在加载提示词" />
@@ -620,7 +637,7 @@ const CanvasPromptsTab = memo(function CanvasPromptsTab({ sessionKey, onInsert }
             })}
           </div>
         ) : (
-          prompts.length ? <SidePanelEmpty icon={Search} title="没有匹配的提示词" description="试试其他关键词" action={query ? { label: "清除搜索", onClick: () => setQuery("") } : undefined} /> : <SidePanelEmpty icon={BookOpen} title="暂无提示词" description="提示词库加载后会显示在这里" action={{ label: "重新加载", onClick: () => load(true) }} />
+          prompts.length ? <SidePanelEmpty icon={Search} title="没有匹配的提示词" description="试试其他关键词" action={query ? { label: "清除搜索", onClick: () => setQuery("") } : undefined} /> : <SidePanelEmpty icon={BookOpen} title="暂无提示词" description="素材库加载后会显示在这里" action={{ label: "重新加载", onClick: () => load(true) }} />
         )}
       </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
 
@@ -630,7 +647,7 @@ const CanvasPromptsTab = memo(function CanvasPromptsTab({ sessionKey, onInsert }
             <DialogTitle >{detail?.title || "提示词详情"}</DialogTitle>
             <DialogDescription>{detail ? `${detail.category} · ${detail.sourceLabel}` : ""}</DialogDescription>
           </DialogHeader>
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 p-5">
+          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain [&>div]:block!"><div className="min-w-0 p-5">
             {detail?.preview ? <img src={detail.preview} alt={detail.title} className="mb-4 max-h-[min(18rem,22dvh)] w-full rounded-md border border-border bg-muted object-contain" /> : null}
             <p className="whitespace-pre-wrap break-words text-sm leading-6">{detail?.prompt}</p>
           </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
@@ -646,9 +663,9 @@ const CanvasPromptsTab = memo(function CanvasPromptsTab({ sessionKey, onInsert }
 
 function CanvasPromptRow({ prompt, onView, onInsert }: { prompt: BananaPrompt; onView: () => void; onInsert: () => void }) {
   return (
-    <Card className="group flex min-h-14 items-center gap-2 px-1.5 py-1.5 flex-row">
+    <Card data-item-surface className="group flex min-h-14 items-center gap-2 px-1.5 py-1.5 flex-row">
       <PromptThumbnail prompt={prompt} />
-      <Button variant="ghost" type="button" className="min-w-0 flex-1 text-left justify-start h-auto flex-col items-start whitespace-normal [&>span]:w-full" onClick={onView}>
+      <Button data-item-action variant="ghost" type="button" className="min-w-0 flex-1 text-left justify-start h-auto flex-col items-start whitespace-normal [&>span]:w-full" onClick={onView}>
         <span className="block truncate text-xs font-medium text-foreground">{prompt.title}</span>
         <span className="mt-0.5 line-clamp-2 text-[11px] leading-4 text-muted-foreground">{prompt.prompt}</span>
         <span className="mt-0.5 block truncate text-[10px] text-muted-foreground/75">
@@ -656,7 +673,7 @@ function CanvasPromptRow({ prompt, onView, onInsert }: { prompt: BananaPrompt; o
         </span>
       </Button>
       <span className="flex shrink-0 items-center gap-0.5">
-        <TooltipHint content={"查看详情"}><Button type="button" variant="ghost" size="icon" className="opacity-70 group-hover:opacity-100" aria-label={`查看 ${prompt.title}`} onClick={onView}><Eye  /></Button></TooltipHint>
+        <TooltipHint content={"查看详情"}><Button type="button" variant="ghost" size="icon" aria-label={`查看 ${prompt.title}`} onClick={onView}><Eye  /></Button></TooltipHint>
         <TooltipHint content={"插入画布"}><Button type="button" variant="ghost" size="icon"  aria-label={`插入 ${prompt.title}`} onClick={onInsert}><Plus  /></Button></TooltipHint>
       </span>
     </Card>

@@ -15,7 +15,7 @@ export default function AssetEditorPage() {
   const revision = useAuthSessionRevision();
   const { assetID } = useParams<{ assetID: string }>();
   if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key)
-    return <LoadingState label="正在加载素材编辑器..." />;
+    return <LoadingState label="正在加载资产编辑器..." />;
   return <AssetEditorContent key={`${session.key}:${revision}:${assetID || "new"}`} assetID={assetID} />;
 }
 
@@ -32,20 +32,20 @@ function AssetEditorContent({ assetID }: { assetID?: string }) {
     setError("");
     void fetchMyAsset(assetID, controller.signal)
       .then((value) => { if (!controller.signal.aborted) setAsset(value); })
-      .catch((failure) => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "素材读取失败"); })
+      .catch((failure) => { if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : "资产读取失败"); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, [assetID, loadAttempt]);
   const back = () => navigate("/assets", { replace: true });
-  if (loading) return <LoadingState label="正在读取素材" />;
-  if (error) return <EmptyState role="alert" title="素材读取失败" description={error} action={<Button onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} />;
-  if (assetID && !asset) return <EmptyState title="素材不存在" action={<Button onClick={back}>返回素材库</Button>} />;
+  if (loading) return <LoadingState label="正在读取资产" />;
+  if (error) return <EmptyState role="alert" title="资产读取失败" description={error} action={<Button onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} />;
+  if (assetID && !asset) return <EmptyState title="资产不存在" action={<Button onClick={back}>返回资产库</Button>} />;
   if (asset && (!canManageAsset(asset) || asset.managedPath || asset.kind === "video"))
     return (
       <EmptyState
-        title="无法编辑这项素材"
-        description="此来源或类型的素材无法在这里编辑。"
-        action={<Button onClick={back}>返回素材库</Button>}
+        title="无法编辑这项资产"
+        description="此来源或类型的资产无法在这里编辑。"
+        action={<Button onClick={back}>返回资产库</Button>}
       />
     );
   return (

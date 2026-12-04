@@ -1,4 +1,5 @@
 "use client";
+import { canvasAgentQueriedResult } from "./agent/canvas-agent-task-query";
 
 import { videoSupportsDraft } from "@/lib/video-model-capabilities";
 
@@ -9,7 +10,6 @@ import { Kbd } from "@/components/ui/kbd";
 import { Separator } from "@/components/ui/separator";
 import { EmptyState } from "@/components/ui/empty-state";
 
-
 import { LabeledField } from "@/components/labeled-field";
 import { Label } from "@/components/ui/label";
 import { mergeCanvasAgentMessageQueues } from "./agent/canvas-agent-message-queue";
@@ -18,15 +18,12 @@ import { Item } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 
-import { Toggle } from "@/components/ui/toggle";
 
 import { Popover, PopoverContent, PopoverDescription, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/components/ui/context-menu";
 
-
-import { uploadTemporaryMedia } from "@/services/file-storage";
 
 import { CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, mergeCanvasDocuments, mergeCanvasHistory } from "./canvas-document-merge";
 import { canvasDocumentValuesEqual } from "./canvas-document-equality";
@@ -41,7 +38,32 @@ import { canvasAgentAttachmentURLs } from "./agent/canvas-agent-reference";
 import { waitForCreationTask, CreationTaskTimeoutError } from "@/lib/creation-task-events";
 import { stopCreationTasks } from "@/lib/stop-creation-tasks";
 import { imageMaskEditPrompt } from "@/lib/image-mask-edit";
-import { Bot, ChevronDown, CircleDot, Clipboard, Copy, Download, Eraser, FileDown, FileUp, Grid2X2, ImagePlus, Images, Info, Menu, Paperclip, Pencil, Plus, Redo2, Settings2, SlidersHorizontal, Square, Trash2, Type, Undo2, Upload, Video, X } from "lucide-react";
+import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { RadioButtonIcon as CircleDot } from "@phosphor-icons/react/dist/csr/RadioButton";
+import { ClipboardTextIcon as Clipboard } from "@phosphor-icons/react/dist/csr/ClipboardText";
+import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { EraserIcon as Eraser } from "@phosphor-icons/react/dist/csr/Eraser";
+import { FileArrowDownIcon as FileDown } from "@phosphor-icons/react/dist/csr/FileArrowDown";
+import { FileArrowUpIcon as FileUp } from "@phosphor-icons/react/dist/csr/FileArrowUp";
+import { SquaresFourIcon as Grid2X2 } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { ImagesIcon as Images } from "@phosphor-icons/react/dist/csr/Images";
+import { InfoIcon as Info } from "@phosphor-icons/react/dist/csr/Info";
+import { ListIcon as Menu } from "@phosphor-icons/react/dist/csr/List";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowBendUpRightIcon as Redo2 } from "@phosphor-icons/react/dist/csr/ArrowBendUpRight";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
+import { ArrowBendUpLeftIcon as Undo2 } from "@phosphor-icons/react/dist/csr/ArrowBendUpLeft";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent, type CSSProperties, type DragEvent as ReactDragEvent, type MouseEvent as ReactMouseEvent } from "react";
 import { useBlocker, useNavigate, useParams, useSearchParams, type Blocker, type BlockerFunction } from "react-router-dom";
 import { toast } from "sonner";
@@ -64,7 +86,7 @@ import type { CanvasAgentConfig, CanvasAgentState, CanvasAssistantReference, Can
 import { canvasPendingAgentAssetNode, createCanvasPendingAgentAsset, normalizeCanvasAgentConfig } from "@/app/canvas/agent/canvas-agent-starter";
 import { applyCameraPrompt } from "@/app/canvas/canvas-camera";
 import { CanvasCameraControl } from "@/app/canvas/canvas-camera-control";
-import { CanvasGenerationFooter, type CanvasPromptOptimizationAction } from "@/app/canvas/canvas-generation-footer";
+import { CanvasGenerationFooter, CanvasPromptOptimizationButton } from "@/app/canvas/canvas-generation-footer";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CanvasScriptActions, CanvasScriptPromptPanel } from "@/app/canvas/canvas-script-node";
 import { concatenateScriptPrompts, createScriptProject, parseGeneratedScript, parseScriptPrompts, scriptAssetImage, scriptAssetPosition, scriptAssetConnections, scriptAssetsToGenerate, type ScriptAssetGeneration, scriptGenerationInstruction, scriptCanGenerateMedia, scriptPromptInstruction, scriptMediaPlan, scriptMediaSelection, reconcileScriptMediaDependencies, reconcileScriptProject, scriptMediaIssues, scriptShotImageNodeIDs } from "@/app/canvas/canvas-script";
@@ -101,7 +123,7 @@ import { defaultCanvasImageParameters } from "@/app/canvas/canvas-image-paramete
 import { CanvasImageParameterPopover } from "@/app/canvas/canvas-image-parameters";
 import { CanvasInlineModelSelect } from "@/app/canvas/canvas-inline-model-select";
 import { CanvasPromptLibrary } from "@/app/canvas/canvas-prompt-library";
-import { CanvasVideoReferences, type VideoReferenceSlot } from "@/app/canvas/canvas-video-references";
+
 import { CanvasParameterPopover } from "@/app/canvas/canvas-parameter-popover";
 import { CanvasAudioTrimDialog } from "@/app/canvas/canvas-audio-trim-dialog";
 import { canvasMediaBlob, captureCanvasVideoFrame, extractCanvasAudio, type CanvasAudioTrim, type CanvasVideoFramePosition } from "@/app/canvas/canvas-media-editing";
@@ -109,22 +131,21 @@ import { AUTH_SESSION_CHANGE_EVENT, canAccessPath, type StoredAuthSession } from
 import { CanvasVideoPreview } from "@/app/canvas/canvas-video-player";
 import { canvasVideoDisplaySize, canvasVideoFileError } from "@/app/canvas/canvas-video-import";
 import { remapCanvasResourceLabels } from "./canvas-resource-mentions";
-import { CanvasResourceMentionTextarea } from "@/app/canvas/canvas-resource-mention-textarea";
-import { CanvasAudioPromptPanel, CanvasAudioSettingsFields, CanvasPanoramaPromptPanel, CanvasPanoramaViewer } from "@/app/canvas/canvas-special-nodes";
-import { canvasNodeReferenceCandidates, type CanvasResourceReference } from "@/app/canvas/canvas-resources";
-import { PromptTextareaFrame } from "@/components/generation/prompt-textarea-frame";
-import {
-  VideoSettingsPanel,
-  type VideoSettingsValue,
-} from "@/components/generation/video-settings-panel";
-import {
-  RelayTokenRequiredDialog,
-  type RelayTokenCreationKind,
-} from "@/components/relay-token-required-dialog";
+
+import { CanvasAudioPromptPanel, CanvasAudioSettingsFields } from "./canvas-audio-node";
+import { CanvasPanoramaPromptPanel, CanvasPanoramaViewer } from "./canvas-panorama-node";
+import { CanvasTextPromptPanel } from "./canvas-text-node";
+import { CanvasImagePromptPanel } from "./canvas-image-node";
+import { CanvasVideoPromptPanel } from "./canvas-video-node";
+import { canvasVideoParameters, canvasVideoModelPatch } from "./canvas-video-parameters";
+import { canvasNodeReferenceCandidates } from "@/app/canvas/canvas-resources";
+
+import { RelayTokenRequiredDialog, type RelayTokenCreationKind } from "@/components/relay-token-required-dialog";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { CanvasNodeInput } from "./canvas-node-input";
 import { CanvasNodeInputToolbar } from "@/app/canvas/canvas-node-input-toolbar";
 import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
@@ -139,35 +160,20 @@ import { imageConversationReferenceLimitMessage } from "@/lib/image-conversation
 import { isRetryableTaskPollError } from "@/lib/generation-task-contract";
 import { configuredModelNames } from "@/lib/model-config-selection";
 import { isPublicHTTPSReferenceURL, isPublicReferenceURL } from "@/lib/public-reference-url";
-import { AutoDLWorkflowFields } from "@/components/autodl-workflow-fields";
+
 import { isAutoDLRelay } from "@/services/api/autodl";
 import { prepareImageEditReferences } from "@/lib/image-edit-references";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
-import { createMyAsset, fetchMyAssets, upsertMyAsset } from "@/lib/my-assets";
+import { saveCanvasNodeAsset as saveNodeAsset } from "./canvas-node-asset";
+import type { CanvasAgentRegenerate, CanvasAgentReviewItem } from "./agent/canvas-agent-generation-review";
 import { cn } from "@/lib/utils";
 import { COLOR_THEME_CHANGE_EVENT, getPreferredColorTheme, type ColorTheme } from "@/lib/theme";
 import { useImageGenerationPreferences } from "@/lib/use-image-generation-preferences";
 import { activateCanvasTaskQueueSession, clearCanvasTaskQueueForCanvas, clearCanvasTaskQueueForSession, syncCanvasTaskQueue } from "@/store/canvas-task-queue";
-import { resolveConfiguredVideoModel, resolveVideoSeconds, supportsVideoFrameReferences, supportsVideoMultimodalReferences, videoAudioControl, videoDefaultReferenceMode, videoDefaultResolution, videoDefaultSeconds, videoDefaultSize, videoModelRequiresHTTPSReferences, videoMultimodalReferenceLimits, videoRequiresReferenceImage, videoSecondsIsValid, videoSizeLabel, videoSizeOptions, videoWorkbenchDisplayResolution, videoWorkbenchResolutionOptions, videoWorkbenchSecondsOptions } from "@/lib/video-model-capabilities";
+import { resolveConfiguredVideoModel, supportsVideoFrameReferences, supportsVideoMultimodalReferences, videoModelRequiresHTTPSReferences, videoMultimodalReferenceLimits, videoRequiresReferenceImage, videoSecondsIsValid } from "@/lib/video-model-capabilities";
 import { normalizeVideoRequest } from "@/lib/video-request-normalizer";
-import { videoContractUIState, videoModelContract } from "@/lib/video-model-contracts";
-import {
-  clearCanvasDocument,
-  fetchCanvasDocument,
-  fetchCanvasAgentHistorySession,
-  branchCanvasAgentHistory,
-  saveCanvasAgentFeedback,
-  importCanvasProject,
-  saveCanvasDocument,
-  updateCanvasProject,
-  type CanvasConnection,
-  type CanvasAgentSessionSummary,
-  type CanvasDocument,
-  type CanvasNode,
-  type CanvasProjectSummary,
-  type CanvasScriptProject,
-  type CanvasWorkspaceResponse,
-} from "@/services/api/canvas";
+
+import { clearCanvasDocument, fetchCanvasDocument, fetchCanvasAgentHistorySession, branchCanvasAgentHistory, saveCanvasAgentFeedback, importCanvasProject, saveCanvasDocument, updateCanvasProject, type CanvasConnection, type CanvasAgentSessionSummary, type CanvasDocument, type CanvasNode, type CanvasProjectSummary, type CanvasScriptProject, type CanvasWorkspaceResponse } from "@/services/api/canvas";
 import { resolveMediaURL, uploadMediaBlob } from "@/services/file-storage";
 import { persistCreationTaskOutputs } from "@/services/generation-result-storage";
 import { resolveImageURL, uploadImage } from "@/services/image-storage";
@@ -202,7 +208,7 @@ type PendingPanoramaImport = {
   bytes: number;
   position: { x: number; y: number };
 };
-type CanvasGenerationOptions = { onSubmitted?: (taskID: string) => void; resultTitle?: string; generationModel?: string; referenceImageDataURLs?: string[]; forceImageGeneration?: boolean; resultBounds?: { width: number; height: number }; resultCount?: number; selectResultNode?: boolean; concurrent?: boolean };
+type CanvasGenerationOptions = { preserveSelection?: boolean; onSubmitted?: (taskID: string) => void; resultTitle?: string; generationModel?: string; referenceImageDataURLs?: string[]; forceImageGeneration?: boolean; resultBounds?: { width: number; height: number }; resultCount?: number; selectResultNode?: boolean; concurrent?: boolean };
 type CanvasActiveGeneration = {
   kind?: "prompt-optimization";
   controller: AbortController;
@@ -224,7 +230,7 @@ const IMAGE_PROMPT_REVERSE_PRESET = `请根据参考图片反推一段适合用�
 1. 只输出提示词正文，不要解释。
 2. 覆盖主体、构图、风格、光线、色彩、材质、镜头和氛围。
 3. 尽量写成可直接用于生图模型的完整提示词。`;
-const PROMPT_OPTIMIZATION_INSTRUCTION = "按指定用途优化提示词。沿用原文语言，保留创作意图、限制条件、指定对白及素材引用（如“图片1”“视频1”或“@[node:ID]”）。引用标记及其出现次数必须原样保留。只输出优化后的提示词正文。";
+const PROMPT_OPTIMIZATION_INSTRUCTION = "按指定用途优化提示词。沿用原文语言，保留创作意图、限制条件、指定对白及资产引用（如“图片1”“视频1”或“@[node:ID]”）。引用标记及其出现次数必须原样保留。只输出优化后的提示词正文。";
 const PROMPT_OPTIMIZATION_GUIDANCE = {
   image: "梳理主体、构图、光线和风格。编辑图片时明确修改范围和要保留的内容，避免臆测原图细节。",
   video: "梳理主体动作、镜头运动和时间顺序，保留指定时长、对白、音效和画面连续性要求。",
@@ -232,7 +238,6 @@ const PROMPT_OPTIMIZATION_GUIDANCE = {
   panorama: "梳理前后左右、地面和天空的空间关系，保留连续的 360 度环境。",
   text: "梳理目标、必要背景、限制条件和输出格式。只改写任务说明，不执行原任务。",
 };
-
 
 function storedCanvasSidePanel(): typeof DEFAULT_SIDE_PANEL {
   if (typeof window === "undefined") return DEFAULT_SIDE_PANEL;
@@ -295,10 +300,10 @@ function storedCanvasAgentSessions(document: CanvasDocument, restoreInterrupted 
   }];
 }
 
-function storedCanvasAgentConfig(document: CanvasDocument): CanvasAgentConfig | null {
+function storedCanvasAgentConfig(document: CanvasDocument, selectedModel?: string): CanvasAgentConfig | null {
   const value = document.agent_config;
   if (!value || typeof value !== "object") return null;
-  return normalizeCanvasAgentConfig(value);
+  return normalizeCanvasAgentConfig(value, typeof value.textModel === "string" && value.textModel ? value.textModel : selectedModel);
 }
 
 async function canvasAudioCloneDataURL(reference: CanvasAudioReference, signal: AbortSignal) {
@@ -400,54 +405,6 @@ function isCanvasAccessibleReferenceURL(value: string) {
   }
 }
 
-function canvasVideoParameters(node?: CanvasNode | null) {
-	const model = node?.generation_video_model || "";
-	const sizes = videoSizeOptions(model);
-	const normalizedSeconds = resolveVideoSeconds(model, node?.generation_video_seconds);
-	const defaultSize = videoDefaultSize(model);
-	const storedSize = String(node?.generation_video_size || "");
-	const normalizedSize = sizes.includes(storedSize) ? storedSize : defaultSize;
-	let referenceMode = videoDefaultReferenceMode(model);
-  if (node?.generation_video_reference_mode === "reference" && supportsVideoMultimodalReferences(model)) {
-    referenceMode = "reference";
-  } else if (node?.generation_video_reference_mode === "first-frame" && supportsVideoFrameReferences(model)) {
-    referenceMode = "first-frame";
-  }
-	return {
-    generation_video_draft: node?.generation_video_draft === true && videoSupportsDraft(model),
-    generation_video_draft_source_task_id: node?.generation_video_draft_source_task_id,
-    generation_video_model: model,
-		generation_video_size: normalizedSize,
-		generation_video_seconds: normalizedSeconds,
-    generation_video_parameters: node?.generation_video_parameters,
-			generation_video_resolution: videoWorkbenchDisplayResolution(model, node?.generation_video_resolution || ""),
-	    generation_video_audio: videoAudioControl(model) === "toggle" ? (node?.generation_video_audio ?? false) : videoAudioControl(model) === "always",
-	    generation_video_watermark: node?.generation_video_watermark ?? false,
-			generation_video_reference_mode: referenceMode,
-		generation_video_reference_image_urls: Array.isArray(node?.generation_video_reference_image_urls) ? node.generation_video_reference_image_urls : [],
-    generation_video_reference_urls: Array.isArray(node?.generation_video_reference_urls) ? node.generation_video_reference_urls : [],
-			generation_video_reference_audio_urls: Array.isArray(node?.generation_video_reference_audio_urls) ? node.generation_video_reference_audio_urls : [],
-				exclude_upstream_text: node?.exclude_upstream_text ?? false,
-				generation_video_first_frame_node_id: node?.generation_video_first_frame_node_id,
-				generation_video_last_frame_node_id: node?.generation_video_last_frame_node_id,
-    generation_video_last_frame_url: node?.generation_video_last_frame_url || "",
-	  };
-}
-
-function canvasVideoModelPatch(model: string) {
-  const presets = videoWorkbenchSecondsOptions(model);
-  const seconds = presets.find((value) => value > 0) || videoDefaultSeconds(model);
-  const resolutions = videoWorkbenchResolutionOptions(model);
-  return {
-    generation_video_model: model,
-    generation_video_size: videoDefaultSize(model),
-    generation_video_seconds: seconds,
-    generation_video_parameters: {},
-    generation_video_resolution: resolutions[0] || videoDefaultResolution(model),
-    generation_video_reference_mode: videoDefaultReferenceMode(model),
-  };
-}
-
 function normalizeCanvasVideoNode(node: CanvasNode) {
   if (node.type !== "video" || node.generation_video_model === "local-video-merge") return node;
   const params = canvasVideoParameters(node);
@@ -491,149 +448,6 @@ function canvasErrorMessage(error: unknown) {
   return message || "画布保存失败";
 }
 
-function CanvasVideoPromptPanel({ node, mentionReferences = [], onReferenceSelect, relayTokenName, inputs, running, generationBusy, optimization, showPromptEditor = true, showGenerateFooter = true, videoModels, onPromptChange, onParametersChange, onGenerate, onStop }: { node: CanvasNode; mentionReferences?: readonly CanvasResourceReference[]; onReferenceSelect?: (reference: CanvasResourceReference) => void; relayTokenName: string; inputs: readonly CanvasConfigInput[]; running: boolean; generationBusy: boolean; optimization?: CanvasPromptOptimizationAction; uploading?: boolean; showPromptEditor?: boolean; showGenerateFooter?: boolean; videoModels: string[]; onPromptChange: (value: string, commit?: boolean) => void; onParametersChange: (patch: Partial<CanvasNode>) => void; onGenerate: (prompt: string) => void; onStop: () => void; onUpload?: () => void }) {
-  const prompt = node.prompt || "";
-  const [parameterSection, setParameterSection] = useState<"output" | "references">("output");
-  const connectedPromptAvailable = inputs.some((input) => input.type === "text" && Boolean(input.text?.trim()));
-  const params = canvasVideoParameters(node);
-  const modelOptions = videoModels;
-  const modelAvailable = modelOptions.includes(params.generation_video_model);
-  const videoReferenceSupported = supportsVideoMultimodalReferences(params.generation_video_model);
-  const audioReferenceSupported = videoMultimodalReferenceLimits(params.generation_video_model).audio > 0;
-  const referenceImageURL = params.generation_video_reference_image_urls[0] || "";
-  const referenceVideoURL = params.generation_video_reference_urls[0] || "";
-  const referenceAudioURL = params.generation_video_reference_audio_urls[0] || "";
-  const videoRuleValues = {
-    first_frame: params.generation_video_reference_mode === "first-frame" ? referenceImageURL || params.generation_video_first_frame_node_id || "" : "",
-    last_frame: params.generation_video_reference_mode === "first-frame" ? params.generation_video_last_frame_url || params.generation_video_last_frame_node_id || "" : "",
-    reference_image: params.generation_video_reference_mode === "reference" ? params.generation_video_reference_image_urls.length : 0,
-    reference_video: params.generation_video_reference_mode === "reference" ? params.generation_video_reference_urls.length : 0,
-    reference_audio: params.generation_video_reference_mode === "reference" ? params.generation_video_reference_audio_urls.length : 0,
-    generate_audio: params.generation_video_audio,
-    size: params.generation_video_size,
-    resolution: params.generation_video_resolution,
-    duration: params.generation_video_seconds,
-    watermark: params.generation_video_watermark,
-  };
-  const videoContractUI = videoContractUIState(videoModelContract(params.generation_video_model), videoRuleValues);
-  const videoFieldVisible = (field: "first_frame" | "last_frame" | "reference_image" | "reference_video" | "reference_audio") => !videoContractUI.hidden.has(field);
-  const videoFieldDisabled = (field: "first_frame" | "last_frame" | "reference_image" | "reference_video" | "reference_audio") => videoContractUI.disabled.has(field);
-  const imageRuleField = params.generation_video_reference_mode === "reference" ? "reference_image" : "first_frame";
-  const visibleReferenceMaterials = videoFieldVisible(imageRuleField) || videoFieldVisible("reference_video") || videoFieldVisible("reference_audio");
-  const [referenceUploading, setReferenceUploading] = useState<VideoReferenceSlot | "" >("");
-  const videoSettingsValue: VideoSettingsValue = {
-    draft: params.generation_video_draft,
-    size: params.generation_video_size,
-    seconds: String(params.generation_video_seconds),
-    parameters: params.generation_video_parameters,
-    resolution: params.generation_video_resolution || "",
-    generateAudio: params.generation_video_audio,
-    watermark: params.generation_video_watermark,
-    taskCount: 1,
-  };
-  function updateVideoSettings(patch: Partial<VideoSettingsValue>) {
-    onParametersChange({
-      ...(patch.draft !== undefined ? { generation_video_draft: patch.draft } : {}),
-      ...(patch.size !== undefined ? { generation_video_size: patch.size } : {}),
-      ...(patch.parameters !== undefined ? {generation_video_parameters:patch.parameters} : {}),
-      ...(patch.seconds !== undefined && videoSecondsIsValid(params.generation_video_model, Number(patch.seconds)) ? { generation_video_seconds: Number(patch.seconds) } : {}),
-      ...(patch.resolution !== undefined ? { generation_video_resolution: patch.resolution } : {}),
-      ...(patch.generateAudio !== undefined ? { generation_video_audio: patch.generateAudio } : {}),
-      ...(patch.watermark !== undefined ? { generation_video_watermark: patch.watermark } : {}),
-    });
-  }
-  async function uploadReferenceImage(file: File, slot: "image" | "last-frame" = "image") {
-    if (!file.type.startsWith("image/")) return toast.error("参考图片仅支持 PNG、JPG 或 WebP 格式");
-    if (file.size > 20 * 1024 * 1024) return toast.error("参考图片不能超过 20 MiB");
-    setReferenceUploading(slot);
-    try {
-      const uploaded = await uploadImage(file);
-      onParametersChange(slot === "last-frame" ? { generation_video_last_frame_url: uploaded.url, generation_video_last_frame_node_id: undefined } : { generation_video_reference_image_urls: [uploaded.url], ...(params.generation_video_reference_mode === "first-frame" ? { generation_video_first_frame_node_id: undefined } : {}) });
-      toast.success("参考图片已上传");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "参考图片上传失败");
-    } finally {
-      setReferenceUploading("");
-    }
-  }
-  async function uploadReferenceVideo(file: File) {
-    if (!videoReferenceSupported) return toast.error(`模型 ${params.generation_video_model} 不支持视频生视频`);
-    const mime = file.type.toLowerCase().split(";", 1)[0];
-    if (!(mime === "video/mp4" || mime === "video/quicktime" || /\.(mp4|mov)$/i.test(file.name))) return toast.error("参考视频仅支持 MP4 或 MOV 格式");
-    if (file.size > 50 * 1024 * 1024) return toast.error("参考视频不能超过 50 MiB");
-    setReferenceUploading("video");
-    try {
-      const uploaded = await uploadVideoReference(file);
-      onParametersChange({ generation_video_reference_urls: [uploaded.url] });
-      toast.success("参考视频已上传");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "参考视频上传失败");
-    } finally {
-      setReferenceUploading("");
-    }
-  }
-
-  async function uploadReferenceAudio(file: File) {
-    if (!audioReferenceSupported) return toast.error(`模型 ${params.generation_video_model} 不支持参考音频`);
-    const mime = file.type.toLowerCase().split(";", 1)[0];
-    if (!(mime === "audio/mpeg" || mime === "audio/wav" || /\.(mp3|wav)$/i.test(file.name))) return toast.error("参考音频仅支持 MP3 或 WAV 格式");
-    if (file.size > 15 * 1024 * 1024) return toast.error("参考音频不能超过 15 MiB");
-    setReferenceUploading("audio");
-    try {
-      const uploaded = await uploadAudioReference(file);
-      onParametersChange({ generation_video_reference_audio_urls: [uploaded.url] });
-      toast.success("参考音频已上传");
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "参考音频上传失败");
-    } finally {
-      setReferenceUploading("");
-    }
-  }
-  const referenceFrameVisible = supportsVideoFrameReferences(params.generation_video_model) && (videoFieldVisible("first_frame") || videoFieldVisible("last_frame"));
-  const referencePanelVisible = visibleReferenceMaterials || referenceFrameVisible;
-  const durationLabel = params.generation_video_seconds < 0 ? "智能时长" : `${params.generation_video_seconds} 秒`;
-  const parameterSummary = params.generation_video_size ? `${durationLabel} · ${videoSizeLabel(params.generation_video_size)}` : durationLabel;
-  const workflowFields = <AutoDLWorkflowFields tokenName={relayTokenName} model={params.generation_video_model} value={node.generation_workflow_inputs || {}} onChange={(generation_workflow_inputs) => onParametersChange({ generation_workflow_inputs })} disabled={running} />;
-  return <div className="flex h-full min-h-0 flex-col gap-2">
-    {showPromptEditor ? <PromptTextareaFrame value={prompt} className="min-h-0 flex-1">
-      <CanvasResourceMentionTextarea references={mentionReferences} onReferenceSelect={onReferenceSelect} value={prompt} onChange={onPromptChange} onBlur={(event) => onPromptChange(event.target.value, true)} placeholder="描述你想生成的视频" containerClassName="min-h-full" className="min-h-full w-full resize-none overflow-hidden" />
-    </PromptTextareaFrame> : null}
-    <CanvasNodeInputToolbar action={showGenerateFooter ? <CanvasGenerationFooter
-      running={running}
-      optimization={optimization}
-      disabled={!running && (generationBusy || !modelAvailable || (!prompt.trim() && !connectedPromptAvailable && videoModelContract(params.generation_video_model)?.capability.prompt?.required !== false) || !videoSecondsIsValid(params.generation_video_model, params.generation_video_seconds))}
-      onGenerate={() => onGenerate(prompt.trim())}
-      onStop={onStop}
-    /> : undefined}>
-      {showPromptEditor ? <CanvasInlineModelSelect value={params.generation_video_model} models={modelOptions} label="视频模型" onChange={(model) => onParametersChange(canvasVideoModelPatch(model))} /> : null}
-      <CanvasParameterPopover icon={<SlidersHorizontal />} label="视频参数" summary={parameterSummary} width={440}>
-        {referencePanelVisible ? <div role="group" aria-label="视频设置分类" className="mb-4 grid grid-cols-2 gap-1 p-1">
-          <Toggle  type="button" pressed={parameterSection === "output"} className="flex items-center justify-center" onClick={() => setParameterSection("output")}><Video  />视频参数</Toggle>
-          <Toggle  type="button" pressed={parameterSection === "references"} className="flex items-center justify-center" onClick={() => setParameterSection("references")}><Paperclip  />参考素材</Toggle>
-        </div> : null}
-        <div hidden={referencePanelVisible && parameterSection !== "output"} className="space-y-4 text-xs">
-          {workflowFields}
-          <VideoSettingsPanel model={params.generation_video_model} value={videoSettingsValue} ruleValues={videoRuleValues} onChange={updateVideoSettings} showTaskCount={false} />
-        </div>
-        {referencePanelVisible ? <div hidden={parameterSection !== "references"}>
-          <CanvasVideoReferences node={node} inputs={inputs} mode={params.generation_video_reference_mode} supportsFrames={supportsVideoFrameReferences(params.generation_video_model)} supportsMultimodal={videoReferenceSupported}
-            supportsLastFrame={Boolean(videoModelContract(params.generation_video_model)?.generation.modes.some(mode => mode.materials.last_frame.max > 0))}
-            supportsText={Boolean(videoModelContract(params.generation_video_model)?.generation.modes.some(mode => mode.kind === "text"))}
-            uploading={referenceUploading} onChange={onParametersChange}
-            onUpload={async (slot, file) => { if (slot === "video") await uploadReferenceVideo(file); else if (slot === "audio") await uploadReferenceAudio(file); else await uploadReferenceImage(file, slot); }}
-            materials={[
-              { slot: "image", label: params.generation_video_reference_mode === "reference" ? "参考图" : "首帧", hint: "PNG / JPG / WebP", help: "首帧确定开场画面，参考图用于提供主体和风格依据。", accept: "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", url: referenceImageURL, nodeID: params.generation_video_reference_mode === "first-frame" ? params.generation_video_first_frame_node_id : undefined, visible: videoFieldVisible(imageRuleField), disabled: videoFieldDisabled(imageRuleField) },
-              { slot: "last-frame", label: "尾帧", hint: "PNG / JPG / WebP", help: "确定视频结束时的画面；需要成对提供首尾帧时，请同时添加两张图片。", accept: "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", url: params.generation_video_last_frame_url, nodeID: params.generation_video_last_frame_node_id, visible: params.generation_video_reference_mode === "first-frame" && videoFieldVisible("last_frame") && Boolean(videoModelContract(params.generation_video_model)?.generation.modes.some(mode => mode.materials.last_frame.max > 0)), disabled: videoFieldDisabled("last_frame") },
-              { slot: "video", label: "参考视频", hint: "MP4 / MOV", help: "提供动作或镜头参考，具体能力由模型决定。", accept: "video/mp4,video/quicktime,.mp4,.mov", url: referenceVideoURL, visible: params.generation_video_reference_mode === "reference" && videoFieldVisible("reference_video") && videoMultimodalReferenceLimits(params.generation_video_model).video > 0, disabled: videoFieldDisabled("reference_video") },
-              { slot: "audio", label: "参考音频", hint: "MP3 / WAV", help: "提供声音参考，能否驱动口型由模型决定。", accept: "audio/mpeg,audio/wav,.mp3,.wav", url: referenceAudioURL, visible: params.generation_video_reference_mode === "reference" && videoFieldVisible("reference_audio") && audioReferenceSupported, disabled: videoFieldDisabled("reference_audio") },
-            ]} />
-        </div> : null}
-      </CanvasParameterPopover>
-      {showPromptEditor ? <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} /> : null}
-    </CanvasNodeInputToolbar>
-  </div>;
-}
-
 function canvasImageParameters(node?: CanvasNode | null) {
   const defaults = defaultCanvasImageParameters();
   return {
@@ -672,113 +486,6 @@ function canvasAudioSettings(node: CanvasNode): Partial<CanvasNode> {
     generation_audio_mimo_voice_clone_node_id: node.generation_audio_mimo_voice_clone_node_id,
     generation_audio_gemini_voice: node.generation_audio_gemini_voice,
   };
-}
-
-function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSelect, model, models, running, cancelling, canGenerate, optimization, onPromptChange, onModelChange, onGenerate, onStop }: {
-  node: CanvasNode;
-  mentionReferences: readonly CanvasResourceReference[];
-  onReferenceSelect: (reference: CanvasResourceReference) => void;
-  model: string;
-  models: string[];
-  running: boolean;
-  cancelling: boolean;
-  canGenerate: boolean;
-  optimization: CanvasPromptOptimizationAction;
-  onPromptChange: (value: string, commit?: boolean) => void;
-  onModelChange: (value: string) => void;
-  onGenerate: () => void;
-  onStop: () => void;
-}) {
-  const content = node.composer_content || "";
-
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      <PromptTextareaFrame value={content} className="min-h-0 flex-1">
-        <CanvasResourceMentionTextarea
-          value={content}
-          references={mentionReferences}
-          onReferenceSelect={onReferenceSelect}
-          onChange={onPromptChange}
-          onBlur={(event) => onPromptChange(event.target.value, true)}
-          onSubmit={() => { if (canGenerate && !running) onGenerate(); }}
-          aria-label="文本生成要求"
-          placeholder="输入生成或修改要求，@ 引用画布节点"
-          containerClassName="min-h-full"
-          className="min-h-full resize-none overflow-hidden"
-        />
-      </PromptTextareaFrame>
-      <CanvasNodeInputToolbar action={<CanvasGenerationFooter running={running} stopping={cancelling} disabled={running ? cancelling : !canGenerate} optimization={optimization} onGenerate={onGenerate} onStop={onStop} />}>
-        <CanvasInlineModelSelect value={model} models={models} label="文本模型" onChange={onModelChange} />
-        <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} />
-      </CanvasNodeInputToolbar>
-    </div>
-  );
-}
-
-function CanvasNodePromptPanel({ node, prompt, onDraftChange, mentionReferences, onReferenceSelect, running, generationBusy, optimization, imageModel, imageModels, imageModelReady, cancelling, canStop, connectedPromptAvailable, onPromptChange, onParametersChange, onGenerate, onStop }: {
-  node: CanvasNode;
-  prompt: string;
-  onDraftChange: (value: string) => void;
-  mentionReferences: readonly CanvasResourceReference[];
-  onReferenceSelect: (reference: CanvasResourceReference) => void;
-  running: boolean;
-  generationBusy: boolean;
-  optimization: CanvasPromptOptimizationAction;
-  imageModel: string;
-  imageModels: string[];
-  imageModelReady: boolean;
-  cancelling: boolean;
-  canStop: boolean;
-  connectedPromptAvailable: boolean;
-  onPromptChange: (value: string, commit?: boolean) => void;
-  onParametersChange: (patch: Partial<CanvasNode>) => void;
-  onGenerate: (prompt: string) => void;
-  onStop: () => void;
-}) {
-  const editingExistingImage = Boolean(node.url);
-  function updatePrompt(value: string) {
-    onDraftChange(value);
-    if (!editingExistingImage) onPromptChange(value);
-  }
-
-  function submit() {
-    const value = prompt.trim();
-    if ((!value && !connectedPromptAvailable) || running || generationBusy || !imageModelReady) return;
-    onGenerate(value);
-    onDraftChange("");
-  }
-
-  return (
-    <div className="flex h-full min-h-0 flex-col gap-2">
-      <PromptTextareaFrame value={prompt} className="min-h-0 flex-1">
-        <CanvasResourceMentionTextarea
-          value={prompt}
-          references={mentionReferences}
-          onReferenceSelect={onReferenceSelect}
-          onChange={updatePrompt}
-          onSubmit={submit}
-          onBlur={(event) => { if (!editingExistingImage) onPromptChange(event.target.value, true); }}
-          aria-label="图片生成要求"
-          placeholder={editingExistingImage ? "描述你想如何修改这张图，@ 引用画布节点" : "描述要生成的图片，@ 引用画布节点"}
-          containerClassName="min-h-full"
-          className="min-h-full resize-none overflow-hidden"
-        />
-      </PromptTextareaFrame>
-      <CanvasNodeInputToolbar action={<CanvasGenerationFooter
-          running={running}
-          stopping={cancelling}
-          disabled={running ? !canStop || cancelling : !imageModelReady || (!prompt.trim() && !connectedPromptAvailable) || generationBusy}
-          optimization={optimization}
-          onGenerate={submit}
-          onStop={onStop}
-        />}>
-        <CanvasInlineModelSelect value={node.generation_model?.trim() || imageModel} models={imageModels} label="图片模型" onChange={(generation_model) => onParametersChange({ generation_model })} />
-        <CanvasImageParameterPopover node={node} imageModel={imageModel} imageModels={imageModels} onChange={onParametersChange} showModel={false} />
-        <CanvasCameraControl value={node.camera_control} onChange={(camera_control) => onParametersChange({ camera_control })} className="h-8 shrink-0" />
-        <CanvasPromptLibrary onSelect={updatePrompt} />
-      </CanvasNodeInputToolbar>
-    </div>
-  );
 }
 
 export default function CanvasRoute() {
@@ -836,7 +543,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const switchRevealTimerRef = useRef<number | null>(null);
   const importRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
-  const temporaryUploadRef = useRef(false);
   const batchUploadRef = useRef(false);
   const uploadNodeIDRef = useRef("");
   const uploadPositionRef = useRef<{ x: number; y: number } | null>(null);
@@ -877,6 +583,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const [assetPickerMounted, setAssetPickerMounted] = useState(false);
   const [imageToolsMounted, setImageToolsMounted] = useState(false);
   const [imageLightboxMounted, setImageLightboxMounted] = useState(false);
+  const [agentWidth, setAgentWidth] = useState(CANVAS_AGENT_WIDTH);
   const [agentDisplayMode, setAgentDisplayMode] = useState<"floating" | "docked">("floating");
   const [agentSessions, setAgentSessions] = useState<CanvasAssistantSession[]>([]);
   const [agentSessionSummaries, setAgentSessionSummaries] = useState<CanvasAgentSessionSummary[]>([]);
@@ -1022,7 +729,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const previewPanorama = nodes.find((node) => node.id === previewNodeID && node.type === "panorama" && node.url) || null;
   const previewVideo = nodes.find((node) => node.id === previewNodeID && node.type === "video" && node.url) || null;
 
-
   useEffect(() => {
     let active = true;
     void fetchModelConfig()
@@ -1054,7 +760,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
             videoModel: personalVideoModel,
           };
           defaultCanvasModelsRef.current = defaults;
-          const saved = storedCanvasAgentConfig(documentRef.current);
+          const saved = storedCanvasAgentConfig(documentRef.current, defaults.textModel);
+          if (saved) setAgentConfig(saved);
           setImageModel(saved?.imageModel || defaults.imageModel);
           setImageModels(configuredImageModels);
           setTextModel(saved?.textModel || defaults.textModel);
@@ -1084,7 +791,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         const response = await fetchManagedImages({ scope: "mine" });
         if (mountedRef.current) setLibraryImages(response.items.slice(0, 120));
       } catch (error) {
-        if (notifyError) toast.error(error instanceof Error ? error.message : "素材库加载失败");
+        if (notifyError) toast.error(error instanceof Error ? error.message : "资产库加载失败");
       } finally {
         if (showLoading && mountedRef.current) setLibraryLoading(false);
       }
@@ -1220,7 +927,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 
   function updateCanvasAgentConfig(patch: Partial<CanvasAgentConfig>) {
     if (documentRef.current.id !== renderedCanvasID) return;
-    const next = { ...normalizeCanvasAgentConfig(documentRef.current.agent_config), ...patch };
+    const next = { ...normalizeCanvasAgentConfig(documentRef.current.agent_config, textModel), ...patch };
     setAgentConfig(next);
     documentRef.current = { ...documentRef.current, agent_config: next };
     scheduleSave();
@@ -1535,7 +1242,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     }
     serverDocumentRef.current = mergeCanvasDocuments(serverDocumentRef.current, serverDocumentRef.current, cloneDocument(document, serverDocumentRef.current));
     documentRef.current = merged;
-    const mergedAgentConfig = storedCanvasAgentConfig(merged);
+    const mergedAgentConfig = storedCanvasAgentConfig(merged, defaultCanvasModelsRef.current.textModel);
     setAgentConfig(mergedAgentConfig);
     setImageModel(mergedAgentConfig?.imageModel || defaultCanvasModelsRef.current.imageModel);
     setTextModel(mergedAgentConfig?.textModel || defaultCanvasModelsRef.current.textModel);
@@ -1718,8 +1425,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     setTitle(titleRef.current);
     setBackground(backgroundRef.current);
     setShowImageInfo(showImageInfoRef.current);
-    setAgentConfig(storedCanvasAgentConfig(next));
-    const savedModels = storedCanvasAgentConfig(next);
+    setAgentConfig(storedCanvasAgentConfig(next, defaultCanvasModelsRef.current.textModel));
+    const savedModels = storedCanvasAgentConfig(next, defaultCanvasModelsRef.current.textModel);
     setImageModel(savedModels?.imageModel || defaultCanvasModelsRef.current.imageModel);
     setTextModel(savedModels?.textModel || defaultCanvasModelsRef.current.textModel);
     setVideoModel(savedModels?.videoModel || defaultCanvasModelsRef.current.videoModel);
@@ -1728,6 +1435,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     setActiveAgentSessionID(restoredActiveAgentSessionID);
     setAgentOpen(next.agent_panel?.open === true);
     setAgentDisplayMode(next.agent_panel?.mode || "floating");
+    setAgentWidth(next.agent_panel?.width || CANVAS_AGENT_WIDTH);
     setInitialAgentRequest(null);
     setSelectedNodeIDs(new Set());
     setSelectedConnectionID("");
@@ -1754,7 +1462,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     refreshCanvasDrafts(next.id, canvasDocumentEpochRef.current);
 	void hydrateCanvasStorageURLs(next, operationEpoch).then(() => {
       void consumePendingAgentRequest(next.pending_agent_request, next.id, operationEpoch)
-        .catch((error) => toast.error(error instanceof Error ? error.message : "首页素材插入失败"));
+        .catch((error) => toast.error(error instanceof Error ? error.message : "首页资产插入失败"));
     });
     if (recoveryTaskIDs.length && document.agent_run?.status !== "running") {
       const controller = new AbortController();
@@ -1913,8 +1621,9 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   }
 
   function focusAgentCanvasNode(nodeID: string) {
+    hostRef.current?.querySelector<HTMLElement>("[data-canvas-export-root]")?.focus({ preventScroll: true });
     const area = agentAreaRef.current;
-    if (agentOpen && area && (canvasSize.width < 240 || area.clientWidth <= CANVAS_AGENT_WIDTH + 24)) {
+    if (agentOpen && area && (canvasSize.width < 240 || area.clientWidth <= agentWidth + 24)) {
       closeAgentPanel();
       focusCanvasNode(nodeID, { width: area.clientWidth, height: area.clientHeight });
       return;
@@ -2058,10 +1767,9 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     replaceNodes([...nodesRef.current, node]);
     setSelectedNodeIDs(new Set([node.id]));
     setSelectedConnectionID("");
-    setPanelNodeID(node.type === "text" || node.type === "audio" ? "" : node.id);
+    setPanelNodeID(node.id);
     pushHistory();
   }
-
 
 
   function addTextNodeAt(point: { x: number; y: number }, prompt = "", title = "文字") {
@@ -2069,7 +1777,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     addNode(node);
     setPanelNodeID(node.id);
   }
-
 
 
   function addBlankNodeAt(point: { x: number; y: number }) {
@@ -2083,7 +1790,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     addNode(node);
     setPanelNodeID(node.id);
   }
-
 
 
   function addAudioNodeAt(point: { x: number; y: number }) {
@@ -2203,7 +1909,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     };
     const sourcePosition = (sourceNodes: CanvasNode[], size: { width: number; height: number }) =>
       canvasAgentNodePosition(size, sourceNodes, nodesRef.current, canvasCenterPosition());
-
 
     const generateMediaNode = async (node: CanvasNode, created = false, connectionIDs: string[] = []): Promise<CanvasAgentToolResult> => {
       execution.onProgress?.({ ok: true, submitted: false, nodeId: node.id, createdNodeIds: created ? [node.id] : [], connectionIds: connectionIDs, ...summarizeCanvasAgentTask(getNode(node.id) || node) });
@@ -2578,17 +2283,15 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     if (uploadingNodeID) return;
     const target = nodesRef.current.find((node) => node.id === nodeID);
     if (target?.type !== "image" && target?.type !== "panorama" && target?.type !== "video" && target?.type !== "audio") return;
-    temporaryUploadRef.current = false;
     if (imageInputRef.current) imageInputRef.current.multiple = false;
     uploadNodeIDRef.current = nodeID;
     uploadPositionRef.current = null;
     imageInputRef.current?.click();
   }
 
-  function requestCanvasImageUpload(position?: { x: number; y: number }, temporary = false) {
+  function requestCanvasImageUpload(position?: { x: number; y: number }) {
     if (uploadingNodeID) return;
     const rect = hostRef.current?.getBoundingClientRect();
-    temporaryUploadRef.current = temporary;
     if (imageInputRef.current) imageInputRef.current.multiple = true;
     uploadNodeIDRef.current = "";
     uploadPositionRef.current = position || {
@@ -2603,14 +2306,12 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     event.target.value = "";
     const nodeID = uploadNodeIDRef.current;
     const position = uploadPositionRef.current || canvasCenterPosition();
-    const temporary = temporaryUploadRef.current;
     uploadNodeIDRef.current = "";
     uploadPositionRef.current = null;
-    temporaryUploadRef.current = false;
-    await uploadCanvasFiles(nodeID ? files.slice(0, 1) : files, position, nodeID, temporary);
+    await uploadCanvasFiles(nodeID ? files.slice(0, 1) : files, position, nodeID);
   }
 
-  async function uploadCanvasFiles(files: File[], position: { x: number; y: number }, nodeID = "", temporary = false) {
+  async function uploadCanvasFiles(files: File[], position: { x: number; y: number }, nodeID = "") {
     if (batchUploadRef.current || uploadingNodeID) return;
     batchUploadRef.current = true;
     const projectID = documentRef.current.id;
@@ -2619,16 +2320,16 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       for (const [index, file] of files.entries()) {
         if (documentRef.current.id !== projectID || canvasOperationEpochRef.current !== epoch) break;
         const point = { x: position.x + index % 3 * 440, y: position.y + Math.floor(index / 3) * 400 };
-        if (isCanvasAudioFile(file)) await uploadAudioFile(file, nodeID, point, temporary);
-        else if (file.type.startsWith("video/") || /\.(mp4|mov)$/i.test(file.name)) await uploadVideoFile(file, nodeID, point, temporary);
-        else if (file.type.startsWith("image/")) await uploadImageFile(file, nodeID, point, temporary);
-        else toast.error(`不支持的素材：${file.name}`);
+        if (isCanvasAudioFile(file)) await uploadAudioFile(file, nodeID, point);
+        else if (file.type.startsWith("video/") || /\.(mp4|mov)$/i.test(file.name)) await uploadVideoFile(file, nodeID, point);
+        else if (file.type.startsWith("image/")) await uploadImageFile(file, nodeID, point);
+        else toast.error(`不支持的资产：${file.name}`);
       }
     } finally { batchUploadRef.current = false; }
   }
 
-  async function uploadVideoFile(file: File, nodeID = "", position?: { x: number; y: number }, temporary = false) {
-    if (uploadingNodeID) return toast.error("已有素材正在上传");
+  async function uploadVideoFile(file: File, nodeID = "", position?: { x: number; y: number }) {
+    if (uploadingNodeID) return toast.error("已有资产正在上传");
     const validationError = canvasVideoFileError(file);
     if (validationError) return toast.error(validationError);
     const initialTarget = nodeID ? nodesRef.current.find((node) => node.id === nodeID && node.type === "video") : null;
@@ -2637,7 +2338,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const operationEpoch = canvasOperationEpochRef.current;
     setUploadingNodeID(nodeID || "canvas-upload");
     try {
-      const uploaded = temporary ? await uploadTemporaryMedia(file) : await uploadMediaBlob(file, file.name);
+      const uploaded = await uploadMediaBlob(file, file.name);
       if (documentRef.current.id !== projectID || canvasOperationEpochRef.current !== operationEpoch) return;
       const target = nodeID ? nodesRef.current.find((node) => node.id === nodeID && node.type === "video") : null;
       if (nodeID && !target) return;
@@ -2694,8 +2395,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     }
   }
 
-  async function uploadAudioFile(file: File, nodeID = "", position?: { x: number; y: number }, temporary = false) {
-    if (uploadingNodeID) return toast.error("已有素材正在上传");
+  async function uploadAudioFile(file: File, nodeID = "", position?: { x: number; y: number }) {
+    if (uploadingNodeID) return toast.error("已有资产正在上传");
     if (!isCanvasAudioFile(file)) return toast.error("请选择音频文件");
     const initialTarget = nodeID ? nodesRef.current.find((node) => node.id === nodeID && node.type === "audio") : null;
     if (nodeID && !initialTarget) return toast.error("只能在音频节点中替换音频文件");
@@ -2703,7 +2404,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const operationEpoch = canvasOperationEpochRef.current;
     setUploadingNodeID(nodeID || "canvas-upload");
     try {
-      const uploaded = temporary ? await uploadTemporaryMedia(file) : await uploadMediaBlob(file, file.name);
+      const uploaded = await uploadMediaBlob(file, file.name);
       if (documentRef.current.id !== projectID || canvasOperationEpochRef.current !== operationEpoch) return;
       const target = nodeID ? nodesRef.current.find((node) => node.id === nodeID && node.type === "audio") : null;
       if (nodeID && !target) return;
@@ -2763,7 +2464,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     }
   }
 
-  async function uploadImageFile(file: File, nodeID = "", position?: { x: number; y: number }, temporary = false) {
+  async function uploadImageFile(file: File, nodeID = "", position?: { x: number; y: number }) {
     if (uploadingNodeID) return toast.error("已有图片正在上传");
     if (!file.type.startsWith("image/")) return toast.error("请选择图片文件");
     const initialTarget = nodeID ? nodesRef.current.find((node) => node.id === nodeID && (node.type === "image" || node.type === "panorama")) : null;
@@ -2772,7 +2473,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const operationEpoch = canvasOperationEpochRef.current;
     setUploadingNodeID(nodeID || "canvas-upload");
     try {
-      const uploaded = temporary ? await uploadTemporaryMedia(file) : await uploadImage(file);
+      const uploaded = await uploadImage(file);
       const sourceSize = { width: uploaded.width || 1024, height: uploaded.height || 1024 };
       await primeAuthenticatedImageCache(uploaded.url, file);
       if (documentRef.current.id !== projectID || canvasOperationEpochRef.current !== operationEpoch) {
@@ -3015,7 +2716,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     replaceNodes([...nodesRef.current, duplicated]);
     setSelectedNodeIDs(new Set([id]));
     setSelectedConnectionID("");
-    setPanelNodeID(duplicated.type !== "text" ? id : "");
+    setPanelNodeID(id);
     pushHistory();
   }
 
@@ -3060,35 +2761,44 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   async function saveCanvasNodeAsset(nodeID: string) {
     const node = nodesRef.current.find((item) => item.id === nodeID);
     if (!node) return;
-    const kind = node.type === "panorama" ? "image" : node.type;
-    if (kind !== "text" && kind !== "image" && kind !== "video" && kind !== "audio") return toast.error("该节点不能保存为素材");
-    const content = node.prompt?.trim() || "";
-    const url = node.url?.trim() || "";
-    if (kind === "text" ? !content : !url) return toast.error("当前节点没有可保存的内容");
     try {
-      const assets = await fetchMyAssets(session.key);
-      const duplicate = assets.some((asset) => asset.kind === kind && (kind === "text" ? asset.content === content : asset.url === url));
-      if (duplicate) return toast.info("该内容已在我的素材中");
-      const asset = createMyAsset({
-        kind,
-        title: node.title?.trim() || canvasNodeFallbackTitle(node.type),
-        ...(kind === "text" ? { content } : { url }),
-        ...(kind === "image" ? { coverUrl: url, width: node.natural_width, height: node.natural_height } : {}),
-        ...(node.storage_key ? { storageKey: node.storage_key } : {}),
-        ...(node.mime_type ? { mimeType: node.mime_type } : {}),
-        ...(node.bytes !== undefined ? { bytes: node.bytes } : {}),
-        ...(node.duration_ms !== undefined ? { durationMs: node.duration_ms } : {}),
-        tags: [],
-        visibility: "private",
-        source: "无限画布",
-        metadata: { projectId: documentRef.current.id, nodeId: node.id, nodeType: node.type, prompt: node.prompt || "" },
-      });
-      await upsertMyAsset(asset);
-      toast.success("已保存到我的素材");
+      const saved = await saveNodeAsset(node, session.key, documentRef.current.id);
+      if (saved) toast.success("已保存到我的资产");
+      else toast.info("该内容已在我的资产中");
     } catch (error) {
-      toast.error(error instanceof Error ? `保存素材失败：${error.message}` : "保存素材失败");
+      toast.error(error instanceof Error ? `保存资产失败：${error.message}` : "保存资产失败");
     }
   }
+
+  const regenerateAgentResult: CanvasAgentRegenerate = async (draft, onSubmitted) => {
+    const projectID = documentRef.current.id;
+    const epoch = canvasOperationEpochRef.current;
+    if (documentRef.current.agent_run?.status === "running") throw new Error("请先等待当前 Agent 任务结束");
+    if (nodesRef.current.some(node => node.id === draft.id && node.task_id)) throw new Error("这次生成已经提交，请查看原任务");
+    if (!nodesRef.current.some(node => node.id === draft.id) && nodesRef.current.length >= 500) throw new Error("画布节点已达上限");
+    const node = canvasEmptyMediaNodeFrame({ ...draft, created_at: createdAt() });
+    const cloneID = node.type === "audio" ? node.generation_audio_mimo_voice_clone_node_id : undefined;
+    if (cloneID && !nodesRef.current.some(source => source.id === cloneID && source.type === "audio" && source.url)) throw new Error("原参考音频已不可用，请重新选择声音或参考音频");
+    replaceNodes([...nodesRef.current.filter(item => item.id !== node.id), node]);
+    if (cloneID && !connectionsRef.current.some(edge => edge.from_node_id === cloneID && edge.to_node_id === node.id)) replaceConnections([...connectionsRef.current, { id: `connection-${randomID()}`, from_node_id: cloneID, to_node_id: node.id }]);
+    pushHistory();
+    await persistGenerationCheckpoint();
+    if (canvasOperationEpochRef.current !== epoch || documentRef.current.id !== projectID) throw new Error("画布已切换，请在原画布查看草稿");
+    let submitted = false;
+    const result = (): CanvasAgentReviewItem => {
+      const current = nodesRef.current.find(item => item.id === node.id);
+      if (!current) throw new Error("生成节点已移除");
+      const outputs = (current.batch_child_ids || []).map(id => nodesRef.current.find(item => item.id === id)).filter((item): item is CanvasNode => Boolean(item));
+      return { node, result: current, outputs };
+    };
+    await runGeneration(node.id, node.prompt, false, {
+      resultTitle: node.title, resultCount: node.generation_count, preserveSelection: true,
+      onSubmitted: () => { if (!submitted) { submitted = true; onSubmitted(result()); } },
+    });
+    if (canvasOperationEpochRef.current !== epoch || documentRef.current.id !== projectID) throw new Error("画布已切换，生成任务保留在原画布");
+    if (!submitted) throw new Error("未提交生成任务，请检查模型、密钥和参数后重试");
+    return result();
+  };
 
   function createImageReversePromptNodes(nodeID: string) {
     const source = nodesRef.current.find((node) => node.id === nodeID && (node.type === "image" || node.type === "panorama") && node.url);
@@ -3165,7 +2875,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 
   function closeAgentPanel() {
     setAgentOpen(false);
-    documentRef.current = { ...documentRef.current, agent_panel: { open: false, width: CANVAS_AGENT_WIDTH, mode: agentDisplayMode } };
+    documentRef.current = { ...documentRef.current, agent_panel: { open: false, width: agentWidth, mode: agentDisplayMode } };
     scheduleSave();
   }
 
@@ -3584,7 +3294,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     setSelectedNodeIDs(new Set(pastedNodes.map((node) => node.id)));
     setSelectedConnectionID("");
     setContextMenu(null);
-    setPanelNodeID(pastedNodes[0]?.type !== "text" && pastedNodes[0]?.type !== "group" ? pastedNodes[0].id : "");
+    setPanelNodeID(pastedNodes[0]?.type !== "group" ? pastedNodes[0].id : "");
     pushHistory();
   }
 
@@ -3666,7 +3376,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     setOpenScriptNodeID("");
     selectionChanged(new Set([script.id]));
     const area = agentAreaRef.current;
-    if (agentOpen && area && (canvasSize.width < 240 || area.clientWidth <= CANVAS_AGENT_WIDTH + 24)) {
+    if (agentOpen && area && (canvasSize.width < 240 || area.clientWidth <= agentWidth + 24)) {
       closeAgentPanel();
       fitCanvasContent(content, { width: area.clientWidth, height: area.clientHeight });
       return;
@@ -4061,7 +3771,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const project = source.script_project || createScriptProject();
     const projectSnapshot = JSON.stringify(project);
     const context = buildCanvasGenerationContext(nodeID, nodesRef.current, connectionsRef.current, source.prompt || "");
-    if (kind === "script" && !context.prompt.trim() && !context.referenceImageURLs.length) return toast.error("请描述故事或连接参考素材");
+    if (kind === "script" && !context.prompt.trim() && !context.referenceImageURLs.length) return toast.error("请描述故事或连接参考资产");
     if (kind === "prompts" && (!shotIDs.length || project.shots.filter((shot) => shotIDs.includes(shot.id)).some((shot) => !shot.description.trim()))) return toast.error("请先填写镜头画面描述");
     const contextSnapshot = JSON.stringify(context);
     const promptReferences = kind === "prompts" ? project.assets.flatMap(asset => {
@@ -4142,7 +3852,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         ...preferredCanvasImageParameters(), ...parameters,
         id: `image-${randomID()}`, type: "image", x: source.x, y: source.y,
         ...CANVAS_NODE_DEFAULT_SIZE.image, scale_x: 1, scale_y: 1,
-        title: asset.name || "脚本素材", created_at: createdAt(), generation_count: 1,
+        title: asset.name || "脚本资产", created_at: createdAt(), generation_count: 1,
         exclude_upstream_text: true,
         prompt: prompt?.trim() || `${asset.name}：${asset.description}。生成清晰的${asset.kind === "character" ? "角色" : asset.kind === "scene" ? "场景" : "道具"}设定图，保持视觉特征一致。`,
       });
@@ -4194,7 +3904,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       if (!request.assetIDs.includes(asset.id)) return false;
       const image = scriptAssetImage(asset, nodesRef.current);
       return image && canvasGenerationNeedsRecovery(image);
-    })) return toast.error("已有素材任务待同步，请先恢复原任务，勿重复生成");
+    })) return toast.error("已有资产任务待同步，请先恢复原任务，勿重复生成");
     const model = request.parameters.generation_model || imageModel;
     if (!imageModels.includes(model)) return toast.error("请先配置图片模型");
     if (!nextTokenNameForModel("image", model).trim()) { setRelayTokenDialogKind("image"); return; }
@@ -4202,8 +3912,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const assets = request.prompt !== undefined
       ? source.script_project.assets.filter((asset) => request.assetIDs.includes(asset.id) && scriptAssetImage(asset, nodesRef.current)?.generation_status !== "loading")
       : scriptAssetsToGenerate(source.script_project, nodesRef.current, request.assetIDs);
-    if (!assets.length) return toast.info("没有可生成的素材，已有图片或任务的素材不会重复提交");
-    if (request.prompt === undefined && assets.some((asset) => !asset.name.trim() || !asset.description.trim())) return toast.error("请先填写素材名称和设定");
+    if (!assets.length) return toast.info("没有可生成的资产，已有图片或任务的资产不会重复提交");
+    if (request.prompt === undefined && assets.some((asset) => !asset.name.trim() || !asset.description.trim())) return toast.error("请先填写资产名称和设定");
     const targets = createScriptAssetNodes(nodeID, assets.map((asset) => asset.id), { ...canvasImageParameters(request.parameters as CanvasNode), generation_model: model }, request.prompt);
     await Promise.all(targets.map((node) => runGeneration(node.id, undefined, false, { generationModel: model, resultTitle: node.title, selectResultNode: false })));
   }
@@ -4225,8 +3935,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       const project = scriptMediaSelection(originalProject, type, shotIDs, regenerate);
       let plan: ReturnType<typeof scriptMediaPlan>;
       try { plan = scriptMediaPlan(project, type, nodesRef.current); }
-      catch (error) { return toast.error(error instanceof Error ? error.message : "无法读取镜头素材关联"); }
-      if (!plan.missing.length && !plan.ready.length && !plan.tracked.length) return toast.info(plan.outdated.length ? `${plan.outdated.length} 个旧成品待更新，本次批量生成已跳过` : "已复用全部现有素材，未重复提交生成");
+      catch (error) { return toast.error(error instanceof Error ? error.message : "无法读取镜头资产关联"); }
+      if (!plan.missing.length && !plan.ready.length && !plan.tracked.length) return toast.info(plan.outdated.length ? `${plan.outdated.length} 个旧成品待更新，本次批量生成已跳过` : "已复用全部现有资产，未重复提交生成");
       if (plan.missing.length || plan.ready.length) {
         const issues = scriptMediaIssues(project, type, nodesRef.current, originalProject.shots);
         if (issues.length) return toast.error(issues.join("；"));
@@ -4276,10 +3986,10 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
           if (error) return toast.error(error);
           if (videoRequiresReferenceImage(job.model) && !job.references && !job.firstFrameURL) return toast.error(`模型 ${job.model} 需要参考图片，尚未提交本批任务`);
           const referenceLimit = supportsVideoMultimodalReferences(job.model) ? videoMultimodalReferenceLimits(job.model).image : supportsVideoFrameReferences(job.model) ? 1 : 0;
-          if (job.references > referenceLimit) return toast.error(`素材数量超过模型 ${job.model} 的参考图上限（${referenceLimit} 张），尚未提交本批任务`);
+          if (job.references > referenceLimit) return toast.error(`资产数量超过模型 ${job.model} 的参考图上限（${referenceLimit} 张），尚未提交本批任务`);
         } else {
           if (job.references && !supportsImageEditing(job.model)) return toast.error(`模型 ${job.model} 不支持参考图编辑，尚未提交本批任务`);
-          if (job.references > imageReferenceImageLimit(job.model)) return toast.error(`素材数量超过模型 ${job.model} 的参考图上限，尚未提交本批任务`);
+          if (job.references > imageReferenceImageLimit(job.model)) return toast.error(`资产数量超过模型 ${job.model} 的参考图上限，尚未提交本批任务`);
         }
       }
       const projectID = documentRef.current.id;
@@ -4295,7 +4005,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       if (taskIDs.length && session) {
         if (!canvasRecoveryAbortControllerRef.current || canvasRecoveryAbortControllerRef.current.signal.aborted) canvasRecoveryAbortControllerRef.current = new AbortController();
         void recoverCanvasTasks(projectID, operationEpoch, taskIDs, session.key, canvasRecoveryAbortControllerRef.current.signal);
-        toast.info("已有任务按原 ID 核对进度；失败任务可在原素材节点明确重试");
+        toast.info("已有任务按原 ID 核对进度；失败任务可在原资产节点明确重试");
       }
       scriptMediaSubmissionsRef.current.delete(nodeID);
       await Promise.all([
@@ -4436,7 +4146,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     }
   }
 
-  async function runAudioGeneration(nodeID: string, concurrent = true, retry = false, onSubmitted?: (taskID: string) => void) {
+  async function runAudioGeneration(nodeID: string, concurrent = true, retry = false, onSubmitted?: (taskID: string) => void, preserveSelection = false) {
     const projectID = documentRef.current.id;
     const operationEpoch = canvasOperationEpochRef.current;
     const isCurrentProject = () => mountedRef.current && documentRef.current.id === projectID && canvasOperationEpochRef.current === operationEpoch;
@@ -4493,7 +4203,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       ? [...nodesRef.current.map((node) => node.id === requestedNode.id && requestedNode.type === "config" ? { ...node, generation_status: "success" as const, generation_error: "" } : node), resultNode]
       : nodesRef.current.map((node) => node.id === requestedNode.id ? resultNode : node));
     if (createsResult) replaceConnections([...connectionsRef.current, { id: `connection-${randomID()}`, from_node_id: requestedNode.id, to_node_id: resultID }]);
-    setPanelNodeID(resultID);
+    if (!preserveSelection) { setPanelNodeID(resultID); }
     if (!concurrent) {
       setRunningNodeID(requestedNode.id); setRunningResultNodeID(resultID); generationAbortControllerRef.current = controller;
       pendingTaskIDRef.current = taskID;
@@ -4581,8 +4291,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       }
     }
   }
-
-  async function runPanoramaGeneration(nodeID: string, retry = false) {
+  async function runPanoramaGeneration(nodeID: string, retry = false, onSubmitted?: (taskID: string) => void, preserveSelection = false) {
     const projectID = documentRef.current.id;
     const operationEpoch = canvasOperationEpochRef.current;
     const isCurrentProject = () => mountedRef.current && documentRef.current.id === projectID && canvasOperationEpochRef.current === operationEpoch;
@@ -4694,9 +4403,9 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       ...(sourceHasImage ? [{ id: `connection-${randomID()}`, from_node_id: sourceNode.id, to_node_id: rootID }] : []),
       ...childIDs.map((childID): CanvasConnection => ({ id: `connection-${randomID()}`, from_node_id: rootID, to_node_id: childID })),
     ]);
-    setSelectedNodeIDs(new Set([nodeID]));
-    setSelectedConnectionID("");
-    setPanelNodeID(nodeID);
+    if (!preserveSelection) { setSelectedNodeIDs(new Set([nodeID])); }
+    if (!preserveSelection) { setSelectedConnectionID(""); }
+    if (!preserveSelection) { setPanelNodeID(nodeID); }
     const pendingTargetIDs = new Set<string>();
     try {
       const referenceFiles = await prepareImageEditReferences(referenceImageURLs, imageGenerationPreferences.api_mode, controller.signal);
@@ -4719,6 +4428,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
           if (!isCurrentProject()) return false;
           controller.signal.throwIfAborted();
           replaceNodes(nodesRef.current.map((node) => node.id === targetID || node.id === rootID && !node.url && node.batch_primary_id === targetID ? { ...node, task_id: serverTaskID } : node));
+          onSubmitted?.(serverTaskID);
           const completed = await persistCreationTaskOutputs(await waitForTask(serverTaskID, undefined, controller.signal), {
             assetContext: { source: "无限画布" },
             expectedSessionKey,
@@ -4822,8 +4532,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       completeActiveGeneration(activeGeneration);
     }
   }
-
-  async function runVideoGeneration(nodeID: string, prompt?: string, concurrent = true, onSubmitted?: (taskID: string) => void, retry = false) {
+  async function runVideoGeneration(nodeID: string, prompt?: string, concurrent = true, onSubmitted?: (taskID: string) => void, retry = false, preserveSelection = false) {
     const projectID = documentRef.current.id;
     const operationEpoch = canvasOperationEpochRef.current;
     const isCurrentProject = () => mountedRef.current && documentRef.current.id === projectID && canvasOperationEpochRef.current === operationEpoch;
@@ -4863,7 +4572,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 			const context = buildCanvasGenerationContext(nodeID, params.generation_video_draft_source_task_id ? [sourceNode] : nodesRef.current, params.generation_video_draft_source_task_id ? [] : connectionsRef.current, prompt ?? sourceNode.composer_content ?? sourceNode.prompt ?? "");
     const text = context.prompt.trim();
 		const requestPrompt = text;
-    if (!text && !context.referenceImageURLs.length && !context.firstFrameURL && !context.lastFrameURL && !context.referenceVideoURLs.length && !context.referenceAudioURLs.length) return toast.error("请填写视频描述或连接参考素材");
+    if (!text && !context.referenceImageURLs.length && !context.firstFrameURL && !context.lastFrameURL && !context.referenceVideoURLs.length && !context.referenceAudioURLs.length) return toast.error("请填写视频描述或连接参考资产");
 				const configuredVideoReferenceURLs = (params.generation_video_draft_source_task_id ? [] : params.generation_video_reference_urls).filter((url) => url.trim());
 			const configuredImageReferenceURLs = (params.generation_video_draft_source_task_id ? [] : params.generation_video_reference_image_urls).filter((url) => url.trim());
 			const configuredAudioReferenceURLs = (params.generation_video_draft_source_task_id ? [] : params.generation_video_reference_audio_urls).filter((url) => url.trim());
@@ -4898,10 +4607,10 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 			if ([...configuredImageURLs, firstFrameURL, lastFrameURL, ...referenceVideoURLs, ...referenceAudioURLs].filter(Boolean).some((url) => {
 			return !isPublicReferenceURL(url) && !isCanvasAccessibleReferenceURL(url);
 		})) {
-			return toast.error("参考素材 URL 必须是公网可访问的 http(s) 地址，或当前站点已上传的素材地址");
+			return toast.error("参考资产 URL 必须是公网可访问的 http(s) 地址，或当前站点已上传的资产地址");
 		}
 		if (videoModelRequiresHTTPSReferences(params.generation_video_model) && [...configuredImageURLs, firstFrameURL, lastFrameURL, ...referenceVideoURLs, ...referenceAudioURLs].filter(Boolean).some((url) => isPublicReferenceURL(url) && !isPublicHTTPSReferenceURL(url))) {
-			return toast.error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+			return toast.error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
 		}
 			if (!params.generation_video_draft_source_task_id && videoRequiresReferenceImage(params.generation_video_model) && configuredImageURLs.length === 0 && !firstFrameURL) {
 			return toast.error(`模型 ${params.generation_video_model} 仅支持图生视频，请连接一张参考图片`);
@@ -4923,7 +4632,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       ? [...nodesRef.current.map((node) => node.id === sourceNode.id && node.type === "config" ? { ...node, generation_status: "success" as const, generation_error: "" } : node), resultNode]
       : nodesRef.current.map((node) => node.id === nodeID ? resultNode : node));
     if (createsResult) replaceConnections([...connectionsRef.current, { id: `connection-${randomID()}`, from_node_id: sourceNode.id, to_node_id: resultNodeID }]);
-    setPanelNodeID(resultNodeID); setSelectedNodeIDs(new Set([resultNodeID]));
+    if (!preserveSelection) { setPanelNodeID(resultNodeID); setSelectedNodeIDs(new Set([resultNodeID])); }
     if (!concurrent) {
       setRunningNodeID(nodeID); setRunningResultNodeID(resultNodeID); generationAbortControllerRef.current = controller;
       pendingTaskIDRef.current = taskID;
@@ -4955,7 +4664,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 						...preparedReferenceAudioURLs,
 					].filter((url): url is string => Boolean(url));
 					if (preparedURLs.some((url) => !isPublicHTTPSReferenceURL(url))) {
-						throw new Error("该 MiniMax 模型的参考素材必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
+						throw new Error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
 					}
 				}
 				const normalizedVideo = params.generation_video_draft_source_task_id ? { model: params.generation_video_model, size: params.generation_video_size, seconds: params.generation_video_seconds, resolution: "1080p", referenceMode: "first-frame" as const, referenceImageURLs: [], referenceVideoURLs: [], referenceAudioURLs: [], parameters: undefined, generateAudio: params.generation_video_audio, watermark: params.generation_video_watermark, firstFrameURL: undefined, lastFrameURL: undefined } : normalizeVideoRequest({
@@ -5060,18 +4769,17 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       }
     }
   }
-
   async function runGeneration(nodeID: string, prompt?: string, retry = false, options: CanvasGenerationOptions = {}) {
     const concurrent = options.concurrent !== false;
     const specialNode = nodesRef.current.find((node) => node.id === nodeID);
     if (specialNode?.type === "script") return requestScriptGeneration(nodeID);
     if (specialNode?.type === "text") return runTextGeneration(nodeID, retry);
     if (specialNode?.type === "config" && specialNode.generation_mode === "text") return runTextGeneration(nodeID, retry);
-    if (specialNode?.type === "audio" || specialNode?.type === "config" && specialNode.generation_mode === "audio") return runAudioGeneration(nodeID, concurrent, retry, options.onSubmitted);
-    if (specialNode?.type === "panorama" && !options.forceImageGeneration) return runPanoramaGeneration(nodeID, retry);
-    if (specialNode?.type === "config" && specialNode.generation_mode === "video") return runVideoGeneration(nodeID, prompt, concurrent, options.onSubmitted, retry);
+    if (specialNode?.type === "audio" || specialNode?.type === "config" && specialNode.generation_mode === "audio") return runAudioGeneration(nodeID, concurrent, retry, options.onSubmitted, options.preserveSelection);
+    if (specialNode?.type === "panorama" && !options.forceImageGeneration) return runPanoramaGeneration(nodeID, retry, options.onSubmitted, options.preserveSelection);
+    if (specialNode?.type === "config" && specialNode.generation_mode === "video") return runVideoGeneration(nodeID, prompt, concurrent, options.onSubmitted, retry, options.preserveSelection);
     const videoNode = nodesRef.current.find((node) => node.id === nodeID && node.type === "video");
-    if (videoNode) return runVideoGeneration(nodeID, prompt, concurrent, options.onSubmitted, retry);
+    if (videoNode) return runVideoGeneration(nodeID, prompt, concurrent, options.onSubmitted, retry, options.preserveSelection);
     const sourceNode = nodesRef.current.find((node) => node.id === nodeID && (node.type === "image" || node.type === "config" || options.forceImageGeneration && node.type === "panorama"));
     if (!sourceNode || activeGenerationsRef.current.has(nodeID)) return;
     if (canvasGenerationNeedsRecovery(sourceNode)) return toast.error("请先同步原任务结果，再开始新的生成");
@@ -5228,9 +4936,9 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       ...connectionsRef.current.filter((connection) => !replacedBatchChildIDs.has(connection.from_node_id) && !replacedBatchChildIDs.has(connection.to_node_id)),
       ...resultConnections,
     ]);
-    setSelectedNodeIDs(new Set([activeSelectionNodeID]));
-    setSelectedConnectionID("");
-    setPanelNodeID(activeSelectionNodeID);
+    if (!options.preserveSelection) { setSelectedNodeIDs(new Set([activeSelectionNodeID])); }
+    if (!options.preserveSelection) { setSelectedConnectionID(""); }
+    if (!options.preserveSelection) { setPanelNodeID(activeSelectionNodeID); }
     pushHistory();
     if (!concurrent) {
       generationHistoryBaseRef.current = generationHistoryBase;
@@ -5330,8 +5038,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       }
       nextNodes = setCanvasConfigGenerationStatus(nextNodes, sourceNode.id, "success", "", activeTaskID);
       replaceNodes(nextNodes);
-      setSelectedNodeIDs(new Set([activeSelectionNodeID]));
-      setSelectedConnectionID("");
+      if (!options.preserveSelection) { setSelectedNodeIDs(new Set([activeSelectionNodeID])); }
+      if (!options.preserveSelection) { setSelectedConnectionID(""); }
       finishHistory();
       void refreshLibrary();
       const missingCount = taskResult.missingCount;
@@ -5398,7 +5106,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       }
     }
   }
-
   async function resetCanvas() {
     setClearConfirmationOpen(false);
     canvasOperationEpochRef.current += 1;
@@ -5562,7 +5269,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     );
   }
 
-
   function removeNodeReference(targetID: string, sourceID: string) {
     const target = nodesRef.current.find((node) => node.id === targetID);
     if (!target) return;
@@ -5588,21 +5294,25 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 
   function renderNodePanel(node: CanvasNode) {
     const inputs = canvasConfigInputs(node.id, nodesRef.current, connectionsRef.current);
-    return <div className="flex h-full min-h-0 flex-col gap-2">
-      <CanvasNodeReferences inputs={inputs} allInputs={canvasGenerationInputs(node.id, nodesRef.current, connectionsRef.current)} onFocus={(targetID) => focusReferencedNode(node.id, targetID)} onRemove={(sourceID) => removeNodeReference(node.id, sourceID)} />
-      <div className="min-h-0 flex-1">{renderNodePanelContent(node)}</div>
-    </div>;
+    return <CanvasNodeInput references={<CanvasNodeReferences inputs={inputs} allInputs={canvasGenerationInputs(node.id, nodesRef.current, connectionsRef.current)} onFocus={(targetID) => focusReferencedNode(node.id, targetID)} onRemove={(sourceID) => removeNodeReference(node.id, sourceID)} />}>
+      {renderNodePanelContent(node)}
+    </CanvasNodeInput>;
+  }
+
+  function nodePromptOptimization(node: CanvasNode) {
+    const running = nodeGenerationRunning(node.id);
+    return {
+      loading: running && activeGenerationsRef.current.get(node.id)?.kind === "prompt-optimization",
+      disabled: running || canvasGenerationNeedsRecovery(node) || !nodePromptDraft(node).trim(),
+      onClick: () => void optimizeNodePrompt(node.id),
+    };
   }
 
   function renderNodePanelContent(node: CanvasNode) {
     if (node.type === "script") return <CanvasScriptPromptPanel node={node} models={textModels} defaultModel={textModel} references={canvasNodeReferenceCandidates(node.id, nodesRef.current, connectionsRef.current)} running={scriptNodeRunning(node.id)} onChange={(patch) => updateNodeGenerationParameters(node.id, patch)} onReferenceSelect={(reference) => connectNodes(reference.nodeID, node.id)} onGenerate={() => requestScriptGeneration(node.id)} onStop={() => stopScriptGenerations(node.id)} onUploadReference={(file) => void uploadScriptReference(node.id, file)} />;
     const running = nodeGenerationRunning(node.id);
     const pendingRecovery = !running && canvasGenerationNeedsRecovery(node);
-    const optimization = {
-      loading: running && activeGenerationsRef.current.get(node.id)?.kind === "prompt-optimization",
-      disabled: pendingRecovery || !nodePromptDraft(node).trim(),
-      onClick: () => void optimizeNodePrompt(node.id),
-    };
+    const optimization = nodePromptOptimization(node);
     if (node.type === "config") {
       const mode = node.generation_mode || "image";
       const inputs = canvasConfigInputs(node.id, nodesRef.current, connectionsRef.current);
@@ -5684,7 +5394,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     }
     const connectedPromptAvailable = Boolean(buildCanvasGenerationContext(node.id, nodesRef.current, connectionsRef.current, node.prompt || "").prompt);
     return (
-      <CanvasNodePromptPanel
+      <CanvasImagePromptPanel
         node={node}
         prompt={imagePromptDrafts[node.id] ?? (node.url ? "" : node.prompt || "")}
         onDraftChange={(value) => setImagePromptDrafts((drafts) => ({ ...drafts, [node.id]: value }))}
@@ -5935,7 +5645,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     return () => window.removeEventListener("pointerdown", outside, true);
   }, [nodeCreateMenu]);
 
-  const dockedAgentWidth = Math.min(CANVAS_AGENT_WIDTH, agentAreaWidth);
+  const dockedAgentWidth = Math.min(agentWidth, agentAreaWidth);
   const reservedAgentWidth = agentOpen && agentDisplayMode === "docked" ? dockedAgentWidth : 0;
   const controlsWidth = workspaceWidth;
   const viewControlsInset = Math.max(0, workspaceWidth - agentAreaWidth);
@@ -5946,14 +5656,14 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     : "12px";
   const dockWidth = Math.min(controlsWidth - 24, (controlsWidth < CANVAS_DOCK_BREAKPOINT ? CANVAS_DOCK_COMPACT_WIDTH : CANVAS_DOCK_WIDTH) - (agentOpen ? (controlsWidth < CANVAS_DOCK_BREAKPOINT ? 46 : 56) : 0));
   // Reserve dock height only when the right panel would overlap the centered toolbar.
-  const agentBottom = !showWorkspaceControls || (controlsWidth - dockWidth) / 2 >= CANVAS_AGENT_WIDTH + 32
+  const agentBottom = !showWorkspaceControls || (controlsWidth - dockWidth) / 2 >= agentWidth + 32
     ? "max(1rem, env(safe-area-inset-bottom))"
     : dockClearance;
   const dockedAgentBottom = showWorkspaceControls && (controlsWidth - dockWidth) / 2 < reservedAgentWidth + 12 ? dockClearance : "0px";
   const sidePanelBottom = showWorkspaceControls && (controlsWidth - dockWidth) / 2 < viewControlsInset + 12 ? dockClearance : "0px";
 
   const agentPanelPlaceholder = agentOpen ? (
-    <Card role="complementary" aria-label="Agent 对话面板" aria-busy={!agentHistoryLoadError || undefined} className={cn("absolute z-40 flex min-h-0 flex-col overflow-hidden p-0 gap-0", agentDisplayMode === "docked" ? "top-0 bottom-[var(--canvas-agent-docked-bottom)] right-0" : "right-3 bottom-[var(--canvas-agent-bottom)] max-w-[calc(100%-1.5rem)] h-[min(880px,calc(100%-var(--canvas-agent-bottom)-1rem))] sm:right-4 sm:max-w-[calc(100%-2rem)] [@media(max-height:540px)]:fixed [@media(max-height:540px)]:h-[min(880px,calc(100dvh-var(--canvas-dock-clearance)-2rem))] [@media(max-height:540px)]:bottom-[calc(var(--canvas-dock-clearance)+1rem)] [@media(max-height:540px)]:z-[45]")} style={{ width: agentDisplayMode === "docked" ? dockedAgentWidth : `min(${CANVAS_AGENT_WIDTH}px, calc(100% - 12px))` }}>
+    <Card role="complementary" aria-label="Agent 对话面板" aria-busy={!agentHistoryLoadError || undefined} className={cn("absolute z-40 flex min-h-0 flex-col overflow-hidden p-0 gap-0", agentDisplayMode === "docked" ? "top-0 bottom-[var(--canvas-agent-docked-bottom)] right-0" : "right-3 bottom-[var(--canvas-agent-bottom)] max-w-[calc(100%-1.5rem)] h-[min(880px,calc(100%-var(--canvas-agent-bottom)-1rem))] sm:right-4 sm:max-w-[calc(100%-2rem)] [@media(max-height:540px)]:fixed [@media(max-height:540px)]:h-[min(880px,calc(100dvh-var(--canvas-dock-clearance)-2rem))] [@media(max-height:540px)]:bottom-[calc(var(--canvas-dock-clearance)+1rem)] [@media(max-height:540px)]:z-[45]")} style={{ width: agentDisplayMode === "docked" ? dockedAgentWidth : `min(${agentWidth}px, calc(100% - 12px))` }}>
       <header className="flex shrink-0 items-center justify-between border-b px-3 py-2">
         <span className="flex items-center gap-2 text-sm font-semibold"><Bot className="size-4 text-primary" />Agent</span>
         <Button type="button" variant="ghost" size="icon" aria-label="收起 Agent" onClick={closeAgentPanel}><X /></Button>
@@ -6082,6 +5792,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
           const rect = hostRef.current?.getBoundingClientRect();
           setNodeCreateMenu({ position, menu: { x: event.clientX - (rect?.left || 0), y: event.clientY - (rect?.top || 0) } });
         }}
+        renderNodeEditorActions={(node) => node.type === "script" || node.type === "director" ? null : <CanvasPromptOptimizationButton action={nodePromptOptimization(node)} />}
         renderNodePanel={renderNodePanel}
         renderNodeQuickActions={renderNodeQuickActions}
         onDrop={handleCanvasDrop}
@@ -6109,7 +5820,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
               <DropdownMenuItem onSelect={() => setProjectDialog({ mode: "rename", title })}><Pencil />重命名</DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onSelect={() => setProjectDialog({ mode: "delete", title })}><Trash2 />删除当前画布</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => requestCanvasImageUpload()}><Upload />导入素材</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => requestCanvasImageUpload()}><Upload />导入资产</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => void exportImage()}><Download />导出画布图片</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void exportProjectArchive()}><FileDown />导出画布</DropdownMenuItem>
@@ -6147,10 +5858,10 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         <Dialog open={assetPickerOpen} onOpenChange={setAssetPickerOpen}>
           <DialogContent className={cn("sm:max-w-none", cn("h-[min(760px,92dvh)]", "flex w-[min(94vw,960px)] max-w-none flex-col overflow-hidden"))}>
             <DialogHeader className="shrink-0">
-              <DialogTitle>选择素材</DialogTitle>
+              <DialogTitle>选择资产</DialogTitle>
               <DialogDescription>选择文本、图片、视频或音频，点击即可插入画布。</DialogDescription>
             </DialogHeader>
-            <LoadingState className="min-h-0 flex-1" label="正在加载素材选择器" />
+            <LoadingState className="min-h-0 flex-1" label="正在加载资产选择器" />
           </DialogContent>
         </Dialog>
       )}><CanvasAssetPicker
@@ -6187,27 +5898,35 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         onConfirm={confirmCanvasProjectDialog}
       />
       <Dialog open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
-        {shortcutsOpen ? <DialogContent className="w-[min(92vw,560px)] sm:max-w-none">
-          <DialogHeader >
+        {shortcutsOpen ? <DialogContent aria-describedby={undefined} className="w-[calc(100vw-2rem)] sm:max-w-3xl lg:max-w-5xl">
+          <DialogHeader>
             <DialogTitle>画布快捷键</DialogTitle>
-            <DialogDescription>使用键盘和鼠标快速操作画布。</DialogDescription>
           </DialogHeader>
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain" style={{maxHeight: "min(68dvh,560px)"}}><div className="min-w-0 grid gap-1 p-5 sm:p-6">
-            <CanvasShortcut keys={["V"]} description="选择工具：选中、框选和移动节点" />
-            <CanvasShortcut keys={["H"]} description="抓手工具：平移画布" />
-            <CanvasShortcut keys={["Space", "拖动"]} description="临时移动画布" />
-            <CanvasShortcut keys={["滚轮"]} description="缩放画布" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "+ / −"]} description="放大 / 缩小画布" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "0"]} description="适合屏幕" />
-            <CanvasShortcut keys={["Shift / Ctrl / Cmd", "点击"]} description="追加选择节点" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "A"]} description="全选节点" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "G"]} description="创建组" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "C / V"]} description="复制 / 粘贴节点或剪贴板内容" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "Z"]} description="撤销" />
-            <CanvasShortcut keys={["Ctrl / Cmd", "Shift", "Z"]} description="重做" />
-            <CanvasShortcut keys={["Delete / Backspace"]} description="删除选中" />
-            <CanvasShortcut keys={["Esc"]} description="取消选择并关闭浮层" />
-          </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+          <ScrollArea className="min-h-0 flex-1" contentClassName="grid grid-cols-1 items-start gap-6 py-1 sm:grid-cols-2 lg:grid-cols-3" onWheel={event => event.stopPropagation()}>
+            <section aria-labelledby="canvas-shortcuts-view" className="min-w-0">
+              <h3 id="canvas-shortcuts-view" className="mb-2 border-b pb-2 text-sm font-medium">画布视图</h3>
+              <CanvasShortcut keys={["H"]} description="抓手工具：平移画布" />
+              <CanvasShortcut keys={["Space", "拖动"]} description="临时移动画布" />
+              <CanvasShortcut keys={["滚轮"]} description="缩放画布" />
+              <CanvasShortcut keys={["Ctrl / Cmd", "+ / −"]} description="放大 / 缩小画布" />
+              <CanvasShortcut keys={["Ctrl / Cmd", "0"]} description="适合屏幕" />
+            </section>
+            <section aria-labelledby="canvas-shortcuts-select" className="min-w-0">
+              <h3 id="canvas-shortcuts-select" className="mb-2 border-b pb-2 text-sm font-medium">选择与分组</h3>
+              <CanvasShortcut keys={["V"]} description="选择工具：选中、框选和移动节点" />
+              <CanvasShortcut keys={["Shift / Ctrl / Cmd", "点击"]} description="追加选择节点" />
+              <CanvasShortcut keys={["Ctrl / Cmd", "A"]} description="全选节点" />
+              <CanvasShortcut keys={["Ctrl / Cmd", "G"]} description="创建组" />
+              <CanvasShortcut keys={["Esc"]} description="取消选择并关闭浮层" />
+            </section>
+            <section aria-labelledby="canvas-shortcuts-edit" className="min-w-0">
+              <h3 id="canvas-shortcuts-edit" className="mb-2 border-b pb-2 text-sm font-medium">编辑操作</h3>
+              <CanvasShortcut keys={["Ctrl / Cmd", "C / V"]} description="复制 / 粘贴节点或剪贴板内容" />
+              <CanvasShortcut keys={["Ctrl / Cmd", "Z"]} description="撤销" />
+              <CanvasShortcut keys={["Ctrl / Cmd", "Shift", "Z"]} description="重做" />
+              <CanvasShortcut keys={["Delete / Backspace"]} description="删除选中" />
+            </section>
+          </ScrollArea>
         </DialogContent> : null}
       </Dialog>
       <Dialog open={Boolean(pendingPanoramaImport)} onOpenChange={(open) => { if (!open) setPendingPanoramaImport(null); }}>
@@ -6226,7 +5945,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         {stopTargetNodeID ? <DialogContent className="w-[min(92vw,420px)] sm:max-w-none">
           <DialogHeader>
             <DialogTitle>{stoppingPromptOptimization ? "停止优化？" : "停止生成？"}</DialogTitle>
-            <DialogDescription>{stoppingPromptOptimization ? "将停止优化并保留当前提示词。" : nodesRef.current.some((node) => node.id === stopTargetNodeID && node.type === "script") ? "将停止此脚本及其素材、分镜和视频的生成任务，已完成的结果会保留。" : "当前节点的生成请求会被中断，其他节点的任务会继续运行，已经生成完成的结果会保留。"}</DialogDescription>
+            <DialogDescription>{stoppingPromptOptimization ? "将停止优化并保留当前提示词。" : nodesRef.current.some((node) => node.id === stopTargetNodeID && node.type === "script") ? "将停止此脚本及其资产、分镜和视频的生成任务，已完成的结果会保留。" : "当前节点的生成请求会被中断，其他节点的任务会继续运行，已经生成完成的结果会保留。"}</DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button variant="outline" onClick={() => setStopTargetNodeID("")}>{stoppingPromptOptimization ? "继续优化" : "继续生成"}</Button>
@@ -6277,6 +5996,36 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         onBackendDocument={applyBackendAgentDocument}
         open={agentOpen}
         nodes={nodes}
+        connections={connections}
+        audioModels={audioModels}
+        onGenerationNodeChange={updateNodeGenerationParameters}
+        onSaveResult={async node => {
+          const saved = await saveNodeAsset(node, session.key, renderedCanvasID);
+          if (saved) toast.success("已保存到我的资产");
+          else toast.info("该内容已在我的资产中");
+        }}
+        onRegenerateResult={regenerateAgentResult}
+        onQueryResult={async (item, signal) => {
+          const taskID = item.result?.task_id;
+          if (!taskID) throw new Error("该记录没有原任务 ID");
+          const taskIDs = [...new Set([taskID, ...(item.outputs || []).filter(output => item.result?.batch_child_ids?.includes(output.id) && output.batch_root_id === item.result.id).map(output => output.task_id).filter((id): id is string => Boolean(id))])];
+          const projectID = renderedCanvasID;
+          const epoch = canvasOperationEpochRef.current;
+          const response = await fetchCreationTasks(taskIDs, { signal });
+          signal.throwIfAborted();
+          if (documentRef.current.id !== projectID || canvasOperationEpochRef.current !== epoch) throw new DOMException("画布已切换", "AbortError");
+          if (taskIDs.some(id => !response.items.some(task => task.id === id))) throw new Error("原任务暂时不可用，已保留当前结果，请稍后重试");
+          let result = item;
+          for (let task of response.items.filter(task => taskIDs.includes(task.id))) {
+            if (task.mode === "video" && task.can_recover_video && (task.status === "error" || task.status === "cancelled")) task = await recoverVideoTask(task.id, { signal });
+            signal.throwIfAborted();
+            if (task.status === "success" || task.status === "error" || task.status === "cancelled") task = await persistCreationTaskOutputs(task, { assetContext: { source: "无限画布" }, expectedSessionKey: session.key, signal });
+            signal.throwIfAborted();
+            result = canvasAgentQueriedResult(result, task);
+            applyRecoveredCanvasTask(task, projectID, epoch, signal);
+          }
+          return result;
+        }}
         selectedNodeIDs={agentSelectedNodeIDs}
         referenceNodeClick={agentReferenceNodeClick}
         model={textModel}
@@ -6294,10 +6043,16 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         initialActiveSessionID={activeAgentSessionID}
         initialRequest={initialAgentRequest}
         agentConfig={resolvedAgentConfig}
+        width={agentWidth}
+        onWidthChange={width => {
+          setAgentWidth(width);
+          documentRef.current = { ...documentRef.current, agent_panel: { ...(documentRef.current.agent_panel || DEFAULT_AGENT_PANEL), width } };
+          scheduleSave();
+        }}
         displayMode={agentDisplayMode}
         onDisplayModeChange={(mode) => {
           setAgentDisplayMode(mode);
-          documentRef.current = { ...documentRef.current, agent_panel: { open: true, width: CANVAS_AGENT_WIDTH, mode } };
+          documentRef.current = { ...documentRef.current, agent_panel: { open: true, width: agentWidth, mode } };
           scheduleSave();
         }}
         getAgentContext={(state) => {
@@ -6369,7 +6124,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         onClick={() => {
           setPanelNodeID("");
           setAgentOpen(true);
-          documentRef.current = { ...documentRef.current, agent_panel: { open: true, width: CANVAS_AGENT_WIDTH, mode: agentDisplayMode } };
+          documentRef.current = { ...documentRef.current, agent_panel: { open: true, width: agentWidth, mode: agentDisplayMode } };
           scheduleSave();
         }}
         className="pointer-events-auto absolute right-3 z-30 shadow-md"
@@ -6400,7 +6155,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
           }
           setPanelNodeID("");
           setAgentOpen(true);
-          documentRef.current = { ...documentRef.current, agent_panel: { open: true, width: CANVAS_AGENT_WIDTH, mode: agentDisplayMode } };
+          documentRef.current = { ...documentRef.current, agent_panel: { open: true, width: agentWidth, mode: agentDisplayMode } };
           scheduleSave();
         }}
         sidePanelOpen={sidePanel.open}
@@ -6409,7 +6164,6 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         snapToGrid={snapToGrid}
         onCreate={createCanvasNode}
         onUpload={() => requestCanvasImageUpload()}
-        onTemporaryUpload={() => requestCanvasImageUpload(undefined, true)}
         onAssets={() => setAssetPickerOpen(true)}
         onManagement={() => setSidePanel((current) => ({ ...current, open: !(current.open && current.tab === "canvas"), tab: "canvas" }))}
         onHistory={() => setSidePanel((current) => ({ ...current, open: !(current.open && current.tab === "assets"), tab: "assets" }))}
@@ -6451,7 +6205,8 @@ function CanvasSwitchShell({ label, revealing = false }: { label: string; reveal
 
 function CanvasShortcut({ keys, description }: { keys: string[]; description: string }) {
   return (
-    <Item size="xs" className="grid min-h-11 grid-cols-[minmax(0,1fr)_minmax(120px,auto)] gap-4">
+    <Item size="xs" className="grid min-w-0 gap-1.5 px-0 py-2">
+      <span className="text-sm">{description}</span>
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
         {keys.map((key, index) => (
           <span key={`${key}-${index}`} className="flex items-center gap-1.5">
@@ -6460,7 +6215,6 @@ function CanvasShortcut({ keys, description }: { keys: string[]; description: st
           </span>
         ))}
       </span>
-      <span className="text-right text-sm text-muted-foreground">{description}</span>
     </Item>
   );
 }

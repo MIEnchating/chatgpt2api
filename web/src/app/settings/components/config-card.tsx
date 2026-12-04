@@ -9,7 +9,8 @@ import { Card } from "@/components/ui/card";
 import { PasswordInput } from "@/components/password-input";
 
 import type { ReactNode } from "react";
-import { PlugZap, Save } from "lucide-react";
+import { PlugsConnectedIcon as PlugZap } from "@phosphor-icons/react/dist/csr/PlugsConnected";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
 import { useState } from "react";
 import { toast } from "sonner";
 
@@ -215,7 +216,7 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
                   />
                 </Field>
                 <Field className={configFieldClassName}>
-                  <ConfigFieldLabel htmlFor="settings-image-storage-limit-mb" tip="只限制生成图库、缩略图和参考附件；设置为 0 表示不限制。素材容量请在存储配置中设置。">
+                  <ConfigFieldLabel htmlFor="settings-image-storage-limit-mb" tip="只限制生成图库、缩略图和参考附件；设置为 0 表示不限制。资产容量请在存储配置中设置。">
                     生成图库容量上限
                   </ConfigFieldLabel>
                   <NumberInputWithUnit
@@ -242,7 +243,7 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
                   />
                 </Field>
                 <Field className={configFieldClassName}>
-                  <ConfigFieldLabel htmlFor="settings-base-url" tip="覆盖本机图片、缩略图和参考文件的公开地址；留空时浏览器使用相对地址。URL-only 视频模型引用本机素材时，必须填写上游可访问的公网地址。外部存储使用各 Provider 自己的公开访问地址。">
+                  <ConfigFieldLabel htmlFor="settings-base-url" tip="覆盖本机图片、缩略图和参考文件的公开地址；留空时浏览器使用相对地址。URL-only 视频模型引用本机资产时，必须填写上游可访问的公网地址。外部存储使用各 Provider 自己的公开访问地址。">
                     本机文件访问地址（可选）
                   </ConfigFieldLabel>
                   <Input

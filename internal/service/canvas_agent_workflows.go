@@ -118,7 +118,7 @@ func (w *canvasAgentWorker) runSavedWorkflow(args map[string]any) (map[string]an
 		return nil, err
 	}
 	if revision, ok := util.StrictInt(args["revision"]); !ok || int64(revision) != item.Revision {
-		result := agentError("stale_workflow_revision", "模板版本已变化，请重新读取工作流、核对变量和参考素材后再执行")
+		result := agentError("stale_workflow_revision", "模板版本已变化，请重新读取工作流、核对变量和参考资产后再执行")
 		result["revision"] = item.Revision
 		return result, nil
 	}
@@ -285,7 +285,7 @@ func (w *canvasAgentWorker) createCanvasWorkflow(steps []map[string]any) (map[st
 		if binding.ScriptNodeID != "" {
 			target := agentJSON([]string{binding.ScriptNodeID, binding.AssetID, binding.ShotID, kind})
 			if boundTargets[target] {
-				return nil, fmt.Errorf("工作流重复关联同一脚本素材或镜头")
+				return nil, fmt.Errorf("工作流重复关联同一脚本资产或镜头")
 			}
 			boundTargets[target] = true
 		}
@@ -641,7 +641,14 @@ func canvasAgentWorkflowFingerprint(node CanvasNode) string {
 		"referenceURLs": node.GenerationReferenceURLs,
 		"size":          node.GenerationSize, "quality": node.GenerationQuality,
 		"resolution": node.GenerationResolution, "count": node.GenerationCount,
-		"model": node.GenerationModel,
+		"model":             node.GenerationModel,
+		"imageOptions":      node.GenerationImageOptions,
+		"outputFormat":      node.GenerationOutputFormat,
+		"outputCompression": node.GenerationOutputCompression,
+		"stream":            node.GenerationStream,
+		"partialImages":     node.GenerationPartialImages,
+		"snapToMultiple16":  node.GenerationSnapToMultiple16,
+		"workflowInputs":    node.GenerationWorkflowInputs,
 	})
 	digest := sha256.Sum256([]byte(content))
 	return hex.EncodeToString(digest[:])

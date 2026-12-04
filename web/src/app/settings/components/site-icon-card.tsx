@@ -7,7 +7,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Card } from "@/components/ui/card";
 
 import { useEffect, useRef, useState } from "react";
-import { ImageUp, RotateCcw, Save } from "lucide-react";
+import { ImageSquareIcon as ImageUp } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";

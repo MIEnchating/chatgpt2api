@@ -359,6 +359,7 @@ func NewApp() (*App, error) {
 	app.agentExecutions.Register("studio", app.executeStudioAgent)
 	app.canvasAgent = service.NewCanvasAgentService(ctx, app.agentExecutions, canvas, app.agentSkills, app.runAgentModel, app.runCanvasAgentMedia)
 	app.canvasAgent.SetWorkflowService(workflows)
+	app.canvasAgent.SetPromptCatalog(app.canvasAgentPromptCatalog)
 	app.canvasAgent.SetVideoModels(app.canvasAgentVideoModels)
 	app.canvasAgent.SetVideoMerger(app.mergeCanvasVideos)
 	app.canvasAgent.SetVideoAnalyzer(app.analyzeCanvasVideo)

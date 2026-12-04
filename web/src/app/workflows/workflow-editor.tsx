@@ -1,5 +1,12 @@
 import { useId, useRef, useState } from "react";
-import { Braces, CircleAlert, Image as ImageIcon, Layers3, Plus, Save, Trash2, Upload } from "lucide-react";
+import { BracketsCurlyIcon as Braces } from "@phosphor-icons/react/dist/csr/BracketsCurly";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { StackIcon as Layers3 } from "@phosphor-icons/react/dist/csr/Stack";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
 
 import { PromptInput, PromptInputFooter } from "@/components/ai-elements/prompt-input";
 import { EditorWorkspace } from "@/components/editor-workspace";
@@ -207,7 +214,7 @@ export function WorkflowEditor({
             </div>
             <div className="flex gap-2">
               <Button size="sm" variant="outline" onClick={onAssetsOpen}>
-                我的素材
+                我的资产
               </Button>
               <Button
                 size="sm"
@@ -232,7 +239,7 @@ export function WorkflowEditor({
           </div>
           {hasPrivateTemplateReferences ? (
             <Alert className="mb-3">
-              <AlertDescription>公开工作流只能使用公开素材。请移除个人模板图，或将工作流改为个人。</AlertDescription>
+              <AlertDescription>公开工作流只能使用公开资产。请移除个人模板图，或将工作流改为个人。</AlertDescription>
             </Alert>
           ) : null}
           <WorkflowReferenceGrid

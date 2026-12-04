@@ -34,7 +34,7 @@ func DryRunVideoModelContracts(contracts []VideoModelContract) ([]VideoContractD
 
 	results := make([]VideoContractDryRunResult, 0, len(normalized))
 	for _, contract := range normalized {
-		result := VideoContractDryRunResult{Contract: contract.Name, Passed: true, Checks: []string{"契约结构、模型与字段映射", "各模型、各生成模式的代表性参数与素材约束", "轮询路径与状态配置"}}
+		result := VideoContractDryRunResult{Contract: contract.Name, Passed: true, Checks: []string{"契约结构、模型与字段映射", "各模型、各生成模式的代表性参数与资产约束", "轮询路径与状态配置"}}
 		if contract.Transport.MaterialUpload != nil {
 			result.Checks = append(result.Checks, "供应商预上传配置（仅结构校验，不读取密钥或执行网络上传）")
 		}
@@ -197,7 +197,7 @@ func dryRunModeSample(contract VideoModelContract, mode VideoModelGenerationMode
 	}
 	if !search(0) {
 		if lastErr == nil {
-			lastErr = fmt.Errorf("素材数量范围无法构造可推断模式的代表性请求")
+			lastErr = fmt.Errorf("资产数量范围无法构造可推断模式的代表性请求")
 		}
 		return nil, nil, fmt.Errorf("默认参数代表性样本未通过（不表示所有参数组合均无效）：%w", lastErr)
 	}

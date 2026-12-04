@@ -1,5 +1,6 @@
 import * as React from "react";
-import { Minus, Plus } from "lucide-react";
+import { MinusIcon as Minus } from "@phosphor-icons/react/dist/csr/Minus";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
 
 import { TooltipButton } from "@/components/ui/tooltip";
 import { InputGroup, InputGroupInput } from "./input-group";

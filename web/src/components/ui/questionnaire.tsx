@@ -1,5 +1,5 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
-import { CheckIcon } from "lucide-react"
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 
 import * as React from "react"
 import { Questionnaire as QuestionnairePrimitive } from "@shadcn/react/questionnaire"

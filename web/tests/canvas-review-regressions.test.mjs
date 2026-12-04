@@ -382,10 +382,10 @@ test("opening a canvas isolates editable history with only one complete transcri
     storedCanvasAgentSessions: pageHandler("page.tsx", "storedCanvasAgentSessions", { syncCanvasAgentSessions }),
     loadedRef: { current: true }, canvasOperationEpochRef: { current: 0 }, canvasDocumentEpochRef: { current: 0 }, canvasRecoveryAbortControllerRef: { current: null },
     titleRef: { current: "" }, viewportRef: { current: {} }, backgroundRef: { current: "dots" }, showImageInfoRef: { current: false },
-    DEFAULT_DOCUMENT: { viewport: { zoom: 1, x: 0, y: 0 } }, session: { key: "fixture" }, defaultCanvasModelsRef: { current: {} }, storedCanvasAgentConfig: () => null,
+    DEFAULT_DOCUMENT: { viewport: { zoom: 1, x: 0, y: 0 } }, CANVAS_AGENT_WIDTH: 500, session: { key: "fixture" }, defaultCanvasModelsRef: { current: {} }, storedCanvasAgentConfig: () => null,
     hydrateCanvasStorageURLs: async () => {}, consumePendingAgentRequest: async () => {},
   };
-  for (const name of ["setBackendAgentRun", "cancelCanvasMediaOperations", "setOpenScriptNodeID", "clearCanvasTaskQueueForCanvas", "replaceNodes", "replaceConnections", "setViewportState", "setTitle", "setBackground", "setShowImageInfo", "setAgentConfig", "setImageModel", "setTextModel", "setVideoModel", "setAgentSessions", "setActiveAgentSessionID", "setAgentOpen", "setAgentDisplayMode", "setInitialAgentRequest", "setSelectedNodeIDs", "setSelectedConnectionID", "setPanelNodeID", "setReferenceReturn", "setImagePromptDrafts", "setPreviewNodeID", "setNodeInfoID", "setContextMenu", "setPendingConnection", "setNodeCreateMenu", "setImageTool", "setImageToolBusy", "setMaskEditModel", "setUploadingNodeID"]) deps[name] = () => {};
+  for (const name of ["setBackendAgentRun", "cancelCanvasMediaOperations", "setOpenScriptNodeID", "clearCanvasTaskQueueForCanvas", "replaceNodes", "replaceConnections", "setViewportState", "setTitle", "setBackground", "setShowImageInfo", "setAgentConfig", "setImageModel", "setTextModel", "setVideoModel", "setAgentSessions", "setActiveAgentSessionID", "setAgentOpen", "setAgentDisplayMode", "setAgentWidth", "setInitialAgentRequest", "setSelectedNodeIDs", "setSelectedConnectionID", "setPanelNodeID", "setReferenceReturn", "setImagePromptDrafts", "setPreviewNodeID", "setNodeInfoID", "setContextMenu", "setPendingConnection", "setNodeCreateMenu", "setImageTool", "setImageToolBusy", "setMaskEditModel", "setUploadingNodeID"]) deps[name] = () => {};
   pageHandler("page.tsx", "applyDocument", deps)(snapshot, false);
   assert.equal(fullCopies, 1);
   assert.equal(serializedCharacters, 0, "opening a JSON workspace must not allocate a serialized copy of its complete history");
@@ -538,6 +538,27 @@ test("canvas panning can start over node controls without activating or dragging
       if (inNode) assert.deepEqual([pointer.current, panRef.current.initialX, panRef.current.initialY], [4, 20, 30]);
     }
   }
+});
+
+test("clicking the canvas background moves keyboard focus off workspace controls", () => {
+  class Target {
+    closest() { return null; }
+    contains() { return true; }
+  }
+  let focused = false;
+  const handler = pageHandler("canvas-engine.tsx", "handlePointerDown", {
+    Element: Target, HTMLElement: Target, document: { activeElement: null },
+    interactionPointerRef: { current: null }, toolRef: { current: "select" }, spacePressedRef: { current: false },
+    viewportRef: { current: { x: 0, y: 0 } }, panRef: { current: { active: false } },
+    selectionRef: { current: null }, selectedRef: { current: new Set() },
+    syncToolCursor() {}, screenToWorld: () => ({ x: 0, y: 0 }), onSelectionChange() {}, setSelectionBox() {},
+  });
+  handler({
+    target: new Target(), currentTarget: { contains: () => true, focus: () => { focused = true; }, setPointerCapture() {} },
+    isPrimary: true, pointerId: 1, button: 0, clientX: 10, clientY: 20, shiftKey: false,
+    preventDefault() {}, stopPropagation() {},
+  });
+  assert.equal(focused, true);
 });
 
 function scriptMediaGenerationHarness(type, separateImages = false) {
@@ -1524,7 +1545,7 @@ test("canvas node scroll regions keep ordinary wheel input while modified wheel 
     constructor(region) { this.region = region; }
     closest(selector) { return selector.includes(this.region) || selector.includes("[data-canvas-node]") ? this : null; }
   }
-  for (const region of [".scroll-area-viewport", "[data-scrollable]", "[data-canvas-no-zoom]"]) {
+  for (const region of ["[data-slot='scroll-area']", "[data-radix-scroll-area-viewport]", "[data-scrollable]", "[data-canvas-no-zoom]"]) {
     const viewportRef = { current: { x: 0, y: 0, zoom: 1 } };
     let prevented = 0, frames = 0;
     const wheel = pageHandler("canvas-engine.tsx", "handleWheel", {
@@ -1953,14 +1974,17 @@ test("Agent node references reveal the canvas on narrow screens without closing 
   for (const [width, visibleWidth, closes] of [[320, 0, true], [390, 390, true], [1200, 780, false]]) {
     const focused = [];
     let closed = false;
+    let canvasFocused = 0;
     const focus = pageHandler("page.tsx", "focusAgentCanvasNode", {
+      hostRef: { current: { querySelector: () => ({ focus: () => { canvasFocused++; } }) } },
       agentAreaRef: { current: { clientWidth: width, clientHeight: 900 } },
-      agentOpen: true, canvasSize: { width: visibleWidth, height: 900 }, CANVAS_AGENT_WIDTH: 420,
+      agentOpen: true, canvasSize: { width: visibleWidth, height: 900 }, agentWidth: 420,
       closeAgentPanel: () => { closed = true; },
       focusCanvasNode: (...args) => focused.push(args),
     });
     focus("result");
     assert.equal(closed, closes);
+    assert.equal(canvasFocused, 1);
     assert.deepEqual(focused, closes ? [["result", { width, height: 900 }]] : [["result"]]);
   }
 });
@@ -2355,14 +2379,14 @@ test("chat task HTTP bodies preserve explicit streaming choices for both protoco
 test("Agent prompt references preserve @ as part of the atomic serialized token", () => {
   const escapeRegExp = pageHandler("canvas-agent-prompt-chip-input.tsx", "escapeRegExp", {});
   const parse = pageHandler("canvas-agent-prompt-chip-input.tsx", "parsePromptTokens", { escapeRegExp });
-  const labels = ["图片1", "图片10", "视频2", "素材(1)"];
-  const value = "参考 @图片10\n图片1 与 @视频2 @图片100 @未知 @素材(1)";
+  const labels = ["图片1", "图片10", "视频2", "资产(1)"];
+  const value = "参考 @图片10\n图片1 与 @视频2 @图片100 @未知 @资产(1)";
   const tokens = parse(value, labels);
   assert.deepEqual(tokens.filter((token) => token.type === "reference"), [
     { type: "reference", label: "图片10", value: "@图片10" },
     { type: "reference", label: "图片1", value: "图片1" },
     { type: "reference", label: "视频2", value: "@视频2" },
-    { type: "reference", label: "素材(1)", value: "@素材(1)" },
+    { type: "reference", label: "资产(1)", value: "@资产(1)" },
   ]);
   assert.equal(tokens.map((token) => token.value).join(""), value);
   assert.deepEqual(parse("@图片10", ["图片1"]), [{ type: "text", value: "@图片10" }]);
@@ -2551,7 +2575,7 @@ test("script production navigation closes a covering mobile Agent and preserves 
     const focus = pageHandler("page.tsx", "focusScriptProduction", {
       nodesRef: { current: nodes }, canvasScriptProductionNodes,
       agentAreaRef: { current: { clientWidth: width, clientHeight: 900 } },
-      agentOpen: true, canvasSize: { width: visibleWidth, height: 900 }, CANVAS_AGENT_WIDTH: 420,
+      agentOpen: true, canvasSize: { width: visibleWidth, height: 900 }, agentWidth: 420,
       closeAgentPanel: () => { closed = true; },
       setOpenScriptNodeID: value => modal.push(value),
       selectionChanged: ids => selection.push([...ids]),

@@ -1,7 +1,10 @@
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
 import { Item } from "@/components/ui/item";
-import { FileText, ImagePlus, Info, Link2 } from "lucide-react";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { InfoIcon as Info } from "@phosphor-icons/react/dist/csr/Info";
+import { LinkIcon as Link2 } from "@phosphor-icons/react/dist/csr/Link";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldLabel, FieldError } from "@/components/ui/field";
 import { NumberInput } from "@/components/ui/number-input";
@@ -49,7 +52,7 @@ export function ContractMaterialsEditor({ generation, disabled, onChange }: {
           <Card key={mode.kind} data-video-contract-mode className="overflow-hidden gap-0 p-0">
             <div className="flex items-start gap-3 border-b border-border/60 bg-muted/25 px-4 py-3">
               {mode.kind === "image" ? <ImagePlus className="mt-0.5 size-4 shrink-0 text-muted-foreground" /> : <Link2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" />}
-              <div className="min-w-0"><h3 className="text-sm font-medium">{mode.kind === "image" ? "首尾帧生成设置" : "参考素材设置"}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{mode.kind === "image" ? "首帧始终作为必填起点；尾帧默认允许上传，也可以设置为必填。" : "选择模型接受的素材类型，再设置每类素材的数量范围。"}</p></div>
+              <div className="min-w-0"><h3 className="text-sm font-medium">{mode.kind === "image" ? "首尾帧生成设置" : "参考资产设置"}</h3><p className="mt-1 text-xs leading-5 text-muted-foreground">{mode.kind === "image" ? "首帧始终作为必填起点；尾帧默认允许上传，也可以设置为必填。" : "选择模型接受的资产类型，再设置每类资产的数量范围。"}</p></div>
             </div>
             <div className="divide-y divide-border/60 px-4">
               {visible.map((item) => mode.kind === "image" ? (
@@ -67,7 +70,7 @@ export function ContractMaterialsEditor({ generation, disabled, onChange }: {
               ))}
               {mode.kind === "reference" && active.length > 1 ? (
                 <div className="grid items-center gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-                  <div><p className="text-sm font-medium">素材合计上限</p><p className="mt-1 text-xs leading-5 text-muted-foreground">多个参考素材类型一起使用时，限制总上传数量。</p></div>
+                  <div><p className="text-sm font-medium">资产合计上限</p><p className="mt-1 text-xs leading-5 text-muted-foreground">多个参考资产类型一起使用时，限制总上传数量。</p></div>
                   <div className="grid grid-cols-2 gap-2">
                     <Field ><FieldLabel htmlFor={`total-${mode.kind}-min`} >最少</FieldLabel><NumberInput id={`total-${mode.kind}-min`} min={minTotal} max={mode.materials.total.max} value={mode.materials.total.min} disabled={disabled} onValueChange={(value) => updateMode({ ...mode, materials: { ...mode.materials, total: { ...mode.materials.total, min: Math.max(minTotal, Math.min(mode.materials.total.max, Number(value) || 0)) } } })} /></Field>
                     <Field ><FieldLabel htmlFor={`total-${mode.kind}-max`} >最多</FieldLabel><NumberInput id={`total-${mode.kind}-max`} min={Math.max(totalFloor, mode.materials.total.min)} max={maxTotal} value={mode.materials.total.max} disabled={disabled} onValueChange={(value) => updateMode({ ...mode, materials: { ...mode.materials, total: { ...mode.materials.total, max: Math.max(totalFloor, mode.materials.total.min, Math.min(maxTotal, Number(value) || 0)) } } })} /></Field>

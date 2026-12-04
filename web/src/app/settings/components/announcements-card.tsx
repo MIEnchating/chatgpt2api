@@ -13,7 +13,11 @@ import { Card } from "@/components/ui/card";
 import { Item } from "@/components/ui/item";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Edit3, Megaphone, Plus, RefreshCw, Trash2 } from "lucide-react";
+import { PencilSimpleIcon as Edit3 } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { MegaphoneSimpleIcon as Megaphone } from "@phosphor-icons/react/dist/csr/MegaphoneSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";

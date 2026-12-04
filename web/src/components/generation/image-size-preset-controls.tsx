@@ -62,7 +62,7 @@ export function ImageSizePresetControls({
                   label={option.aspectRatio}
                   aria-label={`${ariaLabelPrefix} ${option.label}`}
                   ratio={option.aspectRatio}
-                  layout="inline"
+                  layout="preview"
                   onClick={() => onChange({
                     mode: "ratio",
                     aspectRatio: option.aspectRatio,

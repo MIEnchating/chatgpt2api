@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { execFileSync } from "node:child_process";
 
 const html = readFileSync(new URL("../public/director/index.html", import.meta.url), "utf8");
 const entry = html.match(/src="(\/director\/assets\/[^"]+\.js)"/);
@@ -33,4 +34,12 @@ test("pasting director objects only remaps camera targets in the pasted copy", (
     assert.equal(result.project.cameras[1].targetObjectId, pastedCharacter.id);
     assert.deepEqual(result.project.cameras[1].target, pastedCharacter.transform.position);
   }
+});
+
+
+test("director icons are reproducibly generated from the shared Phosphor family", () => {
+  const result = execFileSync(process.execPath, [new URL("../scripts/update-director-icons.mjs", import.meta.url).pathname, "--check"], { encoding: "utf8" });
+  assert.match(result, /39 Phosphor glyphs verified/);
+  assert.match(source, /viewBox:"0 0 256 256"/);
+  assert.doesNotMatch(source, /const X2=|var W2=/);
 });

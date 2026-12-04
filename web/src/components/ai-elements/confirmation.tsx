@@ -1,6 +1,7 @@
 // A confirmation never chooses an answer automatically.
 import type { ReactNode } from "react";
-import { CircleHelp, ShieldQuestion } from "lucide-react";
+import { QuestionIcon as CircleHelp } from "@phosphor-icons/react/dist/csr/Question";
+import { ShieldWarningIcon as ShieldQuestion } from "@phosphor-icons/react/dist/csr/ShieldWarning";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@/components/ui/item";
 
 export function Confirmation({ title, description, confirmation = false, busy = false, actions, children }: {

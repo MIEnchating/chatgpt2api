@@ -176,7 +176,7 @@ func exerciseStorageObjectIntegration(t *testing.T, backend *DatabaseBackend, dr
 		ID:         "storage-object-" + driver,
 		ProviderID: "provider-" + driver,
 		Bucket:     "integration",
-		ObjectKey:  "素材/" + strings.Repeat("长路径/", 250) + "result.png",
+		ObjectKey:  "资产/" + strings.Repeat("长路径/", 250) + "result.png",
 		PublicURL:  "https://cdn.example.test/integration/result.png",
 		MIMEType:   "image/png",
 		Bytes:      4_096,

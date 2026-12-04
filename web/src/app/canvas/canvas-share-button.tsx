@@ -1,6 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { Share2 } from "lucide-react";
+import { ShareNetworkIcon as Share2 } from "@phosphor-icons/react/dist/csr/ShareNetwork";
 import { useEffect, useState } from "react";
 
 import { CanvasShareDialog } from "@/app/canvas/canvas-share-dialog";

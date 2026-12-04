@@ -13,7 +13,11 @@ import { Card } from "@/components/ui/card";
 import { ItemMedia } from "@/components/ui/item";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { Clock3, Info, RefreshCw, Save, Trash2 } from "lucide-react";
+import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
+import { InfoIcon as Info } from "@phosphor-icons/react/dist/csr/Info";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";

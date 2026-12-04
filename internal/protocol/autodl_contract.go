@@ -101,7 +101,7 @@ func AutoDLVideoContract(workflow model.AutoDLWorkflow) (VideoModelContract, err
 			contract.Request.ReferenceAudiosField = "reference_audio_urls"
 		}
 		minImages, minVideos, minAudio := required(images)+required(frameFields), required(videos), required(audios)
-		contract.Generation.Modes = append(contract.Generation.Modes, VideoModelGenerationMode{ID: "reference-to-video", Label: "参考素材生视频", Kind: "reference", RequestValue: "reference-to-video", Materials: VideoModelModeMaterials{Image: VideoModelMaterialRange{Min: minImages, Max: limits.Image}, Video: VideoModelMaterialRange{Min: minVideos, Max: limits.Video}, Audio: VideoModelMaterialRange{Min: minAudio, Max: limits.Audio}, Total: VideoModelMaterialRange{Min: max(1, minImages+minVideos+minAudio), Max: limits.Total}}})
+		contract.Generation.Modes = append(contract.Generation.Modes, VideoModelGenerationMode{ID: "reference-to-video", Label: "参考资产生视频", Kind: "reference", RequestValue: "reference-to-video", Materials: VideoModelModeMaterials{Image: VideoModelMaterialRange{Min: minImages, Max: limits.Image}, Video: VideoModelMaterialRange{Min: minVideos, Max: limits.Video}, Audio: VideoModelMaterialRange{Min: minAudio, Max: limits.Audio}, Total: VideoModelMaterialRange{Min: max(1, minImages+minVideos+minAudio), Max: limits.Total}}})
 	}
 	if len(contract.Generation.Modes) == 0 {
 		return VideoModelContract{}, fmt.Errorf("工作流没有可表达的生成模式")

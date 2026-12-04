@@ -349,3 +349,56 @@ input[type="number"]::-webkit-outer-spin-button {
   max-height: none;
   resize: none;
 }
+
+/* Selected controls retain readable text with a subtle fill and a clear outline. */
+@layer utilities {
+  :is(
+    [data-slot="toggle"][data-state="on"],
+    [data-slot="toggle-group-item"][data-state="on"],
+    :is(button, [role="button"])[aria-pressed="true"],
+    [data-slot="tabs-trigger"][data-state="active"],
+    [role="tab"][aria-selected="true"],
+    [data-slot="tabs-trigger"][data-active],
+    [aria-current="page"],
+    :is([data-slot="item"], [data-slot="card"]):is([data-selected="true"], [data-current="true"])
+  ) {
+    background-color: color-mix(in oklch, var(--primary) 10%, var(--background));
+    color: var(--foreground);
+    border-color: color-mix(in oklch, var(--primary) 50%, var(--border));
+    box-shadow: inset 0 0 0 1px color-mix(in oklch, var(--primary) 25%, transparent);
+
+    &:not([data-slot="item"], [data-slot="card"], [data-item-action]) :is(span, svg, [class*="text-muted-foreground"], [data-slot="command-shortcut"]) {
+      color: inherit;
+    }
+  }
+
+  :is(
+    [aria-current="page"]
+  ) {
+    box-shadow: inset 2px 0 0 color-mix(in oklch, var(--primary) 55%, transparent);
+  }
+
+  [data-slot="table-row"][data-state="selected"] {
+    background-color: color-mix(in oklch, var(--primary) 8%, var(--background));
+    box-shadow: inset 3px 0 0 color-mix(in oklch, var(--primary) 55%, transparent);
+  }
+
+  /* List actions share the whole surface's feedback; utility buttons keep their own. */
+  @media (hover: hover) {
+    [data-item-surface]:has([data-item-action]:enabled):hover:not([data-selected="true"], [data-current="true"], [data-state="selected"]) {
+      background-color: var(--muted);
+    }
+  }
+
+  [data-item-surface]:has([data-item-action]:focus-visible) {
+    outline: 2px solid var(--ring);
+    outline-offset: -2px;
+  }
+
+  [data-item-surface] [data-item-action][data-slot="button"] {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+    outline: none;
+  }
+}

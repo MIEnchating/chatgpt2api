@@ -112,7 +112,7 @@ test("trace marks deferred and never-started work as waiting, not successful", (
 });
 
 test("canvas changes remain recoverable after trace persistence", () => {
-  const trace = canvasAgentActionTrace({ id: "read", name: "get_node", arguments: { nodeId: "removed" } }, { ok: false, code: "canvas_changed", recoverable: true, message: "节点已移除，正在重新核对素材" });
+  const trace = canvasAgentActionTrace({ id: "read", name: "get_node", arguments: { nodeId: "removed" } }, { ok: false, code: "canvas_changed", recoverable: true, message: "节点已移除，正在重新核对资产" });
   assert.equal(trace.status, "changed");
   assert.doesNotMatch(trace.label, /失败|正在/);
   const session = { id: "s", title: "创作", createdAt: "now", updatedAt: "now", messages: [{ id: "a", role: "assistant", text: "", status: "running", trace: [trace] }], agentState: { phase: "intake", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [] }, protocolMessages: [] };

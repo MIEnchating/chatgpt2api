@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
+	"time"
 
 	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/service"
@@ -12,15 +14,28 @@ import (
 )
 
 func (a *App) executeChatTaskRequest(ctx context.Context, payload map[string]any) (map[string]any, error) {
+	payload, method, err := a.resolveTextCallMethod(payload)
+	if err != nil {
+		return nil, err
+	}
 	path, body, err := protocol.ChatTaskRequest(payload)
 	if err != nil {
 		return nil, err
+	}
+	if method.Path != "" {
+		path = strings.ReplaceAll(method.Path, "{model}", url.PathEscape(strings.TrimPrefix(util.Clean(payload["model"]), "models/")))
+		if payload["api_mode"] == "gemini" && payload["stream"] == true {
+			path = strings.TrimSuffix(path, ":generateContent") + ":streamGenerateContent?alt=sse"
+		}
+	}
+	if payload["api_mode"] == "messages" || payload["api_mode"] == "gemini" {
+		return a.executeNativeChatTask(ctx, payload, path, body)
 	}
 	result, stream, err := a.relayJSONMaybeStream(ctx, path, body)
 	if err != nil {
 		return nil, err
 	}
-	if path == "/v1/chat/completions" {
+	if payload["api_mode"] != "responses" {
 		if stream != nil {
 			return collectRelayChatTaskStream(payload, stream)
 		}
@@ -38,6 +53,11 @@ func (a *App) executeChatTaskRequest(ctx context.Context, payload map[string]any
 			return nil, service.AgentModelStreamError{Err: err}
 		}
 		return nil, err
+	}
+	if stream != nil {
+		if value, ok := result["output_duration_ms"]; ok {
+			data["output_duration_ms"] = value
+		}
 	}
 	if callback, ok := payload[service.ReasoningSummaryCallbackPayloadKey].(func(string, string, bool)); ok {
 		for index, item := range util.AsMapSlice(result["output"]) {
@@ -63,6 +83,7 @@ func (a *App) executeChatTaskRequest(ctx context.Context, payload map[string]any
 
 func collectResponseChatTaskStream(payload map[string]any, stream *protocol.StreamResult) (map[string]any, error) {
 	var response map[string]any
+	var outputClock chatOutputClock
 	var streamError error
 	var text strings.Builder
 	onProgress := relayTextTaskProgressCallback(payload)
@@ -77,6 +98,12 @@ func collectResponseChatTaskStream(payload map[string]any, stream *protocol.Stre
 		}
 	}()
 	for item := range stream.Items {
+		switch item["type"] {
+		case "response.output_text.delta", "response.reasoning_text.delta", "response.reasoning_summary_text.delta", "response.function_call_arguments.delta":
+			if delta, ok := item["delta"].(string); ok && delta != "" {
+				outputClock.observe(time.Now())
+			}
+		}
 		switch item["type"] {
 		case "response.reasoning_summary_text.delta":
 			if onSummary == nil {
@@ -126,6 +153,9 @@ func collectResponseChatTaskStream(payload map[string]any, stream *protocol.Stre
 	}
 	if response == nil {
 		return nil, service.AgentModelStreamError{Err: errors.New("upstream response stream ended without a terminal event")}
+	}
+	if duration := outputClock.durationMS(); duration > 0 {
+		response["output_duration_ms"] = duration
 	}
 	return response, nil
 }

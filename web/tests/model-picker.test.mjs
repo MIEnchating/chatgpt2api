@@ -30,7 +30,7 @@ function pickerHarness() {
   const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
   const exports = {}, requests = [];
   const dependencies = {
-    react: hook, "react/jsx-runtime": { jsx, jsxs: jsx }, "lucide-react": { ChevronDown: "ChevronDown" },
+    react: hook, "react/jsx-runtime": { jsx, jsxs: jsx }, "@phosphor-icons/react/dist/csr/CaretDown": { CaretDownIcon: "ChevronDown" },
     "@/components/ai-elements/model-selector": selectors, "@/components/ui/button": { Button: "Button" },
     "@/lib/model-groups": { groupModelsByFamily, resolveModelGroupConfig }, "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
     "@/lib/api": { fetchModelConfig: async () => { requests.push("config"); return { config: { text_models: ["gpt-6.1-sol"], image_models: [], video_models: ["minimax-h3", "blocked-model"], audio_models: [], model_groups: { overrides: { "minimax-h3": "视频优先" }, order: ["视频优先"] } } }; } },
@@ -65,6 +65,7 @@ test("closed model pickers keep the selected label without constructing option d
   assert.equal(descriptions, 0);
   assert.equal(checks, 0);
   assert.deepEqual(picker.requests, []);
+  assert.equal(find(tree, "ChevronDown")[0].props.weight ?? "regular", "regular");
   picker.unmount();
 });
 
@@ -77,6 +78,7 @@ test("opening a model picker preserves grouping, searchable names, disabled choi
   await Promise.resolve(); await Promise.resolve();
   tree = picker.render(props);
   assert.equal(tree.props.open, true);
+  assert.equal(find(tree, "ChevronDown")[0].props.weight ?? "regular", "regular");
   assert.equal(find(tree, "ModelSelectorInput")[0].props["aria-label"], "搜索模型");
   assert.equal(find(tree, "ModelSelectorGroup")[0].props.heading, "视频优先");
   const items = find(tree, "ModelSelectorItem");

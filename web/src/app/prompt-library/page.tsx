@@ -6,7 +6,7 @@ import { ImagePromptMarket } from "@/app/image/components/image-prompt-market";
 import type { BananaPrompt } from "@/app/image/banana-prompts";
 import { stagePromptForWorkbench } from "@/app/prompt-library/prompt-handoff";
 import { createMyAsset, fetchMyAssets, upsertMyAsset } from "@/lib/my-assets";
-import { LoadingState } from "@/components/ui/loading-state";
+import { PromptLibrarySkeleton } from "@/app/image/components/prompt-market-skeleton";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { AUTH_SESSION_CHANGE_EVENT, type StoredAuthSession } from "@/lib/auth-session";
 import { getCachedAuthSession } from "@/lib/session";
@@ -16,7 +16,7 @@ import { toast } from "sonner";
 export default function PromptLibraryPage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/prompt-library");
   const sessionRevision = useAuthSessionRevision();
-  if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) return <LoadingState label="正在加载提示词库..." />;
+  if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) return <PromptLibrarySkeleton />;
   return <PromptLibraryContent key={`${session.key}:${sessionRevision}`} session={session} />;
 }
 
@@ -43,8 +43,8 @@ function PromptLibraryContent({ session }: { session: StoredAuthSession }) {
     try {
       const assets = await fetchMyAssets(session.key, signal);
       signal.throwIfAborted();
-      if (assets.some((asset) => asset.source === "提示词库" && asset.title === prompt.title && asset.content === prompt.prompt)) {
-        toast.info("该提示词已经在我的素材中");
+      if (assets.some((asset) => (asset.source === "素材库" || asset.source === "提示词库") && asset.title === prompt.title && asset.content === prompt.prompt)) {
+        toast.info("该提示词已经在我的资产中");
         return;
       }
       const coverUrl = prompt.referenceImageUrls[0] || (!prompt.preview.startsWith("data:") ? prompt.preview : "");
@@ -55,7 +55,7 @@ function PromptLibraryContent({ session }: { session: StoredAuthSession }) {
         ...(coverUrl ? { coverUrl } : {}),
         tags: [],
         visibility: "private",
-        source: "提示词库",
+        source: "素材库",
         metadata: {
           promptId: prompt.id,
           promptSource: prompt.source,
@@ -64,10 +64,10 @@ function PromptLibraryContent({ session }: { session: StoredAuthSession }) {
       });
       await upsertMyAsset(asset, signal);
       signal.throwIfAborted();
-      toast.success("已保存到我的素材");
+      toast.success("已保存到我的资产");
     } catch (error) {
       if (signal.aborted) return;
-      toast.error(error instanceof Error ? `保存素材失败：${error.message}` : "保存素材失败");
+      toast.error(error instanceof Error ? `保存资产失败：${error.message}` : "保存资产失败");
     }
   };
   const applyPrompt = (prompt: BananaPrompt) => {

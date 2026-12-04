@@ -6,7 +6,7 @@ import { LabeledField } from "@/components/labeled-field";
 import { Spinner } from "@/components/ui/spinner";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Item } from "@/components/ui/item";
-import { Link } from "lucide-react";
+import { LinkIcon as Link } from "@phosphor-icons/react/dist/csr/Link";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 

@@ -1,6 +1,6 @@
 import type { CanvasAssistantMessage } from "./canvas-agent-types";
 
-const usageFields = ["input_tokens", "output_tokens", "total_tokens", "cache_read_tokens", "cache_write_tokens"] as const;
+const usageFields = ["input_tokens", "output_tokens", "reasoning_tokens", "total_tokens", "cache_read_tokens", "cache_write_tokens"] as const;
 const attemptStatuses = ["running", "success", "retryable_error", "error", "cancelled"] as const;
 const failureCodes = ["RATE_LIMIT", "SERVER", "TIMEOUT", "TRANSPORT", "AUTH", "EMPTY_RESPONSE"] as const;
 const operationKinds = ["plan", "workflow", "read", "image", "create", "edit", "generate", "command", "file", "tool", "subagent"] as const;
@@ -24,6 +24,7 @@ export function canvasAgentTurnDiagnostic(replies: readonly CanvasAssistantMessa
     retryWaitMs: counter(attempt.retryWaitMs),
     rateLimited: attempt.rateLimited === true || undefined,
     elapsedMs: counter(attempt.elapsedMs),
+    outputDurationMs: counter(attempt.outputDurationMs),
     httpStatus: typeof attempt.httpStatus === "number" && attempt.httpStatus >= 400 && attempt.httpStatus <= 599 ? counter(attempt.httpStatus) : undefined,
     validationFailed: attempt.validationFailed === true || undefined,
     usage: Object.fromEntries(usageFields.flatMap(key => {
@@ -65,4 +66,41 @@ export function downloadCanvasAgentTurnDiagnostic(diagnostic: ReturnType<typeof 
   anchor.download = "canvas-agent-diagnostic.json";
   anchor.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function canvasAgentTurnUsage(replies: readonly CanvasAssistantMessage[]) {
+  const attempts = new Map<string, NonNullable<CanvasAssistantMessage["modelAttempts"]>[number]>();
+  for (const reply of replies) for (const attempt of reply.modelAttempts || []) {
+    attempts.set(`${attempt.runId}:${attempt.requestId}:${attempt.attempt}`, attempt);
+  }
+  let input = 0, output = 0, cached = 0, inputs = 0, outputs = 0, cacheReports = 0, reasoning = 0, reasoningReports = 0;
+  let latestSpeed: number | undefined;
+  for (const attempt of attempts.values()) {
+    const usage = attempt.usage;
+    const inputTokens = counter(usage?.input_tokens);
+    const outputTokens = counter(usage?.output_tokens);
+    const cacheTokens = counter(usage?.cache_read_tokens);
+    if (inputTokens !== undefined) {
+      input += inputTokens; inputs++;
+      if (cacheTokens !== undefined && cacheTokens <= inputTokens) { cached += cacheTokens; cacheReports++; }
+    }
+    if (outputTokens !== undefined) {
+      output += outputTokens; outputs++;
+      const reasoningTokens = counter(usage?.reasoning_tokens);
+      if (reasoningTokens !== undefined && reasoningTokens <= outputTokens) { reasoning += reasoningTokens; reasoningReports++; }
+    }
+    if (attempt.purpose === "turn" && attempt.status === "success") {
+      const duration = counter(attempt.outputDurationMs);
+      latestSpeed = outputTokens !== undefined && outputTokens > 0 && duration !== undefined && duration > 0
+        ? outputTokens * 1000 / duration : undefined;
+    }
+  }
+  return {
+    input: inputs ? input : undefined,
+    output: outputs ? output : undefined,
+    reasoning: reasoningReports ? reasoning : undefined,
+    outputTokensPerSecond: latestSpeed,
+    cacheRate: input > 0 && cacheReports === inputs ? cached / input * 100 : undefined,
+    partial: attempts.size > 0 && (inputs < attempts.size || outputs < attempts.size),
+  };
 }

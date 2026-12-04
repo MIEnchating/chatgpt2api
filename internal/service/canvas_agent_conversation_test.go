@@ -207,7 +207,7 @@ func TestCanvasAgentReadOnlyUsesOnlyAdmittedToolsAndRejectsMutation(t *testing.T
 	if result.AgentRun.Status != "success" || len(result.Nodes) != len(doc.Nodes) || attempts.Load() != 3 {
 		t.Fatalf("read-only result: status=%s nodes=%d attempts=%d", result.AgentRun.Status, len(result.Nodes), attempts.Load())
 	}
-	if canvasAgentReadOnlyRequest("当前画布有哪些节点？帮我生成一张海报") || !canvasAgentReadOnlyRequest("只读：核对全部素材") {
+	if canvasAgentReadOnlyRequest("当前画布有哪些节点？帮我生成一张海报") || !canvasAgentReadOnlyRequest("只读：核对全部资产") {
 		t.Fatal("read-only selection must distinguish a mixed request and explicit read-only intent")
 	}
 }

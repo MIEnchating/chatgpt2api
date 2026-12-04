@@ -48,7 +48,7 @@ export function consumePromptForWorkbench(sessionKey: string): BananaPrompt | nu
       category: typeof value.category === "string" ? value.category : "未分类",
       tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is string => typeof tag === "string") : [],
       source: typeof value.source === "string" ? value.source : "prompt-library",
-      sourceLabel: typeof value.sourceLabel === "string" ? value.sourceLabel : "提示词库",
+      sourceLabel: typeof value.sourceLabel === "string" ? value.sourceLabel : "素材库",
       isNsfw: value.isNsfw === true,
     };
   } catch {

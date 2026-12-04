@@ -152,7 +152,7 @@ async function execute(config) {
     }
   }
   let correction = '';
-  const filter = createInputFilter(modelRPC, config.contextWindowTokens, config.tools, usage => { contextUsage = usage; });
+  const filter = createInputFilter(modelRPC, config.contextWindowTokens, config.tools, usage => { contextUsage = usage; }, config.autoCompact !== false);
   const checkpoint = async state => {
     if (!isDeepStrictEqual(state.history.slice(0, stored.length), stored)) throw new Error('Agent 历史与检查点不一致，已保留原始记录');
     await rpc('checkpoint', { state: JSON.stringify(state), committedCallIds: state.history.filter(item => item.type === 'function_call_result').map(item => item.callId), messages: protocolMessages(state.history), ...(contextUsage ? { contextUsage } : {}) });
@@ -221,7 +221,7 @@ async function execute(config) {
         try {
           turn = bootstrap || await modelRPC('model', { contextUsage, input, messages, tools, modelSettings: { parallelToolCalls: false, ...(config.tools.some(item => item.function.name === config.completionTool) ? { toolChoice: 'required' } : {}) } });
         } catch (error) {
-          if (config.conversation || !isContextLimitError(error) || compactions >= 3) throw error;
+          if (config.conversation || config.autoCompact === false || !isContextLimitError(error) || compactions >= 3) throw error;
           const filtered = await filter({ modelData: { ...context, input, instructions: budgetInstructions, trigger: 'overflow' }, force: true });
           if (!filtered.compacted || estimateTokens(filtered.input) >= estimateTokens(input)) throw error;
           input = filtered.input;

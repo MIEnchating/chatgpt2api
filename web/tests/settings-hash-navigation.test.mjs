@@ -29,10 +29,13 @@ test("settings navigation respects route access and administrator-only sections"
   assert.equal(personalSettingsSections.length, 5);
   assert.equal(getSystemSettingsSections(session("user")).length, 0);
   const delegated = getSystemSettingsSections(session("user", ["/settings"]));
-  assert.equal(delegated.length, 6);
+  assert.equal(delegated.length, 5);
+  assert.ok(delegated.every(item => item.id !== "model-config"));
+  assert.ok(delegated.every(item => item.id !== "model-groups"));
   assert.ok(delegated.every(item => !item.adminOnly));
   const admin = getSystemSettingsSections(session("admin"));
-  assert.equal(admin.length, 9);
+  assert.equal(admin.length, 10);
+  assert.ok(admin.some(item => item.id === "model-groups" && item.href === "/settings#model-groups"));
   assert.equal(new Set(admin.map(item => item.id)).size, admin.length);
   assert.ok(admin.every(item => item.href.endsWith(`#${item.id}`)));
 });
@@ -43,6 +46,8 @@ test("system settings fragments follow the sections allowed for the current acco
   const delegated = getSystemSettingsSections(session("user", ["/settings"]));
   for (const item of admin) assert.equal(resolve(`#${item.id}`, admin), item.id);
   assert.equal(resolve("#announcements", delegated), "config");
+  assert.equal(resolve("#model-config", delegated), "config");
+  assert.equal(resolve("#model-groups", delegated), "config");
   assert.equal(resolve("#model%2Dconfig", admin), "model-config");
   assert.equal(resolve("#database-connection", admin), "config");
   assert.equal(resolve("#image-storage-governance", admin), "media-storage-governance");

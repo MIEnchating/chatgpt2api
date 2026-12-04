@@ -109,7 +109,7 @@ func (w *canvasAgentWorker) updateNode(args map[string]any) (map[string]any, err
 	}
 	*node = next
 	w.doc.Connections = connections
-	return map[string]any{"ok": true, "nodeId": node.ID, "node": agentNode(next, true), "submitted": false, "message": "已原位保存；未新建节点或提交生成，原素材与任务记录保留。"}, nil
+	return map[string]any{"ok": true, "nodeId": node.ID, "node": agentNode(next, true), "submitted": false, "message": "已原位保存；未新建节点或提交生成，原资产与任务记录保留。"}, nil
 }
 
 func (w *canvasAgentWorker) updateNodeGeneration(node *CanvasNode, patch map[string]any) error {

@@ -26,6 +26,7 @@ func AgentModelUsage(usage map[string]any, responses bool) map[string]int64 {
 	details := agentMap(usage[input+"_details"])
 	count("input_tokens", usage[input])
 	count("output_tokens", usage[output])
+	count("reasoning_tokens", agentMap(usage[output+"_details"])["reasoning_tokens"])
 	count("total_tokens", usage["total_tokens"])
 	count("cache_read_tokens", details["cached_tokens"])
 	count("cache_write_tokens", details["cache_write_tokens"])

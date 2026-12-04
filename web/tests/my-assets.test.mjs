@@ -41,7 +41,7 @@ test("my asset ids fall back when randomUUID is unavailable on remote HTTP", () 
 
 test("my assets normalize visibility and preserve ownership metadata", () => {
   const [legacy, published, shared] = normalizeMyAssets([
-    { id: "legacy", kind: "text", title: "旧素材", content: "默认个人", tags: [] },
+    { id: "legacy", kind: "text", title: "旧资产", content: "默认个人", tags: [] },
     { id: "published", kind: "image", title: "公开图片", url: "/images/public.png", visibility: "public", tags: [] },
     { id: "shared", kind: "audio", title: "共享音频", url: "/audio/shared.mp3", visibility: "public", ownerId: "user-a", ownerName: "Alice", owned: false, tags: [] },
   ]);

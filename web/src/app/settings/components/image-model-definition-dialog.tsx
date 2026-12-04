@@ -8,14 +8,15 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Item } from "@/components/ui/item";
 
 import { useState } from "react";
-import { RotateCcw, Save } from "lucide-react";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { imageAdapterDefaults, imageProtocolLabels, type ImageAdapterProtocol, type ImageModelDefinition } from "@/lib/image-model-definitions";
-import { imageModelRoute } from "@/lib/image-model-capabilities";
+import { defaultImageModelRoute } from "@/lib/image-model-capabilities";
 
 export function ImageModelDefinitionDialog({ model, definition, onClose, onChange }: {
   model: string;
@@ -24,7 +25,7 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
   onChange: (definition?: ImageModelDefinition) => void;
 }) {
   const [draft, setDraft] = useState(() => {
-    const route = imageModelRoute(model);
+    const route = defaultImageModelRoute(model);
     return definition || imageAdapterDefaults(route === "google-gemini-image" || route === "xai-image" ? route : "openai-image");
   });
   const [ratios, setRatios] = useState(draft.aspect_ratios.join(", "));

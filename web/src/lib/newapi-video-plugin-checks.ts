@@ -142,7 +142,7 @@ export function runNewAPIVideoPluginDryRun(plugin: GeneratedVideoPlugin, input: 
       const canonical = (value: unknown): string => JSON.stringify(value, function (_key, item) {
         return item && typeof item === "object" && !Array.isArray(item) ? Object.fromEntries(Object.keys(item).sort().map(key => [key,item[key]])) : item;
       });
-      assert(canonical(submit.body) === canonical(expectedBody), `模型 ${model} 的实际出站请求与契约不一致（参数、类型、强制值或素材编码错误）`);
+      assert(canonical(submit.body) === canonical(expectedBody), `模型 ${model} 的实际出站请求与契约不一致（参数、类型、强制值或资产编码错误）`);
       if (authMode === "bearer") assert(submit.headers.Authorization === "Bearer dry-run-key", `模型 ${model} 的 Bearer 鉴权无效`);
       if (authMode === "header") assert(submit.headers[authHeader] === "dry-run-key", `模型 ${model} 的自定义 Key 请求头无效`);
       if (authMode === "none") assert(!Object.keys(submit.headers).some((header) => header.toLowerCase() === "authorization"), `模型 ${model} 的免鉴权请求错误携带了 Key`);

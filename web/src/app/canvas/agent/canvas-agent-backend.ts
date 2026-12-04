@@ -1,6 +1,7 @@
+import type { TextAPIMode } from "@/lib/model-call-methods";
 import { httpRequest, httpRequestEventStream } from "@/lib/request";
 import { isRetryableTaskPollError } from "@/lib/generation-task-contract";
-import type { CanvasDocument } from "@/services/api/canvas";
+import type { CanvasDocument, CanvasNode } from "@/services/api/canvas";
 import type { CanvasAgentGenerationConfig } from "./canvas-agent-context";
 import type { CanvasAgentQueuedMessage, CanvasAssistantReference } from "./canvas-agent-types";
 import type { CanvasAgentAction } from "./canvas-agent-tools";
@@ -14,9 +15,11 @@ export type CanvasBackendAgentRequest = {
   userText: string;
   model: string;
   relayTokenName: string;
-  apiMode: "chat" | "responses";
+  apiMode: TextAPIMode;
+  callMethodId?: string;
   stream: boolean;
   reasoningEnabled: boolean;
+  reasoningEffort?: string;
   configuredSystemPrompt?: string;
   generation: CanvasAgentGenerationConfig;
   relayTokens: Record<string, string>;
@@ -45,7 +48,7 @@ export class CanvasAgentObservationError extends Error {
 export function fetchCanvasAgentRun(projectID: string, signal?: AbortSignal) {
   return httpRequest<{ document: CanvasDocument }>(path(projectID), { signal });
 }
-export function compactCanvasAgentContext(projectID: string, body: Pick<CanvasBackendAgentRequest, "sessionId" | "model" | "relayTokenName" | "apiMode" | "modelRequestLimit">) {
+export function compactCanvasAgentContext(projectID: string, body: Pick<CanvasBackendAgentRequest, "sessionId" | "model" | "relayTokenName" | "apiMode" | "callMethodId" | "modelRequestLimit">) {
   return httpRequest<{ kind: "unchanged" | "pruned" | "summarized"; savedTokens: number }>(
     `/api/canvas/agent-context?project_id=${encodeURIComponent(projectID)}`,
     { method: "POST", body, timeout: 0 },
@@ -104,8 +107,8 @@ async function submitAndObserve(projectID: string, runID: string, endpoint: stri
     signal.removeEventListener("abort", stop);
   }
 }
-export function answerBackendWorkflowReview(projectID: string, sessionId: string, prompts: Record<string, string>, answer: string) {
-  return httpRequest<{ document: CanvasDocument }>(`/api/canvas/agent-tools/review-answers?history=active&project_id=${encodeURIComponent(projectID)}`, { method: "POST", body: { sessionId, prompts, answer } });
+export function answerBackendWorkflowReview(projectID: string, sessionId: string, reviewedNodes: CanvasNode[], answer: string) {
+  return httpRequest<{ document: CanvasDocument }>(`/api/canvas/agent-tools/review-answers?history=active&project_id=${encodeURIComponent(projectID)}`, { method: "POST", body: { sessionId, reviewedNodes, answer } });
 }
 
 async function submitCanvasAgentRun(projectID: string, runID: string, endpoint: string, body: unknown) {

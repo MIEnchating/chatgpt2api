@@ -5,7 +5,9 @@ import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
-import { ChevronDown, CircleHelp, ArrowRight } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { QuestionIcon as CircleHelp } from "@phosphor-icons/react/dist/csr/Question";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
@@ -82,22 +84,22 @@ export function ContractRequestEditor({ contract, contractID, generation, disabl
       </div>
       {mappings.some((item) => !item.supported) ? <Collapsible className="group mt-4"><CollapsibleTrigger asChild><Button type="button" variant="ghost" className="w-full justify-start whitespace-normal flex cursor-pointer list-none items-center justify-between h-auto min-h-8">未启用能力的字段（保留原配置）<ChevronDown className="group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger><CollapsibleContent forceMount className="data-[state=closed]:hidden"><div className="mt-3 grid gap-x-5 gap-y-4 sm:grid-cols-2">{mappings.filter((item) => !item.supported).map(renderMapping)}</div></CollapsibleContent></Collapsible> : null}
     </Card>
-    <Field><FieldLabel>参考素材值格式</FieldLabel><Select value={request.reference_value_type || "array"} disabled={disabled} onValueChange={(value) => onChange(next => { next.request.reference_value_type = value as "array" | "scalar"; })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="array">素材字符串数组</SelectItem><SelectItem value="scalar">单个素材字符串（合计最多一份）</SelectItem></SelectContent></Select></Field>
+    <Field><FieldLabel>参考资产值格式</FieldLabel><Select value={request.reference_value_type || "array"} disabled={disabled} onValueChange={(value) => onChange(next => { next.request.reference_value_type = value as "array" | "scalar"; })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="array">资产字符串数组</SelectItem><SelectItem value="scalar">单个资产字符串（合计最多一份）</SelectItem></SelectContent></Select></Field>
     <Collapsible className="group" defaultOpen={Boolean(request.generation_mode_field) || undefined}>
       <CollapsibleTrigger asChild><Button type="button" variant="ghost" className="w-full justify-start whitespace-normal flex cursor-pointer list-none items-center justify-between h-auto min-h-8">接口是否要求生成方式参数<ChevronDown className="group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger><CollapsibleContent forceMount className="data-[state=closed]:hidden">
       <div className="space-y-4 border-t border-border/60 p-4">
         <p className="text-xs leading-5 text-muted-foreground">只有接口要求传入 mode 等参数时才填写。例如纯文本生成发送 text-to-video，上传首帧时发送 image-to-video。这里只设置接口值，不需要额外定义显示名称。</p>
         <Field><FieldLabel htmlFor="video-contract-generation_mode_field">区分生成方式的字段（选填）</FieldLabel><Input id="video-contract-generation_mode_field" value={request.generation_mode_field} disabled={disabled} placeholder="例如 mode；接口不需要时留空" onChange={(event) => onChange((next) => { next.request.generation_mode_field = event.target.value; })} /></Field>
-        {request.generation_mode_field ? <div className="grid gap-3 sm:grid-cols-2">{generation.modes.map((mode, index) => <Field key={mode.id}><FieldLabel htmlFor={`generation-value-${index}`}>{mode.kind === "text" ? "文生视频时发送" : mode.kind === "image" ? "使用首尾帧时发送" : "使用参考素材时发送"}</FieldLabel><Input id={`generation-value-${index}`} value={mode.request_value} disabled={disabled} onChange={(event) => onGenerationChange({ ...generation, modes: generation.modes.map((item, i) => i === index ? { ...item, request_value: event.target.value } : item) })} /><FieldDescription>当前模型能力配置的接口值</FieldDescription></Field>)}</div> : null}
+        {request.generation_mode_field ? <div className="grid gap-3 sm:grid-cols-2">{generation.modes.map((mode, index) => <Field key={mode.id}><FieldLabel htmlFor={`generation-value-${index}`}>{mode.kind === "text" ? "文生视频时发送" : mode.kind === "image" ? "使用首尾帧时发送" : "使用参考资产时发送"}</FieldLabel><Input id={`generation-value-${index}`} value={mode.request_value} disabled={disabled} onChange={(event) => onGenerationChange({ ...generation, modes: generation.modes.map((item, i) => i === index ? { ...item, request_value: event.target.value } : item) })} /><FieldDescription>当前模型能力配置的接口值</FieldDescription></Field>)}</div> : null}
       </div>
     </CollapsibleContent></Collapsible>
     <Card className="space-y-4 p-4 gap-0">
-      <h4 className="text-base font-medium">素材传输</h4>
+      <h4 className="text-base font-medium">资产传输</h4>
       <Label className="flex items-center gap-2 text-sm"><Checkbox checked={Boolean(transport.material_upload)} disabled={disabled} onCheckedChange={checked => onChange(next => {
         if (!checked) { delete next.transport.material_upload; return; }
         next.transport = setVideoMaterialTransports(next.transport, ["url"]);
         next.transport.material_upload = { base_url: next.provider?.base_url || "", path: "/v1/uploads", encoding: "multipart", field: "file", url_field: "url", base64_format: "", max_bytes: 100 * 1024 * 1024 };
-      })} />先上传到供应商，再提交素材 URL</Label>
+      })} />先上传到供应商，再提交资产 URL</Label>
       {transport.material_upload ? <div className="grid gap-4 sm:grid-cols-2">
         <Field className="sm:col-span-2"><FieldDescription>由本项目直接上传，不经过 NewAPI。每份契约单独保存供应商上传密钥，生成任务继续使用所选线路的令牌。</FieldDescription></Field>
         {([
@@ -109,20 +111,20 @@ export function ContractRequestEditor({ contract, contractID, generation, disabl
         <VideoContractUploadCredential key={`${contractID}:${transport.material_upload.base_url}`} contractID={contractID} baseURL={transport.material_upload.base_url} disabled={disabled} />
         <Field><FieldLabel>上传格式</FieldLabel><Select value={transport.material_upload.encoding} disabled={disabled} onValueChange={value => onChange(next => { const upload = next.transport.material_upload; if (!upload) return; upload.encoding = value as "multipart" | "base64"; upload.base64_format = value === "base64" ? "data_url" : ""; upload.field = value === "base64" ? "data_url" : "file"; })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="multipart">multipart 文件</SelectItem><SelectItem value="base64">JSON Base64</SelectItem></SelectContent></Select></Field>
         {transport.material_upload.encoding === "base64" ? <Field><FieldLabel>上传 Base64 格式</FieldLabel><Select value={transport.material_upload.base64_format || "data_url"} disabled={disabled} onValueChange={value => onChange(next => { if (next.transport.material_upload) next.transport.material_upload.base64_format = value as "data_url" | "raw"; })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="data_url">Data URL</SelectItem><SelectItem value="raw">纯 Base64</SelectItem></SelectContent></Select></Field> : null}
-        <Field><FieldLabel htmlFor="video-upload-max-bytes">单文件大小上限（字节）</FieldLabel><Input id="video-upload-max-bytes" type="number" min={1} max={104857600} value={transport.material_upload.max_bytes} disabled={disabled} onChange={event => onChange(next => { if (next.transport.material_upload) next.transport.material_upload.max_bytes = Number(event.target.value); })} /><FieldDescription>同时受本项目已有的素材类型大小限制约束。</FieldDescription></Field>
+        <Field><FieldLabel htmlFor="video-upload-max-bytes">单文件大小上限（字节）</FieldLabel><Input id="video-upload-max-bytes" type="number" min={1} max={104857600} value={transport.material_upload.max_bytes} disabled={disabled} onChange={event => onChange(next => { if (next.transport.material_upload) next.transport.material_upload.max_bytes = Number(event.target.value); })} /><FieldDescription>同时受本项目已有的资产类型大小限制约束。</FieldDescription></Field>
       </div> : null}
-      <Field><FieldLabel>上游支持的素材提交方式</FieldLabel><div className="flex flex-wrap gap-4">{([
+      <Field><FieldLabel>上游支持的资产提交方式</FieldLabel><div className="flex flex-wrap gap-4">{([
         ["multipart", "上传文件（multipart）"], ["base64", "Base64"], ["url", "公网 URL"],
-      ] as const).map(([method, label]) => <Label key={method} className="flex items-center gap-2 text-sm"><Checkbox checked={materialTransports.includes(method)} disabled={disabled || Boolean(transport.material_upload) || materialTransports.length === 1 && materialTransports[0] === method} onCheckedChange={checked => onChange(next => { next.transport = setVideoMaterialTransports(next.transport, checked ? [...materialTransports, method] : materialTransports.filter(value => value !== method)); })} />{label}</Label>)}</div><FieldDescription>按接口文档勾选。Agent 传递生成素材时，按上传文件、Base64、公网 URL 的顺序选择支持的方式；只有一种时直接使用。</FieldDescription></Field>
+      ] as const).map(([method, label]) => <Label key={method} className="flex items-center gap-2 text-sm"><Checkbox checked={materialTransports.includes(method)} disabled={disabled || Boolean(transport.material_upload) || materialTransports.length === 1 && materialTransports[0] === method} onCheckedChange={checked => onChange(next => { next.transport = setVideoMaterialTransports(next.transport, checked ? [...materialTransports, method] : materialTransports.filter(value => value !== method)); })} />{label}</Label>)}</div><FieldDescription>按接口文档勾选。Agent 传递生成资产时，按上传文件、Base64、公网 URL 的顺序选择支持的方式；只有一种时直接使用。</FieldDescription></Field>
       {materialTransports.includes("base64") ? <Field><FieldLabel>Base64 格式</FieldLabel><Select value={transport.base64_format || "data_url"} disabled={disabled} onValueChange={value => onChange(next => { next.transport.base64_format = value as "data_url" | "raw"; })}><SelectTrigger><SelectValue /></SelectTrigger><SelectContent><SelectItem value="data_url">Data URL（含 MIME 前缀）</SelectItem><SelectItem value="raw">纯 Base64</SelectItem></SelectContent></Select><FieldDescription>按上游要求选择编码格式。</FieldDescription></Field> : null}
       {transport.local_material === "multipart" ? <>
         <Label className="flex items-center gap-2 text-sm"><Checkbox checked={Boolean(transport.multipart_fields && Object.keys(transport.multipart_fields).length)} disabled={disabled} onCheckedChange={checked => onChange(next => {
           if (checked) { next.transport.multipart_fields = { first_frame: "image_url", last_frame: "end_image_url", reference_image: "reference_images", reference_video: "reference_videos", reference_audio: "reference_audios" }; next.transport.multipart_file_field = ""; }
           else { delete next.transport.multipart_fields; next.transport.multipart_file_field = "input_reference[]"; }
-        })} />按素材类型配置不同文件字段</Label>
+        })} />按资产类型配置不同文件字段</Label>
         {transport.multipart_fields && Object.keys(transport.multipart_fields).length > 0 ? Object.entries(transport.multipart_fields).map(([role, field]) => <Field key={role}><FieldLabel>{({first_frame:"首帧",last_frame:"尾帧",reference_image:"参考图片",reference_video:"参考视频",reference_audio:"参考音频"} as Record<string,string>)[role]}</FieldLabel><Input value={field} disabled={disabled} onChange={event => onChange(next => { next.transport.multipart_fields = {...next.transport.multipart_fields, [role]:event.target.value}; })} /></Field>) : <Field><FieldLabel htmlFor="video-contract-multipart-field">接收文件的表单字段</FieldLabel><Input id="video-contract-multipart-field" value={transport.multipart_file_field} disabled={disabled} placeholder="例如 input_reference[]" onChange={(event) => onChange((next) => { next.transport.multipart_file_field = event.target.value; })} /></Field>}
         <Label className="flex items-center gap-2 text-sm"><Checkbox checked={transport.multipart_repeatable} disabled={disabled} onCheckedChange={(checked) => onChange((next) => { next.transport.multipart_repeatable = Boolean(checked); })} />多个文件使用相同字段名逐个发送</Label>
-        <Label className="flex items-center gap-2 text-sm"><Checkbox checked={transport.multipart_mixed_urls} disabled={disabled} onCheckedChange={(checked) => onChange((next) => { next.transport.multipart_mixed_urls = Boolean(checked); })} />允许本地文件与外部素材网址一起提交</Label>
+        <Label className="flex items-center gap-2 text-sm"><Checkbox checked={transport.multipart_mixed_urls} disabled={disabled} onCheckedChange={(checked) => onChange((next) => { next.transport.multipart_mixed_urls = Boolean(checked); })} />允许本地文件与外部资产网址一起提交</Label>
       </> : null}
     </Card>
   </div>;

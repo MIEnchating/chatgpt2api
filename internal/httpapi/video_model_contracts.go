@@ -364,10 +364,10 @@ func (a *App) handleVideoModelContractPreview(w http.ResponseWriter, r *http.Req
 			"encoding": upload.Encoding, "field": upload.Field, "url_field": upload.URLField,
 			"base64_format": upload.Base64Format, "max_bytes": upload.MaxBytes,
 		}
-		result["notes"] = []string{"本项目先用独立供应商密钥上传本地素材，再将响应 URL 写入生成请求；此模拟仅展示配置，不读取密钥或执行上传。"}
+		result["notes"] = []string{"本项目先用独立供应商密钥上传本地资产，再将响应 URL 写入生成请求；此模拟仅展示配置，不读取密钥或执行上传。"}
 	}
 	if contract.Driver == protocol.VideoContractDriverAutoDL {
-		result["notes"] = []string{"此处展示画布输入映射；AutoDL 实际请求还会读取所选线路的工作流规则，转换素材字段并校验附加参数。"}
+		result["notes"] = []string{"此处展示画布输入映射；AutoDL 实际请求还会读取所选线路的工作流规则，转换资产字段并校验附加参数。"}
 	}
 	if len(body.SubmitResponse) > 0 {
 		result["submit"] = map[string]any{

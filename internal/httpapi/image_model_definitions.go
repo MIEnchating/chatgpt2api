@@ -18,7 +18,7 @@ func (a *App) attachImageModelDefinition(payload map[string]any) {
 	if a == nil || a.config == nil || payload == nil {
 		return
 	}
-	if definition, ok := a.config.ImageModelDefinitions()[util.Clean(payload["model"])]; ok {
+	if definition, ok := a.config.ImageModelDefinition(util.Clean(payload["model"])); ok {
 		payload[imageModelDefinitionPayloadKey] = definition
 	}
 }

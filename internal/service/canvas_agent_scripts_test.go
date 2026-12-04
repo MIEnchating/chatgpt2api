@@ -509,7 +509,7 @@ func TestCanvasAgentSDKScriptImportResumesWithoutGeneratingMedia(t *testing.T) {
 		t.Fatal(err)
 	}
 	originalMedia := append([]CanvasNode{}, doc.Nodes[2:]...)
-	req.UserText, req.MediaChoice = "把已有分镜整理进脚本，我自己生成素材", "defer"
+	req.UserText, req.MediaChoice = "把已有分镜整理进脚本，我自己生成资产", "defer"
 	if _, err = svc.Start(identity, doc.ID, req); err != nil {
 		t.Fatal(err)
 	}

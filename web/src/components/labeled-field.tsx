@@ -1,5 +1,5 @@
 import { useId, type ComponentProps, type ReactNode } from "react";
-import { CircleHelp } from "lucide-react";
+import { QuestionIcon as CircleHelp } from "@phosphor-icons/react/dist/csr/Question";
 
 import { Button } from "@/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";

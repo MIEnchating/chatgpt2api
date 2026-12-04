@@ -823,3 +823,16 @@ test('SDK retries a failed summary stream and preserves authoritative history', 
   assert.equal(retries, 1);
   assert.equal(store.items[0].content, old);
 });
+
+test('disabled automatic compaction never summarizes after an upstream context rejection', async () => {
+  let calls = 0;
+  await assert.rejects(worker({ autoCompact: false, tools: [], input: [{ role: 'user', content: 'Keep all history.' }] }, async (method, params) => {
+    if (method === 'model') {
+      calls++;
+      assert.notEqual(params.summary, true);
+      return { rpcError: 'maximum context length exceeded', retryable: false };
+    }
+    return { ok: true };
+  }), /maximum context length/);
+  assert.equal(calls, 1);
+});

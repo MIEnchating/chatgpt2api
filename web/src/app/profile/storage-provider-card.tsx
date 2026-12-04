@@ -3,7 +3,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { LabeledField as StorageField } from "@/components/labeled-field";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { PasswordInput } from "@/components/password-input";
-import { Cloud, Database, Gauge, HardDrive, Save } from "lucide-react";
+import { CloudIcon as Cloud } from "@phosphor-icons/react/dist/csr/Cloud";
+import { DatabaseIcon as Database } from "@phosphor-icons/react/dist/csr/Database";
+import { GaugeIcon as Gauge } from "@phosphor-icons/react/dist/csr/Gauge";
+import { HardDriveIcon as HardDrive } from "@phosphor-icons/react/dist/csr/HardDrive";
+import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -67,9 +71,9 @@ export function StorageProviderCard() {
     return () => { cancelled = true; };
   }, [loadAttempt]);
 
-  if (loading) return <SettingsPanel title="素材存储"><LoadingState label="正在读取存储配置" /></SettingsPanel>;
-  if (loadError) return <SettingsPanel title="素材存储"><EmptyState role="alert" title="无法读取存储配置" description={loadError} action={<Button variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} /></SettingsPanel>;
-  if (!allowed) return <SettingsPanel title="素材存储"><EmptyState icon={HardDrive} title="使用服务器本机存储" description="管理员暂未开放个人外部存储配置" /></SettingsPanel>;
+  if (loading) return <SettingsPanel title="资产存储"><LoadingState label="正在读取存储配置" /></SettingsPanel>;
+  if (loadError) return <SettingsPanel title="资产存储"><EmptyState role="alert" title="无法读取存储配置" description={loadError} action={<Button variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} /></SettingsPanel>;
+  if (!allowed) return <SettingsPanel title="资产存储"><EmptyState icon={HardDrive} title="使用服务器本机存储" description="管理员暂未开放个人外部存储配置" /></SettingsPanel>;
 
   const provider: UserStorageProvider = activeType === "s3" ? s3 : webdav;
 
@@ -111,13 +115,13 @@ export function StorageProviderCard() {
 
   return (
     <SettingsPanel
-      title="素材存储"
+      title="资产存储"
       description="未启用时使用服务器本机，可选 S3、R2 或 WebDAV。"
       action={<Button type="button" onClick={() => void save()} disabled={saving}>{saving ? <Spinner /> : <Save />}保存</Button>}
     >
       <SettingsSection title="存储配置">
       <Tabs value={activeType} onValueChange={(value) => setActiveType(value as "s3" | "webdav")} className="grid min-w-0 gap-5">
-        <TabsList aria-label="素材存储设置" className="h-auto">
+        <TabsList aria-label="资产存储设置" className="h-auto">
           <TabsTrigger value="s3" ><Database className="size-4" />S3 / R2</TabsTrigger>
           <TabsTrigger value="webdav" ><Cloud className="size-4" />WebDAV</TabsTrigger>
         </TabsList>
@@ -133,7 +137,7 @@ export function StorageProviderCard() {
             <StorageField label="区域">{(fieldId) => <Input id={fieldId} value={s3.region} onChange={(event) => setS3((value) => ({ ...value, region: event.target.value }))} placeholder="auto" />}</StorageField>
             <StorageField label="Access Key ID">{(fieldId) => <Input id={fieldId} value={s3.accessKeyId} onChange={(event) => setS3((value) => ({ ...value, accessKeyId: event.target.value }))} placeholder="访问密钥 ID" autoComplete="off" />}</StorageField>
             <StorageField label="Secret Access Key" hint="编辑已有配置时留空表示保持原密钥">{(fieldId) => <PasswordInput id={fieldId} type="password" value={s3.secretAccessKey} onChange={(event) => setS3((value) => ({ ...value, secretAccessKey: event.target.value }))} placeholder="访问密钥" autoComplete="new-password" />}</StorageField>
-            <StorageField label="素材目录前缀">{(fieldId) => <Input id={fieldId} value={s3.pathPrefix} onChange={(event) => setS3((value) => ({ ...value, pathPrefix: event.target.value }))} placeholder="assets" />}</StorageField>
+            <StorageField label="资产目录前缀">{(fieldId) => <Input id={fieldId} value={s3.pathPrefix} onChange={(event) => setS3((value) => ({ ...value, pathPrefix: event.target.value }))} placeholder="assets" />}</StorageField>
             <StorageField label="公开访问地址（可选）" hint="仅填写可匿名访问的桶域名或 CDN；私有桶请留空，由本站鉴权代理读取。">{(fieldId) => <Input id={fieldId} value={s3.publicBaseUrl} onChange={(event) => setS3((value) => ({ ...value, publicBaseUrl: event.target.value }))} placeholder="https://cdn.example.com" />}</StorageField>
             <Label className="flex min-w-0 items-center justify-between gap-4 md:col-span-2">
               <span className="min-w-0"><span className="block text-sm font-medium">Bucket 使用子域名</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">COS / OSS 通常启用，服务地址不含 Bucket；关闭时使用路径模式。</span></span>
@@ -146,7 +150,7 @@ export function StorageProviderCard() {
             <StorageField label="WebDAV 服务器地址">{(fieldId) => <Input id={fieldId} value={webdav.endpoint} onChange={(event) => setWebDAV((value) => ({ ...value, endpoint: event.target.value }))} placeholder="https://dav.example.com" />}</StorageField>
             <StorageField label="用户名">{(fieldId) => <Input id={fieldId} value={webdav.username} onChange={(event) => setWebDAV((value) => ({ ...value, username: event.target.value }))} placeholder="WebDAV 用户名" autoComplete="off" />}</StorageField>
             <StorageField label="密码或应用密码" hint="编辑已有配置时留空表示保持原密码">{(fieldId) => <PasswordInput id={fieldId} type="password" value={webdav.password} onChange={(event) => setWebDAV((value) => ({ ...value, password: event.target.value }))} placeholder="WebDAV 密码" autoComplete="new-password" />}</StorageField>
-            <StorageField label="素材目录前缀">{(fieldId) => <Input id={fieldId} value={webdav.pathPrefix} onChange={(event) => setWebDAV((value) => ({ ...value, pathPrefix: event.target.value }))} placeholder="assets" />}</StorageField>
+            <StorageField label="资产目录前缀">{(fieldId) => <Input id={fieldId} value={webdav.pathPrefix} onChange={(event) => setWebDAV((value) => ({ ...value, pathPrefix: event.target.value }))} placeholder="assets" />}</StorageField>
           </TabsContent>
         )}
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-border pt-4">

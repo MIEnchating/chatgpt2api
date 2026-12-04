@@ -1,7 +1,9 @@
 import { Spinner } from "@/components/ui/spinner";
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/chain-of-thought
 import { useEffect, useState, type ReactNode } from "react";
-import { CircleCheck, CircleAlert, Clock } from "lucide-react";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/dist/csr/Clock";
 import {
   Trace,
   TraceCollapsible,

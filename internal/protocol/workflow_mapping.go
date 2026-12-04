@@ -87,7 +87,7 @@ func ResolveWorkflowFields(entry model.WorkflowEntry, input model.WorkflowRunInp
 	for kind, items := range map[string][]string{"image": input.ReferenceImages, "video": input.ReferenceVideos, "audio": input.ReferenceAudios} {
 		for index, item := range items {
 			if strings.TrimSpace(item) != "" && !mappedMedia[fmt.Sprintf("%s:%d", kind, index)] {
-				return nil, fmt.Errorf("第 %d 个%s素材没有对应的工作流字段映射", index+1, kind)
+				return nil, fmt.Errorf("第 %d 个%s资产没有对应的工作流字段映射", index+1, kind)
 			}
 		}
 	}
@@ -104,10 +104,10 @@ func validateWorkflowMedia(raw, mediaID string) error {
 			kind = "image"
 		}
 		if !strings.HasPrefix(raw, "data:"+kind+"/") || !strings.Contains(raw[:min(len(raw), 160)], ";base64,") {
-			return fmt.Errorf("%s 素材类型或编码不匹配", mediaID)
+			return fmt.Errorf("%s 资产类型或编码不匹配", mediaID)
 		}
 		if len(raw) > 86<<20 {
-			return fmt.Errorf("%s 素材超过 64MB", mediaID)
+			return fmt.Errorf("%s 资产超过 64MB", mediaID)
 		}
 		return nil
 	}

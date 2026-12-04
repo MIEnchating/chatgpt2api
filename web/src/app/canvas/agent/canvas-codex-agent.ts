@@ -1,6 +1,7 @@
+import type { CanvasNode } from "@/services/api/canvas";
 import { canvasAgentToolContent } from "./canvas-agent-tool-content";
 import { CANVAS_AGENT_CONVERSATION_PROMPT } from "./canvas-agent-conversation";
-import { executeCanvasAgentResumedAction } from "./canvas-agent-execution";
+import { canvasAgentManualMediaNodeIDs, executeCanvasAgentResumedAction } from "./canvas-agent-execution";
 import { canvasAgentActionTrace, canvasCodexItemTrace } from "./canvas-agent-trace";
 import { canvasAgentPlan, canvasAgentQuestion, canvasAgentQuestionMediaChoice } from "./canvas-agent-interaction";
 import { describeCanvasAgentReference } from "./canvas-agent-reference";
@@ -15,10 +16,10 @@ import { applyAgentState, applyTaskResult, canvasAgentWaitingReason, resumeCanva
 import type { CanvasAgentState } from "./canvas-agent-types";
 
 type RunResult = { reply: string; state: CanvasAgentState; protocolMessages: RunCanvasAgentInput["protocolMessages"]; contextCheckpoint?: string; codexThreadId: string; codexServiceId: string };
-export type CanvasCodexApproval = { title: string; details: string; description?: string; questions?: Array<{ id: string; question: string; options?: Array<{ label: string; description?: string }> }> };
-export type CanvasCodexAnswer = { accepted: boolean; answers?: Record<string, string> };
+export type CanvasCodexApproval = { generationNodeIDs?: string[]; title: string; details: string; description?: string; questions?: Array<{ id: string; question: string; options?: Array<{ label: string; description?: string }> }> };
+export type CanvasCodexAnswer = { reviewedNodes?: CanvasNode[]; accepted: boolean; answers?: Record<string, string> };
 type ActiveRun = { input: RunCanvasAgentInput; protocolMessages: RunCanvasAgentInput["protocolMessages"]; state: CanvasAgentState; text: string; messageTexts: Map<string, string>; traceItems: Map<string, Record<string, unknown>>; threadId: string; turnId: string; done: (result: RunResult) => void; fail: (error: Error) => void; calls: number; cancelledQuestion: boolean; lifetime: AbortController; pendingMessages: CanvasCodexRPC[]; fileChanges: Map<string, unknown[]>; cleanup: () => void };
-const READ_TOOLS = new Set(["analyze_video","get_canvas_summary", "get_selected_nodes", "query_canvas_nodes", "get_node", "get_reference", "list_references", "get_upstream_nodes", "get_downstream_nodes", "get_connected_nodes", "get_generation_config", "get_generation_task", "get_media_task_status", "list_workflows", "get_workflow"]);
+const READ_TOOLS = new Set(["search_prompts", "analyze_video","get_canvas_summary", "get_selected_nodes", "query_canvas_nodes", "get_node", "get_reference", "list_references", "get_upstream_nodes", "get_downstream_nodes", "get_connected_nodes", "get_generation_config", "get_generation_task", "get_media_task_status", "list_workflows", "get_workflow"]);
 
 function recordCodexQuestions(run: ActiveRun, requestId: string, questions: NonNullable<CanvasCodexApproval["questions"]>, response?: CanvasCodexAnswer) {
   for (const question of questions) {
@@ -96,7 +97,12 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
       const batch = action.arguments.purpose === undefined && Array.isArray(action.arguments.questions) ? action.arguments.questions as Array<{ question: string; options: string[] }> : undefined;
       const questions = batch?.length ? batch.map((question, index) => ({ id: `${action.id}:${index}`, question: question.question, options: question.options.map(label => ({ label })) })) : [{ id: action.id, question: String(action.arguments.question), options: (action.arguments.options as string[]).map(label => ({ label })) }];
       recordCodexQuestions(run, action.id, questions);
+      const question = canvasAgentQuestion(action, run.input.userText);
+      const generationIDs = question.purpose === "workflow_review" ? run.input.getWorkflowReviewNodeIDs?.() || []
+        : question.purpose === "media_generation" ? canvasAgentManualMediaNodeIDs(run.protocolMessages, run.input.getContext(run.state).nodes.map(node => ({ id: node.id, generation_status: node.status }))) : [];
+      const generationNodeIDs = generationIDs.length ? generationIDs : undefined;
       const response = await inputRef.current.ask({
+        generationNodeIDs,
         title: "Codex 需要你的意见", details: "", description: String(action.arguments.reason),
         questions,
       }, signal);
@@ -104,7 +110,7 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
       if (signal.aborted) throw new DOMException("操作已取消", "AbortError");
       if (action.arguments.purpose === "workflow_review") {
         if (!run.input.onWorkflowReviewAnswer) return { ok: false, code: "workflow_review_unavailable", message: "当前工作流审核不可用" };
-        run.state = await run.input.onWorkflowReviewAnswer(response.accepted ? response.answers?.[action.id] || "" : "");
+        run.state = await run.input.onWorkflowReviewAnswer(response.accepted ? response.answers?.[action.id] || "" : "", response.reviewedNodes || []);
       }
       const choice = response.accepted ? canvasAgentQuestionMediaChoice(canvasAgentQuestion(action, run.input.userText), response.answers?.[action.id] || "") : undefined;
       if (choice) {

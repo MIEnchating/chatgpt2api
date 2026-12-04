@@ -1545,7 +1545,7 @@ func defaultManagedRole() ManagedRole {
 	return ManagedRole{
 		ID:             DefaultManagedRoleID,
 		Name:           "普通用户",
-		Description:    "默认用户角色，适合基础创作和个人素材管理。",
+		Description:    "默认用户角色，适合基础创作和个人资产管理。",
 		Builtin:        true,
 		MenuPaths:      permissions.MenuPaths,
 		APIPermissions: permissions.APIPermissions,

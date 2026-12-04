@@ -553,7 +553,7 @@ func TestCanvasAgentRecordKeepsToolResultsBeforeLaterContext(t *testing.T) {
 	call := map[string]any{"id": "question", "name": "ask_user_question"}
 	w := &canvasAgentWorker{messages: []map[string]any{
 		{"role": "assistant", "toolCalls": []map[string]any{call}},
-		{"role": "system", "content": "原素材已移除，请按当前画布继续"},
+		{"role": "system", "content": "原资产已移除，请按当前画布继续"},
 		{"role": "user", "content": "用户的真实回答"},
 	}}
 	w.record(call, map[string]any{"ok": true, "answer": "用户的真实回答"})

@@ -1,0 +1,10 @@
+[
+ {"id":"text-responses","name":"Responses","kind":"text","protocol":"responses","path":"/v1/responses"},
+ {"id":"text-chat","name":"Chat Completions","kind":"text","protocol":"chat","path":"/v1/chat/completions"},
+ {"id":"text-messages","name":"Messages · Anthropic 原生","kind":"text","protocol":"messages","path":"/v1/messages"},
+ {"id":"text-gemini","name":"Gemini 原生","kind":"text","protocol":"gemini","path":"/v1beta/models/{model}:generateContent"},
+ {"id":"image-openai","name":"OpenAI Images","kind":"image","protocol":"openai-image","path":"/v1/images/generations"},
+ {"id":"image-gemini","name":"Gemini Chat Completions 图片","kind":"image","protocol":"google-gemini-image","path":"/v1/chat/completions"},
+ {"id":"image-xai","name":"Grok Images","kind":"image","protocol":"xai-image","path":"/v1/images/generations"},
+ {"id":"audio-speech","name":"OpenAI Speech","kind":"audio","protocol":"speech","path":"/v1/audio/speech"}
+]

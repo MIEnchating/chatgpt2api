@@ -3,7 +3,11 @@ import { Card } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
 import { Button } from "@/components/ui/button";
 import { useState } from "react";
-import { ChevronDown, ImagePlus, Link2, Music, Video } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { LinkIcon as Link2 } from "@phosphor-icons/react/dist/csr/Link";
+import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { ReferenceFileUpload } from "@/components/generation/reference-file-upload";
 import { ReferenceMediaCard } from "@/components/generation/reference-media-card";
 import { ImageParameterLabel } from "@/components/generation/image-parameter-ui";
@@ -54,9 +58,9 @@ export function CanvasVideoReferences({ node, inputs, mode, supportsFrames, supp
     {supportsFrames && supportsMultimodal ? <Card className="grid grid-cols-2 gap-1 p-1" role="group" aria-label="参考模式">
       {([['first-frame', supportsLastFrame ? '首尾帧' : '首帧'], ['reference', '多模态参考']] as const).map(([value, label]) => <Toggle  key={value} type="button" pressed={mode === value} onClick={() => onChange({ generation_video_reference_mode: value })} className="flex items-center justify-center">{value === "first-frame" ? <ImagePlus  /> : <Video  />}{label}</Toggle>)}
     </Card> : null}
-    {supportsText ? <p className="text-xs text-muted-foreground">不添加参考素材时使用文生视频。</p> : null}
+    {supportsText ? <p className="text-xs text-muted-foreground">不添加参考资产时使用文生视频。</p> : null}
     <div className="flex items-center justify-between gap-2">
-      <span className="text-xs font-medium">{frameMode ? "画面衔接" : "参考素材"}</span>
+      <span className="text-xs font-medium">{frameMode ? "画面衔接" : "参考资产"}</span>
       <Button variant="ghost" type="button" aria-expanded={linksOpen} onClick={() => setLinksOpen(open => !open)} className="flex items-center"><Link2  />链接<ChevronDown className={cn("size-3 transition-transform", linksOpen && "rotate-180")} /></Button>
     </div>
     <div className={cn("grid items-start gap-3", frameMode ? "grid-cols-2" : "grid-cols-[repeat(auto-fit,minmax(104px,1fr))]")}>

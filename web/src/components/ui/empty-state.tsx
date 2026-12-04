@@ -1,5 +1,5 @@
 import type { ComponentProps, ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@phosphor-icons/react";
 
 import { Empty, EmptyHeader, EmptyMedia, EmptyTitle, EmptyDescription, EmptyContent } from "./empty";
 import { cn } from "@/lib/utils";
@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 type EmptyStateProps = ComponentProps<"div"> & {
   title: string;
   description?: ReactNode;
-  icon?: LucideIcon;
+  icon?: Icon;
   action?: ReactNode;
   compact?: boolean;
   headingLevel?: 1 | 2 | 3 | 4 | 5 | 6;

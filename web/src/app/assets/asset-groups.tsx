@@ -1,7 +1,15 @@
 import { LabeledField } from "@/components/labeled-field";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useId, useState } from "react";
-import { ChevronDown, FolderMinus, FolderPlus, MoreHorizontal, Pencil, Plus, RefreshCw, Trash2, Tags } from "lucide-react";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { FolderMinusIcon as FolderMinus } from "@phosphor-icons/react/dist/csr/FolderMinus";
+import { FolderPlusIcon as FolderPlus } from "@phosphor-icons/react/dist/csr/FolderPlus";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { TagIcon as Tags } from "@phosphor-icons/react/dist/csr/Tag";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -59,7 +67,7 @@ export function AssetGroupMenu({
     if (!ok) return;
     if (dialog === "create") onFilterChange(id);
     else if (dialog === "delete" && filter === id) onFilterChange("all");
-    toast.success(dialog === "delete" ? "标签已删除，素材已保留" : dialog === "create" ? "标签已创建" : "标签已重命名");
+    toast.success(dialog === "delete" ? "标签已删除，资产已保留" : dialog === "create" ? "标签已创建" : "标签已重命名");
     setDialog(null);
   }
 
@@ -94,7 +102,7 @@ export function AssetGroupMenu({
                   disabled={disabled}
                   onSelect={() => {
                     void state.mutate("PATCH", { id: group.id, add: selectedKeys }).then((ok) => {
-                      if (ok) toast.success(`已添加 ${selectedKeys.length} 个素材到标签`);
+                      if (ok) toast.success(`已添加 ${selectedKeys.length} 个资产到标签`);
                     });
                   }}
                 >
@@ -112,7 +120,7 @@ export function AssetGroupMenu({
               disabled={disabled || !selectedKeys.some((key) => current.assetKeys.includes(key))}
               onClick={() => {
                 void state.mutate("PATCH", { id: current.id, remove: selectedKeys }).then((ok) => {
-                  if (ok) toast.success("已从标签移出所选素材");
+                  if (ok) toast.success("已从标签移出所选资产");
                 });
               }}
             >
@@ -183,7 +191,7 @@ export function AssetGroupMenu({
       <ConfirmDialog
         open={dialog === "delete"}
         title={`删除标签“${target?.name ?? ""}”？`}
-        description="仅删除这个标签，所有素材和其他标签都会保留。"
+        description="仅删除这个标签，所有资产和其他标签都会保留。"
         confirmLabel="删除此标签"
         destructive
         busy={state.busy}
@@ -203,7 +211,7 @@ export function AssetGroupMenu({
             </DialogTitle>
             <DialogDescription className={dialog === "rename" ? "sr-only" : undefined}>
               {dialog === "create"
-                  ? `已选择 ${creatingKeys.length} 个素材`
+                  ? `已选择 ${creatingKeys.length} 个资产`
                   : "标签名称"}
             </DialogDescription>
           </DialogHeader>

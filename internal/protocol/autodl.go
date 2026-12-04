@@ -228,7 +228,7 @@ func AutoDLRequest(workflow model.AutoDLWorkflow, input map[string]any) (map[str
 		if autoDLMediaRule(rule) || field == "first_frame" || field == "last_frame" || field == "prompt_simple" || strings.HasPrefix(field, "ref_image") || strings.HasPrefix(field, "ref_video") || strings.HasPrefix(field, "ref_audio") {
 			text, ok := normalized.(string)
 			if !ok {
-				return nil, fmt.Errorf("%s 必须是素材 URL", field)
+				return nil, fmt.Errorf("%s 必须是资产 URL", field)
 			}
 			if err := publicMediaURL(text); err != nil {
 				return nil, err
@@ -254,12 +254,12 @@ func autoDLReferences(value any) ([]string, error) {
 		for _, item := range v {
 			text, ok := item.(string)
 			if !ok {
-				return nil, errors.New("参考素材必须是 URL 字符串数组")
+				return nil, errors.New("参考资产必须是 URL 字符串数组")
 			}
 			values = append(values, text)
 		}
 	default:
-		return nil, errors.New("参考素材必须是 URL 字符串数组")
+		return nil, errors.New("参考资产必须是 URL 字符串数组")
 	}
 	for _, value := range values {
 		if err := publicMediaURL(value); err != nil {

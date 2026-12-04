@@ -3,15 +3,13 @@ import type { scriptProductionSummary } from "./canvas-script";
 import { FieldError } from "@/components/ui/field";
 import { useRef } from "react";
 import { Card } from "@/components/ui/card";
-import {
-  AlignLeft,
-  ArrowRight,
-  Check,
-  Download,
-  Film,
-  RotateCw,
-  Upload,
-} from "lucide-react";
+import { TextAlignLeftIcon as AlignLeft } from "@phosphor-icons/react/dist/csr/TextAlignLeft";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
+import { ArrowClockwiseIcon as RotateCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import type { CanvasNode } from "@/services/api/canvas";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -20,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { CanvasInlineModelSelect } from "./canvas-inline-model-select";
 import { CanvasResourceMentionTextarea } from "./canvas-resource-mention-textarea";
 import { CanvasGenerationFooter } from "./canvas-generation-footer";
+import { CanvasNodeInputContent } from "./canvas-node-input";
 import { CanvasNodeInputToolbar } from "./canvas-node-input-toolbar";
 import { PromptTextareaFrame } from "@/components/generation/prompt-textarea-frame";
 import type { CanvasResourceReference } from "./canvas-resources";
@@ -31,7 +30,7 @@ export function CanvasScriptNode({ node, completedSteps = [false, false, false],
       <AlignLeft className="size-8 text-muted-foreground" />
       {node.prompt ? <p className="line-clamp-3 w-full whitespace-pre-wrap text-left text-sm">{node.prompt}</p> : null}
       <ol aria-label="脚本制作进度" className="grid w-full grid-cols-3 text-xs">
-        {["确认镜头", "准备素材", "合成提示词"].map((label, index) => {
+        {["确认镜头", "准备资产", "合成提示词"].map((label, index) => {
           const complete = completedSteps[index];
           const current = index === currentStep;
           return <li key={label} aria-current={current ? "step" : undefined} aria-label={`${label}：${complete ? "已完成" : current ? "进行中" : "未完成"}`} className={cn("relative flex min-w-0 flex-col items-center gap-1 text-muted-foreground", (complete || current) && "text-foreground")}>
@@ -45,7 +44,7 @@ export function CanvasScriptNode({ node, completedSteps = [false, false, false],
       </ol>
       <p className="text-xs text-muted-foreground">
         {node.script_project?.shots.length ?? 0} 个镜头 · {node.script_project?.assets.length || 0}{" "}
-        个素材
+        个资产
       </p>
       {summary ? <div className="grid w-full grid-cols-2 gap-2 text-left text-xs"><span>计划 {summary.plannedSeconds} 秒</span><span>视频 {summary.delivered}/{summary.total}</span><span>{summary.measured === summary.total && summary.total ? `实测 ${summary.actualSeconds.toFixed(2)} 秒` : `时长检测 ${summary.measured}/${summary.total}`}</span></div> : null}
       {node.script_project?.merged_video_node_id ? <Button variant="outline" size="sm" className="w-full" data-canvas-no-pan onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onFocusMovie(node.script_project!.merged_video_node_id!);}}>定位成片{node.script_project.merged_video_outdated ? " · 待更新" : ""}</Button> : null}
@@ -91,8 +90,7 @@ export function CanvasScriptPromptPanel({
 }) {
   const uploadRef = useRef<HTMLInputElement>(null);
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col gap-2">
-      <div className="flex shrink-0 items-center gap-2 pl-3 pr-12">
+    <CanvasNodeInputContent header={<div className="flex shrink-0 items-center gap-2 pl-3 pr-12">
         <Button type="button" variant="outline" size="sm" disabled={running} aria-label="上传脚本参考图" onClick={() => uploadRef.current?.click()}>
           <Upload className="size-3.5" />
           参考图
@@ -110,27 +108,11 @@ export function CanvasScriptPromptPanel({
             if (file) onUploadReference(file);
           }}
         />
-      </div>
-      <PromptTextareaFrame value={node.prompt || ""} className="min-h-0 flex-1">
-        <CanvasResourceMentionTextarea
-          aria-label="故事描述"
-          value={node.prompt || ""}
-          references={references}
-          onReferenceSelect={onReferenceSelect}
-          onChange={(prompt) => onChange({ prompt })}
-          disabled={running}
-          maxLength={12000}
-          placeholder="描述剧情片段、故事，为你生成分镜脚本。输入 @ 引用画布素材"
-          containerClassName="min-h-full"
-          className="min-h-full resize-none px-3 py-1"
-        />
-      </PromptTextareaFrame>
-      {node.generation_error ? (
+      </div>} feedback={node.generation_error ? (
         <FieldError>
           {node.generation_error}
         </FieldError>
-      ) : null}
-      <CanvasNodeInputToolbar
+      ) : null} toolbar={<CanvasNodeInputToolbar
         action={
           <CanvasGenerationFooter
             running={running}
@@ -146,8 +128,22 @@ export function CanvasScriptPromptPanel({
           models={models}
           onChange={(generation_text_model) => onChange({ generation_text_model })}
         />
-      </CanvasNodeInputToolbar>
-    </div>
+      </CanvasNodeInputToolbar>}>
+      <PromptTextareaFrame value={node.prompt || ""} className="min-h-0 flex-1">
+        <CanvasResourceMentionTextarea
+          aria-label="故事描述"
+          value={node.prompt || ""}
+          references={references}
+          onReferenceSelect={onReferenceSelect}
+          onChange={(prompt) => onChange({ prompt })}
+          disabled={running}
+          maxLength={12000}
+          placeholder="描述剧情片段、故事，为你生成分镜脚本。输入 @ 引用画布资产"
+          containerClassName="min-h-full"
+          className="min-h-full resize-none px-2.5 py-0"
+        />
+      </PromptTextareaFrame>
+    </CanvasNodeInputContent>
   );
 }
 

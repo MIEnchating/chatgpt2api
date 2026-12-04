@@ -197,6 +197,7 @@ type SettingsStore = SettingsSessionData & {
   saveConfig: () => Promise<void>;
   setImageTaskTimeoutSeconds: (value: string) => void;
   setImageModels: (value: string) => void;
+  setModelCallMethods: (value: NonNullable<SettingsConfig["model_call_methods"]>) => void;
   setImageModelDefinitions: (value: NonNullable<SettingsConfig["image_model_definitions"]>) => void;
   setModelCapabilities: (value: NonNullable<SettingsConfig["model_capabilities"]>) => void;
   setModelGroups: (value: NonNullable<SettingsConfig["model_groups"]>) => void;
@@ -431,6 +432,9 @@ export function createSettingsStore(
         relay_database_name: String(config.relay_database_name || "").trim(),
         relay_database_user: String(config.relay_database_user || "").trim(),
       };
+      if (config.model_call_methods === undefined) {
+        for (const key of ["model_call_methods", "image_model_definitions", "model_capabilities", "model_groups", "text_models", "image_models", "video_models", "audio_models", "default_text_model", "default_image_model", "default_video_model", "default_audio_model"] as const) delete payload[key];
+      }
       delete payload.chat_models;
       delete payload.default_chat_model;
       delete payload.relay_database_url;
@@ -522,6 +526,9 @@ export function createSettingsStore(
     set((state) => state.config ? { config: { ...state.config, image_models: value, default_image_model: normalizeModelNames(value, [])[0] || "" } } : {});
   },
 
+  setModelCallMethods: (value) => {
+ set((state) => state.config ? { config: { ...state.config, model_call_methods: value } } : {});
+ },
   setImageModelDefinitions: (value) => {
     set((state) => state.config ? { config: { ...state.config, image_model_definitions: value } } : {});
   },

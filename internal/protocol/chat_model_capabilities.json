@@ -1,0 +1,13 @@
+{
+  "gpt-5": ["low", "medium", "high"],
+  "gpt-5-mini": ["low", "medium", "high"],
+  "gpt-5.1": ["low", "medium", "high"],
+  "gpt-5.2": ["low", "medium", "high"],
+  "gpt-6-astra": ["low", "medium", "high"],
+  "gpt-6-sol": ["low", "medium", "high"],
+  "gpt-6-luna": ["low", "medium", "high"],
+  "gpt-6.1-sol": ["low", "medium", "high"],
+  "gpt-6.1-terra": ["low", "medium", "high"],
+  "gpt-6.2-sol": ["low", "medium", "high"],
+  "gpt-6.2-astra": ["low", "medium", "high"]
+}

@@ -2,7 +2,7 @@
 
 import { ItemMedia } from "@/components/ui/item";
 
-import { KeyRound } from "lucide-react";
+import { KeyIcon as KeyRound } from "@phosphor-icons/react/dist/csr/Key";
 import { useNavigate } from "react-router-dom";
 
 import { Button } from "@/components/ui/button";

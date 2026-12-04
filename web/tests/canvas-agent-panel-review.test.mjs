@@ -1,3 +1,5 @@
+import { canvasAgentModelSettings } from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
+import { canvasAgentGenerationSources } from "../src/app/canvas/agent/canvas-agent-generation-review.ts";
 import assert from "node:assert/strict";
 import { canvasDocumentValuesEqual } from "../src/app/canvas/canvas-document-equality.ts";
 import { canvasAgentTaskGroups } from "../src/app/canvas/agent/canvas-agent-task-groups.ts";
@@ -107,14 +109,14 @@ test("context estimates run outside render and draft edits reuse the current est
   const source = ts.createSourceFile("panel.tsx", panelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const declarations = [];
   function visit(node) {
-    if (ts.isVariableDeclaration(node) && ["contextEstimate", "contextUsage", "codexUsage", "tokenEstimate", "contextInfo"].includes(node.name.getText(source))) declarations.push(`const ${node.getText(source)};`);
+    if (ts.isVariableDeclaration(node) && ["contextEstimate", "modelSettings", "contextUsage", "codexUsage", "tokenEstimate", "contextInfo"].includes(node.name.getText(source))) declarations.push(`const ${node.getText(source)};`);
     ts.forEachChild(node, visit);
   }
   visit(source);
   const code = ts.transpileModule(declarations.join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const memo = [];
   let cursor = 0, contextReads = 0, requested, result = {}, submissions = 0;
-  const render = new Function("useMemo", "useCanvasAgentTokenEstimate", "estimateCanvasAgentTokens", "CONTEXT_COMPACTION_RATIO", "contextTokenBudget", "DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS", "props", `
+  const render = new Function("useMemo", "useCanvasAgentTokenEstimate", "estimateCanvasAgentTokens", "CONTEXT_COMPACTION_RATIO", "contextTokenBudget", "DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS", "props", "canvasAgentModelSettings", `
     const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, mediaModels, agentConfig, busy, input, agentMode, codex, composerReferenceNodeIDs, draftAttachments} = props;
     ${code}
     return contextInfo;
@@ -137,7 +139,7 @@ test("context estimates run outside render and draft edits reuse the current est
     }, value => {
       assert.equal(typeof value, "string", "rendering must not serialize or estimate the full transcript");
       return estimateCanvasAgentTokens(value);
-    }, CONTEXT_COMPACTION_RATIO, contextTokenBudget, DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS, props);
+    }, CONTEXT_COMPACTION_RATIO, contextTokenBudget, DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS, props, canvasAgentModelSettings);
   };
   assert.equal(budget().tokens, undefined, "a pending estimate must not be reported as zero");
   assert.equal(submissions, 1);
@@ -169,7 +171,7 @@ test("context estimates run outside render and draft edits reuse the current est
   props.open = true;
   props.agentMode = "codex";
   props.codex = { model: "codex-model" };
-  props.agentConfig = { contextWindowTokens: 999999 };
+  props.agentConfig = { modelSettings: { "test-model": { contextWindowTokens: 999999 } } };
   props.activeSession = { ...props.activeSession, codexThreadId: "thread", codexServiceId: "bridge", codexContextUsage: { model: "codex-model", tokens: 1000, contextWindow: 128000, threadId: "thread", serviceId: "bridge" } };
   assert.equal(budget().tokens, 1000);
   assert.equal(budget().limit, 128000, "Codex uses its reported window rather than the native Agent setting");
@@ -413,7 +415,8 @@ test("movie cards show media version status without a manual review flow", () =>
   new Function("require","module","exports",compiled)(name => {
     if(name === "react/jsx-runtime") return {jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})};
     if(name === "react") return {useState:initial=>[initial,()=>{}]};
-    if(name === "lucide-react") return {Download:"Download",LocateFixed:"LocateFixed"};
+    if(name === "@phosphor-icons/react/dist/csr/DownloadSimple") return {DownloadSimpleIcon:"Download"};
+    if(name === "@phosphor-icons/react/dist/csr/Crosshair") return {CrosshairIcon:"LocateFixed"};
     if(name.endsWith("/badge")) return {Badge:"Badge"};
     if(name.endsWith("/button")) return {Button:"Button"};
     if(name.endsWith("/card")) return {Card:"Card",CardContent:"CardContent",CardHeader:"CardHeader",CardTitle:"CardTitle"};
@@ -519,9 +522,10 @@ function conversationTaskRendering() {
     require: createRequire(import.meta.url),
     useMemo: cachedValue, useCallback: (callback, deps) => cachedValue(() => callback, deps),
     useState: initial => [typeof initial === "function" ? initial() : initial, () => {}],
-    canvasAgentTaskGroups, canvasAgentTaskTimings, canvasAgentProtocolUserMessageIndex,
+    canvasAgentGenerationSources, canvasAgentTaskGroups, canvasAgentTaskTimings, canvasAgentProtocolUserMessageIndex,
     ...canvasAgentPresentation, canvasDocumentValuesEqual,
     Button: "button", CanvasAgentTaskItem: "task-item", CanvasAgentNodeChip: "node-chip", AssistantMarkdown: "markdown", ASSISTANT_MARKDOWN_COMPONENTS: {},
+    Dialog: "dialog", DialogTrigger: "dialog-trigger", DialogContent: "dialog-content", DialogHeader: "dialog-header", DialogTitle: "dialog-title", ScrollArea: "scroll-area", ListTree: "list-tree",
     JSON: { parse: JSON.parse, stringify(value, ...args) { const encoded = JSON.stringify(value, ...args); serializedCharacters += encoded?.length || 0; return encoded; } },
   };
   const compiled = new Function(...Object.keys(dependencies), `${code}\nreturn {render: CanvasAgentConversationContent, compare};`)(...Object.values(dependencies));
@@ -558,6 +562,22 @@ test("task rendering and comparison preserve complete tool payloads without seri
   assert.equal(harness.compare(initial, initial), true);
 });
 
+test("visible regeneration cards retain original results from earlier history windows and refresh source changes", () => {
+  const harness = conversationTaskRendering(), { props } = conversationTraceFixture();
+  const original = { id: "original", choice: "generate", items: [{ node: { id: "poster", type: "image", prompt: "confirmed" } }] };
+  const retry = { id: "retry", choice: "generate", source: { reviewId: "original", nodeId: "poster" }, items: [{ node: { id: "retry-poster", type: "image" } }] };
+  const messages = Array.from({ length: 40 }, (_, index) => [{ id: `u${index}`, role: "user", text: "request" }, { id: `a${index}`, role: "assistant", text: "reply", status: "success", generationReviews: index === 0 ? [original] : index === 39 ? [retry] : [] }]).flat();
+  const render = input => harness.items({ ...props, messages: input, protocolMessages: [], nodes: [], busy: false });
+  const visible = render(messages);
+  assert.equal(visible.length, 20);
+  assert.equal(visible.at(-1).comparisonSources.retry, original.items[0]);
+  const changed = structuredClone(messages);
+  changed[1].generationReviews[0].items[0].node.prompt = "updated original";
+  const updated = render(changed);
+  assert.equal(harness.compare(visible.at(-1), updated.at(-1)), false);
+  assert.equal(harness.compare(visible[0], updated[0]), true);
+});
+
 test("task equality forwards tool, plan, timing, source, message, action and node changes", () => {
   const harness = conversationTaskRendering(), { props } = conversationTraceFixture();
   const initial = harness.items(props)[0];
@@ -568,7 +588,7 @@ test("task equality forwards tool, plan, timing, source, message, action and nod
   assert.equal(harness.compare(initial, { ...initial, displayTraces: new Map() }), false);
   const messageChanges = [
     { text: "新的回复" }, { status: "waiting" }, { elapsedMs: 124 }, { processingStartedAt: 1000 },
-    { references: [{ id: "image", type: "image", title: "新素材", url: "/image.png" }] },
+    { references: [{ id: "image", type: "image", title: "新资产", url: "/image.png" }] },
     { trace: [{ id: "tool:read", type: "operation", kind: "read", label: "新标签", detail: "已完成", status: "success" }] },
   ];
   for (const changes of messageChanges) {
@@ -579,6 +599,7 @@ test("task equality forwards tool, plan, timing, source, message, action and nod
     latestAssistantID: "other", pendingQuestion: "请选择", editingMessageID: "request", busy: true, editDisabled: true, resumable: true, runStatus: "running",
     onEdit() {}, onRetry() {}, onSaveEdit() {}, onCancelEdit() {}, onResume() {}, onChooseMedia() {}, handleFocusNode() {},
     timings: new Map([["reply", { elapsedMs: 999 }]]),
+    comparisonSources: { retry: { node: { id: "old-image", type: "image", prompt: "original" } } },
     protocolPresentation: { reasoning: [{ id: "reason", text: "新的推理" }], sources: [] },
     taskPlan: { explanation: "更新计划", steps: [{ id: "step", title: "生成", status: "deferred" }] },
   })) assert.equal(harness.compare(initial, { ...initial, [key]: value }), false, `lost ${key}`);
@@ -587,4 +608,56 @@ test("task equality forwards tool, plan, timing, source, message, action and nod
   const nodeItem = harness.items(nodeProps)[0];
   assert.equal(harness.compare(nodeItem, harness.items({ ...nodeProps, nodes: [{ ...nodeProps.nodes[0], title: "新图" }] })[0]), false);
   assert.equal(harness.compare(initial, harness.items({ ...props, nodes: [{ id: "unrelated", type: "text" }] })[0]), true, "unrelated nodes should not rebuild plain task text");
+});
+
+test("starter batch uploads preserve order and continue after one image fails", async () => {
+  const text = read("../src/app/canvas/library-page.tsx");
+  const source = ts.createSourceFile("library.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  let declaration;
+  function visit(node) {
+    if (ts.isFunctionDeclaration(node) && node.name?.text === "uploadAgentAssets") declaration = node;
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  assert.ok(declaration);
+  const code = ts.transpileModule(declaration.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
+  const uploaded = [], added = [], errors = [], busy = [], uploadingAssetsRef = { current: false };
+  let release;
+  const gate = new Promise(resolve => { release = resolve; });
+  const dependencies = {
+    uploadingAssetsRef, setUploadingAsset: value => busy.push(value),
+    uploadImage: async file => { uploaded.push(file.name); if (file.name === "first.png") await gate; if (file.name === "failed.png") throw new Error("模拟失败"); return { url: `/${file.name}` }; },
+    uploadAssetMediaFile: () => assert.fail("Image paste must not upload a video"),
+    addPendingAsset: value => added.push(value), toast: { error: value => errors.push(value) },
+  };
+  const upload = new Function(...Object.keys(dependencies), `${code}\nreturn uploadAgentAssets;`)(...Object.values(dependencies));
+  const first = upload(["first.png", "failed.png", "last.png"].map(name => ({ name, type: "image/png" })));
+  await upload([{ name: "duplicate.png", type: "image/png" }]);
+  assert.deepEqual(uploaded, ["first.png"]);
+  release(); await first;
+  assert.deepEqual(uploaded, ["first.png", "failed.png", "last.png"]);
+  assert.deepEqual(added.map(item => item.title), ["first.png", "last.png"]);
+  assert.deepEqual(errors, ["模拟失败"]);
+  assert.deepEqual(busy, [true, false]);
+  assert.equal(uploadingAssetsRef.current, false);
+});
+
+test("history lists most recently updated sessions first across loaded and archived records", () => {
+  const summaries = [
+    { id: "earlier", title: "Earlier", updated_at: "2026-12-03T09:00:00+08:00", message_count: 2 },
+    { id: "missing", title: "Missing", message_count: 2 },
+    { id: "latest", title: "Latest", updated_at: "2026-12-03T02:00:00Z", message_count: 2 },
+    { id: "invalid", title: "Invalid", updated_at: "invalid", message_count: 2 },
+    { id: "tie", title: "Tie", updated_at: "2026-12-03T10:00:00+08:00", message_count: 2 },
+    { id: "removed", title: "Removed", updated_at: "2026-12-04T00:00:00Z", message_count: 2 },
+  ];
+  const original = structuredClone(summaries);
+  const document = { agent_session_summaries: summaries, agent_sessions: [], deleted_agent_session_ids: ["removed"] };
+  assert.deepEqual(canvasAgentHistorySummaries(document).map(item => item.id), ["latest", "tie", "earlier", "missing", "invalid"]);
+  assert.deepEqual(summaries, original);
+  const loaded = { id: "earlier", title: "Continued", createdAt: "2026-12-01T00:00:00Z", updatedAt: "2026-12-03T03:00:00Z", messages: [{ role: "user", text: "新问题" }], protocolMessages: [] };
+  const updated = canvasAgentHistorySummaries({ ...document, agent_sessions: [loaded] });
+  assert.deepEqual(updated.map(item => item.id), ["earlier", "latest", "tie", "missing", "invalid"]);
+  assert.equal(updated[0].title, "Continued");
+  assert.equal(updated[0].updated_at, loaded.updatedAt);
 });

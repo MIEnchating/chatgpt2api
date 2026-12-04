@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { LucideIcon } from "lucide-react";
+import type { Icon } from "@phosphor-icons/react";
 
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -29,7 +29,7 @@ export function SettingsEmptyState({
   title,
 }: {
   description: string;
-  icon: LucideIcon;
+  icon: Icon;
   title: string;
 }) {
   return (

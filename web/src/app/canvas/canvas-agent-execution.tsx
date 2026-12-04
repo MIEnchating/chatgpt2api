@@ -1,5 +1,10 @@
+import { CanvasAgentPromptSearch } from "./canvas-agent-prompt-search";
 import { Badge } from "@/components/ui/badge";
-import { CircleAlert, CircleCheck, Clock, Terminal, Wrench } from "lucide-react";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
+import { ClockCounterClockwiseIcon as Clock } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { TerminalWindowIcon as Terminal } from "@phosphor-icons/react/dist/csr/TerminalWindow";
+import { WrenchIcon as Wrench } from "@phosphor-icons/react/dist/csr/Wrench";
 
 import { CodeBlock, CodeBlockContent, CodeBlockActions, CodeBlockCopyButton } from "@/components/ui/code-block";
 import { Trace } from "@/components/ui/trace";
@@ -16,12 +21,14 @@ import { Tool } from "@/components/ai-elements/tool";
 import { canvasAgentErrorStack, canvasAgentOperationContext, canvasAgentToolMessage, canvasAgentToolPlan } from "./agent/canvas-agent-presentation";
 import { CanvasAgentNodeChip } from "./canvas-agent-node-chip";
 
-export function CanvasAgentExecution({ entry, nodes, running, onFocusNode }: {
+export function CanvasAgentExecution({ entry, nodes, running, onFocusNode, onUsePrompt }: {
   entry: Extract<CanvasAgentTraceEntry, { type: "operation" }>;
   nodes: CanvasNode[];
   running: boolean;
   onFocusNode?: (id: string) => void;
+  onUsePrompt?: (text: string) => void;
 }) {
+  if (entry.tool?.name === "search_prompts") return <CanvasAgentPromptSearch entry={entry} onUsePrompt={onUsePrompt} />;
   const { node, nodeName, workflowName, details: operationDetails } = canvasAgentOperationContext(entry, nodes);
   const detailLines = canvasAgentTraceDetailLines(entry.detail, node, entry);
   const detail = detailLines.join("\n");

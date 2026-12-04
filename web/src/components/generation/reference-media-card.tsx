@@ -5,12 +5,14 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Badge } from "@/components/ui/badge";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { useState } from "react";
-import { AudioLines, Play, X } from "lucide-react";
+import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
+import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-export function ReferenceMediaCard({ kind, src, label, uploading = false, compact = false, thumbnailOnly = false, removeDisabled = false, onRemove }: {
+export function ReferenceMediaCard({ kind, src, label, uploading = false, compact = false, thumbnailOnly = false, removeDisabled = false, onRemove, onPreview }: {
   kind: "image" | "video" | "audio";
   src: string;
   label: string;
@@ -18,7 +20,8 @@ export function ReferenceMediaCard({ kind, src, label, uploading = false, compac
   compact?: boolean;
   thumbnailOnly?: boolean;
   removeDisabled?: boolean;
-  onRemove: () => void;
+  onRemove?: () => void;
+  onPreview?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   return <Attachment data-reference-card={kind} orientation="vertical" state={uploading ? "uploading" : "done"} aria-busy={uploading} className={cn("w-full has-data-[slot=attachment-content]:w-full", compact && "w-28 has-data-[slot=attachment-content]:w-28 [@media(max-height:600px)]:w-36 [@media(max-height:600px)]:has-data-[slot=attachment-content]:w-36 [@media(max-height:600px)]:flex-row")}>
@@ -28,8 +31,8 @@ export function ReferenceMediaCard({ kind, src, label, uploading = false, compac
         {uploading ? <span className="absolute inset-0 flex items-center justify-center"><Spinner aria-label={`正在上传${label}`} /></span> : null}
       </AttachmentMedia>
       {!thumbnailOnly ? <AttachmentContent className={compact ? "[@media(max-height:600px)]:pr-7" : undefined}><AttachmentTitle title={label}>{label}</AttachmentTitle></AttachmentContent> : null}
-    <AttachmentTrigger disabled={uploading} onClick={() => setOpen(true)} aria-label={`预览${label}`} />
-    {!uploading ? <AttachmentActions className="group-data-[orientation=vertical]/attachment:top-1 group-data-[orientation=vertical]/attachment:right-1"><AttachmentAction type="button" disabled={removeDisabled} onClick={onRemove} aria-label={`移除${label}`}><X /></AttachmentAction></AttachmentActions> : null}
+    <AttachmentTrigger disabled={uploading} onClick={() => onPreview ? onPreview() : setOpen(true)} aria-label={`预览${label}`} />
+    {!uploading && onRemove ? <AttachmentActions className="group-data-[orientation=vertical]/attachment:top-1 group-data-[orientation=vertical]/attachment:right-1"><AttachmentAction type="button" disabled={removeDisabled} onClick={onRemove} aria-label={`移除${label}`}><X /></AttachmentAction></AttachmentActions> : null}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-2xl" aria-describedby={undefined}>
         <DialogHeader><DialogTitle>{label}</DialogTitle></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">

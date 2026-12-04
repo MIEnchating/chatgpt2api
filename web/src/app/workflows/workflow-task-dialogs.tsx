@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { ChevronRight, CircleAlert, ClipboardList, Clock3, Download, Image as ImageIcon, Trash2 } from "lucide-react";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
+import { ClipboardTextIcon as ClipboardList } from "@phosphor-icons/react/dist/csr/ClipboardText";
+import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
+import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { toast } from "sonner";
 
 import { AuthenticatedImage } from "@/components/authenticated-image";
@@ -170,7 +176,7 @@ export function WorkflowTaskHistoryDialog({
         }}
         title="清理任务历史？"
         description={<>将清除 {counts.success + counts.failed} 条已完成或失败的任务记录，运行中的任务不会受到影响。</>}
-        confirmLabel={clearing ? "清理中" : clearAssets ? "清理记录和素材" : "仅清理记录"}
+        confirmLabel={clearing ? "清理中" : clearAssets ? "清理记录和资产" : "仅清理记录"}
         busy={clearing}
         destructive
         onConfirm={() => void onClearCompleted(clearAssets).then((cleared) => {
@@ -187,11 +193,11 @@ export function WorkflowTaskHistoryDialog({
               onCheckedChange={(checked) => setClearAssets(checked === true)}
             />
             <span className="min-w-0">
-              <span className="block text-sm font-medium">一并删除关联素材</span>
+              <span className="block text-sm font-medium">一并删除关联资产</span>
               <span className="mt-1 block text-xs leading-5 text-muted-foreground">
                 {!canDeleteAssets
-                  ? "当前角色没有删除素材的权限，任务图片将继续保留。"
-                  : "将永久删除这些任务生成的服务器素材，外部图片不受影响。"}
+                  ? "当前角色没有删除资产的权限，任务图片将继续保留。"
+                  : "将永久删除这些任务生成的服务器资产，外部图片不受影响。"}
               </span>
             </span>
           </Label></Item>

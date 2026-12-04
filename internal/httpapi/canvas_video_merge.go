@@ -126,7 +126,7 @@ func (a *App) canvasMergeVideoReader(ctx context.Context, identity service.Ident
 		return io.NopCloser(bytes.NewReader(file.Data)), nil
 	}
 	if !isPublicReferenceURL(raw) {
-		return nil, fmt.Errorf("视频必须是当前用户素材或公开 HTTP(S) 地址")
+		return nil, fmt.Errorf("视频必须是当前用户资产或公开 HTTP(S) 地址")
 	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 	if err != nil {

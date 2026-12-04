@@ -1,6 +1,10 @@
+import { CanvasNodeInputContent } from "./canvas-node-input";
 import { CanvasMentionMenu } from "./canvas-mention-menu";
 import { ItemMedia } from "@/components/ui/item";
-import { FileText, Image as ImageIcon, Music2, Video } from "lucide-react";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { MusicNotesIcon as Music2 } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CanvasAgentAttachmentChip } from "./canvas-agent-attachments";
@@ -138,16 +142,17 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
   const composerEditor = editorRef.current;
 
   return (
-    <div
+    <CanvasNodeInputContent
       data-canvas-no-zoom
-      className="flex h-full min-h-0 min-w-0 flex-col gap-2"
+      toolbar={promptTools}
+      feedback={children ? <div className="mt-3 space-y-3 border-t border-border pt-3">{children}</div> : null}
       onMouseDown={(event) => event.stopPropagation()}
       onPointerDown={(event) => event.stopPropagation()}
       onWheel={(event) => event.stopPropagation()}
     >
       <div className="canvas-prompt-editor-resize relative min-h-0 flex-1">
-          {!isComposing && !value.trim() ? <div className="pointer-events-none absolute top-2 left-3 text-sm leading-7 text-muted-foreground">输入提示词，按 @ 引用画布图片或文本</div> : null}
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden h-full" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain h-full"><div className="min-w-0 w-full" style={{ minHeight: "100%" }}>
+          {!isComposing && !value.trim() ? <div className="pointer-events-none absolute top-0 left-2.5 text-sm leading-7 text-muted-foreground">输入提示词，按 @ 引用画布图片或文本</div> : null}
+          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden h-full" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-y-auto overscroll-contain h-full [&>div]:block!"><div className="min-w-0 w-full" style={{ minHeight: "100%" }}>
           <div
             ref={editorRef}
             contentEditable
@@ -156,7 +161,7 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
             aria-label="组装提示词"
             aria-multiline="true"
             suppressContentEditableWarning
-            className="min-h-full w-full whitespace-pre-wrap break-words px-3 py-2 text-sm leading-7 outline-none"
+            className="min-h-full w-full whitespace-pre-wrap wrap-anywhere px-2.5 py-0 text-sm leading-7 outline-none"
             onInput={() => { if (!composingRef.current) syncFromEditor(); }}
             onCopy={(event) => {
               if (copyContentEditableSelection(event.currentTarget, event.clipboardData, (selection) => canvasConfigPromptDisplay(serializeEditor(selection), inputs))) {
@@ -195,7 +200,7 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
               closeMention();
             }}
           />
-          </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+          </div></ScrollAreaViewport><ScrollBar /></ScrollAreaRoot>
           {mention && candidates.length && composerEditor ? (
             <CanvasMentionMenu
               editor={composerEditor}
@@ -227,10 +232,8 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
           }}
         />, target, `${input.nodeID}:${index}`) : null;
       })}
-      {promptTools ? <div className="min-w-0 shrink-0">{promptTools}</div> : null}
-      {children ? <div className="mt-3 space-y-3 border-t border-border pt-3">{children}</div> : null}
       <ImageLightbox images={previewImages} currentIndex={0} open={Boolean(previewInput?.url)} onOpenChange={(open) => { if (!open) setPreviewInput(null); }} onIndexChange={() => undefined} />
-    </div>
+    </CanvasNodeInputContent>
   );
 }
 

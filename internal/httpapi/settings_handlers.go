@@ -28,6 +28,10 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if identity.Role != service.AuthRoleAdmin {
 			for key := range body {
+				if isModelServiceSetting(key) {
+					util.WriteError(w, http.StatusForbidden, "仅管理员可以配置模型调用方式")
+					return
+				}
 				if isRelayCreationGroupKey(key) {
 					util.WriteError(w, http.StatusForbidden, "仅管理员可以配置默认密钥分组")
 					return
@@ -154,7 +158,7 @@ func (a *App) settingsConfig(includeDatabaseCredentials bool) map[string]any {
 	if !includeDatabaseCredentials {
 		delete(config, "relay_parameter_translation")
 		for key := range config {
-			if isRelayCreationGroupKey(key) || strings.HasPrefix(key, "relay_database_") && key != "relay_database_configured" {
+			if isModelServiceSetting(key) || isRelayCreationGroupKey(key) || strings.HasPrefix(key, "relay_database_") && key != "relay_database_configured" {
 				delete(config, key)
 			}
 		}
@@ -168,6 +172,9 @@ func (a *App) handleModelConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	config := a.modelConfig()
+	if identity.Role != service.AuthRoleAdmin {
+		delete(config, "model_call_methods")
+	}
 	config["custom_relay_configurable"] = identity.Role == service.AuthRoleAdmin || a.config.AllowUserCustomRelayConfig()
 	util.WriteJSON(w, http.StatusOK, map[string]any{"config": config})
 }
@@ -189,7 +196,8 @@ func (a *App) modelConfig() map[string]any {
 	audioModels := append([]string(nil), a.config.AudioModels()...)
 	return map[string]any{
 		"image_models":            imageModels,
-		"image_model_definitions": a.config.ImageModelDefinitions(),
+		"image_model_definitions": a.config.EffectiveImageModelDefinitions(),
+		"model_call_methods":      a.config.ModelCallMethods(),
 		"model_capabilities":      a.config.ModelCapabilities(),
 		"model_groups":            a.config.ModelGroups(),
 		"default_image_model":     defaultConfiguredImageModel(imageModels),
@@ -279,4 +287,12 @@ func (a *App) handleAppMeta(w http.ResponseWriter, r *http.Request) {
 		"login_page_image_position_x": a.config.LoginPageImagePositionX(),
 		"login_page_image_position_y": a.config.LoginPageImagePositionY(),
 	})
+}
+
+func isModelServiceSetting(key string) bool {
+	switch key {
+	case "model_call_methods", "image_model_definitions", "model_capabilities", "model_groups", "text_models", "image_models", "video_models", "audio_models", "default_text_model", "default_image_model", "default_video_model", "default_audio_model":
+		return true
+	}
+	return false
 }

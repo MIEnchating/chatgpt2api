@@ -31,11 +31,11 @@ func TestResolveWorkflowFieldsMediaCannotBeReplacedByFieldValue(t *testing.T) {
 	input := model.WorkflowRunInput{ReferenceImages: []string{"data:image/png;base64,AQ=="}, FieldValues: map[string]any{"field:1:image": "https://example.com/other.png"}}
 	values, err := ResolveWorkflowFields(entry, input)
 	if err != nil || len(values) != 1 {
-		t.Fatalf("素材映射应使用引用槽位，values=%#v err=%v", values, err)
+		t.Fatalf("资产映射应使用引用槽位，values=%#v err=%v", values, err)
 	}
 	media, ok := values[0].Value.(map[string]any)
 	if !ok || media["mediaId"] != "image:0" {
-		t.Fatalf("素材引用被任意字段值覆盖：%#v", values[0].Value)
+		t.Fatalf("资产引用被任意字段值覆盖：%#v", values[0].Value)
 	}
 }
 
@@ -43,7 +43,7 @@ func TestResolveWorkflowFieldsRejectsUnmappedMedia(t *testing.T) {
 	entry := model.WorkflowEntry{Provider: "comfyui"}
 	_, err := ResolveWorkflowFields(entry, model.WorkflowRunInput{ReferenceImages: []string{"data:image/png;base64,AQ=="}})
 	if err == nil || !strings.Contains(err.Error(), "没有对应") {
-		t.Fatalf("未配置的素材槽位不能静默丢弃，err=%v", err)
+		t.Fatalf("未配置的资产槽位不能静默丢弃，err=%v", err)
 	}
 }
 
@@ -74,12 +74,12 @@ func TestRunningHubManagementFieldsKeepFourImageSlots(t *testing.T) {
 		if field.Source == "referenceImage" {
 			imageOrder++
 			if field.ImageOrder != imageOrder || field.SourceIndex != imageOrder-1 {
-				t.Fatalf("图片素材槽位错误：%#v", field)
+				t.Fatalf("图片资产槽位错误：%#v", field)
 			}
 		}
 	}
 	if len(fields) != 10 || enabled != 8 || imageOrder != 4 {
-		t.Fatalf("字段/启用/素材数量不匹配：%d/%d/%d", len(fields), enabled, imageOrder)
+		t.Fatalf("字段/启用/资产数量不匹配：%d/%d/%d", len(fields), enabled, imageOrder)
 	}
 	entry := model.WorkflowEntry{Provider: "runninghub", Capability: "image", Fields: fields, WorkflowJSON: workflow}
 	refs := []string{"data:image/png;base64,AQ==", "data:image/png;base64,AQ==", "data:image/png;base64,AQ==", "data:image/png;base64,AQ=="}
@@ -164,12 +164,12 @@ func TestComfyWorkflowPayloadMediaAndFieldValues(t *testing.T) {
 	fields := payload["workflowFields"].([]model.WorkflowFieldMapping)
 	queuedOverrides := payload["workflowOverrides"].([]WorkflowOverride)
 	if fields[0].Source != "count" || fields[0].FieldValue != 20 || fields[1].Source != "referenceImage" || queuedOverrides[0].Value != 12 {
-		t.Fatalf("Bridge 字段值或素材来源被错误改写：%#v", fields)
+		t.Fatalf("Bridge 字段值或资产来源被错误改写：%#v", fields)
 	}
 	images := payload["referenceImages"].([]map[string]any)
 	mask := payload["mask"].(map[string]any)
 	if images[0]["url"] != "https://example.com/ref.png" || images[0]["dataUrl"] != nil || mask["id"] != "mask" || mask["dataUrl"] != "data:image/png;base64,AQ==" {
-		t.Fatalf("Bridge 参考素材协议不匹配：images=%#v mask=%#v", images, mask)
+		t.Fatalf("Bridge 参考资产协议不匹配：images=%#v mask=%#v", images, mask)
 	}
 }
 

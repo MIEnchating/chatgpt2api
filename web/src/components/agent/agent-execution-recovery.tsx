@@ -1,5 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
-import { RotateCcw, Square } from "lucide-react";
+import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { SquareIcon as Square } from "@phosphor-icons/react/dist/csr/Square";
 import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { LoadingState } from "@/components/ui/loading-state";

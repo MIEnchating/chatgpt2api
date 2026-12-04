@@ -46,6 +46,11 @@ func (a *App) handleCanvasAgentCompaction(w http.ResponseWriter, r *http.Request
 		util.WriteError(w, http.StatusBadRequest, "文本模型不可用")
 		return
 	}
+	if identity.Role != service.AuthRoleAdmin {
+		req := service.CanvasAgentRequest{Model: request.Model}
+		a.applyUserAgentCallMethod(identity, &req)
+		request.APIMode, request.CallMethodID = req.APIMode, req.CallMethodID
+	}
 	result, err := a.canvasAgent.Compact(r.Context(), identity, project, request)
 	if err != nil {
 		writeCanvasMutationError(w, err, "上下文整理失败，已保留已有记录")
@@ -99,6 +104,7 @@ func (a *App) handleCanvasAgent(w http.ResponseWriter, r *http.Request) {
 			util.WriteError(w, 400, "文本模型不可用")
 			return
 		}
+		a.applyUserAgentCallMethod(identity, &req)
 		req.MediaBaseURL = a.resolveImageBaseURL(r.Context())
 		doc, err = a.canvasAgent.Start(identity, project, req)
 	case http.MethodPatch:
@@ -118,6 +124,7 @@ func (a *App) handleCanvasAgent(w http.ResponseWriter, r *http.Request) {
 			util.WriteError(w, http.StatusBadRequest, "文本模型不可用")
 			return
 		}
+		a.applyUserAgentCallMethod(identity, &update.Settings)
 		update.Settings.MediaBaseURL = a.resolveImageBaseURL(r.Context())
 		doc, err = a.canvasAgent.UpdateQueue(identity, project, update)
 	case http.MethodDelete:
@@ -280,7 +287,7 @@ func (a *App) runAgentModel(ctx context.Context, identity service.Identity, req 
 	}
 	defer release()
 	body["messages"] = messages
-	if body["stream"] == true && body["api_mode"] != "responses" {
+	if body["stream"] == true && body["api_mode"] == "chat" {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
 	modelCtx, cancel := context.WithCancel(ctx)

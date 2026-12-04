@@ -179,3 +179,33 @@ test("concurrent new URLs stay reserved until both cache waiters retain them", a
   assert.equal(revokedURLs.length, 322);
   assert.equal(new Set(revokedURLs).size, 322);
 });
+
+test("explicit image reload bypasses cached pixels while preserving URL, authentication and cancellation", async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, options) => {
+    requests.push({ url, options });
+    return { ok: true, blob: async () => new Blob([`pixels-${requests.length}`]) };
+  };
+  clearAuthenticatedImageCache();
+  let retained;
+  try {
+    const src = "/images/reload.png?signature=fixture";
+    retained = await fetchCachedAuthenticatedImage(src);
+    const controller = new AbortController();
+    const fresh = await fetchAuthenticatedImageBlob(src, controller.signal, true);
+    assert.equal(await fresh.text(), "pixels-2");
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1].url, requests[0].url);
+    assert.equal(requests[1].options.credentials, "include");
+    assert.equal(requests[1].options.cache, "reload");
+    assert.equal(requests[1].options.signal, controller.signal);
+    controller.abort();
+    await assert.rejects(fetchAuthenticatedImageBlob(src, controller.signal, true), { name: "AbortError" });
+    assert.equal(requests.length, 2);
+  } finally {
+    if (retained) releaseCachedAuthenticatedImage(retained.key);
+    clearAuthenticatedImageCache();
+    globalThis.fetch = originalFetch;
+  }
+});

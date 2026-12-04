@@ -13,7 +13,17 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { Toggle } from "@/components/ui/toggle";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useEffect, useRef, useState } from "react";
-import { BookOpen, ChevronDown, Check, FilePlus2, FileText, Pencil, Plus, Settings2, Trash2, Upload, X } from "lucide-react";
+import { BookOpenTextIcon as BookOpen } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { FilePlusIcon as FilePlus2 } from "@phosphor-icons/react/dist/csr/FilePlus";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -62,7 +72,7 @@ function SkillPicker({ selectedIds, onChange, disabled, compact }: { selectedIds
 
   return <>
     <Popover open={open} onOpenChange={setOpen}>
-      <TooltipHint content={"Skill"}><span className="inline-flex min-w-0 max-w-full"><PopoverTrigger asChild><Button type="button" variant="ghost" size="sm" disabled={disabled} aria-label="创作技能" className={cn("relative", compact ? "shrink-0" : "min-w-0 shrink")}><BookOpen className="size-[18px] shrink-0" />{compact ? (selectedIds.length ? <Badge className="absolute -right-0.5 -top-0.5">{selectedIds.length}</Badge> : null) : <><span className="truncate">Skill{selectedIds.length ? ` · ${selectedIds.length}` : ""}</span><ChevronDown className="shrink-0" /></>}</Button></PopoverTrigger></span></TooltipHint>
+      <TooltipHint content={"Skill"}><span className={cn("inline-flex min-w-0 max-w-full", compact && "shrink-0")}><PopoverTrigger asChild><Button type="button" variant="ghost" size={compact ? "icon-sm" : "sm"} disabled={disabled} aria-label="创作技能" className={cn("relative", compact ? "shrink-0" : "min-w-0 shrink")}><BookOpen className="size-[18px] shrink-0" />{compact ? (selectedIds.length ? <Badge className="absolute -right-0.5 -top-0.5">{selectedIds.length}</Badge> : null) : <><span className="truncate">Skill{selectedIds.length ? ` · ${selectedIds.length}` : ""}</span><ChevronDown className="shrink-0" /></>}</Button></PopoverTrigger></span></TooltipHint>
       {open ? <PopoverContent className="w-[min(320px,calc(100vw-2rem))] overflow-hidden" side="top" align="start">
         <div className="mb-2 flex items-center justify-between"><span className="text-sm font-medium">创作 Skill</span><Button type="button" variant="ghost" size="sm" onClick={() => { setOpen(false); setManage(true); }}><Settings2  />管理</Button></div>
         <p className="mb-2 text-xs text-muted-foreground">最多选 5 个，优先采用所选创作规则。</p>

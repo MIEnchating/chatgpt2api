@@ -80,6 +80,7 @@ func (w *canvasAgentWorker) save() error {
 
 func (w *canvasAgentWorker) saveWithNodeRevisions(revisions map[string]string) error {
 	reconcileCanvasScriptDependencies(w.persisted, &w.doc)
+	w.syncGenerationReviewResults()
 	sessions, _, err := agentSession(w.doc, w.req.SessionID)
 	if err != nil {
 		return err
@@ -391,6 +392,9 @@ func (w *canvasAgentWorker) execute() error {
 	delete(w.state, "pendingModelTaskId")
 	if !w.readOnly && w.req.MediaChoice != "" {
 		w.state["mediaGenerationDeferred"] = w.req.MediaChoice != "generate"
+		if len(agentMap(w.state["pendingQuestion"])) == 0 {
+			w.recordGenerationReview("media-choice:"+w.req.ID, w.manualGenerationReviewIDs(), w.req.MediaChoice == "generate")
+		}
 	}
 	if !w.readOnly {
 		w.reconcilePendingMedia()

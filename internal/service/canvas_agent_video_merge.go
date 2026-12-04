@@ -170,7 +170,7 @@ func (w *canvasAgentWorker) mergeScriptVideos(id string) (map[string]any, error)
 	}
 	_, currentFingerprint, err = w.scriptMergeSources(id)
 	if err != nil || currentFingerprint != fingerprint {
-		result := w.canvasChangedResult("合并期间分镜顺序或视频来源已变化，未向画布添加过期成片；已处理的文件保留在素材存储中")
+		result := w.canvasChangedResult("合并期间分镜顺序或视频来源已变化，未向画布添加过期成片；已处理的文件保留在资产存储中")
 		result["mediaUrl"] = merged.URL
 		return result, nil
 	}
@@ -219,7 +219,7 @@ func (w *canvasAgentWorker) mergeScriptVideos(id string) (map[string]any, error)
 		return nil, err
 	}
 	if w.node(node.ID) == nil {
-		result := w.canvasChangedResult("最终保存时分镜来源已变化，未添加过期成片；已处理的文件保留在素材存储中")
+		result := w.canvasChangedResult("最终保存时分镜来源已变化，未添加过期成片；已处理的文件保留在资产存储中")
 		result["mediaUrl"] = merged.URL
 		return result, nil
 	}

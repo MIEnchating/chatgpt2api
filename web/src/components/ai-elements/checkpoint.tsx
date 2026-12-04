@@ -1,5 +1,5 @@
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/checkpoint
-import { GitBranch } from "lucide-react";
+import { GitBranchIcon as GitBranch } from "@phosphor-icons/react/dist/csr/GitBranch";
 import { Marker, MarkerContent } from "@/components/ui/marker";
 import { Button } from "@/components/ui/button";
 export function Checkpoint({

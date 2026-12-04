@@ -1,7 +1,7 @@
 import { ItemMedia } from "@/components/ui/item";
 import { Toggle } from "@/components/ui/toggle";
 
-import { SlidersHorizontal } from "lucide-react";
+import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 
 import { cn } from "@/lib/utils";
 
@@ -30,7 +30,7 @@ function parseAspectRatio(ratio?: string) {
   return width > 0 && height > 0 ? { width, height } : null;
 }
 
-function AspectRatioGlyph({ ratio }: { ratio?: string }) {
+export function AspectRatioGlyph({ ratio }: { ratio?: string }) {
   const parsed = parseAspectRatio(ratio);
   if (!parsed) {
     return (
@@ -47,7 +47,7 @@ function AspectRatioGlyph({ ratio }: { ratio?: string }) {
   const height = landscape ? Math.max(minimumEdge, longEdge * (parsed.height / parsed.width)) : longEdge;
   return (
     <span className="flex size-5 shrink-0 items-center justify-center" aria-hidden="true">
-      <span className="block rounded-[2px] border-[1.5px] border-current" style={{ width, height }} />
+      <span data-aspect-ratio={ratio} className="block rounded-[2px] border-[1.5px] border-current" style={{ width, height }} />
     </span>
   );
 }
@@ -68,26 +68,27 @@ export function AspectRatioOptionButton({
   ratio?: string;
   description?: string;
   "aria-label"?: string;
-  layout?: "compact" | "inline";
+  layout?: "compact" | "inline" | "preview";
   onClick: () => void;
 }) {
   const displayLabel = label || aspectRatioDisplayName(ratio);
-  const displayDescription = description || (ratio ? ratio : "自动匹配");
+  const displayDescription = description || (ratio ? label === ratio ? aspectRatioDisplayName(ratio) : ratio : "自动匹配");
   return (
     <Toggle variant="outline"
       type="button"
       disabled={disabled}
       pressed={active}
-      aria-label={ariaLabel}
+      aria-label={ariaLabel || `${displayLabel} · ${displayDescription}`}
+      title={displayLabel}
       className={cn(
         "group flex min-w-0 items-center justify-center text-center disabled:cursor-not-allowed disabled:opacity-50",
-        layout === "inline" ? "h-8 gap-1 px-1" : "min-h-16 flex-col",
+        layout === "preview" ? "h-10 gap-1 px-1" : layout === "inline" ? "h-8 gap-1 px-1" : "min-h-16 flex-col",
       )}
       onClick={onClick}
     >
-      {layout === "inline" ? (
+      {layout === "preview" ? <><AspectRatioGlyph ratio={ratio} /><span className="font-mono text-xs">{parseAspectRatio(ratio) ? ratio : "自动"}</span></> : layout === "inline" ? (
         <>
-          <span className="@max-[20rem]:hidden"><AspectRatioGlyph ratio={ratio} /></span>
+          <AspectRatioGlyph ratio={ratio} />
           <span className="truncate font-mono text-xs">{displayLabel}</span>
         </>
       ) : (

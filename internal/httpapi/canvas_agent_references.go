@@ -163,7 +163,7 @@ func (a *App) canvasAgentImage(ctx context.Context, identity service.Identity, r
 	case strings.HasPrefix(parsed.Path, "/api/files/"):
 		parts := strings.Split(strings.TrimPrefix(parsed.Path, "/api/files/"), "/")
 		if len(parts) != 2 || parts[1] != "content" {
-			return protocol.UploadedImage{}, fmt.Errorf("无效素材地址")
+			return protocol.UploadedImage{}, fmt.Errorf("无效资产地址")
 		}
 		object, e := a.storageFiles.DownloadForIdentity(ctx, identityScope(identity), false, parts[0], "")
 		if e != nil {
@@ -178,7 +178,7 @@ func (a *App) canvasAgentImage(ctx context.Context, identity service.Identity, r
 		reader, err = service.OpenMediaFile(ref.Path)
 	default:
 		if !isPublicReferenceURL(raw) {
-			return protocol.UploadedImage{}, fmt.Errorf("图片引用必须是当前用户素材或公开 HTTP(S) 地址")
+			return protocol.UploadedImage{}, fmt.Errorf("图片引用必须是当前用户资产或公开 HTTP(S) 地址")
 		}
 		req, e := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
 		if e != nil {
@@ -232,7 +232,7 @@ func (a *App) canvasAgentVideoReference(ctx context.Context, identity service.Id
 		if strings.HasPrefix(parsed.Path, "/api/files/") {
 			parts := strings.Split(strings.TrimPrefix(parsed.Path, "/api/files/"), "/")
 			if len(parts) != 2 || parts[1] != "content" {
-				return "", fmt.Errorf("无效素材地址")
+				return "", fmt.Errorf("无效资产地址")
 			}
 			object, e := a.storageFiles.DownloadForIdentity(ctx, identityScope(identity), false, parts[0], "")
 			if e != nil {
@@ -310,7 +310,7 @@ func (a *App) canvasAgentVideoReference(ctx context.Context, identity service.Id
 		}
 	}
 	if contract.Transport.LocalMaterial == "url" && contract.Transport.MaterialUpload == nil && !isPublicReferenceURL(a.resolveImageBaseURL(ctx)) {
-		return "", fmt.Errorf("当前视频模型只接受公网素材 URL，当前站点地址无法用于公网素材访问；请通过公网网站访问，或用 IMAGE_BASE_URL 指定上游可访问的素材地址")
+		return "", fmt.Errorf("当前视频模型只接受公网资产 URL，当前站点地址无法用于公网资产访问；请通过公网网站访问，或用 IMAGE_BASE_URL 指定上游可访问的资产地址")
 	}
 	result, err := a.storeReferenceUpload(ctx, referenceUpload{data: data, filename: "agent-reference" + ext}, ext, contentType, kind, pathPrefix)
 	if err != nil {

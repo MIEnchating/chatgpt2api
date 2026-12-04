@@ -15,7 +15,15 @@ import { Card } from "@/components/ui/card";
 import { Toggle } from "@/components/ui/toggle";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Check, Clapperboard, GripVertical, MoreHorizontal, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
+import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
+import { FilmSlateIcon as Clapperboard } from "@phosphor-icons/react/dist/csr/FilmSlate";
+import { DotsSixVerticalIcon as GripVertical } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
+import { DotsThreeIcon as MoreHorizontal } from "@phosphor-icons/react/dist/csr/DotsThree";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -124,7 +132,7 @@ export function CanvasScriptWorkspace(props: Props) {
     project.shots.length > 0 && project.shots.every((shot) => shot.description.trim());
   const summaries = [
     `${project.shots.length} 个镜头${progress.steps[0] ? "已确认" : "待核对"}`,
-    project.assets.length ? `${progress.readyAssets}/${project.assets.length} 已准备` : "暂无素材",
+    project.assets.length ? `${progress.readyAssets}/${project.assets.length} 已准备` : "暂无资产",
     `${progress.readyShots}/${project.shots.length} 已合成`,
   ];
   return (
@@ -142,14 +150,14 @@ export function CanvasScriptWorkspace(props: Props) {
       >
         <DialogTitle className="sr-only">{node.title || "脚本"}编辑器</DialogTitle>
         <DialogDescription id="script-workspace-description" className="sr-only">
-          确认镜头、准备素材并合成提示词。修改会自动保存到画布。
+          确认镜头、准备资产并合成提示词。修改会自动保存到画布。
         </DialogDescription>
         <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
           <nav
             aria-label="脚本制作步骤"
             className="flex min-w-0 flex-1 items-center justify-center gap-1 sm:gap-6"
           >
-            {["确认镜头", "准备素材", "合成提示词"].map((label, index) => (
+            {["确认镜头", "准备资产", "合成提示词"].map((label, index) => (
               <div key={label} className="flex min-w-0 items-center gap-2 sm:gap-6">
                 <Button variant="ghost"
                   type="button"
@@ -240,7 +248,7 @@ export function CanvasScriptWorkspace(props: Props) {
               </ScrollArea>
               <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border py-4">
                 <span className="text-xs text-muted-foreground">
-                  {project.assets.length - progress.readyAssets} 个素材待准备，可上传图片或 AI 生成
+                  {project.assets.length - progress.readyAssets} 个资产待准备，可上传图片或 AI 生成
                 </span>
                 <div className="flex flex-wrap gap-2">
                   <Button
@@ -249,7 +257,7 @@ export function CanvasScriptWorkspace(props: Props) {
                     onClick={() => setBatchAssetsOpen(true)}
                   >
                     <Sparkles  />
-                    一键生成所有素材
+                    一键生成所有资产
                   </Button>
                   <Button disabled={running} onClick={() => onChange({ ...project, step: 2 })}>
                     下一步：合成提示词
@@ -538,7 +546,7 @@ export function CanvasScriptWorkspace(props: Props) {
                                     ? "查看提示词"
                                     : "待生成提示词"}
                                 </Button>
-                                <Button variant="outline" size="sm" className="max-w-full" aria-label={`镜头 ${index + 1} 素材与成品`} onClick={() => setMediaShotID(shot.id)}>素材与成品</Button>
+                                <Button variant="outline" size="sm" className="max-w-full" aria-label={`镜头 ${index + 1} 资产与成品`} onClick={() => setMediaShotID(shot.id)}>资产与成品</Button>
                               </div>
                             </TableCell>
                             <TableCell className="min-w-0 text-right">
@@ -655,7 +663,7 @@ export function CanvasScriptWorkspace(props: Props) {
                       disabled={running || !canConfirm}
                       onClick={() => onChange({ ...project, confirmed: true, step: project.step === 0 ? 1 : project.step })}
                     >
-                      {project.step === 0 ? "确认镜头，下一步：准备素材" : "确认修改后的镜头"}
+                      {project.step === 0 ? "确认镜头，下一步：准备资产" : "确认修改后的镜头"}
                       <ArrowRight  />
                     </Button>
                   ) : (
@@ -698,7 +706,7 @@ export function CanvasScriptWorkspace(props: Props) {
         <Dialog open={Boolean(mediaUpdateType)} onOpenChange={open => { if (!open) setMediaUpdateType(""); }}>
           <DialogContent className="flex max-h-[85dvh] flex-col">
             <DialogTitle>更新镜头成品</DialogTitle>
-            <DialogDescription>只更新所选镜头，已有成品沿用各自的模型与生成参数。原节点和结果继续保留，提交前还会检查素材与任务数量。</DialogDescription>
+            <DialogDescription>只更新所选镜头，已有成品沿用各自的模型与生成参数。原节点和结果继续保留，提交前还会检查资产与任务数量。</DialogDescription>
             <RadioGroup aria-label="更新成品类型" value={mediaUpdateType} disabled={running} onValueChange={value => setMediaUpdateType(value as "image" | "video")} className="flex gap-4">
               <Label className="flex items-center gap-2"><RadioGroupItem value="image" />分镜图片</Label>
               <Label className="flex items-center gap-2"><RadioGroupItem value="video" />镜头视频</Label>
@@ -899,7 +907,7 @@ function ScriptDescriptionEditor({
         placeholder="描述主体、动作与场景"
         onChange={(description) => onChange({ description })}
       />
-      <p className="text-xs text-muted-foreground">输入 @ 选择素材，点击已选素材可取消引用</p>
+      <p className="text-xs text-muted-foreground">输入 @ 选择资产，点击已选资产可取消引用</p>
       <div className="flex flex-wrap gap-1">
         {candidates.map((asset) => {
           const selected = shot.asset_ids.includes(asset.id);
@@ -914,7 +922,7 @@ function ScriptDescriptionEditor({
                 const description = mention
                   ? shot.description.slice(0, mention.index) + `@${asset.name} `
                   : adding
-                    ? `${shot.description}${shot.description ? " " : ""}@${asset.name || "未命名素材"}`
+                    ? `${shot.description}${shot.description ? " " : ""}@${asset.name || "未命名资产"}`
                     : shot.description;
                 onChange({
                   asset_ids: adding
@@ -925,13 +933,13 @@ function ScriptDescriptionEditor({
               }}
             >
               {selected ? <Check  /> : <Plus  />}
-              {asset.name || "未命名素材"}
+              {asset.name || "未命名资产"}
             </Toggle>
           );
         })}
       </div>
       {mention && !candidates.length ? (
-        <EmptyState compact title="暂无匹配素材" description="可在「准备素材」中新增" className="min-h-0 p-2" />
+        <EmptyState compact title="暂无匹配资产" description="可在「准备资产」中新增" className="min-h-0 p-2" />
       ) : null}
     </>
   );

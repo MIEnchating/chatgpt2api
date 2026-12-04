@@ -2,7 +2,8 @@
 
 import { lazy, Suspense, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { RefreshCw, Settings2 } from "lucide-react";
+import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -28,6 +29,7 @@ import { useSettingsStore } from "./store";
 const VideoModelContractsCard = lazy(async () => ({
   default: (await import("./components/video-model-contracts-card")).VideoModelContractsCard,
 }));
+const ModelGroupsPage = lazy(() => import("./model-groups/page"));
 
 function SettingsDataController({ children, sessionKey }: { children: ReactNode; sessionKey: string }) {
   const activeSessionKey = useSettingsStore((state) => state.activeSessionKey);
@@ -82,6 +84,7 @@ function AdminSettingsPageContent({ session }: { session: StoredAuthSession }) {
     const panels: Record<string, ReactNode> = {
       config: <ConfigCard isAdmin={session.role === "admin"} />,
       "model-config": <ModelConfigCard session={session} />,
+      "model-groups": <ModelGroupsPage key={session.key} sessionKey={session.key} />,
       "video-model-contracts": <VideoModelContractsCard key={session.key} sessionKey={session.key} />,
       "image-object-storage": <StorageProvidersCard />,
       "media-storage-governance": <ImageStorageGovernanceCard />,

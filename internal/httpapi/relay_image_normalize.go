@@ -1188,7 +1188,7 @@ func shouldDropRelayPayloadKey(key string) bool {
 		"token_group", "newapi_token_group", "relay_token_group",
 		"token_name", "newapi_token_name", "relay_token_name",
 		"owner_id", "owner_name", "base_url", "visibility", "client_task_id",
-		"requested_size", "images", "api_mode",
+		"requested_size", "images", "api_mode", "call_method_id",
 		"share_prompt_parameters", "share_reference_images",
 		relayImageTaskSlotManagedPayloadKey,
 		service.ImageOutputCompletionReleasePayloadKey,

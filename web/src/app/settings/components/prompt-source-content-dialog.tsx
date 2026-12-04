@@ -8,7 +8,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { ItemMedia } from "@/components/ui/item";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, ImageIcon, RefreshCcw } from "lucide-react";
+import { CaretLeftIcon as ChevronLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { ArrowCounterClockwiseIcon as RefreshCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
 
 import type { BananaPrompt, PromptMarketSourceConfig } from "@/app/image/banana-prompts";
 import { Badge } from "@/components/ui/badge";
@@ -114,7 +117,7 @@ export function PromptSourceContentDialog({ source, open, onOpenChange, onPull }
         <DialogContent className={cn("sm:max-w-none", cn("h-[min(88dvh,780px)]", "flex w-[min(94vw,1180px)] max-w-none flex-col overflow-hidden"))}>
           <div className="flex min-h-20 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 pr-14 sm:px-6 sm:pr-16">
             <div className="min-w-0">
-              <DialogTitle className="break-words">{source?.label || "提示词来源"} · 提示词内容</DialogTitle>
+              <DialogTitle className="break-words">{source?.label || "素材来源"} · 提示词内容</DialogTitle>
               <DialogDescription className="mt-1">{isLoading && prompts.length === 0 ? "正在读取..." : `共 ${prompts.length} 条`}</DialogDescription>
             </div>
             <Button type="button" variant="outline" size="sm" disabled={isLoading || !source} onClick={() => void loadPrompts(false)}>

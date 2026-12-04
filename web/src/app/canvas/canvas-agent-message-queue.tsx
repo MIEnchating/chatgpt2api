@@ -1,5 +1,7 @@
 import { Spinner } from "@/components/ui/spinner";
-import { ArrowUp, ListTodo, X } from "lucide-react";
+import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { ListChecksIcon as ListTodo } from "@phosphor-icons/react/dist/csr/ListChecks";
+import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,7 +49,7 @@ export function CanvasAgentQueuedMessages({
             >
               {message.text}
             </span>
-            {message.readOnly ? <Badge variant="secondary">只读</Badge> : null}
+            {message.readOnly ? <Badge variant="secondary">仅分析</Badge> : null}
             <TooltipHint content="暂停当前执行，并发送这条消息">
               <Button
                 type="button"

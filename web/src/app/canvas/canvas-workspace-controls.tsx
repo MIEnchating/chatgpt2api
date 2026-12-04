@@ -1,10 +1,35 @@
+import { RobotIcon } from "@phosphor-icons/react/dist/csr/Robot";
 import { Kbd } from "@/components/ui/kbd";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
 import { Card } from "@/components/ui/card";
 import { ItemMedia } from "@/components/ui/item";
 import { Toggle } from "@/components/ui/toggle";
-import { Bot, Camera, ChevronDown, CircleHelp, FileText, Compass, FolderOpen, Grid2X2, Hand, History, ImagePlus, Magnet, Map, MousePointer2, Music, PanelLeft, Plus, Redo2, Settings2, Trash2, Type, Undo2, Upload, Video, Waypoints, type LucideIcon } from "lucide-react";
+import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
+import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { QuestionIcon as CircleHelp } from "@phosphor-icons/react/dist/csr/Question";
+import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
+import { CompassIcon as Compass } from "@phosphor-icons/react/dist/csr/Compass";
+import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
+import { SquaresFourIcon as Grid2X2 } from "@phosphor-icons/react/dist/csr/SquaresFour";
+import { HandIcon as Hand } from "@phosphor-icons/react/dist/csr/Hand";
+import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { MagnetIcon as Magnet } from "@phosphor-icons/react/dist/csr/Magnet";
+import { MapTrifoldIcon as Map } from "@phosphor-icons/react/dist/csr/MapTrifold";
+import { CursorIcon as MousePointer2 } from "@phosphor-icons/react/dist/csr/Cursor";
+import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { SidebarSimpleIcon as PanelLeft } from "@phosphor-icons/react/dist/csr/SidebarSimple";
+import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
+import { ArrowBendUpRightIcon as Redo2 } from "@phosphor-icons/react/dist/csr/ArrowBendUpRight";
+import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
+import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
+import { ArrowBendUpLeftIcon as Undo2 } from "@phosphor-icons/react/dist/csr/ArrowBendUpLeft";
+import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { GraphIcon as Waypoints } from "@phosphor-icons/react/dist/csr/Graph";
+import type { Icon } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 
 import { canvasWorkspaceControlsStacked, type CanvasTool } from "./canvas-workspace-layout";
@@ -25,15 +50,15 @@ export const CANVAS_DOCK_MIN_WIDTH = 268;
 export const CANVAS_DOCK_COMPACT_WIDTH = 316;
 export const CANVAS_DOCK_WIDTH = 400;
 
-const NODE_OPTIONS: Array<{ type: CanvasCreatableNodeType; label: string; description: string; icon: LucideIcon }> = [
+const NODE_OPTIONS: Array<{ type: CanvasCreatableNodeType; label: string; description: string; icon: Icon }> = [
   { type: "text", label: "文字", description: "记录想法与提示词", icon: Type },
   { type: "image", label: "图片", description: "生成或导入图片", icon: ImagePlus },
-  { type: "video", label: "视频", description: "从文字或素材生成视频", icon: Video },
+  { type: "video", label: "视频", description: "从文字或资产生成视频", icon: Video },
   { type: "audio", label: "音频", description: "创作配音与声音", icon: Music },
   { type: "panorama", label: "全景图", description: "创建沉浸式全景场景", icon: Compass },
-  { type: "script", label: "脚本", description: "从故事创作分镜、素材与视频", icon: FileText },
+  { type: "script", label: "脚本", description: "从故事创作分镜、资产与视频", icon: FileText },
   { type: "director", label: "导演台", description: "编排镜头与场景", icon: Camera },
-  { type: "config", label: "生成配置", description: "连接素材并设置生成参数", icon: Settings2 },
+  { type: "config", label: "生成配置", description: "连接资产并设置生成参数", icon: Settings2 },
 ];
 
 function NodeOptions({ onCreate }: { onCreate: (type: CanvasCreatableNodeType) => void }) {
@@ -82,7 +107,6 @@ type CanvasWorkspaceControlsProps = {
   snapToGrid: boolean;
   onCreate: (type: CanvasCreatableNodeType) => void;
   onUpload: () => void;
-  onTemporaryUpload: () => void;
   onAssets: () => void;
   onManagement: () => void;
   onHistory: () => void;
@@ -113,7 +137,7 @@ export function CanvasWorkspaceControls(props: CanvasWorkspaceControlsProps) {
   return (
     <div data-canvas-controls className={cn("pointer-events-none absolute inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex items-center", stacked ? "flex-col gap-2" : "h-12 justify-center")}>
       <div data-canvas-view-controls role="group" aria-label="画布视图" style={stacked ? { marginLeft: compact ? 0 : props.viewInset } : { left: props.viewInset }} className={cn(surface, !stacked && "absolute left-0", stacked && !compact && "self-start")}>
-        {!props.sidePanelOpen ? <Tooltip><TooltipTrigger asChild><Button variant="ghost"  aria-label="素材管理" aria-expanded={props.sidePanelOpen} onClick={props.onManagement}><PanelLeft  />{!compact && "素材管理"}</Button></TooltipTrigger><TooltipContent>素材管理</TooltipContent></Tooltip> : null}
+        {!props.sidePanelOpen ? <Tooltip><TooltipTrigger asChild><Button variant="ghost"  aria-label="资产管理" aria-expanded={props.sidePanelOpen} onClick={props.onManagement}><PanelLeft  />{!compact && "资产管理"}</Button></TooltipTrigger><TooltipContent>资产管理</TooltipContent></Tooltip> : null}
         <ControlButton label="整理画布" disabled={props.readOnly || !props.hasNodes} onClick={props.onArrange}><Grid2X2 /></ControlButton>
         <ControlButton label="画布小地图" active={props.miniMapOpen} disabled={!props.hasNodes} onClick={props.onMiniMap}><Map /></ControlButton>
         <ControlButton label={props.showConnections ? "隐藏节点连线" : "显示节点连线"} active={props.showConnections} onClick={props.onToggleConnections}><Waypoints /></ControlButton>
@@ -129,11 +153,11 @@ export function CanvasWorkspaceControls(props: CanvasWorkspaceControlsProps) {
               <PopoverContent side="top" align="center" className="w-[272px]"><ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
                 <p className="px-2 py-2 text-xs font-semibold">添加到画布</p>
                 <NodeOptions onCreate={create} />
-                <div className="mt-1 border-t border-border pt-1"><Button variant="ghost" className="w-full justify-start" disabled={props.uploading} onClick={() => { setCreateOpen(false); props.onUpload(); }}>{props.uploading ? <Spinner /> : <Upload />}上传素材</Button><Button variant="ghost" className="w-full flex-col items-start h-auto min-h-8 whitespace-normal py-2" disabled={props.uploading} onClick={() => { setCreateOpen(false); props.onTemporaryUpload(); }}><span>临时公网上传（7 天）</span><span className="mt-1 text-[10px] font-normal text-muted-foreground">tmpfile.link · 持链接可访问 · 最多 100 MB</span></Button></div>
+                <div className="mt-1 border-t border-border pt-1"><Button variant="ghost" className="w-full justify-start" disabled={props.uploading} onClick={() => { setCreateOpen(false); props.onUpload(); }}>{props.uploading ? <Spinner /> : <Upload />}上传资产</Button></div>
               </ScrollArea></PopoverContent>
             </Popover>
             <CanvasToolPicker tool={props.tool} onChange={props.onToolChange} />
-            <ControlButton label="素材库" disabled={props.readOnly} active={props.assetsOpen} onClick={props.onAssets}><FolderOpen /></ControlButton>
+            <ControlButton label="资产库" disabled={props.readOnly} active={props.assetsOpen} onClick={props.onAssets}><FolderOpen /></ControlButton>
             <ControlButton label="生成历史" disabled={props.readOnly} active={props.historyOpen} onClick={props.onHistory}><History /></ControlButton>
             <Separator orientation="vertical" className="mx-1 h-5" />
             <ControlButton label="撤销" disabled={props.readOnly || !props.canUndo} onClick={props.onUndo}><Undo2 /></ControlButton>
@@ -146,7 +170,7 @@ export function CanvasWorkspaceControls(props: CanvasWorkspaceControlsProps) {
         {!props.agentOpen ? <Tooltip>
           <TooltipTrigger asChild>
             <Button type="button" variant="ghost" size="icon" data-canvas-agent-trigger aria-label={props.agentRunning ? "Agent 正在执行，打开对话" : "打开 Agent"} aria-expanded={props.agentOpen} onClick={props.onAgent} className="pointer-events-auto relative shrink-0 hover:scale-105">
-              <ItemMedia variant="icon" className="grid size-full place-items-center"><Bot /></ItemMedia>
+              <ItemMedia variant="icon" className="grid size-full place-items-center"><RobotIcon /></ItemMedia>
               {props.agentRunning ? <ItemMedia variant="icon" aria-hidden="true" className="absolute -right-0.5 -top-0.5 grid size-4 place-items-center"><Spinner /></ItemMedia> : null}
             </Button>
           </TooltipTrigger>

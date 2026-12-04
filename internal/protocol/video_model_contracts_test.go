@@ -564,7 +564,7 @@ func TestVideoContractGenerationModesAndRules(t *testing.T) {
 			Limits:      map[string]int{"reference_image": 1},
 			ForceValues: map[string]string{"duration": "8", "watermark": "true"},
 			UI:          VideoModelContractRuleUI{Hide: []string{"reference_audio"}, Disable: []string{"duration"}},
-			Message:     "音频模式素材关系无效",
+			Message:     "音频模式资产关系无效",
 		},
 	}
 	values := map[string]any{"generate_audio": true, "reference_image": []string{"one.png"}}

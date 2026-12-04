@@ -54,6 +54,7 @@ export function useCanvasAgentAttachments(sessionID: string) {
     clear,
     upload,
     add: (payload: CanvasInsertAssetPayload) => setAttachments((current) => [...current, canvasAgentAttachment(payload)]),
+    addReference: (reference: CanvasAssistantReference) => setAttachments(current => current.some(item => item.id === reference.id || item.type === reference.type && (reference.storageKey ? item.storageKey === reference.storageKey : Boolean(reference.url) && item.url === reference.url)) ? current : [...current, reference]),
     replace: (items: CanvasAssistantReference[]) => setAttachments(items),
     remove: (ids: string[]) => setAttachments((current) => current.filter((item) => !ids.includes(item.id))),
   };

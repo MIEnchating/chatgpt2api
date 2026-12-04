@@ -165,28 +165,33 @@ describe("canvas agent v2 tool contract", () => {
     assert.equal(isCurrentCanvasAgentRun(lifecycle, secondEpoch), true);
   });
 
-  test("Agent configuration stores runtime preferences without fixed media parameters", () => {
-    const defaults = { contextWindowTokens: 457_000, modelRequestLimit: 0, autoGenerateMedia: true, textApiMode: "responses", textReasoningEnabled: false, textStreaming: true, activeSkillIds: [] };
+  test("Agent configuration stores runtime preferences without fixed media parameters", async () => {
+    const defaults = { modelSettings: {}, modelRequestLimit: 0, readOnly: false, autoGenerateMedia: false, textStreaming: true, activeSkillIds: [] };
     assert.deepEqual(defaultCanvasAgentStarterConfig(), defaults);
-    assert.equal(normalizeCanvasAgentConfig(JSON.parse(JSON.stringify({ contextWindowTokens: 128_000 }))).contextWindowTokens, 128_000);
+    assert.equal(normalizeCanvasAgentConfig(JSON.parse(JSON.stringify({ textModel: "gpt-5", contextWindowTokens: 128_000 }))).modelSettings["gpt-5"].contextWindowTokens, 128_000);
     for (const contextWindowTokens of [0, 1, -1, 1.5, Infinity, Number.MAX_SAFE_INTEGER + 1, "457000", undefined]) {
-      assert.equal(normalizeCanvasAgentConfig({ contextWindowTokens }).contextWindowTokens, 457_000);
+      assert.equal(normalizeCanvasAgentConfig({ textModel: "gpt-5", contextWindowTokens, textReasoningEnabled: false }).modelSettings["gpt-5"].contextWindowTokens, 457_000);
     }
     for (const modelRequestLimit of [-1, 1.5, 1001, Infinity, "5", undefined]) {
       assert.equal(normalizeCanvasAgentConfig({ modelRequestLimit }).modelRequestLimit, 0);
     }
     assert.equal(normalizeCanvasAgentConfig({ autoGenerateMedia: false }).autoGenerateMedia, false);
+    assert.equal(normalizeCanvasAgentConfig({ autoGenerateMedia: true }).autoGenerateMedia, true);
+    assert.equal(normalizeCanvasAgentConfig({ readOnly: true }).readOnly, true);
+    assert.equal(normalizeCanvasAgentConfig({ readOnly: false }).readOnly, false);
     assert.deepEqual(normalizeCanvasAgentConfig({ imageQuality: "high", imageSize: "1:1", videoQuality: "720p", videoSize: "16:9" }), defaults);
     for (const textStreaming of [undefined, false, true, "true"]) {
-      assert.equal(normalizeCanvasAgentConfig({ textStreaming }).textStreaming, textStreaming === undefined || textStreaming === true);
+      assert.equal(normalizeCanvasAgentConfig({ textStreaming }).textStreaming, true);
     }
-    for (const [textApiMode, expected] of [[undefined, "responses"], ["responses", "responses"], ["chat", "chat"]]) {
-      assert.equal(normalizeCanvasAgentConfig({ textApiMode }).textApiMode, expected);
+    for (const textApiMode of [undefined, "responses", "chat"]) {
+      const migrated = normalizeCanvasAgentConfig({ textModel: "model-a", textApiMode });
+      assert.equal(migrated.textApiMode, undefined);
+      assert.equal((await import("../src/app/canvas/agent/canvas-agent-model-settings.ts")).canvasAgentTextCall("model-a").apiMode, "responses");
     }
   });
 
   test("canvas Agent settings survive document serialization independently", () => {
-    const first = { textModel: "text-a", imageModel: "image-a", videoModel: "video-a", codexModel: "codex-a", codexEffort: "high", textStreaming: false, modelRequestLimit: 8 };
+    const first = { textModel: "text-a", imageModel: "image-a", videoModel: "video-a", codexModel: "codex-a", codexEffort: "high", textStreaming: true, modelRequestLimit: 8 };
     const second = { textModel: "text-b", imageModel: "image-b", videoModel: "video-b", codexModel: "codex-b", codexEffort: "low", textStreaming: true, modelRequestLimit: 0 };
     for (const settings of [first, second]) {
       const restored = normalizeCanvasAgentConfig(JSON.parse(JSON.stringify(normalizeCanvasAgentConfig(settings))));
@@ -436,7 +441,7 @@ describe("canvas agent v2 tool contract", () => {
       id: "history", title: "历史", createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z",
       messages: [
         { id: "plain", role: "user", text: "保留原消息" },
-        { id: "reference", role: "user", text: "参考图", references: [{ id: image.id, type: "image", title: "原素材", url: image.url, mimeType: image.mime_type }] },
+        { id: "reference", role: "user", text: "参考图", references: [{ id: image.id, type: "image", title: "原资产", url: image.url, mimeType: image.mime_type }] },
       ],
       agentState: createCanvasAgentState(), protocolMessages: [],
     };
@@ -515,7 +520,7 @@ describe("canvas agent v2 tool contract", () => {
         role: "user",
         text: "查看 图片1",
         status: "success",
-        references: [{ id: "image-1", type: "image", title: "角色", label: "图片1", dataUrl: "data:image/png;base64,AAAA", url: "/images/one.png", storageKey: "server:image-1" }],
+        references: [{ id: "image-1", type: "image", title: "角色", label: "图片1", dataUrl: "data:image/png;base64,AAAA", url: "/images/one.png", thumbnailUrl: "/image-thumbnails/one.jpg", storageKey: "server:image-1" }],
       }],
       agentState: createCanvasAgentState(),
       protocolMessages: [],
@@ -529,6 +534,7 @@ describe("canvas agent v2 tool contract", () => {
       label: "图片1",
       dataUrl: undefined,
       url: undefined,
+      thumbnailUrl: undefined,
       storageKey: undefined,
     });
   });
@@ -707,4 +713,21 @@ test("batch deletion carries the full explicit node list and rejects ambiguous s
  for(const args of [{},{nodeIds:[]},{nodeIds:["one","one"]},{nodeId:"one",nodeIds:["two"]}]) {
   assert.throws(()=>normalizeCanvasAgentAction("delete_node",args,"batch"));
  }
+});
+
+test("per-model Agent settings retain independent values and migrate only the selected legacy model", async () => {
+  const { canvasAgentModelSettings } = await import("../src/app/canvas/agent/canvas-agent-model-settings.ts");
+  const migrated = normalizeCanvasAgentConfig({ textModel: "gpt-5", contextWindowTokens: 64000, textReasoningEffort: "high" });
+  assert.equal(migrated.contextWindowTokens, undefined);
+  assert.equal(migrated.textReasoningEffort, undefined);
+  assert.equal(canvasAgentModelSettings(migrated, "gpt-5").reasoningEffort, "high");
+  assert.equal(canvasAgentModelSettings(migrated, "gpt-6.1-sol").contextWindowTokens, 457000);
+  const config = normalizeCanvasAgentConfig({ ...migrated, modelSettings: { ...migrated.modelSettings, "gpt-6.1-sol": { contextWindowTokens: 128000, reasoningEffort: "low", autoCompact: false } } });
+  assert.deepEqual(canvasAgentModelSettings(config, "gpt-6.1-sol"), { contextWindowTokens: 128000, reasoningEffort: "low", autoCompact: false });
+  assert.equal(canvasAgentModelSettings(config, "gpt-5").contextWindowTokens, 64000);
+  assert.equal(canvasAgentModelSettings(config, "gpt-5").autoCompact, true);
+  const anonymous = normalizeCanvasAgentConfig({ contextWindowTokens: 32000 }, "gpt-5");
+  assert.equal(canvasAgentModelSettings(anonymous, "gpt-5").contextWindowTokens, 32000);
+  const restored = normalizeCanvasAgentConfig(JSON.parse(JSON.stringify(config)));
+  assert.deepEqual(restored, config);
 });

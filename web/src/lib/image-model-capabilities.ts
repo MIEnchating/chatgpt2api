@@ -1,6 +1,11 @@
-import { configuredImageModel } from "./image-model-definitions";
+import { configuredImageModel, imageProtocolLabels } from "./image-model-definitions";
 
 export type ImageModelRoute = "openai-image" | "google-gemini-image" | "xai-image" | "zhipu-image" | "agnes-image" | "kie-image" | "apimart-image";
+
+export const imageModelRouteLabels: Record<ImageModelRoute, string> = {
+  ...imageProtocolLabels,
+  "zhipu-image": "Zhipu Images", "agnes-image": "Agnes Images", "kie-image": "KIE Images", "apimart-image": "APIMart Images",
+};
 
 const GOOGLE_GEMINI_IMAGE_MODELS = new Set([
   "gemini-3.1-flash-lite-image",
@@ -180,7 +185,7 @@ function isAgnesImage21Model(model: string) {
 }
 
 function isOfficialGPTImageModelName(value: string) {
-  return value.startsWith("gpt-image-") || value === "chatgpt-image-latest";
+  return value.startsWith("gpt-image-") || value === "chatgpt-image-latest" || value === "codex-gpt-image-2";
 }
 
 function isXAIImage20Model(model: string) {
@@ -254,6 +259,10 @@ function supportsGoogleGeminiExtendedAspectRatios(model: string) {
 export function imageModelRoute(model: string): ImageModelRoute {
   const configured = configuredImageModel(model);
   if (configured) return configured.protocol;
+  return defaultImageModelRoute(model);
+}
+
+export function defaultImageModelRoute(model: string): ImageModelRoute {
   const value = model.trim().toLowerCase();
   if (isKnownAPIMartImageModel(value)) {
     return "apimart-image";
@@ -319,7 +328,7 @@ export function imageReferenceImageLimit(model: string) {
     }
   }
   if (isOfficialGPTImageModelName(value)) {
-    return 10;
+    return 16;
   }
   return 4;
 }

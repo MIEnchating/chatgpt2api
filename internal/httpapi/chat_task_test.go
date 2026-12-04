@@ -10,6 +10,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/service"
@@ -115,7 +116,7 @@ func TestChatTaskSelectedAPIReachesUpstream(t *testing.T) {
 				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
 					t.Fatal(err)
 				}
-				identity := service.Identity{ID: "owner"}
+				identity := service.Identity{ID: "owner", Role: service.AuthRoleAdmin}
 				capture := auditRequestCapture{args: map[string]any{"agent_run_id": "test-run", "agent_model_attempt": map[string]any{"requestId": "test-request", "attempt": 1}}}
 				result, err := app.runLoggedChatTaskCaptured(context.Background(), identity, map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "stream": stream, "prompt_cache_key": "stable-agent-session", "model": "test-model", "reasoning_enabled": true, "max_output_tokens": 4000, "messages": []map[string]any{{"role": "user", "content": "read canvas"}}, service.ReasoningSummaryCallbackPayloadKey: func(string, string, bool) {}}, "/api/agent-model", "Agent 测试调用", capture)
 				if err != nil {
@@ -236,7 +237,7 @@ func TestLoggedChatTaskPreservesStreamingWithTools(t *testing.T) {
 				if withTools {
 					payload["tools"] = []map[string]any{{"type": "function", "function": map[string]any{"name": "get_canvas_summary", "parameters": map[string]any{"type": "object", "properties": map[string]any{}}}}}
 				}
-				result, err := app.runLoggedChatTask(context.Background(), service.Identity{ID: "stream-test"}, payload)
+				result, err := app.runLoggedChatTask(context.Background(), service.Identity{ID: "stream-test", Role: service.AuthRoleAdmin}, payload)
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -309,5 +310,155 @@ func TestChatTaskFailedResponsesStreamCanRetry(t *testing.T) {
 	result, err := app.executeChatTaskRequest(context.Background(), map[string]any{"api_key": "test-key", "api_mode": "responses", "stream": true, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "hello"}}})
 	if result != nil || err == nil || !strings.Contains(err.Error(), "generation interrupted") || !service.AgentModelRetryable(err) {
 		t.Fatalf("result=%#v, err=%v", result, err)
+	}
+}
+
+func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
+	for _, mode := range []string{"chat", "responses"} {
+		for _, effort := range []string{"auto", "low", "medium", "high"} {
+			t.Run(mode+"/"+effort, func(t *testing.T) {
+				app := newTestApp(t)
+				defer app.Close()
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					var body map[string]any
+					if err := util.DecodeJSON(r.Body, &body); err != nil {
+						t.Error(err)
+					}
+					actual := body["reasoning_effort"]
+					if mode == "responses" {
+						actual = util.StringMap(body["reasoning"])["effort"]
+					}
+					if effort == "auto" && actual != nil || effort != "auto" && actual != effort {
+						t.Errorf("effort = %v, want %s", actual, effort)
+					}
+					if body["reasoning_enabled"] != nil || mode == "responses" && body["reasoning_effort"] != nil {
+						t.Errorf("unexpected reasoning fields: %v", body)
+					}
+					if mode == "responses" {
+						util.WriteJSON(w, 200, map[string]any{"status": "completed", "output": []map[string]any{{"type": "message", "role": "assistant", "content": []map[string]any{{"type": "output_text", "text": "done"}}}}})
+					} else {
+						util.WriteJSON(w, 200, map[string]any{"choices": []map[string]any{{"finish_reason": "stop", "message": map[string]any{"role": "assistant", "content": "done"}}}})
+					}
+				}))
+				defer upstream.Close()
+				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
+					t.Fatal(err)
+				}
+				payload := map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "model": "gpt-6.1-sol", "messages": []map[string]any{{"role": "user", "content": "read canvas"}}}
+				if effort != "auto" {
+					payload["reasoning_effort"] = effort
+				}
+				if _, err := app.runLoggedChatTaskCaptured(context.Background(), service.Identity{ID: "owner", Role: service.AuthRoleAdmin}, payload, "/api/agent-model", "Agent 档位测试", auditRequestCapture{}); err != nil {
+					t.Fatal(err)
+				}
+			})
+		}
+	}
+}
+
+func TestChatOutputClockExcludesWaitAndSingleChunk(t *testing.T) {
+	var clock chatOutputClock
+	if clock.durationMS() != 0 {
+		t.Fatal("empty clock has duration")
+	}
+	start := time.Unix(1000, 0)
+	clock.observe(start.Add(5 * time.Second))
+	if clock.durationMS() != 0 {
+		t.Fatal("one output chunk cannot measure speed")
+	}
+	clock.observe(start.Add(7 * time.Second))
+	if clock.durationMS() != 2000 {
+		t.Fatalf("included first output wait: %d", clock.durationMS())
+	}
+}
+
+func TestChatStreamOutputDurationAndReasoningUsage(t *testing.T) {
+	for _, mode := range []string{"chat", "responses"} {
+		t.Run(mode, func(t *testing.T) {
+			items, failures := make(chan map[string]any), make(chan error, 1)
+			go func() {
+				defer close(items)
+				if mode == "responses" {
+					items <- map[string]any{"type": "response.reasoning_text.delta", "delta": "private"}
+					time.Sleep(20 * time.Millisecond)
+					items <- map[string]any{"type": "response.output_text.delta", "delta": "answer"}
+					items <- map[string]any{"type": "response.completed", "response": map[string]any{"status": "completed"}}
+				} else {
+					items <- map[string]any{"choices": []map[string]any{{"delta": map[string]any{"reasoning_content": "private"}}}}
+					time.Sleep(20 * time.Millisecond)
+					items <- map[string]any{"choices": []map[string]any{{"delta": map[string]any{"content": "answer"}}}}
+					items <- map[string]any{"choices": []map[string]any{{"delta": map[string]any{}, "finish_reason": "stop"}}}
+				}
+				failures <- nil
+				close(failures)
+			}()
+			stream := &protocol.StreamResult{Items: items, Err: failures}
+			var result map[string]any
+			var err error
+			if mode == "responses" {
+				result, err = collectResponseChatTaskStream(nil, stream)
+			} else {
+				result, err = collectRelayChatTaskStream(nil, stream)
+				result = chatCompletionTaskData(result)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if duration, ok := util.StrictInt(result["output_duration_ms"]); !ok || duration < 15 {
+				t.Fatalf("missing output phase: %v", result)
+			}
+		})
+	}
+	for _, responses := range []bool{false, true} {
+		key := "completion_tokens_details"
+		if responses {
+			key = "output_tokens_details"
+		}
+		for _, value := range []any{0, 12, -1, 1.5, "12", nil} {
+			got := service.AgentModelUsage(map[string]any{key: map[string]any{"reasoning_tokens": value}}, responses)
+			_, present := got["reasoning_tokens"]
+			if present != (value == 0 || value == 12) {
+				t.Fatalf("reasoning counter validation failed: %v %v", value, got)
+			}
+		}
+	}
+}
+
+func TestAgentStreamOutputTimingSurvivesTaskNormalization(t *testing.T) {
+	for _, mode := range []string{"chat", "responses"} {
+		t.Run(mode, func(t *testing.T) {
+			app := newTestApp(t)
+			defer app.Close()
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "text/event-stream")
+				if mode == "responses" {
+					fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"a\"}\n\n")
+				} else {
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n")
+				}
+				w.(http.Flusher).Flush()
+				time.Sleep(20 * time.Millisecond)
+				if mode == "responses" {
+					fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"b\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ab\"}]}],\"usage\":{\"output_tokens\":20,\"output_tokens_details\":{\"reasoning_tokens\":5}}}}\n\n")
+				} else {
+					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"b\"},\"finish_reason\":\"stop\"}],\"usage\":{\"completion_tokens\":20,\"completion_tokens_details\":{\"reasoning_tokens\":5}}}\n\ndata: [DONE]\n\n")
+				}
+			}))
+			defer upstream.Close()
+			if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
+				t.Fatal(err)
+			}
+			result, err := app.runLoggedChatTaskCaptured(context.Background(), service.Identity{ID: "owner", Role: service.AuthRoleAdmin}, map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "stream": true, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "hello"}}}, "/api/agent-model", "timing test", auditRequestCapture{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := chatCompletionTaskData(result)
+			if duration, ok := util.StrictInt(data["output_duration_ms"]); !ok || duration <= 0 {
+				t.Fatalf("timing lost: %v", data)
+			}
+			if service.AgentModelUsage(util.StringMap(data["usage"]), mode == "responses")["reasoning_tokens"] != 5 {
+				t.Fatalf("reasoning lost: %v", data)
+			}
+		})
 	}
 }

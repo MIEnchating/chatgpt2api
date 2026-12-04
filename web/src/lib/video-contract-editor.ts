@@ -49,7 +49,7 @@ function newMode(kind: VideoModelGenerationMode["kind"], modes: VideoModelGenera
   let suffix = 2;
   while (modes.some((mode) => mode.id === id || mode.request_value === id)) id = `${base}-${suffix++}`;
   return {
-    id, kind, label: kind === "text" ? "文生视频" : kind === "image" ? "首尾帧生成" : "参考素材生成", request_value: id,
+    id, kind, label: kind === "text" ? "文生视频" : kind === "image" ? "首尾帧生成" : "参考资产生成", request_value: id,
     materials: {
       first_frame: { min: 0, max: 0 }, last_frame: { min: 0, max: 0 },
       image: { min: 0, max: 0 }, video: { min: 0, max: 0 }, audio: { min: 0, max: 0 }, total: { min: 0, max: 0 },
