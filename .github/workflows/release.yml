@@ -128,6 +128,13 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
+      - name: Download archived transport dependencies
+        # These pinned versions are no longer available through proxy.golang.org.
+        # Go verifies the archived modules against the committed go.sum entries.
+        env:
+          GOPROXY: https://goproxy.cn
+        run: go mod download github.com/enetx/http github.com/enetx/http3
+
       - name: Verify Docker Hub credentials
         env:
           DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
