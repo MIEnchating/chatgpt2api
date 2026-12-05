@@ -116,7 +116,7 @@ import { createCanvasProjectArchive, downloadCanvasProjectArchive, readCanvasPro
 import { normalizeCanvasClipboard, remapCanvasNodeReferences } from "@/app/canvas/canvas-clipboard";
 import { CANVAS_MIN_ZOOM, resetCanvasViewport, setCanvasViewportZoom } from "@/app/canvas/canvas-viewport";
 import { canvasSaveRequired, flushCanvasSaves, submitCanvasSave } from "@/app/canvas/canvas-save";
-import { canvasRecoveryDraftScope, captureCanvasDraftChanges, clearCanvasRecoveryDraft, listCanvasRecoveryDrafts, readCanvasRecoveryDraft, recoverCanvasDraftDocument, writeCanvasRecoveryDraft, type CanvasRecoveryDraftSummary } from "@/app/canvas/canvas-recovery-draft";
+import { canvasRecoveryDraftScope, captureCanvasDraftChanges, clearCanvasRecoveryDraft, clearSavedCanvasRecoveryDrafts, listCanvasRecoveryDrafts, readCanvasRecoveryDraft, recoverCanvasDraftDocument, writeCanvasRecoveryDraft, type CanvasRecoveryDraftSummary } from "@/app/canvas/canvas-recovery-draft";
 import { resolveCanvasImageModel } from "@/app/canvas/canvas-image-model";
 import { canvasImageTitle } from "@/app/canvas/canvas-image-title";
 import { defaultCanvasImageParameters } from "@/app/canvas/canvas-image-parameter-defaults";
@@ -162,7 +162,7 @@ import { configuredModelNames } from "@/lib/model-config-selection";
 import { isPublicHTTPSReferenceURL, isPublicReferenceURL } from "@/lib/public-reference-url";
 
 import { isAutoDLRelay } from "@/services/api/autodl";
-import { prepareImageEditReferences } from "@/lib/image-edit-references";
+import { persistImageEditReferences, prepareImageEditReferences } from "@/lib/image-edit-references";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
 import { saveCanvasNodeAsset as saveNodeAsset } from "./canvas-node-asset";
 import type { CanvasAgentRegenerate, CanvasAgentReviewItem } from "./agent/canvas-agent-generation-review";
@@ -533,6 +533,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const saveTimerRef = useRef<number | null>(null);
   const recoveryDraftTimerRef = useRef<number | null>(null);
   const recoveryDraftWriterRef = useRef("");
+  const recoveryDraftRefreshRef = useRef(0);
   const saveQueueRef = useRef<Promise<void>>(Promise.resolve());
   const workspaceMutationQueueRef = useRef<Promise<void>>(Promise.resolve());
   const libraryRefreshPromiseRef = useRef<Promise<void> | null>(null);
@@ -978,8 +979,14 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 
   function refreshCanvasDrafts(projectID: string, epoch: number) {
     if (!session.subjectId) return;
-    const isCurrent = () => mountedRef.current && canvasDocumentEpochRef.current === epoch;
-    void listCanvasRecoveryDrafts(canvasRecoveryDraftScope(session.subjectId, projectID)).then((drafts) => {
+    const request = ++recoveryDraftRefreshRef.current;
+    const isCurrent = () => mountedRef.current && canvasDocumentEpochRef.current === epoch && recoveryDraftRefreshRef.current === request;
+    const scope = canvasRecoveryDraftScope(session.subjectId, projectID);
+    const saved = serverDocumentRef.current;
+    void (async () => {
+      if (saved.id === projectID) await clearSavedCanvasRecoveryDrafts(scope, saved);
+      return listCanvasRecoveryDrafts(scope);
+    })().then((drafts) => {
       if (isCurrent()) setRecoveryDrafts(drafts.filter(item => item.id !== recoveryDraftWriterRef.current));
     }).catch(() => {
       if (isCurrent()) setRecoveryDraftError("无法读取此浏览器保存的画布草稿。");
@@ -992,12 +999,13 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const version = saveChangeVersionRef.current;
     const isCurrent = () => mountedRef.current && canvasDocumentEpochRef.current === epoch && getCachedAuthSession()?.key === session.key;
     if (processingRecoveryDraft || draft.scope !== canvasRecoveryDraftScope(session.subjectId, projectID)) return;
+    recoveryDraftRefreshRef.current += 1;
     setProcessingRecoveryDraft(true);
     setRecoveryDraftError("");
     try {
       await enqueueWorkspaceMutation(async () => {
         if (!isCurrent()) return;
-        let saved: CanvasDocument | undefined, copyID: string | undefined;
+        let saved: CanvasDocument | undefined, copyID: string | undefined, recovered: CanvasDocument | undefined;
         if (restore) {
           if (canvasSaveRequired(persistedChangeVersionRef.current, saveChangeVersionRef.current)) throw new Error("请先保存当前修改，再恢复本地草稿。");
           const changes = await readCanvasRecoveryDraft(draft);
@@ -1014,9 +1022,11 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
               copyID = (await importCanvasProject(recoverCanvasDraftDocument(remote, changes, true), "active")).document.id;
             }
           }
+          recovered = restored;
         }
         const cleared = await clearCanvasRecoveryDraft(draft.scope, draft.id, draft.version);
         if (!restore && !cleared) throw new Error("本地草稿已更新，请重新选择。");
+        if (recovered) await clearSavedCanvasRecoveryDrafts(draft.scope, recovered);
         if (!isCurrent()) return;
         setDiscardRecoveryDraft(null);
         if (!restore) return;
@@ -1126,7 +1136,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     // Server baselines are isolated on receipt and replaced, never edited in place.
     let base = serverDocumentRef.current;
     let changeVersion = saveChangeVersionRef.current;
-    const recoveryWriter = recoveryDraftWriterRef.current;
+    let recoveryWriter = recoveryDraftWriterRef.current;
     const recoveryScope = canvasRecoveryDraftScope(session.subjectId, payload.id);
     const epoch = canvasDocumentEpochRef.current;
     const requestVersion = saveRequestVersionRef.current + 1;
@@ -1139,6 +1149,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         // Refresh both sides together, but keep the original snapshot after navigation.
         if (documentRef.current.id === payload.id && canvasDocumentEpochRef.current === epoch) {
           checkpointCanvasDraft();
+          recoveryWriter = recoveryDraftWriterRef.current;
           payload = {
             ...captureDocument(),
             retained_storage_object_ids: canvasHistoryStorageObjectIDs(historyRef.current, redoRef.current, generationHistoryBaseRef.current || []),
@@ -1175,6 +1186,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         }
         persistedChangeVersionRef.current = Math.max(persistedChangeVersionRef.current, changeVersion);
         if (!canvasSaveRequired(persistedChangeVersionRef.current, saveChangeVersionRef.current)) setCanvasSaveError("");
+        if (recoveryDrafts.length) refreshCanvasDrafts(payload.id, epoch);
       }
       if (mountedRef.current) {
         setProjects((items) => items.map((item) => item.id === payload.id ? { ...item, title: payload.title, node_count: payload.nodes.length, updated_at: saved.updated_at } : item));
@@ -4801,7 +4813,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     const requestPrompt = applyCameraPrompt(text, contextNode.camera_control);
     const referenceImageLimit = imageReferenceImageLimit(generationModel);
     const upstreamReferenceImageURLs = canvasGenerationReferenceImageURLs(contextNode, context.referenceImageURLs, referenceImageLimit + 1);
-    const referenceImageURLs = options.referenceImageDataURLs?.length
+    let referenceImageURLs = options.referenceImageDataURLs?.length
       ? options.referenceImageDataURLs.slice(0, referenceImageLimit + 1)
       : retrying && sourceNode.generation_type
         ? (sourceNode.generation_reference_urls || []).slice(0, referenceImageLimit + 1)
@@ -4813,6 +4825,30 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     if (referenceImageURLs.length && !supportsImageEditing(generationModel)) return toast.error(`模型 ${generationModel} 暂不支持参考图编辑`);
     const referenceLimitMessage = imageConversationReferenceLimitMessage(0, referenceImageURLs.length, referenceImageLimit);
     if (referenceLimitMessage) return toast.error(referenceLimitMessage);
+    if (referenceImageURLs.some(url => url.startsWith("data:") || url.startsWith("blob:"))) {
+      const controller = new AbortController();
+      const projectID = documentRef.current.id;
+      const epoch = canvasOperationEpochRef.current;
+      const sessionKey = session.key;
+      const preparation = registerActiveGeneration(controller, [sourceNode.id]);
+      try {
+        const saved = await persistImageEditReferences(referenceImageURLs, controller.signal);
+        if (controller.signal.aborted || documentRef.current.id !== projectID || canvasOperationEpochRef.current !== epoch
+          || getCachedAuthSession()?.key !== sessionKey || !nodesRef.current.some(node => node.id === sourceNode.id)) return;
+        const replacements = new Map(referenceImageURLs.map((url, index) => [url, saved[index]]));
+        referenceImageURLs = saved;
+        // Repair prior failed attempts that still contain the same inline reference.
+        replaceNodes(nodesRef.current.map(node => node.generation_reference_urls?.some(url => replacements.has(url))
+          ? { ...node, generation_reference_urls: node.generation_reference_urls.map(url => replacements.get(url) || url) } : node));
+      } catch (error) {
+        if (!controller.signal.aborted && getCachedAuthSession()?.key === sessionKey && documentRef.current.id === projectID && canvasOperationEpochRef.current === epoch) {
+          toast.error(`参考图保存失败：${error instanceof Error ? error.message : "请重试上传"}`);
+        }
+        return;
+      } finally {
+        completeActiveGeneration(preparation);
+      }
+    }
     const parameters = canvasImageParameters(retryConfiguration || sourceNode);
     const structuredParameters = supportsStructuredImageParameters(generationModel);
     const size = canvasGenerationRequestSize(generationModel, parameters.generation_size, parameters.generation_resolution);

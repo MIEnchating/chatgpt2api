@@ -110,3 +110,44 @@ test("video retries update the failed node even after switching to new-node rege
     if (retry) assert.equal(result.url, source.url);
   }
 });
+
+test("image retry persists inline references before saving and retains data on upload failure", async () => {
+  for (const outcome of ['success', 'failure', 'switch', 'cancel']) {
+    const inline = 'data:image/png;base64,' + 'A'.repeat(6000);
+    const source = { id: 'image', type: 'image', prompt: '换成绿色', generation_status: 'error', generation_type: 'edit', generation_reference_urls: [inline] };
+    const nodesRef = { current: [source, { ...source, id: 'batch-child' }] };
+    const documentRef = { current: { id: 'project' } }, epoch = { current: 1 }, active = new Map(), errors = [];
+    const stopped = new Error('References are ready for generation');
+    let completed = 0;
+    const run = callback('../src/app/canvas/page.tsx', 'runGeneration', {
+      nodesRef, documentRef, connectionsRef: { current: [] }, canvasOperationEpochRef: epoch, activeGenerationsRef: { current: active },
+      imageModel: 'model', imageModels: ['model'], canvasGenerationModel: () => 'model', canvasGenerationNeedsRecovery: () => false,
+      nextTokenNameForModel: () => 'key', setRelayTokenDialogKind: () => assert.fail('key exists'),
+      buildCanvasGenerationContext: () => ({ prompt: source.prompt, referenceImageURLs: [] }),
+      canvasGenerationReferenceImageURLs: () => [], imageReferenceImageLimit: () => 4, applyCameraPrompt: value => value,
+      runningNodeID: '', supportsImageEditing: () => true, imageConversationReferenceLimitMessage: () => '',
+      session: { key: 'account' }, getCachedAuthSession: () => ({ key: 'account' }),
+      registerActiveGeneration: controller => { const task = { controller }; active.set(source.id, task); return task; },
+      completeActiveGeneration: () => { active.clear(); completed++; },
+      persistImageEditReferences: async (urls, signal) => {
+        assert.deepEqual(urls, [inline]);
+        assert.equal(active.has(source.id), true);
+        if (outcome === 'failure') throw new Error('storage offline');
+        if (outcome === 'switch') { documentRef.current.id = 'other'; epoch.current++; }
+        if (outcome === 'cancel') active.get(source.id).controller.abort();
+        assert.equal(signal, active.get(source.id).controller.signal);
+        return ['/api/files/marked/content'];
+      },
+      replaceNodes: nodes => { nodesRef.current = nodes; },
+      canvasImageParameters: () => { throw stopped; }, toast: { error: error => errors.push(error) },
+    });
+    if (outcome === 'success') await assert.rejects(run(source.id, undefined, true), error => error === stopped);
+    else await run(source.id, undefined, true);
+    assert.equal(completed, 1);
+    assert.equal(active.size, 0);
+    assert.deepEqual(nodesRef.current.map(node => node.generation_reference_urls), outcome === 'success'
+      ? [['/api/files/marked/content'], ['/api/files/marked/content']]
+      : [[inline], [inline]]);
+    assert.equal(errors.length, outcome === 'failure' ? 1 : 0);
+  }
+});

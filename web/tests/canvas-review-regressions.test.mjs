@@ -41,6 +41,7 @@ function pageHandler(file, name, dependencies) {
     setCanvasSaveError() {}, setSavingCanvas() {}, checkpointCanvasDraft() {}, refreshCanvasDrafts() {},
     setRecoveryDrafts() {}, setRecoveryDialogOpen() {}, setDiscardRecoveryDraft() {}, setProcessingRecoveryDraft() {}, setRecoveryDraftError() {},
     recoveryDraftTimerRef: { current: null }, recoveryDraftWriterRef: { current: "" }, session: {}, canvasRecoveryDraftScope, submitCanvasSave,
+    recoveryDrafts: [],
     ...dependencies,
   };
   dependencies = { canvasDocumentValuesEqual, canvasGenerationRecoveryTaskID, createCanvasHistorySnapshot, agentHistoryConflictRef: {current: null}, isCanvasAgentSession, CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, setAgentHistoryConflict() {}, setAgentSyncError() {}, parseCanvasAgentSessions, canvasScriptShotPosition, canvasGenerationNeedsRecovery, canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistorySummaries, setAgentSessionSummaries() {}, persistGenerationCheckpoint: async () => {}, imageGenerationPreferences: { node_regenerate_behavior: "new-node", workbench: { video_generate_audio: false } }, ...dependencies };
@@ -3466,4 +3467,27 @@ test("create, activate and delete navigate after saving, with activation loaded 
     assert.deepEqual(navigations, saved ? ["/canvas/other"] : []);
     assert.deepEqual(phases, ["switching", "revealing", null]);
   }
+});
+
+test("draft refresh ignores a stale list after a newer cleanup refresh", async () => {
+  const lists = [], updates = [], cleaned = [];
+  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
+  const refs = { current: 0 };
+  const refresh = pageHandler("page.tsx", "refreshCanvasDrafts", {
+    session: { subjectId: "account" }, mountedRef: { current: true }, canvasDocumentEpochRef: { current: 3 },
+    recoveryDraftRefreshRef: refs, serverDocumentRef: { current: { id: "canvas", revision: 5 } },
+    clearSavedCanvasRecoveryDrafts: async (scope, document) => { cleaned.push([scope, document.revision]); },
+    listCanvasRecoveryDrafts: () => new Promise(resolve => lists.push(resolve)),
+    setRecoveryDrafts: value => updates.push(value),
+  });
+  refresh("canvas", 3);
+  await tick();
+  refresh("canvas", 3);
+  await tick();
+  lists[1]([]);
+  await tick();
+  lists[0]([{ id: "already-restored" }]);
+  await tick();
+  assert.deepEqual(updates, [[]]);
+  assert.equal(cleaned.length, 2);
 });

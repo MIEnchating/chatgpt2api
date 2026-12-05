@@ -33,3 +33,25 @@ test("cancelled preparation cannot submit references", async () => {
     return new Blob(["png"], { type: "image/png" });
   })).rejects.toThrow();
 });
+
+test("inline edit references are persisted before use and repeated inputs share one upload", async () => {
+  const { persistImageEditReferences } = await import('../src/lib/image-edit-references.ts');
+  const calls = [];
+  const signal = new AbortController().signal;
+  const inline = 'data:image/png;base64,' + 'A'.repeat(6000);
+  const result = await persistImageEditReferences([inline, '/api/files/original/content', inline, 'blob:mask'], signal, async (input, currentSignal) => {
+    calls.push(input);
+    expect(currentSignal).toBe(signal);
+    return { url: `/api/files/reference-${calls.length}/content` };
+  });
+  expect(calls).toEqual([inline, 'blob:mask']);
+  expect(result).toEqual(['/api/files/reference-1/content','/api/files/original/content','/api/files/reference-1/content','/api/files/reference-2/content']);
+});
+
+test("failed or cancelled reference uploads do not return temporary references", async () => {
+  const { persistImageEditReferences } = await import('../src/lib/image-edit-references.ts');
+  const controller = new AbortController();
+  await expect(persistImageEditReferences(['data:image/png;base64,AA=='], controller.signal, async () => { throw new Error('upload failed'); })).rejects.toThrow('upload failed');
+  await expect(persistImageEditReferences(['blob:mask'], controller.signal, async () => ({ url:'blob:unpersisted' }))).rejects.toThrow('参考图未保存');
+  await expect(persistImageEditReferences(['blob:mask'], controller.signal, async () => { controller.abort(); return { url:'/api/files/late/content' }; })).rejects.toThrow();
+});

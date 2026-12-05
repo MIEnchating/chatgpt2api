@@ -61,17 +61,20 @@ export function recoverCanvasDraftDocument(remote: CanvasDocument, changes: Canv
 
 const DRAFTS = "drafts";
 const CHANGES = "changes";
+// Keep acknowledged versions after deletion so delayed writes cannot resurrect them.
+const SETTLED = "settled";
 let opening: Promise<IDBDatabase> | undefined;
 
 function openDraftDatabase() {
   if (opening) return opening;
   opening = new Promise<IDBDatabase>((resolve, reject) => {
     // Version 2 added snapshots; remove that cache without losing recovery drafts.
-    const request = indexedDB.open("chatgpt2api-canvas-recovery", 3);
+    const request = indexedDB.open("chatgpt2api-canvas-recovery", 4);
     request.onupgradeneeded = () => {
       const database = request.result;
       if (!database.objectStoreNames.contains(DRAFTS)) database.createObjectStore(DRAFTS, { keyPath: ["scope", "id"] }).createIndex("scope", "scope");
       if (!database.objectStoreNames.contains(CHANGES)) database.createObjectStore(CHANGES);
+      if (!database.objectStoreNames.contains(SETTLED)) database.createObjectStore(SETTLED);
       if (database.objectStoreNames.contains("snapshots")) database.deleteObjectStore("snapshots");
     };
     request.onsuccess = () => {
@@ -88,7 +91,7 @@ function openDraftDatabase() {
 async function draftTransaction<T>(mode: IDBTransactionMode, run: (transaction: IDBTransaction, result: (value: T) => void) => void) {
   const database = await openDraftDatabase();
   return new Promise<T>((resolve, reject) => {
-    const transaction = database.transaction([DRAFTS, CHANGES], mode, { durability: mode === "readwrite" ? "strict" : "default" });
+    const transaction = database.transaction([DRAFTS, CHANGES, SETTLED], mode, { durability: mode === "readwrite" ? "strict" : "default" });
     let value: T;
     transaction.oncomplete = () => resolve(value);
     transaction.onabort = () => reject(transaction.error || new Error("本地草稿读写中断"));
@@ -107,11 +110,15 @@ export async function writeCanvasRecoveryDraft(summary: CanvasRecoveryDraftSumma
   return draftTransaction<void>("readwrite", (transaction) => {
     const drafts = transaction.objectStore(DRAFTS);
     const key = [summary.scope, summary.id];
-    const request = drafts.get(key);
-    request.onsuccess = () => {
-      if (request.result && request.result.version >= summary.version) return;
-      drafts.put(summary);
-      transaction.objectStore(CHANGES).put(changes, key);
+    const settled = transaction.objectStore(SETTLED).get(key);
+    settled.onsuccess = () => {
+      if (settled.result !== undefined && settled.result >= summary.version) return;
+      const request = drafts.get(key);
+      request.onsuccess = () => {
+        if (request.result && request.result.version >= summary.version) return;
+        drafts.put(summary);
+        transaction.objectStore(CHANGES).put(changes, key);
+      };
     };
   });
 }
@@ -132,6 +139,9 @@ export async function clearCanvasRecoveryDraft(scope: string, id: string, throug
   return draftTransaction<boolean>("readwrite", (transaction, result) => {
     const key = [scope, id];
     const drafts = transaction.objectStore(DRAFTS);
+    const settled = transaction.objectStore(SETTLED);
+    const previous = settled.get(key);
+    previous.onsuccess = () => settled.put(Math.max(previous.result ?? -1, throughVersion), key);
     const request = drafts.get(key);
     request.onsuccess = () => {
       const removed = Boolean(request.result && request.result.version <= throughVersion);
@@ -140,6 +150,35 @@ export async function clearCanvasRecoveryDraft(scope: string, id: string, throug
         transaction.objectStore(CHANGES).delete(key);
       }
       result(removed);
+    };
+  });
+}
+
+export async function clearSavedCanvasRecoveryDrafts(scope: string, document: CanvasDocument) {
+  return draftTransaction<void>("readwrite", transaction => {
+    const drafts = transaction.objectStore(DRAFTS);
+    const changes = transaction.objectStore(CHANGES);
+    const sessions = new Map((document.agent_sessions || []).filter(isCanvasAgentSession).map(session => [session.id, session]));
+    const request = drafts.index("scope").openCursor(scope);
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const summary = cursor.value as CanvasRecoveryDraftSummary;
+      if (summary.revision > document.revision) { cursor.continue(); return; }
+      const key = [scope, summary.id];
+      const content = changes.get(key);
+      content.onsuccess = () => {
+        const draft = content.result as CanvasDraftChanges | undefined;
+        // Only retire exact saved content; unrelated or newer edits remain recoverable.
+        if (draft && Object.entries(draft.canvas).every(([field, value]) => canvasDocumentValuesEqual(document[field as keyof CanvasDocument], value))
+          && draft.sessions.every(session => canvasDocumentValuesEqual(sessions.get(session.id), session))
+          && draft.deletedSessionIDs.every(id => !sessions.has(id) && !document.agent_session_summaries?.some(session => session.id === id))) {
+          transaction.objectStore(SETTLED).put(summary.version, key);
+          drafts.delete(key);
+          changes.delete(key);
+        }
+        cursor.continue();
+      };
     };
   });
 }
