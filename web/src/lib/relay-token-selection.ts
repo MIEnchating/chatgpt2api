@@ -74,7 +74,8 @@ export function relayTokenAvailabilityFromBalance(
   if (value?.has_balance !== true || !Array.isArray(value.token_names)) {
     return { authoritative: false, names: [] };
   }
-  return { authoritative: true, names: normalizeRelayTokenNames(value.token_names) };
+  const names = Array.from(new Set(value.token_names.map((name) => String(name || "").trim()).filter(Boolean)));
+  return { authoritative: true, names };
 }
 
 export function relayTokenNamesUpdateForAvailability(

@@ -5,10 +5,11 @@ import type { WorkflowGenerationConfig } from "@/services/api/workflows";
 
 export function workflowImageSettings(config: WorkflowGenerationConfig): ImageSettingsValue {
   return {
-    ...getImageSizeSelectionFromSize(config.size || "auto"),
+    ...getImageSizeSelectionFromSize(config.size || "auto", config.image_resolution),
     quality: isImageQuality(config.quality) ? config.quality : "",
     count: Math.max(1, Math.min(10, Math.round(Number(config.count) || 1))),
     snapToMultiple16: true,
+    imageOptions: config.image_options,
   };
 }
 

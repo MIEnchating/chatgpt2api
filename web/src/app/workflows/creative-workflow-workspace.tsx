@@ -1055,6 +1055,7 @@ function CreativeWorkflowWorkspaceContent({
           };
           const toolOptions = {
             apiMode: runtime.api_mode,
+            imageOptions: runtime.image_options,
             responseFormatB64JSON: preferences.response_format_b64_json,
             codexCLICompatibility: preferences.codex_cli_compatibility,
             systemPrompt: runtime.system_prompt,
@@ -1062,8 +1063,8 @@ function CreativeWorkflowWorkspaceContent({
             generationSource: "workflow" as const,
           };
           const submitted = imageFiles.length
-            ? await createImageEditTask(clientTaskID, imageFiles, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", undefined, undefined, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal })
-            : await createImageGenerationTask(clientTaskID, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", undefined, undefined, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal });
+            ? await createImageEditTask(clientTaskID, imageFiles, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, undefined, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal })
+            : await createImageGenerationTask(clientTaskID, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, undefined, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal });
           taskController.signal.throwIfAborted();
           updateTasks((current) => current.map((task) =>
             task.id === localTaskID

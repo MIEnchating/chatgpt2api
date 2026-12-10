@@ -33,15 +33,16 @@ curl -c ./cloud-cotton.cookies http://127.0.0.1:8090/auth/login \
 | `auto` | NewAPI 转发 | 默认图片模型选择，具体路由由 NewAPI 配置决定。 |
 | `gpt-image-2` | NewAPI 转发 | 转发给当前用户所选 Key 对应的 NewAPI 渠道。 |
 | `codex-gpt-image-2` | NewAPI 转发 | 可用于在 NewAPI 中配置独立的 Codex 图片渠道。实际支持取决于渠道。 |
-| `gemini-3.1-flash-image` | NewAPI `/v1/chat/completions` | 默认 Google 图片模型；支持参考图，宽高比和分辨率通过 `extra_body.google.image_config` 发送。 |
-| `gemini-3.1-flash-image-preview` | NewAPI `/v1/chat/completions` | 使用 Gemini 3.1 Flash Image 图片适配器，支持文生图和参考图编辑；模型名称原样传给上游，渠道须支持此 ID。 |
+| `gemini-3.1-flash-image` | NewAPI `/v1beta/models/{model}:generateContent` | 默认 Google 图片模型；支持参考图，宽高比和分辨率通过原生 `generationConfig.imageConfig` 发送。 |
+| `gemini-nano-banana-2.1` | NewAPI `/v1beta/models/{model}:generateContent` | 使用 Gemini 图片适配器，分辨率发送为原生 `generationConfig.imageConfig.imageSize`；不按 KIE Images 处理。 |
+| `gemini-3.1-flash-image-preview` | NewAPI `/v1beta/models/{model}:generateContent` | 使用 Gemini 3.1 Flash Image 图片适配器，支持文生图和参考图编辑；模型名称原样传给上游，渠道须支持此 ID。 |
 | `grok-imagine-image` | NewAPI `/v1/images/generations` | 默认 Grok 文生图模型；最新 NewAPI 已内置。 |
 | `grok-imagine-image-quality` | NewAPI `/v1/images/generations` | xAI 官方质量模型；NewAPI 当前内置其 `grok-imagine-image-pro` 别名，使用规范名称前需要配置模型映射。 |
 | `grok-imagine-image-2.0` | NewAPI `/v1/images/generations` | xAI 官方新模型；当前 NewAPI 使用前需要配置自定义模型映射。 |
 
 云棉从当前登录用户可用的 NewAPI Key 名称中读取选择，并按该名称精确取得密钥。请求随后发送到 `API_BASE_URL`；模型对应的账号、额度和最终上游协议由 NewAPI 决定。内部 `GET /api/profile/upstream-models` 会读取上游模型目录，但图片生成/图片编辑任务只应使用 NewAPI 图片渠道实际支持的模型。
 
-默认模型列表为 `gpt-image-2`、`gemini-3.1-flash-image` 和 `grok-imagine-image`。Google 链路识别模型 ID：`gemini-3.1-flash-lite-image`、`gemini-3.1-flash-image`、`gemini-3.1-flash-image-preview`、`gemini-3-pro-image`、`gemini-2.5-flash-image`。其中 `gemini-3.1-flash-image-preview` 使用与正式型号相同的图片参数和参考图能力，保留原始模型名称，不自动改名或重试其他型号。旧 Nano Banana 别名不作为 Google 链路的模型 ID。图片生成可用模型通过 `IMAGE_MODELS` 或设置页统一配置，供创作台、无限画布和工作流内部任务共用；模型必须已在 NewAPI / Sub2API 中存在可用渠道。
+默认模型列表为 `gpt-image-2`、`gemini-3.1-flash-image` 和 `grok-imagine-image`。Google 链路识别模型 ID：`gemini-3.1-flash-lite-image`、`gemini-3.1-flash-image`、`gemini-3.1-flash-image-preview`、`gemini-3-pro-image`、`gemini-2.5-flash-image`，以及正式模型 ID `gemini-nano-banana-2.1`、`gemini-nano-banana-3`。其中 `gemini-3.1-flash-image-preview` 使用与正式型号相同的图片参数和参考图能力，保留原始模型名称，不自动改名或重试其他型号。其他 Nano Banana 名称仍按各自渠道协议处理，不根据名称猜测 Google 模型。图片生成可用模型通过 `IMAGE_MODELS` 或设置页统一配置，供创作台、无限画布和工作流内部任务共用；模型必须已在 NewAPI / Sub2API 中存在可用渠道。
 
 Gemini 聊天响应中的图片支持内嵌 Base64 数据，以及 `message.content` 内的 Markdown 图片链接（如 `![image](https://cdn.example.test/image.png)`）。远程图片由服务端下载、校验实际图片内容并保存到图库；链接下载失败会保留具体错误，普通文字链接不作为图片结果。
 
@@ -61,13 +62,39 @@ Gemini 聊天响应中的图片支持内嵌 Base64 数据，以及 `message.cont
 
 参考：[官方图像指南](https://developers.openai.com/api/docs/guides/image-generation)、[生成参数](https://developers.openai.com/api/reference/resources/images/methods/generate)、[编辑参数](https://developers.openai.com/api/reference/resources/images/methods/edit)（2026-11-05 核对）。
 
+### Google 生图能力与参数
+
+`gemini-nano-banana-2.1` 是 Google 正式模型 ID。官方支持 1K、2K、4K（默认 1K），最多 14 张参考图，并支持 `1:4`、`4:1`、`1:8`、`8:1` 等扩展比例。当前内置适配已接入提示词、参考图、比例和分辨率；多张生成由本项目拆分请求。
+
+已接入 `thinking_level`（按模型选择 minimal / medium / high）、`web_search`、`image_search`、`response_mode`（image / image_text）与 Nano Banana 3 的 `background`、`image_task`（upscale / svg_layering）、8K 分辨率。后台会拒绝当前模型不支持的控制项，搜索关闭值 `false` 会保留。Gemini 3 Pro Image 仅开放网页搜索，思考自动管理；Flash Lite 只开放 minimal / high 思考等级。
+
+Google 生图统一使用 NewAPI 原生 Gemini 路由，回复使用 `candidates[].content.parts`；旧 Chat Completions 图片字段不再用于该适配器。图文输出、SVG 预览和一次请求返回的全部图片会保留并显示；Nano Banana 3 可通过提示词分层、分割和抠图。原生思考与搜索由模型执行，不由额外聊天模型代替。
+
+管理员的模型定义可声明 `thinking_levels`、`web_search`、`image_search`、`transparent_background`、`image_tasks`；空思考/任务列表或明确 `false` 代表关闭相应能力。未声明时，内置模型使用官方能力。8K 只对支持的 Gemini 模型开放；其实际像素随比例变化，结果按分辨率档位核对。
+
+来源：[Google Nano Banana 2.1 模型说明](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1)、[官方生图指南](https://ai.google.dev/gemini-api/docs/image-generation)（2026-12-10 核对）。
+
+### Gemini 原生多轮对话
+
+创作台的 Google/Gemini 图片模型直接使用原生多轮对话，不经过智能生成 Agent，也不要求文本模型或文本 Key。其他图片和视频模型保留智能生成开关及既有行为。模型选择按管理员配置的协议判断，自定义 Google 别名同样使用原生多轮。
+
+后端从当前用户已保存的对话中读取当前轮之前的同模型历史，按 `user` / `model` 顺序构造 `generateContent.contents`。保留模型返回的原始 parts、`thoughtSignature`、文字与图片顺序；图片保存后在上下文中使用本地引用，下一轮经权限校验读取原图并恢复内联图片。原生上下文随生成记录保存，刷新后可以续接；重试不包含当前轮及后续内容，也不重复提交已接受的任务。纯文字回答也作为原生模型轮次保留。
+
+切换模型会开始新的原生上下文链。旧记录未保存原生响应时不能伪造签名或静默丢弃历史，请新建对话并把需要的旧图片加入参考图。放大任务使用本轮明确选择的原图。分辨率、思考、搜索、背景及图片任务参数继续按所选模型能力传递，不以提示词中的“4K”替代 `image_resolution`。
+
+### Chat 与 Responses 图片模式的参数
+
+通用 Chat 图片模式通过 `image_config` 发送画幅及分辨率，明确的 `image_resolution` 优先于质量推算和尺寸预设；不提供 Images API 的编码格式、压缩率和遮罩参数。Responses 图片模式将 `size`、`quality`、`background`、`moderation`、`output_format`、`output_compression` 和编辑遮罩写入 `image_generation` 工具；遮罩使用 `input_image_mask.image_url`，JPEG/WebP 的压缩率可明确设为 `0`。两种模式的多张请求会拆分上游调用，达到请求张数后停止；后续调用失败时保留已生成的结果并报告错误。
+
+参数依据：[OpenAI 官方 Responses 工具类型](https://github.com/openai/openai-python/blob/main/src/openai/types/responses/tool_param.py)（2026-12-10 核对）。
+
 ### 自定义模型协议与能力
 
 在“设置 → 全局模型配置”中添加图片模型后，点击该模型的设置按钮，选择调用协议并配置能力，最后点击“保存模型配置”。单个图片模型添加后会直接打开协议设置。模型名称原样传给上游，不会自动改名或自动切换协议。
 
 | 协议 | 文生图 | 图生图 |
 | --- | --- | --- |
-| Gemini Chat Completions | `/v1/chat/completions`，`extra_body.google.image_config` | 同一接口，参考图写入消息内容 |
+| Gemini 原生生图 | `/v1beta/models/{model}:generateContent` | 同一接口，参考图写入 `contents[].parts[].inlineData` |
 | Grok Images | `/v1/images/generations`，`aspect_ratio`、`resolution` | `/v1/images/edits`，JSON `images` |
 | OpenAI Images | `/v1/images/generations` | `/v1/images/edits`，multipart 图片和遮罩 |
 

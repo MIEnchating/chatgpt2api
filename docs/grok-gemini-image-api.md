@@ -1,6 +1,6 @@
 # Grok 与 Gemini 生图接口及参数
 
-核对日期：2026-09-20。官方接口部分依据当日公开文档；项目部分依据当前仓库实现。示例用于说明请求格式，未调用收费生图接口验证。模型可用性、额度和限流以账号及实际渠道为准。
+核对日期：2026-09-20；Grok 与 Gemini 参数于 2026-12-10 复核。官方接口部分依据对应日期的公开文档；项目部分依据当前仓库实现。示例用于说明请求格式，未调用收费生图接口验证。模型可用性、额度和限流以账号及实际渠道为准。
 
 ## 1. 接口速查
 
@@ -10,7 +10,7 @@
 | Google 官方 Interactions | `POST https://generativelanguage.googleapis.com/v1beta/interactions` | 同一接口，在 `input` 中加入图片 | `x-goog-api-key: <GEMINI_API_KEY>` |
 | Google 官方 generateContent | `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | 同一接口，在 `contents[].parts` 中加入图片 | `x-goog-api-key: <GEMINI_API_KEY>` |
 | 本项目 → NewAPI：Grok | `POST {NEWAPI_BASE_URL}/v1/images/generations` | `POST {NEWAPI_BASE_URL}/v1/images/edits`，JSON | 上游 Key 的 Bearer 认证 |
-| 本项目 → NewAPI：Gemini | `POST {NEWAPI_BASE_URL}/v1/chat/completions` | 同一接口，在 `messages` 中加入图片 | 上游 Key 的 Bearer 认证 |
+| 本项目 → NewAPI：Gemini | `POST {NEWAPI_BASE_URL}/v1beta/models/{model}:generateContent` | 同一接口，在 `contents[].parts` 中加入图片 | 上游 Key 的 Bearer 认证 |
 | 浏览器 → 本项目 | `POST /api/creation-tasks/image-generations`，JSON | `POST /api/creation-tasks/image-edits`，multipart | 登录态 Cookie |
 
 Google 当前生图指南使用 Interactions；迁移指南明确说明 generateContent 仍受支持，新开发推荐 Interactions。二者请求体不可混用。本项目尚未直接调用 Interactions，而是交给 NewAPI 的 Gemini 图片适配处理。
@@ -223,35 +223,41 @@ curl "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-i
 
 ## 4. 本项目实际发送给 NewAPI 的请求
 
-### 4.1 Gemini Chat Completions
+### 4.1 Gemini 原生生图
 
-文生图、图生图都发送至 `POST /v1/chat/completions`。以下是项目专用 Gemini 适配器的 HTTP JSON 结构：
+项目通过 NewAPI 的原生 Gemini 路由调用 `POST /v1beta/models/{model}:generateContent`，沿用渠道 Key 的 Bearer 认证；模型名编码在路径中。Base URL 使用中转服务根地址，已有末尾 `/v1` 会移除后拼接原生路径。
 
 ```json
 {
-  "model": "gemini-3.1-flash-image",
-  "messages": [
-    {
-      "role": "user",
-      "content": [
-        {"type": "text", "text": "保留产品外观，将背景改成浅绿色植物场景"},
-        {"type": "image_url", "image_url": {"url": "data:image/png;base64,<BASE64_IMAGE_DATA>"}}
-      ]
-    }
-  ],
-  "extra_body": {
-    "google": {
-      "image_config": {"aspect_ratio": "3:4", "image_size": "2K"}
-    }
-  }
+  "contents": [{"role": "user", "parts": [{"text": "生成一张透明背景的蝴蝶图片"}]}],
+  "generationConfig": {
+    "responseModalities": ["TEXT", "IMAGE"],
+    "imageConfig": {"aspectRatio": "16:9", "imageSize": "8K", "background": "TRANSPARENT"},
+    "thinkingConfig": {"thinkingLevel": "HIGH"}
+  },
+  "tools": [{"googleSearch": {"searchTypes": {"webSearch": {}, "imageSearch": {}}}}]
 }
 ```
 
-无参考图时，`messages[0].content` 可直接为提示词字符串。这里的 `extra_body` 是实际 HTTP JSON 字段；部分 SDK 的同名调用参数会展开字段，使用 SDK 时必须核对最终发出的 JSON。
+上例适用于 `gemini-nano-banana-3`。参考图以 `inlineData: {mimeType, data}` 加入用户消息，`data` 为 Base64。回复解析 `candidates[].content.parts`，跳过 `thought=true` 的中间图片，保存全部最终图片及 SVG；图文回复同时保留文字。安全拦截和上游错误保持具体原因。
 
-当前适配器仅构造 `model`、`messages` 和可选的 `extra_body.google.image_config`，不应把其他渠道的顶层 `image_config` 或 `modalities` 当作本项目此分支的必填参数。
+支持模型按能力显示和校验选项：
 
-项目将 `n` 拆成多次上游聊天请求，最多收集所需数量，不将它作为 Gemini 原生生图张数参数。返回支持内嵌 Base64 图片和 `message.content` 中的 Markdown 图片链接；普通文本链接不当作图片。远程结果会下载、校验并保存。
+| 模型 | 思考等级 | 网页搜索 | 图片搜索 | 特有控制 |
+| --- | --- | --- | --- | --- |
+| Nano Banana 3 | minimal / medium / high | 是 | 是 | 8K、透明背景、图片放大、分层 SVG |
+| Nano Banana 2.1 | minimal / medium / high | 是 | 是 | 1K / 2K / 4K |
+| Gemini 3.1 Flash Image | minimal / high | 是 | 是 | 512 / 1K / 2K / 4K |
+| Gemini 3.1 Flash Lite Image | minimal / high | 否 | 否 | 默认分辨率 |
+| Gemini 3 Pro Image | 自动管理 | 是 | 否 | 1K / 2K / 4K |
+
+`thinking_level`、`web_search`、`image_search`、`response_mode`、`image_task` 与 `background` 均随任务、工作台偏好和画布设置保存；明确的搜索关闭值 `false` 不会被丢弃。管理员可在模型定义中声明自定义别名支持的思考等级、搜索、透明背景及任务类型；未声明的内置模型使用官方能力。
+
+`image_task=upscale` 要求参考图，支持 2K / 4K / 8K，只发送图片输入，每张输入对应一张结果；不同时设置搜索、思考等级或背景。`image_task=svg_layering` 返回分层 SVG 和 PNG 预览。这两种任务单次请求数量为 1，所有返回文件都保留。普通生成也保留模型返回的多图，支持通过提示词进行图层分解、分割和抠图。
+
+原生分辨率是模型档位，不能按 OpenAI 的精确宽高判断是否匹配。详情记录请求档位、比例及实际像素，防止正常的 4K / 8K 输出被误报为尺寸不一致。
+
+依据：[Google 生图指南](https://ai.google.dev/gemini-api/docs/image-generation)、[NewAPI 原生 Gemini 路由](https://github.com/QuantumNous/new-api/blob/main/router/relay-router.go)、[NewAPI Gemini 请求结构](https://github.com/QuantumNous/new-api/blob/main/relaykit/dto/gemini.go)（2026-12-10 核对）。
 
 ### 4.2 Grok Images
 
@@ -276,18 +282,18 @@ curl "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-i
 | 项目参数 / 能力 | Gemini | Grok |
 | --- | --- | --- |
 | `size` | 内置适配根据比例或像素尺寸选择最接近的支持画幅，写入 `aspect_ratio`。 | 转换为支持的 `aspect_ratio`，不发送原始 `size`。 |
-| 默认内置适配的 `quality` | 当前主执行链在构造 Gemini 请求前删除该字段，不能依赖它控制分辨率；2.5 模型省略 `image_size`。 | `low` 映射 `1k`，`medium/high` 映射 `2k`，随后删除 `quality`。**这不会设置 Grok 2.0 官方质量档位。** |
-| 配置模型定义后的 `image_resolution` | 直接写入 `image_config.image_size`，转换为大写。 | 直接写入 `resolution`，转换为小写。 |
+| 默认内置适配的 `quality` | 当前主执行链在构造 Gemini 请求前删除该字段，不能依赖它控制分辨率；2.5 模型省略 `image_size`。 | Grok 2.0 保留原生 `low/medium/auto`，与分辨率独立；其他 Grok 模型仅在未指定分辨率时使用旧质量到分辨率换算，随后删除 `quality`。 |
+| `image_resolution` | 内置适配支持 `512/1k/2k/4k/8k`（依模型而定），优先于质量及尺寸预设，转换为大写写入原生 `generationConfig.imageConfig.imageSize`；2.5 模型省略该字段。自定义定义按声明的分辨率校验后发送。 | 优先于 `resolution` 和旧质量换算，写入小写 `resolution`；内置支持 `1k/2k`。 |
 | 配置模型定义后的 `quality` | Gemini 协议不提供质量档位。 | 根据配置直接发送 `quality`，不再用它换算分辨率。 |
 | `n` | 项目底层接受 `1–15`，通过多次上游请求完成。 | 项目底层接受 `1–15`，但 xAI 官方文生图范围为 `1–10`，需遵守更小的渠道上限。 |
 | 参考图 | 内置前端能力：Gemini 3 为 14，2.5 为 3。 | 内置前端能力仍为 4；官方当前多图指南为 5。 |
-| 画幅差异 | 标准 10 种；3.1 Flash Image 额外支持 4 种。 | 内置枚举未包含官方新增的 `21:9`、`5:2`；不能假设默认适配会正确透传。 |
+| 画幅差异 | 标准 10 种；3.1 Flash Image 额外支持 4 种。 | 内置枚举包含官方 `21:9`、`5:2`，像素尺寸会匹配最接近的支持比例。 |
 | `stream` / `partial_images` | 专用 Gemini 适配不提供图片流式输出。 | 可为支持的渠道保留；内部任务仍通过轮询读取状态。 |
 | `mask` | 不支持，提交会报错。 | 不支持，提交会报错。 |
 
-没有自定义定义时，Gemini 的分辨率辅助函数虽然包含 `low/medium/high → 1K/2K/4K` 换算，但主执行链先调用归一化函数删除 `quality`，实际不能保证该换算生效；辅助函数还会从特定尺寸预设识别 2K/4K，却不直接读取 `image_resolution`。因此，不能只填 `quality=medium` 或 `image_resolution=2k` 就认定必然发送 `image_size=2K`。Flash Lite 的官方能力只有 1K，不能因为工作台提供 `high` 就向它要求 4K。
+没有自定义定义时，Gemini 主执行链会删除 `quality`；使用明确的 `image_resolution` 控制分辨率，未指定时才从特定尺寸预设识别 2K/4K。`gemini-nano-banana-2.1` 使用原生 Gemini 协议，模型名原样传递，不会因包含 `nano-banana` 而进入 KIE Images 适配。Flash Lite 的官方能力只有 1K，不能因为工作台提供 `high` 就向它要求 4K。
 
-需要精确控制时，在“设置 → 全局模型配置”中为模型配置 `google-gemini-image` 或 `xai-image`，声明渠道实际支持的 `aspect_ratios`、`resolutions`、`quality_values`、`max_reference_images`、`max_output_count` 等。配置后，使用 `quality=auto` 加明确的 `image_resolution` 选择分辨率；Grok 2.0 可另外声明 `quality_values=["low","medium"]` 来保留其原生质量语义。配置不会自动让上游获得这些能力。
+需要精确控制时，在“设置 → 全局模型配置”中为模型配置 `google-gemini-image` 或 `xai-image`，声明渠道实际支持的 `aspect_ratios`、`resolutions`、`quality_values`、`max_reference_images`、`max_output_count` 等。配置后，使用 `quality=auto` 加明确的 `image_resolution` 选择分辨率；Grok 2.0 的自定义定义可声明 `quality_values=["low","medium"]` 来提供相应质量选项。配置不会自动让上游获得这些能力。
 
 Gemini 内联请求在项目中按**序列化后的整个请求体**执行 `20 * 1024 * 1024` 字节限制，超限返回 `413`；Base64 膨胀也计算在内。这是当前项目的实际限制，不应当作所有 Google 接口、Files API 的统一文件上限。
 

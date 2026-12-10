@@ -1,6 +1,7 @@
 "use client";
 
 import { normalizeImageGenerationOptions } from "@/lib/image-generation-options";
+import { normalizeGeminiImageContext } from "@/lib/gemini-image-conversation";
 
 import { normalizeGenerationProgress } from "@/lib/generation-task-contract";
 
@@ -575,6 +576,7 @@ function normalizeStoredImage(image: StoredImage): StoredImage {
         : undefined,
     revised_prompt: typeof image.revised_prompt === "string" ? image.revised_prompt : undefined,
     text_response: typeof image.text_response === "string" && image.text_response ? image.text_response : undefined,
+    geminiContext: normalizeGeminiImageContext(image.geminiContext),
     error: normalizeStoredError(image.error),
   };
   if (image.status === "loading" || image.status === "error" || image.status === "success" || image.status === "cancelled" || image.status === "message") {

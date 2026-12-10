@@ -532,7 +532,7 @@ func TestRelayPayloadForGrokUsesOfficialGenerationParameters(t *testing.T) {
 		"output_compression": 80,
 	})
 	for _, key := range []string{
-		"size", "quality",
+		"size",
 		"image_format", "storage_options", "user", "output_format", "background",
 		"moderation", "output_compression",
 	} {
@@ -543,7 +543,7 @@ func TestRelayPayloadForGrokUsesOfficialGenerationParameters(t *testing.T) {
 	if grok["model"] != "grok-imagine-image-2.0" || grok["prompt"] != "draw" || grok["n"] != 2 {
 		t.Fatalf("Grok dropped a supported field: %#v", grok)
 	}
-	if grok["response_format"] != "b64_json" || grok["aspect_ratio"] != "16:9" || grok["resolution"] != "2k" || grok["stream"] != true || grok["partial_images"] != 2 {
+	if grok["quality"] != "medium" || grok["response_format"] != "b64_json" || grok["aspect_ratio"] != "16:9" || grok["resolution"] != "2k" || grok["stream"] != true || grok["partial_images"] != 2 {
 		t.Fatalf("Grok official parameters were not retained: %#v", grok)
 	}
 }
@@ -1564,7 +1564,7 @@ func TestRelayStreamResultRecognizesTypedUpstreamErrorMessage(t *testing.T) {
 	}
 }
 
-func TestGoogleGeminiImagePayloadBuildsNewAPIChatRequest(t *testing.T) {
+func TestGoogleGeminiImagePayloadBuildsNativeRequest(t *testing.T) {
 	body, err := googleGeminiImagePayload(map[string]any{
 		"model":          "gemini-3.1-flash-image",
 		"prompt":         "edit this image",
@@ -1576,21 +1576,19 @@ func TestGoogleGeminiImagePayloadBuildsNewAPIChatRequest(t *testing.T) {
 	if err != nil {
 		t.Fatalf("googleGeminiImagePayload() error = %v", err)
 	}
-	if body["model"] != "gemini-3.1-flash-image" {
+	if _, present := body["model"]; present {
 		t.Fatalf("model = %#v", body["model"])
 	}
-	messages := util.AsMapSlice(body["messages"])
+	messages := util.AsMapSlice(body["contents"])
 	if len(messages) != 1 {
-		t.Fatalf("messages = %#v", body["messages"])
+		t.Fatalf("messages = %#v", body["contents"])
 	}
-	content, ok := messages[0]["content"].([]map[string]any)
-	if !ok || len(content) != 2 || content[1]["type"] != "image_url" {
-		t.Fatalf("Gemini image content = %#v", messages[0]["content"])
+	content, ok := messages[0]["parts"].([]map[string]any)
+	if !ok || len(content) != 2 || content[1]["inlineData"] == nil {
+		t.Fatalf("Gemini image content = %#v", messages[0]["parts"])
 	}
-	extraBody := util.StringMap(body["extra_body"])
-	google := util.StringMap(extraBody["google"])
-	imageConfig := util.StringMap(google["image_config"])
-	if imageConfig["aspect_ratio"] != "16:9" || imageConfig["image_size"] != "2K" {
+	imageConfig := util.StringMap(util.StringMap(body["generationConfig"])["imageConfig"])
+	if imageConfig["aspectRatio"] != "16:9" || imageConfig["imageSize"] != "2K" {
 		t.Fatalf("Gemini image config = %#v", imageConfig)
 	}
 	for _, key := range []string{"stream", "partial_images", "output_format"} {
@@ -1607,6 +1605,9 @@ func TestGoogleGeminiImageSizeMatchesReferenceQualityAndPresetMapping(t *testing
 		payload map[string]any
 		want    string
 	}{
+		{name: "explicit resolution wins over quality and preset", model: "gemini-3.1-flash-image", payload: map[string]any{"image_resolution": "4k", "quality": "low", "size": "2048x1152"}, want: "4K"},
+		{name: "resolution with ratio only", model: "gemini-3-pro-image", payload: map[string]any{"image_resolution": "2k", "size": "16:9"}, want: "2K"},
+		{name: "small resolution", model: "gemini-3.1-flash-image", payload: map[string]any{"image_resolution": "512", "size": "16:9"}, want: "512"},
 		{name: "low quality", model: "gemini-3.1-flash-image", payload: map[string]any{"quality": "low"}, want: "1K"},
 		{name: "medium quality", model: "gemini-3.1-flash-image", payload: map[string]any{"quality": "medium"}, want: "2K"},
 		{name: "high quality wins over preset", model: "gemini-3.1-flash-image", payload: map[string]any{"quality": "high", "size": "2048x1152"}, want: "4K"},
@@ -1620,6 +1621,50 @@ func TestGoogleGeminiImageSizeMatchesReferenceQualityAndPresetMapping(t *testing
 				t.Fatalf("googleGeminiImageSize(%q, %#v) = %q, want %q", test.model, test.payload, got, test.want)
 			}
 		})
+	}
+}
+
+func TestRelayGeminiResolutionReachesUpstream(t *testing.T) {
+	encoded := "aW1hZ2U="
+	for _, model := range []string{"gemini-3.1-flash-image", "gemini-nano-banana-2.1"} {
+		for _, edit := range []bool{false, true} {
+			t.Run(model+map[bool]string{false: "/generation", true: "/edit"}[edit], func(t *testing.T) {
+				calls := 0
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					calls++
+					if r.URL.Path != "/v1beta/models/"+model+":generateContent" {
+						t.Errorf("Gemini request path = %s, want native Gemini generateContent", r.URL.Path)
+					}
+					var body map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+						return
+					}
+					config := util.StringMap(util.StringMap(body["generationConfig"])["imageConfig"])
+					if config["aspectRatio"] != "16:9" || config["imageSize"] != "4K" {
+						t.Errorf("upstream model = %v, image config = %#v", body["model"], config)
+					}
+					util.WriteJSON(w, http.StatusOK, geminiTestImageResponse(encoded, "image/png"))
+				}))
+				defer upstream.Close()
+				app := newTestApp(t)
+				defer app.Close()
+				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
+					t.Fatal(err)
+				}
+				var images []protocol.UploadedImage
+				if edit {
+					images = []protocol.UploadedImage{{Data: httpTestPNGBytes(t), ContentType: "image/png"}}
+				}
+				result, err := app.relayImageCreationTask(context.Background(), map[string]any{
+					"api_key": "sk-test", "model": model, "prompt": "draw", "n": 1,
+					"size": "16:9", "image_resolution": "4k", "quality": "low",
+				}, images, edit)
+				if err != nil || calls != 1 || len(util.AsMapSlice(result["data"])) != 1 {
+					t.Fatalf("calls = %d, result = %#v, error = %v", calls, result, err)
+				}
+			})
+		}
 	}
 }
 
@@ -1640,9 +1685,9 @@ func TestNormalizeImagePayloadForModelDropsUnforwardedProviderMetadata(t *testin
 		{
 			name:     "Grok maps application settings to official xAI fields",
 			model:    "GROK-IMAGINE-IMAGE-2.0",
-			retained: []string{"size", "image_resolution", "requested_size", "messages", "token_name", "response_format", "aspect_ratio", "resolution", "stream", "partial_images"},
+			retained: []string{"size", "image_resolution", "requested_size", "messages", "token_name", "response_format", "aspect_ratio", "resolution", "quality", "stream", "partial_images"},
 			dropped: []string{
-				"background", "moderation", "quality",
+				"background", "moderation",
 				"output_format", "output_compression", "input_image_mask",
 				"image_format", "storage_options", "user",
 			},
@@ -1703,6 +1748,11 @@ func TestNormalizeImagePayloadForModelDropsUnforwardedProviderMetadata(t *testin
 }
 
 func TestGoogleGeminiAspectRatioUsesModelSpecificOfficialSet(t *testing.T) {
+	for _, size := range []string{"1:4", "4:1", "1:8", "8:1"} {
+		if got := googleGeminiAspectRatio("gemini-nano-banana-2.1", size); got != size {
+			t.Errorf("Nano Banana 2.1 aspect ratio %s = %s", size, got)
+		}
+	}
 	if got := googleGeminiAspectRatio("gemini-3.1-flash-image", "1:8"); got != "1:8" {
 		t.Fatalf("Gemini 3.1 Flash aspect ratio = %q, want 1:8", got)
 	}
@@ -1722,11 +1772,7 @@ func TestGoogleGeminiAspectRatioUsesModelSpecificOfficialSet(t *testing.T) {
 
 func TestGoogleGeminiImageItemsExtractsInlineImages(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("image-bytes"))
-	items, err := googleGeminiImageItems(map[string]any{
-		"choices": []map[string]any{{
-			"message": map[string]any{"content": "![image](data:image/webp;base64," + encoded + ")"},
-		}},
-	}, "draw")
+	items, err := googleGeminiImageItems(geminiTestImageResponse(encoded, "image/webp"), "draw", false)
 	if err != nil {
 		t.Fatalf("googleGeminiImageItems() error = %v", err)
 	}
@@ -1738,7 +1784,7 @@ func TestGoogleGeminiImageItemsExtractsInlineImages(t *testing.T) {
 func TestGoogleGeminiImageItemsPreservesEmbeddedUpstreamError(t *testing.T) {
 	_, err := googleGeminiImageItems(map[string]any{
 		"error": map[string]any{"message": "Gemini quota exhausted"},
-	}, "draw")
+	}, "draw", false)
 	if err == nil || !strings.Contains(err.Error(), "Gemini quota exhausted") {
 		t.Fatalf("googleGeminiImageItems() error = %v, want embedded upstream message", err)
 	}
@@ -1746,12 +1792,9 @@ func TestGoogleGeminiImageItemsPreservesEmbeddedUpstreamError(t *testing.T) {
 
 func TestGoogleGeminiImageItemsReportsBlockedResponse(t *testing.T) {
 	_, err := googleGeminiImageItems(map[string]any{
-		"choices": []map[string]any{{
-			"finish_reason": "SAFETY",
-			"message":       map[string]any{"role": "assistant", "content": ""},
-		}},
-		"prompt_feedback": map[string]any{"block_reason": "PROHIBITED_CONTENT"},
-	}, "draw")
+		"candidates":     []map[string]any{{"finishReason": "SAFETY"}},
+		"promptFeedback": map[string]any{"blockReason": "PROHIBITED_CONTENT"},
+	}, "draw", false)
 	var httpErr protocol.HTTPError
 	if !errors.As(err, &httpErr) || httpErr.Status != http.StatusBadGateway {
 		t.Fatalf("blocked Gemini response error = %T %v, want HTTP 502", err, err)
@@ -1777,13 +1820,13 @@ func TestValidProtocolImageCountUsesApplicationLimit(t *testing.T) {
 	}
 }
 
-func TestRelayImageGenerationsUsesChatCompletionsForGemini(t *testing.T) {
+func TestRelayImageGenerationsUsesNativeAPIForGemini(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("image-bytes"))
 	var requestCount atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestCount.Add(1)
-		if r.URL.Path != "/v1/chat/completions" {
-			t.Errorf("upstream path = %q, want /v1/chat/completions", r.URL.Path)
+		if r.URL.Path != "/v1beta/models/gemini-3.1-flash-image:generateContent" {
+			t.Errorf("upstream path = %q, want native Gemini generateContent", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -1793,11 +1836,11 @@ func TestRelayImageGenerationsUsesChatCompletionsForGemini(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		if body["model"] != "gemini-3.1-flash-image" || len(util.AsMapSlice(body["messages"])) == 0 {
+		if len(util.AsMapSlice(body["contents"])) == 0 {
 			t.Errorf("Gemini request body = %#v", body)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"model":"gemini-3.1-flash-image","choices":[{"message":{"role":"assistant","content":"![image](data:image/png;base64,` + encoded + `)"}}]}`))
+		util.WriteJSON(w, http.StatusOK, geminiTestImageResponse(encoded, "image/png"))
 	}))
 	defer upstream.Close()
 
@@ -1827,7 +1870,7 @@ func TestRelayImageGenerationsUsesChatCompletionsForGemini(t *testing.T) {
 	}
 }
 
-func TestRelayImageCreationTaskUsesChatCompletionsForGeminiPreview(t *testing.T) {
+func TestRelayImageCreationTaskUsesNativeAPIForGeminiPreview(t *testing.T) {
 	const model = "gemini-3.1-flash-image-preview"
 	encoded := base64.StdEncoding.EncodeToString([]byte("generated-image"))
 	for _, edit := range []bool{false, true} {
@@ -1841,8 +1884,8 @@ func TestRelayImageCreationTaskUsesChatCompletionsForGeminiPreview(t *testing.T)
 			var requestCount atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requestCount.Add(1)
-				if r.Method != http.MethodPost || r.URL.Path != "/v1/chat/completions" {
-					t.Errorf("upstream request = %s %s, want POST /v1/chat/completions", r.Method, r.URL.Path)
+				if r.Method != http.MethodPost || r.URL.Path != "/v1beta/models/"+model+":generateContent" {
+					t.Errorf("upstream request = %s %s, want POST native Gemini generateContent", r.Method, r.URL.Path)
 					w.WriteHeader(http.StatusNotFound)
 					return
 				}
@@ -1852,25 +1895,23 @@ func TestRelayImageCreationTaskUsesChatCompletionsForGeminiPreview(t *testing.T)
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				if body["model"] != model {
+				if _, present := body["model"]; present {
 					t.Errorf("upstream model = %#v, want unchanged %s", body["model"], model)
 				}
-				messages := util.AsMapSlice(body["messages"])
+				messages := util.AsMapSlice(body["contents"])
 				if len(messages) != 1 {
-					t.Errorf("Gemini preview messages = %#v", body["messages"])
+					t.Errorf("Gemini preview messages = %#v", body["contents"])
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}
-				if prompt := protocol.ExtractPromptFromMessageContent(messages[0]["content"]); prompt != "draw" {
+				if prompt := util.Clean(util.AsMapSlice(messages[0]["parts"])[0]["text"]); prompt != "draw" {
 					t.Errorf("Gemini preview prompt = %q, want draw", prompt)
 				}
-				if references := protocol.ExtractImagesFromMessageContent(messages[0]["content"]); len(references) != len(images) {
-					t.Errorf("Gemini preview reference count = %d, want %d", len(references), len(images))
+				if len(util.AsMapSlice(messages[0]["parts"])) != len(images)+1 {
+					t.Error("Gemini reference parts missing")
 				}
-				extraBody := util.StringMap(body["extra_body"])
-				google := util.StringMap(extraBody["google"])
-				imageConfig := util.StringMap(google["image_config"])
-				if imageConfig["aspect_ratio"] != "16:9" || imageConfig["image_size"] != "2K" {
+				imageConfig := util.StringMap(util.StringMap(body["generationConfig"])["imageConfig"])
+				if imageConfig["aspectRatio"] != "16:9" || imageConfig["imageSize"] != "2K" {
 					t.Errorf("Gemini preview image config = %#v", imageConfig)
 				}
 				for _, key := range []string{"stream", "partial_images", "output_format"} {
@@ -1878,11 +1919,7 @@ func TestRelayImageCreationTaskUsesChatCompletionsForGeminiPreview(t *testing.T)
 						t.Errorf("Gemini preview request retained unsupported %s", key)
 					}
 				}
-				util.WriteJSON(w, http.StatusOK, map[string]any{
-					"choices": []map[string]any{{"message": map[string]any{
-						"role": "assistant", "content": "![image](data:image/png;base64," + encoded + ")",
-					}}},
-				})
+				util.WriteJSON(w, http.StatusOK, geminiTestImageResponse(encoded, "image/png"))
 			}))
 			defer upstream.Close()
 			app := newTestApp(t)
@@ -1923,7 +1960,7 @@ func TestRelayGoogleGeminiBatchFailurePreservesSuccessfulSiblingsBeforeReleasing
 		case 2:
 			close(secondStarted)
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"model":"gemini-3.1-flash-image","choices":[{"message":{"role":"assistant","content":"![image](data:image/png;base64,` + encoded + `)"}}]}`))
+			util.WriteJSON(w, http.StatusOK, geminiTestImageResponse(encoded, "image/png"))
 		default:
 			t.Errorf("unexpected Gemini request count: %d", requestCount.Load())
 		}
@@ -1962,13 +1999,13 @@ func TestRelayGoogleGeminiBatchFailurePreservesSuccessfulSiblingsBeforeReleasing
 	}
 }
 
-func TestRelayImageEditsSendsFourteenGeminiReferencesThroughNewAPIChat(t *testing.T) {
+func TestRelayImageEditsSendsFourteenGeminiReferencesThroughNativeAPI(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("edited-image"))
 	var requestCount atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requestCount.Add(1)
-		if r.URL.Path != "/v1/chat/completions" {
-			t.Errorf("upstream path = %q, want /v1/chat/completions", r.URL.Path)
+		if r.URL.Path != "/v1beta/models/gemini-3.1-flash-image:generateContent" {
+			t.Errorf("upstream path = %q, want native Gemini generateContent", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -1978,16 +2015,16 @@ func TestRelayImageEditsSendsFourteenGeminiReferencesThroughNewAPIChat(t *testin
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		messages := util.AsMapSlice(body["messages"])
+		messages := util.AsMapSlice(body["contents"])
 		if len(messages) != 1 {
-			t.Errorf("Gemini edit messages = %#v", body["messages"])
+			t.Errorf("Gemini edit messages = %#v", body["contents"])
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		content := util.AsMapSlice(messages[0]["content"])
+		content := util.AsMapSlice(messages[0]["parts"])
 		imageCount := 0
 		for _, part := range content {
-			if part["type"] == "image_url" {
+			if part["inlineData"] != nil {
 				imageCount++
 			}
 		}
@@ -1997,7 +2034,7 @@ func TestRelayImageEditsSendsFourteenGeminiReferencesThroughNewAPIChat(t *testin
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"choices":[{"message":{"role":"assistant","content":"![image](data:image/png;base64,` + encoded + `)"}}]}`))
+		util.WriteJSON(w, http.StatusOK, geminiTestImageResponse(encoded, "image/png"))
 	}))
 	defer upstream.Close()
 

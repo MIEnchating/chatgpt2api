@@ -1,10 +1,15 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/base64"
+	"encoding/json"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"chatgpt2api/internal/protocol"
@@ -115,6 +120,74 @@ func TestImageChatRequestMatchesReferenceContract(t *testing.T) {
 	config := util.StringMap(request["image_config"])
 	if config["aspect_ratio"] != "16:9" || config["image_size"] != "4K" {
 		t.Fatalf("chat image_config = %#v", config)
+	}
+}
+
+func TestImageChatExplicitResolutionWinsOverQuality(t *testing.T) {
+	request := imageChatRequest(map[string]any{"model": "custom-image", "prompt": "draw", "size": "16:9", "image_resolution": "4k", "quality": "low"}, nil)
+	config := util.StringMap(request["image_config"])
+	if config["image_size"] != "4K" || config["aspect_ratio"] != "16:9" {
+		t.Fatalf("chat image configuration = %#v", config)
+	}
+}
+
+func TestImageResponsesRequestPreservesOutputAndMaskControls(t *testing.T) {
+	const mask = "data:image/png;base64,bWFzaw=="
+	request := imageResponsesRequest(map[string]any{
+		"model": "gpt-image-2", "prompt": "edit", "size": "3840x2160", "quality": "high",
+		"output_format": "webp", "output_compression": 0, "background": "opaque", "moderation": "low", "input_image_mask": mask,
+	}, []protocol.UploadedImage{{Data: []byte("png"), ContentType: "image/png"}}, true)
+	tool := util.AsMapSlice(request["tools"])[0]
+	for key, want := range map[string]any{"output_format": "webp", "output_compression": 0, "background": "opaque", "moderation": "low"} {
+		if got, exists := tool[key]; !exists || got != want {
+			t.Errorf("Responses tool %s = %#v, want %#v", key, got, want)
+		}
+	}
+	if got := util.StringMap(tool["input_image_mask"])["image_url"]; got != mask {
+		t.Errorf("Responses input mask = %#v", tool["input_image_mask"])
+	}
+}
+
+func TestAlternateImageModesHonorCountAndPreservePartialSuccess(t *testing.T) {
+	for _, mode := range []string{"chat", "responses"} {
+		for _, failSecond := range []bool{false, true} {
+			t.Run(mode+map[bool]string{false: "/complete", true: "/partial failure"}[failSecond], func(t *testing.T) {
+				var calls atomic.Int32
+				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					call := calls.Add(1)
+					var body map[string]any
+					if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+						t.Error(err)
+					}
+					if _, exists := body["n"]; exists {
+						t.Error("unsupported count leaked upstream")
+					}
+					if failSecond && call == 2 {
+						util.WriteJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"message": "generation rejected"}})
+						return
+					}
+					if mode == "chat" {
+						util.WriteJSON(w, http.StatusOK, map[string]any{"choices": []map[string]any{{"message": map[string]any{"images": []map[string]any{{"image_url": map[string]any{"url": "data:image/png;base64,aW1hZ2U="}}}}}}})
+					} else {
+						util.WriteJSON(w, http.StatusOK, map[string]any{"output": []map[string]any{{"type": "image_generation_call", "result": "aW1hZ2U="}}})
+					}
+				}))
+				defer upstream.Close()
+				app := newTestApp(t)
+				defer app.Close()
+				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
+					t.Fatal(err)
+				}
+				result, err := app.relayImageCreationTask(context.Background(), map[string]any{"model": "custom-image", "api_key": "test-key", "prompt": "draw", "api_mode": mode, "n": 3}, nil, false)
+				wantCalls, wantImages := int32(3), 3
+				if failSecond {
+					wantCalls, wantImages = 2, 1
+				}
+				if calls.Load() != wantCalls || len(util.AsMapSlice(result["data"])) != wantImages || (err != nil) != failSecond {
+					t.Fatalf("calls=%d data=%#v error=%v", calls.Load(), result, err)
+				}
+			})
+		}
 	}
 }
 

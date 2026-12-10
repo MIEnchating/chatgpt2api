@@ -82,6 +82,26 @@ test("only authoritative balance results can remove saved relay token selections
   assert.deepEqual(relayTokenNamesUpdateForAvailability(["saved-key"], loaded), []);
 });
 
+test("keeps all available keys in the picker and retains selections beyond the first twenty", () => {
+  const names = [...Array.from({ length: 158 }, (_, index) => `key-${index + 1}`), "gemini_image"];
+  const availability = relayTokenAvailabilityFromBalance({
+    has_balance: true,
+    token_names: [...names, " gemini_image ", "", "  "],
+  });
+
+  assert.deepEqual(availability, { authoritative: true, names });
+  assert.deepEqual(relayTokenOptions(availability.names, [], "image").map((option) => option.value), names);
+  assert.equal(relayTokenNamesUpdateForAvailability(["gemini_image"], availability), null);
+});
+
+test("limits saved selections to twenty without limiting which available keys can be chosen", () => {
+  const names = ["gemini_image", ...Array.from({ length: 25 }, (_, index) => `key-${index + 1}`)];
+  const preferences = relayTokenPreferencesFromNames({ text: [], image: names, video: [], audio: [] });
+
+  assert.deepEqual(preferences.default_image_relay_token_names, names.slice(0, 20));
+  assert.deepEqual(relayTokenNamesFromPreferences({ default_image_relay_token_names: names }).image, names.slice(0, 20));
+});
+
 test("shows each custom key once by display name and only for its model kind", () => {
   const video = { id: "video", kind: "video", name: "Video primary", token_name: "__custom_relay__:video", configured: true };
   const image = { id: "image", kind: "image", name: "Image primary", token_name: "__custom_relay__:image", configured: true };

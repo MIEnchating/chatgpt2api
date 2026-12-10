@@ -40,7 +40,7 @@ func TestImageModelDefinitionsPersistAndRejectInvalidUpdates(t *testing.T) {
 		func(d *model.ImageModelDefinition) { d.Mask = true },
 		func(d *model.ImageModelDefinition) { d.Streaming = true },
 		func(d *model.ImageModelDefinition) { d.AspectRatios = []string{"NaN:1"} },
-		func(d *model.ImageModelDefinition) { d.Resolutions = []string{"8k"} },
+		func(d *model.ImageModelDefinition) { d.Resolutions = []string{"16k"} },
 	} {
 		invalid := definition
 		mutate(&invalid)
@@ -94,5 +94,18 @@ func TestModelGroupsPersist(t *testing.T) {
 	}
 	if got := reloaded.ModelGroups(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("groups = %#v, want %#v", got, want)
+	}
+}
+
+func TestGoogleCapabilitiesKeepDisabledValuesAcrossJSONRoundTrip(t *testing.T) {
+	disabled := false
+	value := map[string]model.ImageModelDefinition{"custom-google": {Protocol: "google-gemini-image", Resolutions: []string{"8k"}, MaxReferenceImages: 14, MaxOutputCount: 1, ThinkingLevels: []string{}, WebSearch: &disabled, ImageTasks: []string{}}}
+	decoded, err := decodeImageModelDefinitions(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := decoded["custom-google"]
+	if definition.ThinkingLevels == nil || definition.ImageTasks == nil || definition.WebSearch == nil || *definition.WebSearch {
+		t.Fatalf("disabled Google capabilities lost: %#v", definition)
 	}
 }

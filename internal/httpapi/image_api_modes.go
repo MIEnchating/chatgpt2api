@@ -18,6 +18,27 @@ func (a *App) relayImageCreationTask(ctx context.Context, payload map[string]any
 	}
 	a.attachImageModelDefinition(payload)
 	payload["api_mode"] = normalizeImageTaskAPIMode(util.Clean(payload["api_mode"]), util.Clean(payload["model"]), payload)
+	mode := util.Clean(payload["api_mode"])
+	count := normalizedProtocolImageCount(payload["n"])
+	if (mode == "chat" || mode == "responses") && count > 1 {
+		data := make([]map[string]any, 0, count)
+		result := map[string]any{"created": time.Now().Unix(), "model": payload["model"], "data": data}
+		for len(data) < count {
+			next := util.CopyMap(payload)
+			next["n"] = 1
+			response, err := a.relayImageCreationTask(ctx, next, images, edit)
+			for _, item := range util.AsMapSlice(response["data"]) {
+				if len(data) < count {
+					data = append(data, item)
+				}
+			}
+			result["data"] = data
+			if err != nil {
+				return result, err
+			}
+		}
+		return result, nil
+	}
 	switch util.Clean(payload["api_mode"]) {
 	case "responses":
 		request := imageResponsesRequest(payload, images, edit)
@@ -60,6 +81,17 @@ func imageResponsesRequest(payload map[string]any, images []protocol.UploadedIma
 	}
 	if quality := util.Clean(payload["quality"]); quality != "" {
 		tool["quality"] = quality
+	}
+	for _, key := range []string{"background", "moderation", "output_format"} {
+		if value := util.Clean(payload[key]); value != "" {
+			tool[key] = value
+		}
+	}
+	if compression, exists := payload["output_compression"]; exists && compression != nil && relayImageOutputFormatSupportsCompression(util.Clean(tool["output_format"])) {
+		tool["output_compression"] = compression
+	}
+	if edit && hasRelayImageMask(payload["input_image_mask"]) {
+		tool["input_image_mask"] = map[string]any{"image_url": payload["input_image_mask"]}
 	}
 	if util.ToBool(payload["stream"]) {
 		tool["partial_images"] = max(0, min(3, util.ToInt(payload["partial_images"], 1)))
@@ -105,24 +137,7 @@ func referenceChatImageConfig(payload map[string]any) map[string]any {
 	if ratio := referenceChatImageRatio(firstNonEmpty(util.Clean(payload["requested_size"]), util.Clean(payload["size"]))); ratio != "" {
 		config["aspect_ratio"] = ratio
 	}
-	quality := strings.ToLower(strings.TrimSpace(util.Clean(payload["quality"])))
-	preset := strings.ToLower(util.Clean(payload["size"]) + " " + util.Clean(payload["requested_size"]))
-	imageSize := ""
-	switch quality {
-	case "low":
-		imageSize = "1K"
-	case "medium":
-		imageSize = "2K"
-	case "high":
-		imageSize = "4K"
-	default:
-		if strings.Contains(preset, "6272x2688") || strings.Contains(preset, "3840x2160") || strings.Contains(preset, "2160x3840") {
-			imageSize = "4K"
-		} else if strings.Contains(preset, "2048x") || strings.Contains(preset, "3136x1344") {
-			imageSize = "2K"
-		}
-	}
-	if !strings.Contains(strings.ToLower(util.Clean(payload["model"])), "2.5") && imageSize != "" {
+	if imageSize := googleGeminiImageSize(util.Clean(payload["model"]), payload); imageSize != "" {
 		config["image_size"] = imageSize
 	}
 	return config

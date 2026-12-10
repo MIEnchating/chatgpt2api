@@ -94,6 +94,34 @@ func TestTranslatedMediaFailureDoesNotFallBack(t *testing.T) {
 	}
 }
 
+func TestTranslatedImagePreservesSelectedControls(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	var received map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if err := json.NewDecoder(r.Body).Decode(&received); err != nil {
+			t.Error(err)
+		}
+		io.WriteString(w, `{"media":"https://cdn.example/result.png"}`)
+	}))
+	defer server.Close()
+	externalWorkflowTestClient(app, server)
+	payload := map[string]any{
+		"model": "custom", "prompt": "draw", "size": "16:9", "image_resolution": "4k",
+		"output_format": "webp", "output_compression": 0, "moderation": "low", "background": "opaque", "stream": false, "partial_images": 0,
+		"api_key": "key", "relay_base_url": "http://translate.example", relayCustomEndpointPayloadKey: true,
+		relayTranslationSourceKey: `{models:{custom:{POST:{url:"/image",body:{resolution,aspectRatio,outputFormat,outputCompression,moderation,background,stream,partialImages}},result:"media"}}}`,
+	}
+	if _, err := app.relayImageCreationTask(context.Background(), payload, nil, false); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]any{"resolution": "4k", "aspectRatio": "16:9", "outputFormat": "webp", "outputCompression": float64(0), "moderation": "low", "background": "opaque", "stream": false, "partialImages": float64(0)} {
+		if got, exists := received[key]; !exists || got != want {
+			t.Errorf("translated %s = %#v, want %#v", key, got, want)
+		}
+	}
+}
+
 func TestTranslatedAudioAndVideoUseCreationResults(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()

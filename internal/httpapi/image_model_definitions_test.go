@@ -39,7 +39,7 @@ func TestConfiguredImageAliasesUseDeclaredProtocol(t *testing.T) {
 						expectedPath = "/v1/images/edits"
 					}
 					if adapter == "google-gemini-image" {
-						expectedPath = "/v1/chat/completions"
+						expectedPath = "/v1beta/models/" + alias + ":generateContent"
 					}
 					if r.Method != http.MethodPost || r.URL.Path != expectedPath {
 						t.Errorf("upstream = %s %s, want POST %s", r.Method, r.URL.Path, expectedPath)
@@ -61,22 +61,22 @@ func TestConfiguredImageAliasesUseDeclaredProtocol(t *testing.T) {
 						t.Error(err)
 						return
 					}
-					if body["model"] != alias {
+					if adapter != "google-gemini-image" && body["model"] != alias {
 						t.Errorf("model renamed: %#v", body["model"])
 					}
 					if body[imageModelDefinitionPayloadKey] != nil {
 						t.Error("internal model definition leaked upstream")
 					}
 					if adapter == "google-gemini-image" {
-						config := util.StringMap(util.StringMap(util.StringMap(body["extra_body"])["google"])["image_config"])
-						if config["aspect_ratio"] != "4:1" || config["image_size"] != "4K" {
+						config := util.StringMap(util.StringMap(body["generationConfig"])["imageConfig"])
+						if config["aspectRatio"] != "4:1" || config["imageSize"] != "4K" {
 							t.Errorf("Gemini config = %#v", config)
 						}
-						messages := util.AsMapSlice(body["messages"])
-						if edit && (len(messages) != 1 || len(protocol.ExtractImagesFromMessageContent(messages[0]["content"])) != 1) {
+						messages := util.AsMapSlice(body["contents"])
+						if edit && (len(messages) != 1 || len(util.AsMapSlice(messages[0]["parts"])) != 2) {
 							t.Error("Gemini reference image missing")
 						}
-						util.WriteJSON(w, http.StatusOK, map[string]any{"choices": []map[string]any{{"message": map[string]any{"content": "![image](data:image/png;base64," + encoded + ")"}}}})
+						util.WriteJSON(w, http.StatusOK, geminiTestImageResponse(encoded, "image/png"))
 						return
 					}
 					if adapter == "xai-image" {

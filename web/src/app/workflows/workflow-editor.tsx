@@ -124,6 +124,8 @@ export function WorkflowEditor({
     const size = buildImageSize(next, { preserveAspectRatio: true, snapToMultiple16: true });
     patchConfig({
       quality: next.quality || "auto",
+      image_options: next.imageOptions,
+      image_resolution: next.resolution,
       size: size || "auto",
       count: String(Math.max(1, Math.min(10, Math.round(Number(next.count) || 1)))),
     });

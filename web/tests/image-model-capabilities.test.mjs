@@ -40,7 +40,8 @@ test("all current official xAI image model IDs expose official generation parame
     assert.equal(supportsImageSize(model), true, model);
     assert.equal(supportsStructuredImageParameters(model), true, model);
     assert.equal(supportsImageAspectRatio(model, "19.5:9"), true, model);
-    assert.equal(supportsImageAspectRatio(model, "21:9"), false, model);
+    assert.equal(supportsImageAspectRatio(model, "21:9"), true, model);
+    assert.equal(supportsImageAspectRatio(model, "5:2"), true, model);
     assert.equal(supportsImageResolution(model, "1k"), true, model);
     assert.equal(supportsImageResolution(model, "2k"), true, model);
     assert.equal(supportsImageResolution(model, "4k"), false, model);
@@ -65,6 +66,11 @@ test("NewAPI's built-in legacy xAI image model uses the same constrained route",
   assert.equal(supportsStructuredImageParameters(model), false);
 });
 
+test("OpenAI image ratios remain available when expanding xAI ratios", () => {
+  assert.equal(supportsImageAspectRatio("gpt-image-2", "21:9"), true);
+  assert.equal(supportsImageAspectRatio("gpt-image-2", "5:2"), true);
+});
+
 test("current official Gemini image IDs use the Gemini route", () => {
   for (const model of [
     "gemini-3.1-flash-lite-image",
@@ -78,6 +84,19 @@ test("current official Gemini image IDs use the Gemini route", () => {
     assert.equal(supportsStructuredImageParameters(model), true, model);
     assert.equal(supportsImageMask(model), false, model);
   }
+});
+
+test("Gemini Nano Banana 2.1 uses Gemini resolution controls", () => {
+  const model = "gemini-nano-banana-2.1";
+  assert.equal(imageModelRoute(model), "google-gemini-image");
+  assert.equal(supportsImageResolution(model, "4k"), true);
+  assert.equal(supportsImageQuality(model), false);
+  assert.equal(supportsImageMask(model), false);
+  assert.equal(supportsImageStreaming(model), false);
+  assert.equal(supportsImageOutputControls(model), false);
+  assert.equal(imageReferenceImageLimit(model), 14);
+  for (const ratio of ["1:4", "4:1", "1:8", "8:1"]) assert.equal(supportsImageAspectRatio(model, ratio), true, ratio);
+  assert.equal(supportsStructuredImageParameters(model), true);
 });
 
 test("Gemini 3.1 Flash Image preview uses Gemini routing and image controls", () => {

@@ -523,6 +523,7 @@ export const ImageResults = memo(function ImageResults({
         const textReplyImages = turn.images
           .map((image, index) => ({ image, index }))
           .filter(({ image }) => image.status === "message" && Boolean(image.text_response));
+        const generationNotes = [...new Set(turn.images.filter((image) => image.status === "success" && image.text_response).map((image) => image.text_response!))];
         const visualImages = turn.images
           .map((image, index) => ({ image, index }))
           .filter(({ image }) => !textReplyImages.some((reply) => reply.image.id === image.id));
@@ -832,6 +833,7 @@ export const ImageResults = memo(function ImageResults({
                   </div>
                 ) : null}
 
+                {generationNotes.map((text) => <Bubble key={text} variant="outline" className="w-full max-w-[min(94%,760px)]"><BubbleContent className="w-full"><ChatMarkdown>{text}</ChatMarkdown></BubbleContent></Bubble>)}
                 {visualImages.length > 0 ? (
                   <div className={turn.mode === "video" ? "grid min-w-0 grid-cols-1 items-start gap-4" : "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] items-start gap-3 sm:gap-4"}>
                     {visualImages.map(({ image, index }) => {

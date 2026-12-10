@@ -63,7 +63,7 @@
 
 - React 19 + Vite 管理端。
 - 登录页、创作台、无限画布、工作流、素材库、资产库、用户管理、角色权限、日志管理和设置页。
-- 登录支持内置管理员、管理员创建的本地密码用户，以及 NewAPI / Sub2API 普通用户；上游用户数据库只读，不在上游写入用户、Key 或令牌。
+- 登录支持内置管理员、管理员创建的本地密码用户，以及 NewAPI / Sub2API 普通用户；上游用户数据库只读，默认分组缺失的 Key 通过上游管理 API 创建，规则见下方数据库配置说明。
 - 本地鉴权只使用登录接口签发的 HttpOnly Cookie；不签发个人 API Key，也不接受 `Authorization`、`x-api-key` 等请求头作为内部业务接口凭据。升级时会清除旧版本遗留的本地 API Key 记录。
 - 普通用户按本人可用的 NewAPI Key 名称选择令牌；切换 Key 后，新请求按当前选择精确读取对应密钥。
 - 首次启动自动初始化管理员；未配置密码时会生成一次性管理员密码并输出到启动日志。
@@ -145,6 +145,8 @@ DATABASE_TYPE=sub2api
 如果不设置 `ADMIN_PASSWORD`，服务首次启动会生成一次性管理员密码并输出到容器日志。
 
 `DATABASE_URL` 是上游用户数据库的完整连接串快捷配置，也可以改用 `DATABASE_DRIVER/HOST/PORT/NAME/USER/PASSWORD` 拆分字段；`DATABASE_TYPE` 指定其结构，默认 `newapi`，也可设置为 `sub2api`。数据库账号应只有 `SELECT` 权限；云棉通过它校验普通用户并读取余额与本人可用的 Key，不会向上游数据库写入数据。
+
+配置默认密钥分组后，系统按用户在该分组中实际可用的 Key 判断是否需要补建，包括 Key 被删除、过期或额度耗尽的情况，不以个人偏好是否保存过为依据。已有可用 Key 时直接复用；缺失时，在账号密码登录或有效的 NewAPI SSO 会话中通过上游管理 API 创建，并由上游校验用户分组权限。普通已登录会话不保留密码，缺少创建凭据时需重新登录。默认选择仅初始化用户从未设置过的类型，保留已有选择和主动清空的选择；自动创建的 Key 使用系统生成名称。
 
 默认使用最新 NewAPI 已内置、且 xAI 官方仍提供的 `grok-imagine-image`。xAI 官方当前还提供 `grok-imagine-image-quality`（`grok-imagine-image-pro` 是其别名）和 `grok-imagine-image-2.0`；本次核对的 NewAPI `upstream/main`（`47ba9d2`）已内置 `grok-imagine-image-pro`，但尚未内置 2.0 名称。使用 2.0 前需要在 NewAPI 配置自定义模型映射，再把它加入 `IMAGE_MODELS`。云棉不会静默把 2.0 降级成其他模型。
 

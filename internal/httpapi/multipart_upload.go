@@ -25,6 +25,7 @@ func readMultipartImageBody(w http.ResponseWriter, r *http.Request) (map[string]
 		"api_mode":                 firstForm(r.MultipartForm, "api_mode"),
 		"generation_source":        firstForm(r.MultipartForm, "generation_source"),
 		"frontend_conversation_id": firstForm(r.MultipartForm, "frontend_conversation_id"),
+		"frontend_turn_id":         firstForm(r.MultipartForm, "frontend_turn_id"),
 		"prompt":                   firstForm(r.MultipartForm, "prompt"),
 		"model":                    firstForm(r.MultipartForm, "model"),
 		"n":                        firstForm(r.MultipartForm, "n"),

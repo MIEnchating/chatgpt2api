@@ -2063,6 +2063,8 @@ func NormalizeImageResolutionPreset(value string) string {
 		return "2k"
 	case "4k":
 		return "4k"
+	case "8k":
+		return "8k"
 	default:
 		return ""
 	}

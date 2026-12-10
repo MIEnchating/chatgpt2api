@@ -14,7 +14,7 @@ import (
 )
 
 func TestLoginInitializesRelayKeysByGroup(t *testing.T) {
-	for _, scenario := range []string{"reuse", "create", "denied", "failed", "mismatched-user", "sso-enabled-create", "sso-to-password"} {
+	for _, scenario := range []string{"reuse", "create", "recreate-after-deletion", "denied", "failed", "mismatched-user", "sso-enabled-create", "sso-to-password"} {
 		t.Run(scenario, func(t *testing.T) {
 			app := newTestApp(t)
 			defer app.Close()
@@ -77,7 +77,7 @@ func TestLoginInitializesRelayKeysByGroup(t *testing.T) {
 					if err := json.NewDecoder(r.Body).Decode(&payload); err != nil || payload.Group != "shared" || payload.Name == "" || payload.Name == "shared" {
 						t.Errorf("creation payload = %#v", payload)
 					}
-					insertHTTPTestNewAPITokenNamed(t, dbURL, 1, 1, payload.Group, payload.Name, "created-key", -1, 0, true)
+					insertHTTPTestNewAPITokenNamed(t, dbURL, int(creates.Load()), 1, payload.Group, payload.Name, "created-key", -1, 0, true)
 					w.Write([]byte(`{"success":true}`))
 				default:
 					t.Errorf("unexpected path %s", r.URL.Path)
@@ -149,7 +149,7 @@ func TestLoginInitializesRelayKeysByGroup(t *testing.T) {
 				if calls.Load() != 0 || !reflect.DeepEqual(preferences.DefaultTextRelayTokens, []string{"arbitrary-a", "arbitrary-b"}) {
 					t.Fatalf("calls=%d preferences=%#v", calls.Load(), preferences)
 				}
-			case "create", "sso-enabled-create", "sso-to-password":
+			case "create", "recreate-after-deletion", "sso-enabled-create", "sso-to-password":
 				if creates.Load() != 1 || len(preferences.DefaultTextRelayTokens) != 1 {
 					t.Fatalf("creates=%d preferences=%#v", creates.Load(), preferences)
 				}
@@ -157,6 +157,29 @@ func TestLoginInitializesRelayKeysByGroup(t *testing.T) {
 				login()
 				if calls.Load() != previous {
 					t.Fatal("repeated login created/queried again")
+				}
+				if scenario == "recreate-after-deletion" {
+					db := openHTTPTestNewAPIDatabase(t, dbURL)
+					defer db.Close()
+					if _, err := db.Exec("UPDATE tokens SET deleted_at = ? WHERE user_id = 1", time.Now().Unix()); err != nil {
+						t.Fatal(err)
+					}
+					if _, err := app.imagePreferences.Patch("newapi:1", service.ImageGenerationPreferencePatch{RelayTokenNames: map[string][]string{"image": {}}}); err != nil {
+						t.Fatal(err)
+					}
+					payload = login()
+					if creates.Load() != 2 || payload["relay_onboarding_warnings"] != nil {
+						t.Fatalf("deleted key was not recreated: creates=%d warnings=%v", creates.Load(), payload["relay_onboarding_warnings"])
+					}
+					preferences, err = app.imagePreferences.Preferences("newapi:1")
+					if err != nil || len(preferences.DefaultImageRelayTokens) != 0 {
+						t.Fatalf("explicitly cleared selection changed: preferences=%#v err=%v", preferences, err)
+					}
+					login()
+					if creates.Load() != 2 {
+						t.Fatal("created another key despite an existing usable key")
+					}
+					return
 				}
 			default:
 				if payload["relay_onboarding_warnings"] == nil || len(preferences.DefaultTextRelayTokens) != 0 {

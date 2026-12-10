@@ -694,6 +694,10 @@ func (a *App) handleCreationTasks(w http.ResponseWriter, r *http.Request) {
 			a.writeCreationTaskSubmitError(w, err)
 			return
 		}
+		if err := a.prepareGeminiImageConversation(r.Context(), identity, body); err != nil {
+			a.writeCreationTaskSubmitError(w, err)
+			return
+		}
 		if err := validateGoogleGeminiInlineRequest(body, nil); err != nil {
 			a.writeCreationTaskSubmitError(w, err)
 			return
@@ -878,6 +882,10 @@ func (a *App) handleCreationTasks(w http.ResponseWriter, r *http.Request) {
 			a.writeCreationTaskSubmitError(w, err)
 			return
 		}
+		if err := a.prepareGeminiImageConversation(r.Context(), identity, body); err != nil {
+			a.writeCreationTaskSubmitError(w, err)
+			return
+		}
 		if err := validateGoogleGeminiInlineRequest(body, images); err != nil {
 			a.writeCreationTaskSubmitError(w, err)
 			return
@@ -984,6 +992,11 @@ func videoTaskRequestMetadata(body map[string]any, contract protocol.VideoModelC
 func imageTaskRequestMetadata(body map[string]any) map[string]any {
 	requestedSize := firstNonEmpty(util.Clean(body["requested_size"]), util.Clean(body["size"]))
 	metadata := creationTaskRequestMetadata(body)
+	if conversation, ok := body[geminiConversationContextKey].(geminiImageConversation); ok {
+		metadata["gemini_contents"] = conversation.Contents
+		metadata["gemini_conversation"] = true
+		metadata["gemini_reference_images"] = conversation.ReferenceImages
+	}
 	if workflowContext := util.StringMap(body["workflow_context"]); len(workflowContext) > 0 {
 		metadata["workflow_context"] = workflowContext
 	}
@@ -1068,6 +1081,17 @@ func imageToolOptionsFromBody(body map[string]any) service.ImageToolOptions {
 	options.Options.Complexity = util.Clean(body["complexity"])
 	options.Options.Background = util.Clean(body["background"])
 	options.Options.Markup = util.Clean(body["markup"])
+	options.Options.ThinkingLevel = util.Clean(body["thinking_level"])
+	options.Options.ResponseMode = util.Clean(body["response_mode"])
+	options.Options.ImageTask = util.Clean(body["image_task"])
+	if raw, exists := body["web_search"]; exists {
+		value := util.ToBool(raw)
+		options.Options.WebSearch = &value
+	}
+	if raw, exists := body["image_search"]; exists {
+		value := util.ToBool(raw)
+		options.Options.ImageSearch = &value
+	}
 	if value, ok := util.StrictInt(body["frame_count"]); ok {
 		options.Options.FrameCount = &value
 	}

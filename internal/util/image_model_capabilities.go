@@ -48,6 +48,8 @@ func isGoogleGeminiImageModelName(value string) bool {
 		"gemini-3.1-flash-image",
 		"gemini-3.1-flash-image-preview",
 		"gemini-3-pro-image",
+		"gemini-nano-banana-2.1",
+		"gemini-nano-banana-3",
 		"gemini-2.5-flash-image":
 		return true
 	default:
@@ -143,7 +145,7 @@ func NormalizeXAIImageAspectRatio(value string) (string, bool) {
 	}
 	switch normalized {
 	case "", "auto", "1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3",
-		"2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20":
+		"2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20", "21:9", "5:2":
 		return normalized, true
 	default:
 		return "", false
@@ -153,7 +155,7 @@ func NormalizeXAIImageAspectRatio(value string) (string, bool) {
 func closestXAIImageAspectRatio(target float64) string {
 	best := "1:1"
 	bestDistance := math.Inf(1)
-	for _, candidate := range []string{"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20"} {
+	for _, candidate := range []string{"1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20", "21:9", "5:2"} {
 		parts := strings.Split(candidate, ":")
 		width, _ := strconv.ParseFloat(parts[0], 64)
 		height, _ := strconv.ParseFloat(parts[1], 64)

@@ -15,6 +15,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/storage"
 	"chatgpt2api/internal/util"
 )
@@ -82,16 +83,18 @@ type WorkflowVariable struct {
 }
 
 type WorkflowGenerationConfig struct {
-	Model          string `json:"model,omitempty"`
-	ImageModel     string `json:"image_model,omitempty"`
-	Quality        string `json:"quality"`
-	Size           string `json:"size"`
-	Count          string `json:"count"`
-	APIMode        string `json:"api_mode"`
-	Timeout        string `json:"timeout"`
-	SystemPrompt   string `json:"system_prompt,omitempty"`
-	PromptTemplate string `json:"prompt_template"`
-	NegativePrompt string `json:"negative_prompt"`
+	ImageOptions    model.ImageGenerationOptions `json:"image_options,omitempty"`
+	ImageResolution string                       `json:"image_resolution,omitempty"`
+	Model           string                       `json:"model,omitempty"`
+	ImageModel      string                       `json:"image_model,omitempty"`
+	Quality         string                       `json:"quality"`
+	Size            string                       `json:"size"`
+	Count           string                       `json:"count"`
+	APIMode         string                       `json:"api_mode"`
+	Timeout         string                       `json:"timeout"`
+	SystemPrompt    string                       `json:"system_prompt,omitempty"`
+	PromptTemplate  string                       `json:"prompt_template"`
+	NegativePrompt  string                       `json:"negative_prompt"`
 }
 
 type WorkflowSeriesConfig struct {

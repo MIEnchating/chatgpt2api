@@ -5,6 +5,7 @@ import ts from "typescript";
 import * as imageOptions from "../src/lib/image-options.ts";
 import { isRetryableTaskPollError } from "../src/lib/generation-task-contract.ts";
 import { imageTurnUsesReferenceImages } from "../src/lib/image-turn-validation.ts";
+import { usesNativeGeminiImageConversation } from "../src/lib/gemini-image-conversation.ts";
 import contractDocument from "../../internal/protocol/video_model_contracts.json" with { type: "json" };
 import aigasapiDocument from "../../integrations/newapi/aigasapi/contract.json" with { type: "json" };
 import { activeVideoModelContracts, installVideoModelContracts, videoModelContract } from "../src/lib/video-model-contracts.ts";
@@ -27,6 +28,7 @@ function studioSubmitter(api, timer = callback => callback()) {
   new Function("require", "exports", "setTimeout", submission)(name => {
     if (name === "@/lib/api") return api;
     if (name === "@/lib/image-turn-validation") return { imageTurnUsesReferenceImages };
+    if (name === "@/lib/gemini-image-conversation") return { usesNativeGeminiImageConversation };
     if (name === "@/lib/generation-task-contract") return { isRetryableTaskPollError };
     throw new Error(`Unexpected import: ${name}`);
   }, exports, timer);
@@ -35,6 +37,7 @@ function studioSubmitter(api, timer = callback => callback()) {
 
 function studioSubmissionOptions(turn) {
   return {
+    conversationId: "conversation",
     turn: { prompt: "fixture", model: "fixture-model", images: [], ...turn },
     image: { referenceFiles: [], quality: "auto", stream: false, partialImages: 0 },
     videoReferenceURLs: [],
@@ -44,9 +47,19 @@ function studioSubmissionOptions(turn) {
   };
 }
 
+test("Google image submission sends its saved conversation identity and bypasses prepared Agent prompts", async () => {
+  const requests = [];
+  const { createStudioTaskSubmitter } = studioSubmitter({ createImageGenerationTask: async (...args) => { requests.push(args); return { id: args[0] }; } });
+  const submit = createStudioTaskSubmitter(studioSubmissionOptions({ id: "turn", mode: "generate", model: "gemini-nano-banana-3", prompt: "把刚才的背景改成蓝色", promptContext: { preparedPrompt: "old Agent prompt" } }));
+  await submit([{ taskId: "native-task", count: 1 }]);
+  assert.equal(requests[0][1], "把刚才的背景改成蓝色");
+  assert.equal(requests[0][13].frontendTurnId, "turn");
+  assert.equal(requests[0][16], "conversation");
+});
+
 // Execute source functions with deferred API boundaries to exercise races.
 function extract(name, context, sourceFile = source) {
-  context = { videoModelRequiresHTTPSReferences, videoWorkbenchDisplaySeconds, isPublicHTTPSReferenceURL, ...context };
+  context = { videoModelRequiresHTTPSReferences, videoWorkbenchDisplaySeconds, isPublicHTTPSReferenceURL, usesNativeGeminiImageConversation, ...context };
   let expression;
   function visit(node) {
     if (ts.isFunctionDeclaration(node) && node.name?.text === name) expression = node.getText(sourceFile);

@@ -11,6 +11,7 @@ import {
 import { isRetryableTaskPollError } from "@/lib/generation-task-contract";
 import type { ImageTurn } from "@/lib/image-conversation-types";
 import { imageTurnUsesReferenceImages } from "@/lib/image-turn-validation";
+import { usesNativeGeminiImageConversation } from "@/lib/gemini-image-conversation";
 
 type StudioTaskGroup = { taskId: string; count: number };
 
@@ -39,6 +40,7 @@ export class ImageTaskDispatchAbortedError extends Error {
 }
 
 export function createStudioTaskSubmitter({
+  conversationId,
   turn,
   image,
   videoReferenceURLs,
@@ -46,6 +48,7 @@ export function createStudioTaskSubmitter({
   assertDispatchAllowed,
   isSessionCurrent,
 }: {
+  conversationId: string;
   turn: ImageTurn;
   image: StudioImageRequest;
   videoReferenceURLs: string[];
@@ -91,7 +94,7 @@ export function createStudioTaskSubmitter({
       });
     }
     const args = [
-      turn.promptContext?.preparedPrompt || turn.prompt,
+      usesNativeGeminiImageConversation(turn.model, turn.mode) ? turn.prompt : turn.promptContext?.preparedPrompt || turn.prompt,
       turn.model,
       image.size,
       image.requestedSize,
@@ -104,6 +107,7 @@ export function createStudioTaskSubmitter({
       image.stream,
       image.partialImages,
       {
+        frontendTurnId: usesNativeGeminiImageConversation(turn.model, turn.mode) ? turn.id : undefined,
         imageOptions: turn.imageOptions,
         apiMode: turn.apiMode,
         responseFormatB64JSON: turn.responseFormatB64JSON ?? image.responseFormatB64JSON,
@@ -112,7 +116,7 @@ export function createStudioTaskSubmitter({
       },
       relayTokenGroup,
       relayTokenName,
-      undefined,
+      usesNativeGeminiImageConversation(turn.model, turn.mode) ? conversationId : undefined,
       undefined,
       requestOptions,
     ] satisfies Parameters<typeof createImageGenerationTask> extends [string, ...infer Args] ? Args : never;

@@ -643,3 +643,22 @@ export function mergeImageConversationLists(
     return updated !== 0 ? updated : right.id.localeCompare(left.id);
   });
 }
+
+export function expandImageTaskOutputSlots(images: StoredImage[], tasks: ReadonlyMap<string, CreationTask>): StoredImage[] {
+  const counts = new Map<string, number>();
+  for (const image of images) {
+    const id = image.taskId || image.id;
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  let expanded = images;
+  for (const [id, count] of counts) {
+    const task = tasks.get(id);
+    if (!task || isTaskActive(task.status) || (task.data?.length || 0) <= count) continue;
+    const template = images.find((image) => (image.taskId || image.id) === id)!;
+    if (expanded === images) expanded = [...images];
+    const last = expanded.findLastIndex((image) => (image.taskId || image.id) === id);
+    const siblings = Array.from({ length: task.data!.length - count }, (_, offset) => ({ ...template, id: `${id}-output-${count + offset}`, taskId: id, status: "loading" as const, url: undefined, b64_json: undefined }));
+    expanded.splice(last + 1, 0, ...siblings);
+  }
+  return expanded;
+}

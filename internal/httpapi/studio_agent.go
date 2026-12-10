@@ -74,6 +74,13 @@ func (a *App) handleStudioAgent(w http.ResponseWriter, r *http.Request) {
 		util.WriteError(w, 404, "创作记录不存在")
 		return
 	}
+	turn := studioAgentTurn(conversation, input.TurnID)
+	imageSettings := map[string]any{"model": turn["model"]}
+	a.attachImageModelDefinition(imageSettings)
+	if turn["mode"] != "video" && imagePayloadRoute(imageSettings) == util.ImageModelRouteGoogleGemini {
+		util.WriteError(w, http.StatusBadRequest, "Google 图片使用原生多轮对话，无需创作 Agent")
+		return
+	}
 	if input.RunID != util.Clean(util.StringMap(studioAgentTurn(conversation, input.TurnID)["studioAgent"])["runId"]) || !strings.HasPrefix(input.RunID, input.TurnID+"-") {
 		util.WriteError(w, 409, "创作任务标识已变化")
 		return
@@ -271,6 +278,11 @@ func (a *App) executeStudioAgent(ctx context.Context, identity service.Identity,
 	turn := studioAgentTurn(conversation, input.TurnID)
 	if !found || turn == nil {
 		return errors.New("原创作对话已不存在")
+	}
+	imageSettings := map[string]any{"model": turn["model"]}
+	a.attachImageModelDefinition(imageSettings)
+	if turn["mode"] != "video" && imagePayloadRoute(imageSettings) == util.ImageModelRouteGoogleGemini {
+		return errors.New("Google 图片使用原生多轮对话，无需创作 Agent")
 	}
 	video := turn["mode"] == "video"
 	state := studioAgentState{Settings: studioAgentSettings(turn), Tasks: []studioAgentTask{}}

@@ -99,6 +99,9 @@ func (a *App) localizeRelayImageResult(ctx context.Context, identity service.Ide
 		if item == nil {
 			continue
 		}
+		if util.Clean(item["url"]) == "" && util.Clean(item["b64_json"]) == "" && util.Clean(item["text_response"]) != "" {
+			continue
+		}
 		localURL, outputFormat, qualityCheck, err := a.localizeRelayImageItem(localizeCtx, ownerID, ownerName, item, payload)
 		if err != nil {
 			return err
@@ -108,6 +111,16 @@ func (a *App) localizeRelayImageResult(ctx context.Context, identity service.Ide
 		}
 		item["url"] = localURL
 		delete(item, "b64_json")
+		if native := util.StringMap(item["gemini_context"]); len(native) > 0 {
+			parts := util.AsMapSlice(util.StringMap(native["content"])["parts"])
+			if index, ok := util.StrictInt(item["gemini_part_index"]); ok && index >= 0 && index < len(parts) {
+				parts[index]["image_mime_type"] = firstNonEmpty(util.Clean(util.StringMap(parts[index]["inlineData"])["mimeType"]), util.Clean(util.StringMap(parts[index]["fileData"])["mimeType"]))
+				delete(parts[index], "inlineData")
+				delete(parts[index], "fileData")
+				parts[index]["image_url"] = localURL
+			}
+			delete(item, "gemini_part_index")
+		}
 		if outputFormat != "" {
 			item["output_format"] = outputFormat
 		}
@@ -477,7 +490,44 @@ func relayImageQualityCheck(data []byte, outputFormat string, payload map[string
 		"requested_output_format": requestedOutputFormat,
 		"actual_output_format":    actualOutputFormat,
 	}
-	if requestedWidth, requestedHeight, ok := parseImageQualityDimensions(requestedSize); ok {
+	if imagePayloadRoute(payload) == util.ImageModelRouteGoogleGemini {
+		config := googleGeminiImageConfig(util.Clean(payload["model"]), payload)
+		tier := util.Clean(config["image_size"])
+		if util.Clean(payload["image_task"]) == "upscale" && tier == "" {
+			tier = "2K"
+		}
+		ratio := util.Clean(config["aspect_ratio"])
+		if util.Clean(payload["image_task"]) == "upscale" {
+			ratio = ""
+		}
+		label := strings.TrimSpace(strings.Join([]string{tier, ratio}, " "))
+		if label == "" {
+			label = "auto"
+		}
+		qualityCheck["requested_size"] = label
+		check["requested_size"] = label
+		matched, checked := true, false
+		if edge := map[string]int64{"512": 512, "1K": 1024, "2K": 2048, "4K": 4096, "8K": 8192}[tier]; edge > 0 && err == nil && info.Format != "svg" {
+			pixels := int64(info.Width) * int64(info.Height)
+			matched = pixels*4 >= edge*edge*3 && pixels*2 <= edge*edge*3
+			checked = true
+		}
+		if width, height, ok := parseRelayImageRatio(ratio); ok && err == nil && info.Height > 0 {
+			target, actual := width/height, float64(info.Width)/float64(info.Height)
+			difference := actual - target
+			if difference < 0 {
+				difference = -difference
+			}
+			matched = matched && difference <= target*0.03
+			checked = true
+		}
+		if checked {
+			qualityCheck["size_matched"] = matched
+		}
+		if checked && !matched {
+			warnings = append(warnings, fmt.Sprintf("请求分辨率/比例 %s，实际尺寸 %dx%d", label, info.Width, info.Height))
+		}
+	} else if requestedWidth, requestedHeight, ok := parseImageQualityDimensions(requestedSize); ok {
 		actualWidth := util.ToInt(check["width"], 0)
 		actualHeight := util.ToInt(check["height"], 0)
 		sizeMatched := actualWidth == requestedWidth && actualHeight == requestedHeight

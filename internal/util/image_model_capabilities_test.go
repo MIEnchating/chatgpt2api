@@ -12,6 +12,7 @@ func TestImageModelRouteForProviderModels(t *testing.T) {
 		{model: "gemini-3.1-flash-image-preview", want: ImageModelRouteGoogleGemini},
 		{model: " GEMINI-3.1-FLASH-IMAGE-PREVIEW ", want: ImageModelRouteGoogleGemini},
 		{model: "gemini-3-pro-image", want: ImageModelRouteGoogleGemini},
+		{model: "gemini-nano-banana-2.1", want: ImageModelRouteGoogleGemini},
 		{model: "gemini-2.5-flash-image", want: ImageModelRouteGoogleGemini},
 		{model: "grok-2-image-1212", want: ImageModelRouteXAI},
 		{model: "grok-imagine-image", want: ImageModelRouteXAI},
@@ -107,18 +108,18 @@ func TestXAIImageGenerationParametersFollowOfficialValues(t *testing.T) {
 	if !IsOfficialXAIImageModel("grok-imagine-image") || IsOfficialXAIImageModel("grok-2-image-1212") {
 		t.Fatal("official xAI image model classification is incorrect")
 	}
-	for _, ratio := range []string{"auto", "1:1", "16:9", "2:1", "19.5:9", "9:20"} {
+	for _, ratio := range []string{"auto", "1:1", "16:9", "2:1", "19.5:9", "9:20", "21:9", "5:2"} {
 		if got, ok := NormalizeXAIImageAspectRatio(ratio); !ok || got != ratio {
 			t.Errorf("NormalizeXAIImageAspectRatio(%q) = %q, %v", ratio, got, ok)
 		}
 	}
-	if _, ok := NormalizeXAIImageAspectRatio("21:9"); ok {
+	if _, ok := NormalizeXAIImageAspectRatio("99:1"); ok {
 		t.Fatal("unsupported xAI aspect ratio was accepted")
 	}
 	for input, want := range map[string]string{
 		"2048x1152": "16:9",
 		"1152x2048": "9:16",
-		"3136x1344": "20:9",
+		"3136x1344": "21:9",
 	} {
 		if got, ok := NormalizeXAIImageAspectRatio(input); !ok || got != want {
 			t.Errorf("NormalizeXAIImageAspectRatio(%q) = %q, %v; want %q, true", input, got, ok, want)

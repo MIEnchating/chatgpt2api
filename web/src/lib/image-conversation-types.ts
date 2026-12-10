@@ -23,6 +23,7 @@ export type StoredReferenceImage = {
 };
 
 export type StoredImage = {
+  geminiContext?: import("./gemini-image-conversation").GeminiImageContext;
   id: string;
   videoContract?: VideoTaskContractReference;
   taskId?: string;

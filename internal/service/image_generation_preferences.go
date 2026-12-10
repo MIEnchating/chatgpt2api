@@ -101,27 +101,6 @@ type ImageGenerationPreferencePatch struct {
 	RelayTokenNames       map[string][]string
 }
 
-// UnconfiguredRelayGroups preserves explicit choices, including an empty selection.
-func (s *ImageGenerationPreferenceService) UnconfiguredRelayGroups(ownerID string, mappings map[string][]string) (map[string][]string, error) {
-	result := map[string][]string{}
-	if len(mappings) == 0 {
-		return result, nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	raw, err := loadStoredJSONBounded(s.store, imageGenerationPreferenceDocumentName(ownerID))
-	if err != nil {
-		return nil, imageGenerationPreferenceStorageError(err)
-	}
-	document := util.StringMap(raw)
-	for kind, group := range mappings {
-		if _, exists := document["default_"+kind+"_relay_token_names"]; !exists {
-			result[kind] = group
-		}
-	}
-	return result, nil
-}
-
 // InitializeRelayTokens only supplies fields that the user has never configured.
 // Explicitly cleared selections and concurrent preference edits are preserved.
 func (s *ImageGenerationPreferenceService) InitializeRelayTokens(ownerID string, values map[string][]string) error {

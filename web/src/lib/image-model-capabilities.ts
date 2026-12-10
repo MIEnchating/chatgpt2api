@@ -1,4 +1,4 @@
-import { configuredImageModel, imageProtocolLabels } from "./image-model-definitions";
+import { configuredImageModel, imageProtocolLabels, type ImageModelDefinition } from "./image-model-definitions";
 
 export type ImageModelRoute = "openai-image" | "google-gemini-image" | "xai-image" | "zhipu-image" | "agnes-image" | "kie-image" | "apimart-image";
 
@@ -12,6 +12,8 @@ const GOOGLE_GEMINI_IMAGE_MODELS = new Set([
   "gemini-3.1-flash-image",
   "gemini-3.1-flash-image-preview",
   "gemini-3-pro-image",
+  "gemini-nano-banana-2.1",
+  "gemini-nano-banana-3",
   "gemini-2.5-flash-image",
 ]);
 
@@ -40,6 +42,8 @@ const XAI_IMAGE_ASPECT_RATIOS = new Set([
   "9:19.5",
   "20:9",
   "9:20",
+  "21:9",
+  "5:2",
 ]);
 
 const XAI_ONLY_IMAGE_ASPECT_RATIOS = new Set([
@@ -199,6 +203,7 @@ function isOfficialXAIImageModelName(model: string) {
 
 function isKIEImageModelName(model: string) {
   const value = model.trim().toLowerCase();
+  if (isGoogleGeminiImageModelName(value)) return false;
   if (!value.includes("/")) {
     return value === "z-image" ||
       value.includes("nano-banana") ||
@@ -240,6 +245,7 @@ function isGoogleGemini3ImageModel(model: string) {
   const value = model.trim().toLowerCase();
   return value === "gemini-3.1-flash-lite-image" ||
     isGoogleGemini31FlashImageModel(value) ||
+    value === "gemini-nano-banana-2.1" || value === "gemini-nano-banana-3" ||
     value === "gemini-3-pro-image";
 }
 
@@ -253,7 +259,7 @@ function isGoogleGemini31FlashImageModel(model: string) {
 }
 
 function supportsGoogleGeminiExtendedAspectRatios(model: string) {
-  return isGoogleGemini31FlashImageModel(model);
+	return isGoogleGemini31FlashImageModel(model) || ["gemini-nano-banana-2.1", "gemini-nano-banana-3"].includes(model.trim().toLowerCase());
 }
 
 export function imageModelRoute(model: string): ImageModelRoute {
@@ -415,6 +421,7 @@ export function supportsImageResolution(model: string, resolution: string) {
   if (route !== "google-gemini-image") {
     return ["auto", "1080p", "2k", "4k"].includes(resolution);
   }
+  if (value === "gemini-nano-banana-3") return ["auto", "1k", "2k", "4k", "8k"].includes(resolution);
   if (isGoogleGeminiFlashLiteImageModel(value) || !isGoogleGemini3ImageModel(value)) {
     return resolution === "auto";
   }
@@ -434,6 +441,7 @@ export function supportsStructuredImageParameters(model: string) {
 export function supportsImageOutputControls(model: string) {
   const configured = configuredImageModel(model);
   if (configured) return configured.output_controls;
+  if (imageModelRoute(model) === "google-gemini-image") return false;
   const value = model.trim().toLowerCase();
   const apimart = apimartImageCapabilities(model);
   if (apimart) return apimart.hasOutput;
@@ -469,4 +477,30 @@ export function supportsImageQualityValue(model: string, quality: string) {
 
 export function isGPTImage26(model: string) {
   return ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"].includes(model.trim().toLowerCase());
+}
+
+export function googleImageCapabilities(model: string, definition: ImageModelDefinition | undefined = configuredImageModel(model)) {
+  const value = model.trim().toLowerCase();
+  const enabled = (definition?.protocol || defaultImageModelRoute(model)) === "google-gemini-image";
+  let thinkingLevels: string[] = [];
+  let webSearch = false;
+  let imageSearch = false;
+  let transparentBackground = false;
+  let imageTasks: string[] = [];
+  if (enabled) {
+    if (["gemini-nano-banana-3", "gemini-nano-banana-2.1"].includes(value)) {
+      thinkingLevels = ["minimal", "medium", "high"];
+      webSearch = imageSearch = true;
+    } else if (["gemini-3.1-flash-image", "gemini-3.1-flash-image-preview", "gemini-3.1-flash-lite-image"].includes(value)) {
+      thinkingLevels = ["minimal", "high"];
+      webSearch = imageSearch = value !== "gemini-3.1-flash-lite-image";
+    } else if (value === "gemini-3-pro-image") webSearch = true;
+    if (value === "gemini-nano-banana-3") { transparentBackground = true; imageTasks = ["upscale", "svg_layering"]; }
+    thinkingLevels = definition?.thinking_levels ?? thinkingLevels;
+    webSearch = definition?.web_search ?? webSearch;
+    imageSearch = definition?.image_search ?? imageSearch;
+    transparentBackground = definition?.transparent_background ?? transparentBackground;
+    imageTasks = definition?.image_tasks ?? imageTasks;
+  }
+  return { enabled, thinkingLevels, webSearch, imageSearch, transparentBackground, imageTasks };
 }

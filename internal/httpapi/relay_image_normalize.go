@@ -87,7 +87,6 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 		return
 	}
 	if route == util.ImageModelRouteXAI {
-		delete(payload, "image_resolution")
 		normalizeRelayImageEnum(payload, "response_format", map[string]string{"url": "url", "b64_json": "b64_json"})
 		aspectRatioSource := firstNonEmpty(util.Clean(payload["aspect_ratio"]), util.Clean(payload["size"]))
 		if aspectRatio, ok := util.NormalizeXAIImageAspectRatio(aspectRatioSource); ok && aspectRatio != "" && aspectRatio != "auto" {
@@ -95,13 +94,18 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 		} else {
 			delete(payload, "aspect_ratio")
 		}
-		resolutionSource := firstNonEmpty(referenceGrokImageResolution(model, util.Clean(payload["quality"])), util.Clean(payload["resolution"]))
+		resolutionSource := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]), referenceGrokImageResolution(model, util.Clean(payload["quality"])))
+		delete(payload, "image_resolution")
 		if resolution, ok := util.NormalizeXAIImageResolution(resolutionSource); ok && resolution != "" && resolution != "auto" {
 			payload["resolution"] = resolution
 		} else {
 			delete(payload, "resolution")
 		}
-		delete(payload, "quality")
+		if strings.EqualFold(model, "grok-imagine-image-2.0") {
+			normalizeRelayImageEnum(payload, "quality", map[string]string{"auto": "auto", "low": "low", "medium": "medium"})
+		} else {
+			delete(payload, "quality")
+		}
 		if util.ToBool(payload["stream"]) {
 			payload["stream"] = true
 			if partialImages, ok := normalizeRelayImagePartialImages(payload["partial_images"]); ok {
@@ -120,6 +124,7 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 			"response_format": {},
 			"aspect_ratio":    {},
 			"resolution":      {},
+			"quality":         {},
 			"stream":          {},
 			"partial_images":  {},
 			"images":          {},
@@ -183,6 +188,9 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 
 func isKnownKIEImageModel(model string) bool {
 	value := strings.ToLower(strings.TrimSpace(model))
+	if util.IsGoogleGeminiImageModel(value) {
+		return false
+	}
 	if !strings.Contains(value, "/") {
 		return value == "z-image" ||
 			strings.Contains(value, "nano-banana") ||
@@ -220,8 +228,11 @@ func normalizeImagePayloadForModel(payload map[string]any) {
 	}
 	switch util.ImageModelRouteFor(util.Clean(payload["model"])) {
 	case util.ImageModelRouteGoogleGemini:
+		if !googleImageCapabilities(payload).TransparentBackground {
+			delete(payload, "background")
+		}
 		for _, key := range []string{
-			"quality", "background", "moderation", "stream", "partial_images",
+			"quality", "moderation", "stream", "partial_images",
 			"output_format", "output_compression", "response_format", "input_image_mask",
 		} {
 			delete(payload, key)
@@ -246,14 +257,18 @@ func normalizeImagePayloadForModel(payload map[string]any) {
 		} else {
 			delete(payload, "aspect_ratio")
 		}
-		resolutionSource := firstNonEmpty(referenceGrokImageResolution(util.Clean(payload["model"]), util.Clean(payload["quality"])), util.Clean(payload["resolution"]), util.Clean(payload["image_resolution"]))
+		resolutionSource := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]), referenceGrokImageResolution(util.Clean(payload["model"]), util.Clean(payload["quality"])))
 		if resolution, ok := util.NormalizeXAIImageResolution(resolutionSource); ok && resolution != "" && resolution != "auto" {
 			payload["resolution"] = resolution
 			payload["image_resolution"] = resolution
 		} else {
 			delete(payload, "resolution")
 		}
-		delete(payload, "quality")
+		if strings.EqualFold(util.Clean(payload["model"]), "grok-imagine-image-2.0") {
+			normalizeRelayImageEnum(payload, "quality", map[string]string{"auto": "auto", "low": "low", "medium": "medium"})
+		} else {
+			delete(payload, "quality")
+		}
 		for _, key := range []string{
 			"background", "moderation", "output_format",
 			"output_compression", "input_image_mask",
@@ -982,7 +997,7 @@ func normalizeRelayImagePartialImages(value any) (int, bool) {
 
 func referenceGrokImageResolution(model, quality string) string {
 	model = strings.ToLower(strings.TrimSpace(model))
-	if !strings.HasPrefix(model, "grok-imagine-image") {
+	if !strings.HasPrefix(model, "grok-imagine-image") || model == "grok-imagine-image-2.0" {
 		return ""
 	}
 	switch strings.ToLower(strings.TrimSpace(quality)) {

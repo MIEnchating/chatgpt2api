@@ -25,7 +25,7 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { type ImageGenerationOptions, normalizeImageGenerationOptions, imageOutputSupportsStreaming } from "@/lib/image-generation-options";
-import { isGPTImage26 } from "@/lib/image-model-capabilities";
+import { isGPTImage26, googleImageCapabilities } from "@/lib/image-model-capabilities";
 
 import { videoModelContract } from "@/lib/video-model-contracts";
 import { canRecoverVideoTask } from "@/lib/video-task-error";
@@ -51,6 +51,7 @@ import { createMaskEditTurn } from "@/lib/image-mask-edit";
 import { CanvasMaskDialog as WorkbenchMaskDialog, type CanvasMaskEditPayload } from "@/app/canvas/canvas-mask-dialog";
 
 import { ImageComposer } from "@/app/image/components/image-composer";
+import { ImageSettingsPanel } from "@/components/generation/image-settings-panel";
 import { ImageSizePresetControls } from "@/components/generation/image-size-preset-controls";
 import { Switch } from "@/components/ui/switch";
 import { ImageParameterLabel, ImageParameterSection } from "@/components/generation/image-parameter-ui";
@@ -117,6 +118,7 @@ import {
   RelayTokenRequiredDialog,
 } from "@/components/relay-token-required-dialog";
 import {
+  expandImageTaskOutputSlots,
   canStartImageConversationQueueRunner,
   canDispatchImageTurn,
   effectiveTaskSlotStatus,
@@ -180,6 +182,7 @@ import { dispatchImageGenerationPreferencesChanged } from "@/lib/image-generatio
 import { imageSourceToFile } from "@/lib/image-source-file";
 import { resolveConfiguredModel } from "@/lib/model-config-selection";
 import { conversationComposerMode, startStudioAgent, studioAgentTurnResult, waitStudioAgent, type StudioAgentResult } from "@/lib/studio-agent";
+import { usesNativeGeminiImageConversation } from "@/lib/gemini-image-conversation";
 import { stopAgentExecution } from "@/lib/agent-executions";
 import {
   imageConversationReferenceLimitMessage,
@@ -305,6 +308,7 @@ type EditingTurnDraft = {
   outputCompression: string;
   stream: boolean;
   partialImages: string;
+  imageOptions?: ImageGenerationOptions;
   tokenGroup: string;
   tokenName: string;
   visibility: ImageVisibility;
@@ -2603,6 +2607,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           : String(targetTurn.outputCompression),
       stream: Boolean(targetTurn.stream),
       partialImages: String(normalizedImagePartialImages(Number(targetTurn.partialImages))),
+      imageOptions: targetTurn.imageOptions,
       tokenGroup: targetTurn.tokenGroup || "",
       tokenName: targetTurn.tokenName || "",
       visibility: targetTurn.visibility || "private",
@@ -2808,15 +2813,16 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             if (turn.id !== activeTurn.id) {
               return turn;
             }
-            let turnChanged = false;
-            const images = turn.images.map((image, imageIndex) => {
+            const outputSlots = expandImageTaskOutputSlots(turn.images, taskMap);
+            let turnChanged = outputSlots !== turn.images;
+            const images = outputSlots.map((image, imageIndex) => {
               const taskId = image.taskId || image.id;
               const task = taskMap.get(taskId);
               if (!task) {
                 return image;
               }
               const taskImage = image.taskId === taskId ? image : { ...image, taskId };
-              const nextImage = taskDataToStoredImage(taskImage, task, imageDataIndexForTask(turn.images, imageIndex), turn.visibility);
+              const nextImage = taskDataToStoredImage(taskImage, task, imageDataIndexForTask(outputSlots, imageIndex), turn.visibility);
               if (nextImage !== image) {
                 turnChanged = true;
               }
@@ -2924,7 +2930,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           if (!persisted) throw new ImageTaskDispatchAbortedError();
         }
 
-        if (activeTurn.studioAgent) {
+        if (activeTurn.studioAgent && !usesNativeGeminiImageConversation(activeTurn.model, activeTurn.mode)) {
           const controller = new AbortController();
           contextControllersRef.current.set(activeTurnKey, controller);
           let latestResult: StudioAgentResult | undefined;
@@ -3079,6 +3085,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           ),
         );
         const submitTaskGroups = createStudioTaskSubmitter({
+          conversationId,
           turn: activeTurn,
           image: {
             referenceFiles,
@@ -3870,7 +3877,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               return {
                 ...turn,
                 model: retryModel,
-                studioAgent: turn.studioAgent ? { ...turn.studioAgent, runId: `${turn.id}-${regenerationId}-agent` } : undefined,
+                studioAgent: turn.studioAgent && !usesNativeGeminiImageConversation(retryModel, turn.mode) ? { ...turn.studioAgent, runId: `${turn.id}-${regenerationId}-agent` } : undefined,
                 ...retryVideoFields,
                 count: imageCount,
                 promptContext: turn.promptContext && !turn.promptContext.preparedPrompt
@@ -4042,7 +4049,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               const baseTurn = {
                 ...turn,
                 prompt,
-                studioAgent: regenerate && draft.useSmartContext !== false && turn.studioAgent ? { ...turn.studioAgent, runId: `${turn.id}-${regenerationId}-agent` } : undefined,
+                studioAgent: regenerate && draft.useSmartContext !== false && turn.studioAgent && !usesNativeGeminiImageConversation(draft.model, draft.mode) ? { ...turn.studioAgent, runId: `${turn.id}-${regenerationId}-agent` } : undefined,
                 promptContext: draft.useSmartContext !== false && turn.promptContext ? {
                   model: turn.promptContext.model, tokenName: turn.promptContext.tokenName,
                   taskId: `${turn.id}-${regenerationId}-context`,
@@ -4053,6 +4060,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 count: imageCount,
                 size: draftImageSize,
                 sizeSelection: draftStoredSizeSelection,
+                imageOptions: draft.imageOptions,
                 quality: draftQuality === "auto" ? undefined : draftQuality,
                 outputFormat: draftOutputFormat,
                 outputCompression: draftOutputCompression,
@@ -4189,7 +4197,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
 
     const videoMode = composerMode === "video";
-    const prompt = imagePrompt.trim();
+    const prompt = imagePrompt.trim() || (!videoMode && imageOptions.image_task === "upscale" && referenceImages.length > 0 ? "放大参考图片" : "");
     const normalizedFirstFrameURL = absoluteReferenceURL(videoFirstFrameURL);
     const normalizedLastFrameURL = absoluteReferenceURL(videoLastFrameURL);
     const hasVideoFrame = Boolean(normalizedFirstFrameURL || normalizedLastFrameURL);
@@ -4212,7 +4220,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     if (!requireRelayToken(videoMode ? "video" : "image", effectiveModel)) {
       return;
     }
-    if (smartContextEnabled) {
+    const useSmartContext = smartContextEnabled && !usesNativeGeminiImageConversation(effectiveModel, videoMode ? "video" : "image");
+    if (useSmartContext) {
       if (!contextTextModels.includes(contextTextModel)) {
         toast.error("智能生成需要支持工具调用和图片理解的文本模型，请先配置或切换为直接生成");
         return;
@@ -4393,7 +4402,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const draftTurn: ImageTurn = {
         id: turnId,
         prompt,
-        studioAgent: smartContextEnabled ? {
+        studioAgent: useSmartContext ? {
           model: contextTextModel,
           tokenName: nextTokenNameForModel("text", contextTextModel),
           runId: `${turnId}-agent`,
@@ -4404,7 +4413,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         count: requestedCount,
         size: videoMode ? normalizedVideoTurnFields?.size || currentImageSize : currentImageSize,
         sizeSelection: currentImageSizeSelection,
-        imageOptions: isGPTImage26(effectiveModel) ? imageOptions : undefined,
+        imageOptions: isGPTImage26(effectiveModel) || googleImageCapabilities(effectiveModel).enabled ? imageOptions : undefined,
         quality: effectiveImageQuality === "auto" ? undefined : effectiveImageQuality,
         outputFormat: effectiveOutputFormat,
         outputCompression: effectiveOutputCompression,
@@ -4690,7 +4699,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
                 <Collapsible data-edit-generation-parameters>
                   <div className="flex flex-wrap items-center justify-end gap-3">
-                    {editingTurnDraft.useSmartContext !== undefined ? (
+                    {editingTurnDraft.useSmartContext !== undefined && !usesNativeGeminiImageConversation(editingTurnDraft.model, editingTurnDraft.mode) ? (
                       <Field orientation="horizontal" className="min-w-0 flex-1">
                         <FieldContent>
                           <FieldLabel htmlFor="edit-smart-context">使用智能生成</FieldLabel>
@@ -4708,6 +4717,19 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                   <CollapsibleContent className="pt-4">
                     {editingTurnDraft.mode !== "chat" && editingDraftEffectiveSizeSelection && editingDraftSizeSupported ? (
                       <FieldGroup className="gap-4">
+                        {googleImageCapabilities(editingTurnDraft.model).enabled ? <ImageSettingsPanel model={editingTurnDraft.model} value={{
+                          mode: editingTurnDraft.sizeMode, aspectRatio: editingTurnDraft.aspectRatio, resolution: editingTurnDraft.resolution,
+                          customRatio: editingTurnDraft.customRatio, customWidth: editingTurnDraft.customWidth, customHeight: editingTurnDraft.customHeight,
+                          snapToMultiple16: imageSnapToMultiple16, quality: editingTurnDraft.quality, count: Number(editingTurnDraft.count) || 1,
+                          imageOptions: editingTurnDraft.imageOptions,
+                        }} onChange={(patch) => setEditingTurnDraft((current) => current ? {
+                          ...current, ...(patch.mode !== undefined ? { sizeMode: patch.mode } : {}),
+                          ...(patch.aspectRatio !== undefined ? { aspectRatio: patch.aspectRatio } : {}),
+                          ...(patch.resolution !== undefined ? { resolution: patch.resolution } : {}),
+                          ...(patch.imageOptions !== undefined ? { imageOptions: patch.imageOptions } : {}),
+                          ...(patch.count !== undefined ? { count: String(patch.count) } : {}),
+                          ...(patch.quality !== undefined ? { quality: patch.quality } : {}),
+                        } : current)} /> : <>
                         <ImageSizePresetControls
                           className="order-2"
                           ariaLabelPrefix="编辑图片"
@@ -4860,6 +4882,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
                           </div>
                         </ImageParameterSection>
+                        </>}
                       </FieldGroup>
                     ) : null}
                   </CollapsibleContent>

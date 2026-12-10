@@ -1,4 +1,4 @@
-import { isGPTImage26, imageReferenceImageLimit } from "./image-model-capabilities";
+import { isGPTImage26, imageReferenceImageLimit, googleImageCapabilities } from "./image-model-capabilities";
 import { configuredImageModel } from "./image-model-definitions";
 
 export const CUSTOM_IMAGE_ASPECT_RATIO = "custom";
@@ -16,6 +16,7 @@ export const IMAGE_ASPECT_RATIO_OPTIONS = [
   { value: "4:5", label: "4:5 (竖版)" },
   { value: "5:4", label: "5:4 (横版)" },
   { value: "21:9", label: "21:9 (超宽横版)" },
+  { value: "5:2", label: "5:2 (宽横幅)" },
   { value: "2:1", label: "2:1 (宽幅横版)" },
   { value: "1:2", label: "1:2 (长竖版)" },
   { value: "19.5:9", label: "19.5:9 (手机宽屏)" },
@@ -70,7 +71,8 @@ const GEMINI_IMAGE_RESOLUTION_OPTIONS = [
   { value: "512", label: "512", description: "仅 Gemini 3.1 Flash Image 支持" },
   { value: "1k", label: "1K", description: "Gemini 默认图片尺寸" },
   { value: "2k", label: "2K", description: "Gemini 大尺寸图片" },
-  { value: "4k", label: "4K", description: "Gemini 最大图片尺寸" },
+  { value: "4k", label: "4K", description: "Gemini 4K 图片档位" },
+  { value: "8k", label: "8K", description: "Nano Banana 3 原生 8K，实际像素随比例变化" },
 ] as const;
 
 const XAI_IMAGE_RESOLUTION_OPTIONS = [
@@ -135,7 +137,13 @@ const REFERENCE_IMAGE_DEFAULT_SIZES: Record<string, string> = {
   "9:16": "1080x1920",
   "21:9": "1568x672",
 };
+function calculateNative8KImageSize(width: number, height: number) {
+  const ratio = width / height;
+  return `${Math.round(8192 * Math.sqrt(ratio) / 16) * 16}x${Math.round(8192 / Math.sqrt(ratio) / 16) * 16}`;
+}
+
 const EXACT_REFERENCE_IMAGE_SIZES = new Set([
+  ...IMAGE_ASPECT_RATIO_OPTIONS.flatMap(({ value }) => value ? [calculateNative8KImageSize(...value.split(":").map(Number) as [number, number])] : []),
   "2048x2048",
   "2048x1152",
   "1152x2048",
@@ -164,6 +172,7 @@ export const IMAGE_WORKBENCH_QUALITY_OPTIONS = [
 
 export function imageWorkbenchQualityOptions(model: string) {
   const definition = configuredImageModel(model);
+  if (googleImageCapabilities(model).enabled) return IMAGE_WORKBENCH_QUALITY_OPTIONS.slice(0, 1);
   if (!definition && !isGPTImage26(model)) return IMAGE_WORKBENCH_QUALITY_OPTIONS;
   const options = [...IMAGE_WORKBENCH_QUALITY_OPTIONS, { value: "xhigh", label: "超高" }, { value: "max", label: "最高" }];
   return definition ? options.filter((option) => option.value === "" || definition.quality_values.includes(option.value)) : options;
@@ -373,6 +382,9 @@ export function calculateImageSize(resolution: Exclude<ImageResolution, "auto">,
   }
 
   const { width: ratioWidth, height: ratioHeight } = parsed;
+  if (resolution === "8k") {
+    return calculateNative8KImageSize(ratioWidth, ratioHeight);
+  }
   if (ratioWidth === ratioHeight) {
     if (resolution === "512") {
       return "512x512";

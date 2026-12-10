@@ -2,7 +2,7 @@ export type ImageAdapterProtocol = "openai-image" | "google-gemini-image" | "xai
 
 export const imageProtocolLabels: Record<ImageAdapterProtocol, string> = {
   "openai-image": "OpenAI Images",
-  "google-gemini-image": "Gemini Chat Completions",
+  "google-gemini-image": "Gemini 原生生图",
   "xai-image": "Grok Images",
 };
 
@@ -17,6 +17,11 @@ export type ImageModelDefinition = {
   mask: boolean;
   output_controls: boolean;
   exact_dimensions: boolean;
+  thinking_levels?: string[] | null;
+  web_search?: boolean;
+  image_search?: boolean;
+  transparent_background?: boolean;
+  image_tasks?: string[] | null;
 };
 
 export type ImageModelDefinitions = Record<string, ImageModelDefinition>;
@@ -35,7 +40,7 @@ export function imageAdapterDefaults(protocol: ImageAdapterProtocol): ImageModel
   return {
     protocol,
     aspect_ratios: protocol === "xai-image"
-      ? ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20"]
+      ? ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3", "2:1", "1:2", "19.5:9", "9:19.5", "20:9", "9:20", "21:9", "5:2"]
       : ["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"],
     resolutions: protocol === "xai-image" ? ["1k", "2k"] : ["1k", "2k", "4k"],
     quality_values: protocol === "openai-image" ? ["low", "medium", "high"] : [],

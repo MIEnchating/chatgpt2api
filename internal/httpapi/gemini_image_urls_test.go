@@ -15,68 +15,48 @@ import (
 )
 
 func TestGoogleGeminiImageItemsExcludesThoughtImages(t *testing.T) {
-	parts := []map[string]any{
-		{"type": "image_url", "thought": true, "image_url": map[string]any{"url": "data:image/png;base64,dGhvdWdodA=="}},
-		{"type": "text", "thought": true, "text": "![draft](https://example.test/draft.png)"},
-		{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,ZmluYWw="}},
-	}
-	items, err := googleGeminiImageItems(map[string]any{"choices": []map[string]any{{"message": map[string]any{"content": parts}}}}, "draw")
+	response := geminiTestResponse(
+		map[string]any{"thought": true, "inlineData": map[string]any{"mimeType": "image/png", "data": "dGhvdWdodA=="}},
+		map[string]any{"thought": true, "text": "draft"},
+		map[string]any{"inlineData": map[string]any{"mimeType": "image/png", "data": "ZmluYWw="}},
+	)
+	items, err := googleGeminiImageItems(response, "draw", false)
 	if err != nil || len(items) != 1 || items[0]["b64_json"] != "ZmluYWw=" {
 		t.Fatalf("images=%#v err=%v", items, err)
 	}
 }
-
-func TestGoogleGeminiImageItemsExtractsMarkdownURLs(t *testing.T) {
+func TestGoogleGeminiImageItemsExtractsFileURLs(t *testing.T) {
 	const imageURL = "https://cdn.example.test/images/cat.png?signature=a%2Fb%3D"
-	for _, content := range []any{
-		"![image](" + imageURL + ")",
-		[]any{map[string]any{"type": "text", "text": "![image](" + imageURL + ")"}},
-	} {
-		items, err := googleGeminiImageItems(map[string]any{
-			"choices": []map[string]any{{"message": map[string]any{"content": content}}},
-		}, "draw a cat")
-		if err != nil || len(items) != 1 || items[0]["url"] != imageURL || items[0]["revised_prompt"] != "draw a cat" {
-			t.Fatalf("googleGeminiImageItems() = %#v, %v", items, err)
-		}
+	items, err := googleGeminiImageItems(geminiTestResponse(map[string]any{"fileData": map[string]any{"mimeType": "image/png", "fileUri": imageURL}}), "draw a cat", false)
+	if err != nil || len(items) != 1 || items[0]["url"] != imageURL || items[0]["revised_prompt"] != "draw a cat" {
+		t.Fatalf("images=%#v err=%v", items, err)
 	}
 }
-
-func TestGoogleGeminiImageItemsPreservesInlineImageWithMarkdownURL(t *testing.T) {
+func TestGoogleGeminiImageItemsPreservesInlineImageWithFileURL(t *testing.T) {
 	encoded := base64.StdEncoding.EncodeToString([]byte("image-bytes"))
-	items, err := googleGeminiImageItems(map[string]any{
-		"choices": []map[string]any{{"message": map[string]any{
-			"content": "![inline](data:image/png;base64," + encoded + ")\n![remote](https://cdn.example.test/cat.png)",
-		}}},
-	}, "draw")
+	items, err := googleGeminiImageItems(geminiTestResponse(map[string]any{"inlineData": map[string]any{"mimeType": "image/png", "data": encoded}}, map[string]any{"fileData": map[string]any{"mimeType": "image/png", "fileUri": "https://cdn.example.test/cat.png"}}), "draw", false)
 	if err != nil || len(items) != 2 || items[0]["b64_json"] != encoded || items[1]["url"] != "https://cdn.example.test/cat.png" {
-		t.Fatalf("mixed Gemini images = %#v, %v", items, err)
+		t.Fatalf("images=%#v err=%v", items, err)
 	}
 }
-
 func TestGoogleGeminiImageItemsReportsTextWithoutImage(t *testing.T) {
-	const message = "See [help](https://example.test/help)"
-	_, err := googleGeminiImageItems(map[string]any{
-		"choices": []map[string]any{{"message": map[string]any{"content": message}}},
-	}, "draw")
+	const message = "See help before generating"
+	_, err := googleGeminiImageItems(geminiTestResponse(map[string]any{"text": message}), "draw", false)
 	if err == nil || !strings.Contains(err.Error(), message) {
-		t.Fatalf("text-only Gemini error = %v, want original text", err)
+		t.Fatalf("error=%v", err)
 	}
 }
 
-func TestRunLoggedGeminiImageTaskLocalizesMarkdownURL(t *testing.T) {
+func TestRunLoggedGeminiImageTaskLocalizesFileURL(t *testing.T) {
 	for _, downloadFails := range []bool{false, true} {
 		t.Run(map[bool]string{false: "saved", true: "download failure"}[downloadFails], func(t *testing.T) {
 			imageData := httpTestPNGBytes(t)
 			var generations, downloads atomic.Int32
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				switch r.URL.Path {
-				case "/v1/chat/completions":
+				case "/v1beta/models/gemini-3.1-flash-image:generateContent":
 					generations.Add(1)
-					util.WriteJSON(w, http.StatusOK, map[string]any{
-						"choices": []map[string]any{{"message": map[string]any{
-							"content": "![image](http://" + r.Host + "/generated/cat.png?signature=test%2Bvalue)",
-						}}},
-					})
+					util.WriteJSON(w, http.StatusOK, geminiTestResponse(map[string]any{"fileData": map[string]any{"mimeType": "image/png", "fileUri": "http://" + r.Host + "/generated/cat.png?signature=test%2Bvalue"}}))
 				case "/generated/cat.png":
 					downloads.Add(1)
 					if r.URL.RawQuery != "signature=test%2Bvalue" {

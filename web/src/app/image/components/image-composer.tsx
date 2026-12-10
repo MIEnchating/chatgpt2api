@@ -70,6 +70,7 @@ import { isPublicReferenceURL } from "@/lib/public-reference-url";
 import { supportsVideoFrameReferences, videoWorkbenchMaterialSections, videoWorkbenchReferenceLimits } from "@/lib/video-model-capabilities";
 import { videoContractUIState, videoModelContract } from "@/lib/video-model-contracts";
 import { CreationModelSelector } from "./creation-model-selector";
+import { usesNativeGeminiImageConversation } from "@/lib/gemini-image-conversation";
 
 type ImageComposerProps = {
   composerMode: "chat" | "image" | "video";
@@ -693,7 +694,7 @@ export function ImageComposer({
                 isDisabled={(model) => composerMode !== "video" && hasReferenceImages && !imageWorkbenchAcceptsReferenceImages(model)}
                 onChange={(model) => { if (composerMode === "video") onVideoModelChange(model); else onImageModelChange(model as ImageModel); }}
                 onOpen={() => setIsImageSettingsOpen(false)} />
-              <div className="flex shrink-0 items-center gap-1.5">
+              {usesNativeGeminiImageConversation(activeModel, composerMode) ? <Badge variant="secondary">多轮对话</Badge> : <div className="flex shrink-0 items-center gap-1.5">
                   <Label className="flex items-center gap-2 text-xs">
                     <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
                     <span className="hidden sm:inline">智能生成</span>
@@ -715,7 +716,7 @@ export function ImageComposer({
                       </ScrollArea>
                     </PopoverContent>
                   </Popover>
-              </div>
+              </div>}
               {composerMode === "image" ? (
                 <Popover open={isImageSettingsOpen} onOpenChange={handleImageSettingsOpenChange}>
                   <PopoverTrigger asChild>
@@ -829,7 +830,7 @@ export function ImageComposer({
               <TooltipHint content={submitDisabledReason}><PromptInputSubmit
                 type="button"
                 onClick={() => void onSubmit()}
-                disabled={(!prompt.trim() && !(composerMode === "video" && videoModelContract(videoModel)?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
+                disabled={(!prompt.trim() && !(imageOptions?.image_task === "upscale" && imageModel.trim().toLowerCase() === "gemini-nano-banana-3" && referenceImages.length > 0) && !(composerMode === "video" && videoModelContract(videoModel)?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
                 className="shrink-0"
                 aria-label={submitLabel}
               >

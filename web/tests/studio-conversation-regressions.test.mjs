@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { imageConversationHasActiveTurn, mergeImageConversationSnapshot, nextImageConversationRevision } from "../src/lib/image-task-state.ts";
-import { isGPTImage26 } from "../src/lib/image-model-capabilities.ts";
+import { isGPTImage26, googleImageCapabilities } from "../src/lib/image-model-capabilities.ts";
+import { usesNativeGeminiImageConversation } from "../src/lib/gemini-image-conversation.ts";
 import { videoWorkbenchDisplaySeconds } from "../src/lib/video-model-capabilities.ts";
 
 const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/image/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -26,7 +27,7 @@ function compile(expression, context) {
 }
 function submit(context) {
   const node = findNode(source, node => ts.isVariableDeclaration(node) && node.name.getText(source) === "handleSubmit");
-  return compile(node.initializer.getText(source), { videoWorkbenchDisplaySeconds, ...context });
+  return compile(node.initializer.getText(source), { videoWorkbenchDisplaySeconds, googleImageCapabilities, usesNativeGeminiImageConversation, ...context });
 }
 function deferred() {
   let resolve, reject;
@@ -85,6 +86,7 @@ function submissionFixture(conversation) {
     referenceUploadPendingCountRef: { current: 0 }, videoFrameUploadsRef: { current: new Map() },
     videoReferenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
     composerMode: "image", imagePrompt: snapshot.imagePrompt, imageModel: "new-model",
+    imageOptions: {},
     smartContextEnabled: false, contextTextModel: "vision-text", contextTextModels: ["vision-text"],
     imageCreationModelOptions: [{ value: "new-model" }], defaultImageModel: "new-model", requireRelayToken: () => true,
     referenceImages: [], videoFirstFrameURL: "", videoLastFrameURL: "", videoReferenceImageURLs: [], videoReferenceVideoURLs: [], videoReferenceAudioURLs: [], videoSeconds: "4",
@@ -125,6 +127,21 @@ test("direct generation never requires a text model or text key", async () => {
   assert.deepEqual(fixture.errors, []);
   assert.deepEqual(kinds, ["image"]);
   assert.equal(fixture.context.conversationsRef.current[0].turns.at(-1).promptContext, undefined);
+  assert.equal(fixture.queued.length, 1);
+});
+
+test("Google native conversation ignores the global smart switch without requiring text credentials", async () => {
+  const fixture = submissionFixture(complete());
+  Object.assign(fixture.context, {
+    imageModel: "gemini-nano-banana-3", imageCreationModelOptions: [{ value: "gemini-nano-banana-3" }],
+    smartContextEnabled: true, contextTextModels: [], contextTextModel: "",
+  });
+  const kinds = [];
+  fixture.context.requireRelayToken = kind => { kinds.push(kind); return kind === "image"; };
+  await submit(fixture.context)();
+  assert.deepEqual(fixture.errors, []);
+  assert.deepEqual(kinds, ["image"]);
+  assert.equal(fixture.context.conversationsRef.current[0].turns.at(-1).studioAgent, undefined);
   assert.equal(fixture.queued.length, 1);
 });
 

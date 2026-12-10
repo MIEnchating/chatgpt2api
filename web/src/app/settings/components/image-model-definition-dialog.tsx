@@ -16,7 +16,7 @@ import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { imageAdapterDefaults, imageProtocolLabels, type ImageAdapterProtocol, type ImageModelDefinition } from "@/lib/image-model-definitions";
-import { defaultImageModelRoute } from "@/lib/image-model-capabilities";
+import { defaultImageModelRoute, googleImageCapabilities } from "@/lib/image-model-capabilities";
 
 export function ImageModelDefinitionDialog({ model, definition, onClose, onChange }: {
   model: string;
@@ -30,6 +30,7 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
   });
   const [ratios, setRatios] = useState(draft.aspect_ratios.join(", "));
   const [error, setError] = useState("");
+  const google = googleImageCapabilities(model, draft);
   function selectProtocol(protocol: ImageAdapterProtocol) {
     const next = imageAdapterDefaults(protocol);
     setDraft(next);
@@ -73,7 +74,7 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
           </div>
           <FieldSet className="grid gap-2">
             <FieldLegend variant="label">分辨率</FieldLegend>
-            <div className="flex flex-wrap gap-x-5 gap-y-3">{["512", "1k", "2k", "4k", ...(draft.protocol === "openai-image" ? ["1080p"] : [])].map((value) => (
+            <div className="flex flex-wrap gap-x-5 gap-y-3">{["512", "1k", "2k", "4k", ...(draft.protocol === "google-gemini-image" ? ["8k"] : []), ...(draft.protocol === "openai-image" ? ["1080p"] : [])].map((value) => (
               <Item key={value} variant="outline" asChild><Label className="flex min-h-9 cursor-pointer items-center gap-2 px-3"><Checkbox checked={draft.resolutions.includes(value)} onCheckedChange={(checked) => toggleValue("resolutions", value, checked === true)} />{value.toUpperCase()}</Label></Item>
             ))}</div>
           </FieldSet>
@@ -86,6 +87,12 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
             <div className="flex flex-wrap gap-5">{[["low", "低"], ["medium", "中"], ["high", "高"], ...(draft.protocol === "openai-image" ? [["xhigh", "超高"], ["max", "最高"]] : [])].map(([value, label]) => (
               <Label key={value} className="flex items-center gap-2 text-sm"><Checkbox checked={draft.quality_values.includes(value)} onCheckedChange={(checked) => toggleValue("quality_values", value, checked === true)} />{label}</Label>
             ))}</div>
+          </FieldSet> : null}
+          {draft.protocol === "google-gemini-image" ? <FieldSet className="grid gap-3">
+            <FieldLegend variant="label">Google 图片能力</FieldLegend>
+            <div className="flex flex-wrap gap-4">{["minimal", "low", "medium", "high"].map((level) => <Label key={level} className="flex items-center gap-2"><Checkbox checked={google.thinkingLevels.includes(level)} onCheckedChange={(checked) => setDraft({ ...draft, thinking_levels: checked === true ? [...google.thinkingLevels, level] : google.thinkingLevels.filter((item) => item !== level) })} />{level}</Label>)}</div>
+            <div className="grid gap-3 sm:grid-cols-2">{([["web_search", "网页搜索", google.webSearch], ["image_search", "图片搜索", google.imageSearch], ["transparent_background", "透明背景", google.transparentBackground]] as const).map(([key, label, checked]) => <Label key={key} className="flex items-center gap-2"><Checkbox checked={checked} onCheckedChange={(value) => setDraft({ ...draft, [key]: value === true })} />{label}</Label>)}</div>
+            <div className="flex flex-wrap gap-4">{([["upscale", "图片放大"], ["svg_layering", "分层 SVG"]] as const).map(([task, label]) => <Label key={task} className="flex items-center gap-2"><Checkbox checked={google.imageTasks.includes(task)} onCheckedChange={(checked) => setDraft({ ...draft, image_tasks: checked === true ? [...google.imageTasks, task] : google.imageTasks.filter((item) => item !== task) })} />{label}</Label>)}</div>
           </FieldSet> : null}
           <div className="grid gap-3 border-t border-border pt-4 sm:grid-cols-2">
             {([

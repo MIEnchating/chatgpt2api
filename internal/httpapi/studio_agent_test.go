@@ -186,6 +186,27 @@ func TestStudioAgentAdjustsParametersGeneratesAndResumesWithoutDuplicatePayment(
 	}
 }
 
+func TestStudioGoogleImageUsesNativeConversationInsteadOfAgent(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	if _, err := app.config.Update(map[string]any{"text_models": []string{"studio-text"}, "image_models": []string{"gemini-nano-banana-3"}}); err != nil {
+		t.Fatal(err)
+	}
+	token := adminSessionToken(t, app)
+	owner := *app.auth.Authenticate(token)
+	turn := map[string]any{"id": "turn", "model": "gemini-nano-banana-3", "mode": "generate", "studioAgent": map[string]any{"runId": "turn-agent"}}
+	if _, _, err := app.history.MergeWithAcknowledgementsMinimal(context.Background(), identityScope(owner), []map[string]any{{"id": "google", "createdAt": util.NowISO(), "updatedAt": util.NowISO(), "turns": []map[string]any{turn}}}); err != nil {
+		t.Fatal(err)
+	}
+	r := httptest.NewRequest(http.MethodPost, "/api/creation-tasks/agent", strings.NewReader(agentJSONValue(studioAgentInput{ConversationID: "google", TurnID: "turn", RunID: "turn-agent", Model: "studio-text"})))
+	setRequestAuthCookie(r, token)
+	w := httptest.NewRecorder()
+	app.Handler().ServeHTTP(w, r)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "原生多轮") {
+		t.Fatalf("Google started a text Agent: %d %s", w.Code, w.Body.String())
+	}
+}
+
 func TestStudioAgentReadsConversationAssetAndSubmitsEdit(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()

@@ -53,6 +53,8 @@
 
 可用变量：`model`、`prompt`、`size`、`aspectRatio`、`quality`、`count`、`images`、`resolution`、`seconds`、`mode`、`draft`、`draft_task_id`、`negativePrompt`、`generateAudio`、`watermark`、`videos`、`audios`、`firstFrame`、`lastFrame`、`voice`、`audioFormat`、`speed`、`instructions`。资产变量为 URL/Data URL 数组，未提供的可选标量为 `undefined`。
 
+图片任务还提供 `requestedSize`、`outputFormat`、`outputCompression`、`background`、`moderation`、`inputImageMask`、`responseFormat`、`stream`、`partialImages`、`thinkingLevel`、`webSearch`、`imageSearch`、`responseMode`、`imageTask`，分别对应任务同义的原始字段；未提供时为 `undefined`，明确提供的 `0`、`false` 会保留。图片的 `resolution` 优先读取 `image_resolution`，其次读取 `resolution`；视频保持使用 `resolution`。这些变量只供规则显式映射，不会自动添加到上游请求。
+
 `aspectRatio` 按 `aspect_ratio`、`ratio`、`size` 的顺序取首个非空值，并转换为最简整数比例：`1536x1024` → `3:2`、`1920×1080` → `16:9`；`auto` 或无效尺寸得到空字符串。`size` 仍保留原始值。
 
 ## 任务生命周期

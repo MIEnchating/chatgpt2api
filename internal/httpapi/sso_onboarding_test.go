@@ -375,7 +375,7 @@ func TestSSOCallbackRejectsInvalidTransactions(t *testing.T) {
 }
 
 func TestSSOPreferencesInitializeRelayKeys(t *testing.T) {
-	for _, scenario := range []string{"create", "reuse", "denied", "revoked", "expired", "mismatched-session", "not-visible", "cleared"} {
+	for _, scenario := range []string{"create", "reuse", "recreate-after-deletion", "denied", "revoked", "expired", "mismatched-session", "not-visible", "cleared"} {
 		t.Run(scenario, func(t *testing.T) {
 			app := newTestApp(t)
 			defer app.Close()
@@ -437,7 +437,7 @@ func TestSSOPreferencesInitializeRelayKeys(t *testing.T) {
 						return
 					}
 					if scenario != "not-visible" {
-						insertHTTPTestNewAPITokenNamed(t, dbURL, 1, 1, payload["group"], payload["name"], "private-created-key", -1, 0, true)
+						insertHTTPTestNewAPITokenNamed(t, dbURL, int(creates.Load()), 1, payload["group"], payload["name"], "private-created-key", -1, 0, true)
 					}
 					json.NewEncoder(w).Encode(map[string]any{"success": true, "data": map[string]any{"user_id": 1, "id": 1, "name": payload["name"], "group": payload["group"], "created": true}})
 				default:
@@ -499,7 +499,7 @@ func TestSSOPreferencesInitializeRelayKeys(t *testing.T) {
 				t.Fatalf("shared categories or persisted response mismatch: %#v", preferences)
 			}
 			switch scenario {
-			case "create", "reuse":
+			case "create", "reuse", "recreate-after-deletion":
 				name, wantCreates := service.RelayCreationTokenName("shared"), int32(1)
 				if scenario == "reuse" {
 					name, wantCreates = "existing-key", 0
@@ -510,8 +510,21 @@ func TestSSOPreferencesInitializeRelayKeys(t *testing.T) {
 				if repeated := request(http.MethodGet, ""); repeated.Code != http.StatusOK || creates.Load() != wantCreates {
 					t.Fatalf("repeated access status=%d creates=%d", repeated.Code, creates.Load())
 				}
+				if scenario == "recreate-after-deletion" {
+					db := openHTTPTestNewAPIDatabase(t, dbURL)
+					defer db.Close()
+					if _, err := db.Exec("UPDATE tokens SET deleted_at = ? WHERE user_id = 1", time.Now().Unix()); err != nil {
+						t.Fatal(err)
+					}
+					if repeated := request(http.MethodGet, ""); repeated.Code != http.StatusOK || creates.Load() != 2 {
+						t.Fatalf("deleted key was not recreated: status=%d creates=%d body=%s", repeated.Code, creates.Load(), repeated.Body.String())
+					}
+					if repeated := request(http.MethodGet, ""); repeated.Code != http.StatusOK || creates.Load() != 2 {
+						t.Fatalf("repeated access after recreation status=%d creates=%d", repeated.Code, creates.Load())
+					}
+				}
 			case "cleared":
-				if creates.Load() != 0 || len(preferences.DefaultTextRelayTokens) != 0 || len(payload.Warnings) != 0 {
+				if creates.Load() != 1 || len(preferences.DefaultTextRelayTokens) != 0 || len(payload.Warnings) != 0 {
 					t.Fatalf("cleared selections changed: creates=%d payload=%#v", creates.Load(), payload)
 				}
 			default:

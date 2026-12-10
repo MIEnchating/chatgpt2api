@@ -10,10 +10,8 @@ import (
 // SSO and password sessions supply separate credentials for platform key creation.
 // Reusing keys needs only the read-only database connection.
 func (a *App) initializeRelayGroups(ctx context.Context, reader *service.NewAPITokenReader, identity service.Identity, user *service.NewAPIUser, password string) []string {
-	mappings, err := a.imagePreferences.UnconfiguredRelayGroups(identityScope(identity), a.config.RelayCreationGroups())
-	if err != nil {
-		return []string{"读取默认 Key 配置失败，请稍后重试"}
-	}
+	// Key availability is independent of whether preferences were already saved.
+	mappings := a.config.RelayCreationGroups()
 	if len(mappings) == 0 {
 		return nil
 	}

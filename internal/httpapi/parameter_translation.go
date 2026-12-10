@@ -149,6 +149,16 @@ func translationVariables(p map[string]any, images []protocol.UploadedImage, kin
 			out[key] = value
 		}
 	}
+	if kind == "image" {
+		if resolution := firstNonEmpty(util.Clean(p["image_resolution"]), util.Clean(p["resolution"])); resolution != "" {
+			out["resolution"] = resolution
+		}
+		for key, field := range map[string]string{"requestedSize": "requested_size", "outputFormat": "output_format", "outputCompression": "output_compression", "background": "background", "moderation": "moderation", "inputImageMask": "input_image_mask", "responseFormat": "response_format", "stream": "stream", "partialImages": "partial_images", "thinkingLevel": "thinking_level", "webSearch": "web_search", "imageSearch": "image_search", "responseMode": "response_mode", "imageTask": "image_task"} {
+			if value, exists := p[field]; exists && value != nil {
+				out[key] = value
+			}
+		}
+	}
 	out["aspectRatio"] = translationAspectRatio(p)
 	out["images"] = util.AsStringSlice(p["reference_image_urls"])
 	if len(images) > 0 {

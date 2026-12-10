@@ -471,6 +471,7 @@ export type ImageGenerationPreferences = {
 export type ImageAPIMode = "images" | "responses" | "chat";
 
 export type ImageTaskToolOptions = {
+  frontendTurnId?: string;
   imageOptions?: ImageGenerationOptions;
   apiMode?: ImageAPIMode;
   moderation?: string;
@@ -639,6 +640,7 @@ export type ImageQualityCheck = {
 };
 
 export type CreationTaskData = {
+  gemini_context?: import("./gemini-image-conversation").GeminiImageContext;
   b64_json?: string;
   url?: string;
   revised_prompt?: string;
@@ -1076,6 +1078,7 @@ export async function createImageGenerationTask(
     timeout: 30_000,
     body: {
       client_task_id: clientTaskId,
+      ...(toolOptions?.frontendTurnId ? { frontend_turn_id: toolOptions.frontendTurnId } : {}),
       ...imageOptions,
       prompt: requestPrompt,
       api_mode: isGPTImage26(model || "") ? "images" : toolOptions?.apiMode || "images",
@@ -1290,6 +1293,7 @@ export async function createImageEditTask(
   if (imageOptions.markup && toolOptions?.inputImageMask) throw new Error("标注层不能与遮罩同时使用");
   const formData = new FormData();
   for (const [key, value] of Object.entries(imageOptions)) formData.append(key, String(value));
+  if (toolOptions?.frontendTurnId) formData.append("frontend_turn_id", toolOptions.frontendTurnId);
   const uploadFiles = Array.isArray(files) ? files : [files];
   let maskFile: File | undefined;
   if (toolOptions?.inputImageMask) {

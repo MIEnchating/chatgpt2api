@@ -17,7 +17,7 @@ import (
 const (
 	MaxRasterImageEncodedBytes = 40 << 20
 	MaxRasterImageDimension    = 32_768
-	MaxRasterImagePixels       = 64 * 1024 * 1024
+	MaxRasterImagePixels       = 72 * 1024 * 1024
 )
 
 var (

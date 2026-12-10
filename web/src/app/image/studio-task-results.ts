@@ -4,6 +4,7 @@ import { getManagedImagePathFromUrl } from "@/lib/image-path";
 import { deriveGenerationTaskStatus, effectiveTaskOutputStatus, effectiveTaskSlotStatus, hasFinalTaskOutput, isTaskActive, taskImageHasPreview } from "@/lib/image-task-state";
 import { videoTaskContractReferencesEqual } from "@/lib/video-task-contract";
 import type { ImageTurn, StoredImage } from "@/store/image-conversations";
+import { normalizeGeminiImageContext } from "@/lib/gemini-image-conversation";
 
 type CreationTaskDataItem = NonNullable<CreationTask["data"]>[number];
 
@@ -33,6 +34,7 @@ export function imageDataIndexForTask(images: StoredImage[], imageIndex: number)
 }
 
 const STORED_IMAGE_FIELDS: Array<keyof StoredImage> = [
+  "geminiContext",
   "id",
   "taskId",
   "storageKey",
@@ -212,7 +214,8 @@ export function taskDataToStoredImage(image: StoredImage, task: CreationTask, da
       outputFormat: item.output_format || task.output_format || image.outputFormat,
       qualityCheck: normalizeImageQualityCheck(item.quality_check),
       revised_prompt: item.revised_prompt,
-      text_response: undefined,
+      geminiContext: normalizeGeminiImageContext(item.gemini_context),
+      text_response: item.text_response || undefined,
       error: undefined,
     };
   };
@@ -224,6 +227,7 @@ export function taskDataToStoredImage(image: StoredImage, task: CreationTask, da
         ...finalMetadata,
         taskStatus: "success",
         status: "message",
+        geminiContext: normalizeGeminiImageContext(task.data?.[dataIndex]?.gemini_context),
         text_response: task.data?.[dataIndex]?.text_response || task.error || "",
         b64_json: undefined,
         url: undefined,

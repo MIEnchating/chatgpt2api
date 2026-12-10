@@ -1,3 +1,4 @@
+import { normalizeImageGenerationOptions } from "@/lib/image-generation-options";
 import type { ImageGenerationPreferences, ModelConfig } from "@/lib/api";
 import { configuredModelNames, resolveConfiguredModel } from "@/lib/model-config-selection";
 import type {
@@ -264,6 +265,8 @@ export function normalizeWorkflow(
     models?.default_image_model,
   );
   const config: WorkflowGenerationConfig = {
+    ...(workflowConfig.image_options ? { image_options: normalizeImageGenerationOptions(workflowConfig.image_options) } : {}),
+    ...(typeof workflowConfig.image_resolution === "string" ? { image_resolution: workflowConfig.image_resolution } : {}),
     model: imageModel,
     image_model: imageModel,
     quality: typeof workflowConfig.quality === "string" ? workflowConfig.quality : fallbackConfig.quality,
@@ -373,6 +376,8 @@ export function resolveWorkflowRuntime(
     system_prompt: workflow.config.system_prompt || preferences.system_prompt,
     quality: workflow.config.quality || "auto",
     size: workflow.config.size || "auto",
+    ...(workflow.config.image_options ? { image_options: workflow.config.image_options } : {}),
+    ...(workflow.config.image_resolution ? { image_resolution: workflow.config.image_resolution } : {}),
     count,
     timeout,
   };

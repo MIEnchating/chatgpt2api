@@ -3372,3 +3372,38 @@ func TestDirectModelRequestSharesCreationRPMLimitWithoutQueueEntry(t *testing.T)
 		t.Fatalf("rate check created task: %v %v", tasks, err)
 	}
 }
+
+func TestGoogleImageOptionsAndSiblingOutputsSurviveTaskStorage(t *testing.T) {
+	received := make(chan map[string]any, 1)
+	handler := func(_ context.Context, _ Identity, payload map[string]any) (map[string]any, error) {
+		received <- payload
+		return map[string]any{"data": []map[string]any{{"url": "https://example.test/preview.png", "text_response": "生成说明"}, {"url": "https://example.test/layered.svg"}}}, nil
+	}
+	svc := newTestImageTaskService(t, handler, handler, handler, func() int { return 30 })
+	identity := Identity{ID: "google-options", Name: "Google options", Role: "user"}
+	disabled, enabled := false, true
+	options := model.ImageGenerationOptions{ThinkingLevel: "high", WebSearch: &disabled, ImageSearch: &enabled, ResponseMode: "image_text", ImageTask: "svg_layering"}
+	_, err := svc.SubmitGenerationWithOptions(context.Background(), identity, "native-layers", "draw", "gemini-nano-banana-3", "16:9", "auto", "https://base.test", 1, map[string]any{"image_resolution": "8k"}, ImageOutputOptions{}, ImageToolOptions{Options: options})
+	if err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case payload := <-received:
+		for key, want := range map[string]any{"thinking_level": "high", "web_search": false, "image_search": true, "response_mode": "image_text", "image_task": "svg_layering", "image_resolution": "8k"} {
+			if payload[key] != want {
+				t.Errorf("payload[%s]=%#v want %#v", key, payload[key], want)
+			}
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("task did not dispatch")
+	}
+	waitForTaskStatus(t, svc, identity, "native-layers", TaskStatusSuccess)
+	snapshot, err := svc.ListTasksWithError(identity, []string{"native-layers"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := util.AsMapSlice(snapshot["items"])[0]
+	if task["web_search"] != false || task["thinking_level"] != "high" || len(util.AsMapSlice(task["data"])) != 2 {
+		t.Fatalf("public native task=%#v", task)
+	}
+}

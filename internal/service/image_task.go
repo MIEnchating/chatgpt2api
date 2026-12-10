@@ -2149,6 +2149,11 @@ func mergeImageTaskMetadata(payload map[string]any, metadata map[string]any) {
 		return
 	}
 	mergeTaskRoutingMetadata(payload, metadata)
+	if util.ToBool(metadata["gemini_conversation"]) {
+		payload["gemini_conversation"] = true
+		payload["gemini_contents"] = metadata["gemini_contents"]
+		payload["gemini_reference_images"] = metadata["gemini_reference_images"]
+	}
 	if workflowContext := util.StringMap(metadata["workflow_context"]); len(workflowContext) > 0 {
 		payload["workflow_context"] = workflowContext
 	}
@@ -2269,10 +2274,16 @@ func mergeImageOutputOptions(payload map[string]any, options ImageOutputOptions)
 }
 
 func mergeImageToolOptions(payload map[string]any, options ImageToolOptions) {
-	for key, value := range map[string]string{"complexity": options.Options.Complexity, "background": options.Options.Background, "markup": options.Options.Markup} {
+	for key, value := range map[string]string{"complexity": options.Options.Complexity, "background": options.Options.Background, "markup": options.Options.Markup, "thinking_level": options.Options.ThinkingLevel, "response_mode": options.Options.ResponseMode, "image_task": options.Options.ImageTask} {
 		if value != "" {
 			payload[key] = value
 		}
+	}
+	if options.Options.WebSearch != nil {
+		payload["web_search"] = *options.Options.WebSearch
+	}
+	if options.Options.ImageSearch != nil {
+		payload["image_search"] = *options.Options.ImageSearch
 	}
 	if options.Options.FrameCount != nil {
 		payload["frame_count"] = *options.Options.FrameCount
@@ -2304,12 +2315,17 @@ func mergeImageToolOptions(payload map[string]any, options ImageToolOptions) {
 }
 
 func mergePublicImageToolTaskFields(target, source map[string]any) {
+	for _, key := range []string{"web_search", "image_search"} {
+		if value, exists := source[key]; exists {
+			target[key] = value
+		}
+	}
 	for _, key := range []string{"frame_count", "frame_duration_ms"} {
 		if source[key] != nil {
 			target[key] = source[key]
 		}
 	}
-	for _, key := range []string{"moderation", "complexity", "background"} {
+	for _, key := range []string{"moderation", "complexity", "background", "thinking_level", "response_mode", "image_task"} {
 		if value := util.Clean(source[key]); value != "" {
 			target[key] = value
 		}

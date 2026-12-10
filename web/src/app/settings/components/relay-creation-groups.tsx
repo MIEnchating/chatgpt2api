@@ -48,15 +48,15 @@ export function RelayCreationGroups() {
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
-            <p className="text-sm font-medium">新用户默认密钥分组</p>
-            <TooltipButton type="button" tooltip="分组来自已保存的上游数据库。同组可用 Key 按模型匹配并轮询；没有可用 Key 时，在账号密码登录后创建。不同类型可共用分组，留空则跳过。" aria-label="查看默认密钥分组说明"><CircleHelp /></TooltipButton>
+            <p className="text-sm font-medium">默认密钥分组</p>
+            <TooltipButton type="button" tooltip="分组来自已保存的上游数据库。按分组检查用户可用 Key，缺失时通过账号密码登录或有效的 SSO 会话创建，包括删除后补建；已有个人选择保持不变。同组可用 Key 按模型匹配并轮询，不同类型可共用分组，留空则跳过。" aria-label="查看默认密钥分组说明"><CircleHelp /></TooltipButton>
           </div>
           <div className="flex items-center gap-1">
             <TooltipButton type="button" tooltip="刷新分组" disabled={loading || isSaving} onClick={() => setRevision((value) => value + 1)}>{loading ? <Spinner /> : <RefreshCw />}</TooltipButton>
             <Button type="button" variant="ghost" size="sm" disabled={!hasSelection || isSaving} onClick={() => kinds.forEach((kind) => setGroup(kind, []))}>清空</Button>
           </div>
         </div>
-        <p className="text-xs text-muted-foreground">为新用户分配默认 Key，修改后需保存。</p>
+        <p className="text-xs text-muted-foreground">按分组补建缺失的 Key，仅为尚未设置的用户初始化默认选择。修改后需保存。</p>
         {error ? <FieldError>{error}</FieldError> : !loading && groups.length === 0 ? <FieldDescription>暂无分组，请在上游添加后刷新。</FieldDescription> : null}
       </div>
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">

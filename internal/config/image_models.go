@@ -90,12 +90,30 @@ func validateImageModelDefinition(d model.ImageModelDefinition) error {
 	}
 	for _, resolution := range d.Resolutions {
 		switch resolution {
-		case "512", "1k", "2k", "4k", "1080p":
+		case "512", "1k", "2k", "4k", "8k", "1080p":
 		default:
 			return fmt.Errorf("无效的分辨率 %q", resolution)
 		}
 		if d.Protocol == "google-gemini-image" && resolution == "1080p" {
 			return fmt.Errorf("Gemini 协议不支持 1080p 分辨率参数")
+		}
+	}
+	if d.Protocol != "google-gemini-image" && (d.ThinkingLevels != nil || d.WebSearch != nil || d.ImageSearch != nil || d.TransparentBackground != nil || d.ImageTasks != nil) {
+		return fmt.Errorf("Google 图片能力仅适用于 Gemini 协议")
+	}
+	for _, resolution := range d.Resolutions {
+		if resolution == "8k" && d.Protocol != "google-gemini-image" {
+			return fmt.Errorf("8K 分辨率仅适用于 Gemini 协议")
+		}
+	}
+	for _, level := range d.ThinkingLevels {
+		if level != "minimal" && level != "low" && level != "medium" && level != "high" {
+			return fmt.Errorf("无效的思考等级 %q", level)
+		}
+	}
+	for _, task := range d.ImageTasks {
+		if task != "upscale" && task != "svg_layering" {
+			return fmt.Errorf("无效的图片任务 %q", task)
 		}
 	}
 	for _, quality := range d.QualityValues {
