@@ -4,6 +4,7 @@ import { Label } from "@/components/ui/label";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Badge } from "@/components/ui/badge";
+import { Item } from "@/components/ui/item";
 
 import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
@@ -25,9 +26,8 @@ import { TooltipButton } from "@/components/ui/tooltip";
 import { useHistoryDownload } from "@/app/image/use-history-download";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Button } from "@/components/ui/button";
-import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { SearchInput } from "@/components/ui/search-input";
-import { cn } from "@/lib/utils";
 import {
   getImageConversationStats,
   type ImageConversation,
@@ -88,21 +88,19 @@ export function ImageSidebar({
   const allVisibleSelected = visibleConversations.length > 0 && selectedVisibleCount === visibleConversations.length;
   return (
     <aside aria-label="创作会话" className="h-full min-h-0">
-      <div className="flex h-full min-h-0 flex-col gap-3">
-        <div className="flex min-h-12 items-center gap-1">
-          <div className="flex min-w-0 flex-1 items-center gap-2 px-2">
-            <img src={resolveSiteIconSrc(appMeta.site_icon_url)} alt="" aria-hidden="true" className="size-8 shrink-0 object-contain" />
-            <span className="min-w-0 truncate text-lg font-semibold">{appMeta.app_title}</span>
+      <div className="flex h-full min-h-0 flex-col gap-2">
+        <div className="flex min-h-10 items-center gap-1">
+          <div className="flex min-w-0 flex-1 items-center gap-2 px-1.5">
+            <img src={resolveSiteIconSrc(appMeta.site_icon_url)} alt="" aria-hidden="true" className="size-7 shrink-0 object-contain" />
+            <span className="truncate text-base font-semibold">{appMeta.app_title}</span>
           </div>
           <TooltipButton tooltip="搜索会话" aria-label="搜索会话" aria-expanded={searchOpen} onClick={() => { setSearchOpen((open) => !open); setQuery(""); }}><Search className="size-5" /></TooltipButton>
         </div>
         {!hideActionButtons && (
-          <div className="flex items-center gap-2 pb-1">
-            <Button variant="ghost" className="h-10 flex-1 justify-start" onClick={onCreateDraft}>
-              <SquarePen className="size-5" />
-              新建对话
-            </Button>
-          </div>
+          <Button variant="outline" className="mb-1 w-full justify-start" onClick={onCreateDraft}>
+            <SquarePen />
+            新建对话
+          </Button>
         )}
 
         {searchOpen ? <SearchInput containerClassName="h-10" value={query} onValueChange={setQuery} placeholder="搜索已加载的会话" /> : null}
@@ -150,8 +148,8 @@ export function ImageSidebar({
             </DropdownMenu>
           </div>
         )}
-        <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative -mx-3 flex min-h-0 min-w-0 w-[calc(100%+1.5rem)] flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0 pl-3">
-          <div className="flex min-h-full flex-col gap-0.5">
+        <ScrollArea className="-mx-3 flex-1" contentClassName="pl-3" onWheel={(event) => { event.stopPropagation(); }}>
+          <div className="flex min-h-full flex-col gap-1">
             {historyError ? <EmptyState compact role="alert" title="会话记录读取失败" description={historyError} className="min-h-0 px-2 py-4" action={<Button variant="outline" size="sm" onClick={onRetryHistory}>重试读取</Button>} /> : null}
             {isLoadingHistory ? (
               <LoadingState compact className="justify-start px-2 py-3" label="正在读取会话记录" />
@@ -167,35 +165,42 @@ export function ImageSidebar({
                 const pinned = pinOrder.has(conversation.id);
                 const unread = unreadSet.has(conversation.id) && !active;
                 return (
-                  <div key={conversation.id} className="group relative w-full" data-conversation-id={conversation.id}>
-                    <Button variant={(batch.selecting ? batch.selected.has(conversation.id) : active) ? "secondary" : "ghost"}
-                      type="button"
-                      onClick={() => { if (batch.selecting) batch.toggle(conversation.id); else onSelectConversation(conversation.id); }}
-                      disabled={batch.busy}
-                      aria-current={active ? "true" : undefined}
-                      className={cn("h-11 w-full justify-start gap-2 px-3 text-left font-normal group-hover:pr-20 group-focus-within:pr-20 [@media(hover:none)]:pr-20", (busy || unread || pinned) && "pr-8", (busy || unread) && "group-hover:pr-24 group-focus-within:pr-24 [@media(hover:none)]:pr-24", pinned && (busy || unread) && "pr-14", batch.selecting && "pl-10")}
-                    >
-                      <span className="min-w-0 flex-1 truncate">{conversation.title}</span>
-                      <span className="absolute inset-y-0 right-3 flex items-center gap-2 group-hover:invisible group-focus-within:invisible [@media(hover:none)]:invisible">
-                        {pinned ? <Pin aria-hidden="true" className="size-3.5" /> : null}
-                      </span>
-                    </Button>
-                    {busy || unread ? <span className={cn("pointer-events-none absolute inset-y-0 right-3 flex items-center group-hover:right-[4.5rem] group-focus-within:right-[4.5rem] [@media(hover:none)]:right-[4.5rem]", pinned && "right-9")}>
-                      {busy ? <Spinner aria-label="任务处理中" className="size-3.5 motion-reduce:animate-none" /> : <span role="status" aria-label="任务已完成，未查看" className="size-2 rounded-full bg-current" />}
-                    </span> : null}
+                  <Item
+                    key={conversation.id}
+                    size="xs"
+                    className="flex-nowrap gap-1 py-0 pr-1 pl-0"
+                    data-conversation-id={conversation.id}
+                    data-item-surface
+                    data-current={!batch.selecting && active}
+                    data-selected={batch.selecting && batch.selected.has(conversation.id)}
+                  >
                     {batch.selecting ? <Checkbox
                       aria-label={`选择会话：${conversation.title}`}
                       checked={batch.selected.has(conversation.id)}
                       disabled={batch.busy}
                       onCheckedChange={() => batch.toggle(conversation.id)}
-                      className="absolute top-1/2 left-3 z-10 -translate-y-1/2"
-                    /> : (
-                      <div className="absolute inset-y-0 right-1 flex items-center [@media(hover:hover)]:pointer-events-none [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:pointer-events-auto [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:pointer-events-auto [@media(hover:hover)]:group-focus-within:opacity-100 has-[[data-state=open]]:pointer-events-auto has-[[data-state=open]]:opacity-100">
-                        <Button type="button" variant="ghost" size="icon-sm" aria-label={`${pinned ? "取消置顶" : "置顶"}会话：${conversation.title}`} aria-pressed={pinned} onClick={() => onTogglePin(conversation.id)}>
+                      className="ml-2.5"
+                    /> : null}
+                    <Button variant="ghost"
+                      type="button"
+                      data-item-action
+                      onClick={() => { if (batch.selecting) batch.toggle(conversation.id); else onSelectConversation(conversation.id); }}
+                      disabled={batch.busy}
+                      aria-current={active ? "true" : undefined}
+                      className="h-9 min-w-0 flex-1 justify-start gap-1.5 px-2 text-left font-normal"
+                    >
+                      <span className="min-w-0 flex-1 truncate" title={conversation.title}>{conversation.title}</span>
+                    </Button>
+                    {busy || unread ? <span className="pointer-events-none flex shrink-0 items-center">
+                      {busy ? <Spinner aria-label="任务处理中" className="size-3.5 motion-reduce:animate-none" /> : <span role="status" aria-label="任务已完成，未查看" className="size-2 rounded-full bg-current" />}
+                    </span> : null}
+                    {!batch.selecting ? (
+                      <div className="flex shrink-0 items-center [@media(hover:hover)]:[&>button:not([aria-pressed=true])]:opacity-0 group-hover/item:[&>button]:opacity-100 group-focus-within/item:[&>button]:opacity-100 [&>button[data-state=open]]:opacity-100">
+                        <Button type="button" variant="ghost" size="icon-xs" aria-label={`${pinned ? "取消置顶" : "置顶"}会话：${conversation.title}`} aria-pressed={pinned} onClick={() => onTogglePin(conversation.id)}>
                           <Pin />
                         </Button>
                         <DropdownMenu>
-                          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-sm" aria-label={`更多操作：${conversation.title}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
+                          <DropdownMenuTrigger asChild><Button type="button" variant="ghost" size="icon-xs" aria-label={`更多操作：${conversation.title}`}><MoreHorizontal /></Button></DropdownMenuTrigger>
                           <DropdownMenuContent align="start" side="right" className="w-40">
                             <DropdownMenuItem onSelect={() => onRenameConversation(conversation.id)}><Pencil />重命名</DropdownMenuItem>
                             <DropdownMenuItem onSelect={() => onTogglePin(conversation.id)}><Pin />{pinned ? "取消置顶" : "置顶"}</DropdownMenuItem>
@@ -204,8 +209,8 @@ export function ImageSidebar({
                           </DropdownMenuContent>
                         </DropdownMenu>
                       </div>
-                    )}
-                  </div>
+                    ) : null}
+                  </Item>
                 );
               })}
               {hasMoreHistory ? (
@@ -223,7 +228,7 @@ export function ImageSidebar({
               </>
             )}
           </div>
-        </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+        </ScrollArea>
       </div>
     </aside>
   );

@@ -20,8 +20,8 @@ export function CanvasNodeEditor({ title, open, children, headerActions, onClose
       className={cn("sm:max-w-none", cn("h-[min(760px,calc(100dvh-2rem))] [&_.canvas-prompt-scroll-frame]:h-[min(52dvh,480px)] [&_.canvas-prompt-editor-resize]:h-[min(52dvh,480px)]", "group/editor w-[min(880px,calc(100%-2rem))]"))}
       onEscapeKeyDown={(event) => { if (event.isComposing || event.keyCode === 229) event.preventDefault(); }}
       onPointerDown={(event) => event.stopPropagation()} onWheel={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
-      <DialogHeader>
-        <DialogTitle className="min-w-0 truncate pr-20">{title} · 输入与参数</DialogTitle>
+      <DialogHeader className="pr-16">
+        <DialogTitle className="flex min-w-0 items-center gap-2"><span className="truncate" title={title}>{title}</span><span className="shrink-0 text-xs text-muted-foreground">输入与参数</span></DialogTitle>
       </DialogHeader>
       <div className="absolute right-2 top-2 flex items-center gap-1">{headerActions}<TooltipButton tooltip="还原输入框" aria-label="还原输入框" className="grid place-items-center" onClick={() => setExpanded(false)}><Minimize2 /></TooltipButton></div>
       <div className="min-h-0 flex-1"><PromptInput className="h-full min-h-0 flex-col items-stretch">{children}</PromptInput></div>
@@ -29,7 +29,7 @@ export function CanvasNodeEditor({ title, open, children, headerActions, onClose
   </Dialog>;
 
   return <Card className={cn("gap-0 overflow-visible p-0", !open && "hidden")}>
-    <PromptInput data-canvas-node-editor data-expanded="false" aria-label={`${title}，节点编辑`} className="group/editor relative flex h-[200px] w-full min-h-0 flex-col items-stretch" onKeyDown={(event) => {
+    <PromptInput data-canvas-node-editor data-expanded="false" aria-label={`${title}，节点编辑`} className="group/editor relative flex h-[clamp(7rem,calc(100dvh-var(--canvas-dock-clearance)-8.5rem),12.5rem)] w-full min-h-0 flex-col items-stretch" onKeyDown={(event) => {
       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
       if (event.key !== "Escape" || event.defaultPrevented || !event.currentTarget.contains(event.target as Node)) return;
       event.preventDefault();

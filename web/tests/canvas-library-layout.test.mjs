@@ -38,23 +38,24 @@ test("management pages use navigation labels without duplicate page headers", ()
   assert.match(managementPageSource, /\{\.\.\.props\}\s*>\s*\{children\}/);
 });
 
-test("canvas project actions and counts stay inside the search toolbar", () => {
+test("canvas creation stays available when selection replaces secondary actions", () => {
   assert.doesNotMatch(source, /PageHeader|data-page-header/);
-  const toolbar = source.slice(source.indexOf("data-canvas-project-toolbar"), source.indexOf('<ScrollAreaRoot[^>]*className="[^"]*min-h-0[^"]*flex-1"'));
+  const toolbar = source.slice(source.indexOf("data-canvas-project-toolbar"), source.indexOf("</ManagementToolbar>"));
+  assert.match(source, /<ManagementHeader[\s\S]*?新建画布[\s\S]*?data-canvas-project-toolbar/);
   assert.match(toolbar, /min-w-0 shrink-0 flex-wrap/);
   assert.match(toolbar, /placeholder="搜索画布名称"/);
   assert.match(toolbar, /共 \$\{visibleProjects.length\} 个画布/);
-  assert.match(toolbar, /data-canvas-project-actions className="ml-auto flex min-w-0 flex-wrap/);
-  for (const action of ["导入画布", "导出选中", "删除选中", "取消选择", "Agent", "新建画布", "全选当前结果"]) {
+  assert.match(toolbar, /selectedProjectIDs\.size \? <>[\s\S]*?取消选择[\s\S]*?: <>[\s\S]*?导入画布/);
+  for (const action of ["导入画布", "导出选中", "删除选中", "取消选择", "Agent", "全选当前结果"]) {
     assert.ok(toolbar.includes(action), `Missing canvas toolbar action: ${action}`);
   }
 });
 
 test("canvas project cards use a stable responsive four-column wide-screen grid", () => {
-  assert.match(source, /data-canvas-project-content className="w-full p-4 sm:p-6"/);
+  assert.match(source, /data-canvas-project-content className="w-full p-page pr-page-end"/);
   assert.doesNotMatch(source, /max-w-\[1600px\]/);
   assert.match(source, /data-canvas-project-grid/);
-  assert.match(source, /grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4/);
+  assert.match(source, /grid-cols-1 gap-section md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4/);
   assert.doesNotMatch(source, /auto-fill/);
 });
 

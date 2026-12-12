@@ -50,7 +50,7 @@ export function CreationModelSelector({ kind, value, options, isDisabled, onChan
   }, [open, namesKey, modelsByToken]);
 
   return <ModelPicker value={value} options={options} onValueChange={onChange}
-    label={`选择模型，当前 ${currentLabel}`} className="w-auto max-w-36 shrink sm:max-w-72"
+    label={`选择模型，当前 ${currentLabel}`} className="max-w-full @lg/studio-composer:w-auto @lg/studio-composer:max-w-[min(100%,18rem)]"
     isModelDisabled={isDisabled}
     onOpenChange={(next) => { setOpen(next); if (next) onOpen(); }}
     renderDescription={(model) => loading ? "正在获取价格…" : quotes[model.toLowerCase()]?.length

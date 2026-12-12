@@ -4,7 +4,7 @@
 
 ## 提交与 PR
 
-Recent history uses Conventional Commit-style subjects such as `feat: ...`, `chore: ...`, `feat(httpapi): ...`, and breaking markers like `feat!:`. Keep subjects concise and scoped to intent. Pull requests should include a summary, verification (`go test ./...`, `npm run build`, screenshots for UI changes), linked issues when applicable, and notes for config or deployment changes.
+- 提交使用 Conventional Commits，标题简明说明意图。PR 写清问题、变更和实际验证，关联适用的 issue。UI 变化按需提供截图，配置或部署变化说明影响。验证范围见[根目录规范](../../AGENTS.md)。
 
 ## 版本与发布工作流
 

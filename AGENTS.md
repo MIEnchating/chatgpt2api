@@ -19,20 +19,11 @@
 | 上游协议、SSE、sentinel、图像流程或 jshook | [协议研究](.agents/rules/protocol-research.md)，以 [jshook/README.md](jshook/README.md) 为研究索引 |
 | 提交、PR、CI、版本与发布 | [发布规范](.agents/rules/release.md) |
 
-## 开发运行
-
-- 日常运行源码：前端 Vite dev 使用 `8002`，后端 `PORT=8090 go run ./internal`；前端通过 `VITE_BACKEND_URL=http://127.0.0.1:8090` 代理。
-- 启停前核对进程、目录、端口、systemd/cgroup 和 Docker；复用已有可用服务，不重复启动或为绕过冲突擅自换端口。
-- 前端优先 HMR，Go 修改后重启对应开发进程；临时服务与编译进程由当前任务追踪并清理。Docker、二进制和 preview 仅用于部署或构建验证。
-
 ## 测试与交付
 
-- 修改 service、protocol、config 或路由行为时，在相关包补充聚焦的 Go 回归测试；先复现缺陷，优先扩展已有测试文件。测试保护行为和契约，不机械复制实现或堆覆盖率。
-- 前端变更通过 `cd web && npm run build` 与 `npm run lint`；行为变更运行现有相关测试，不为纯样式布局新增实现细节测试或擅自引入 UI 测试框架。
-- `npm run build` 生成 `internal/web/dist` 后可运行 `go test ./...`；按改动范围选择必要检查，复用源码、依赖与环境未变的可靠通过结果，失败或影响不明时扩大范围。
+- 行为变更补充聚焦的回归测试，优先扩展已有文件。修复缺陷先复现，测试保护行为和契约，避免机械复制实现。
+- 按改动范围选择必要检查，遵循[前端规范](web/AGENTS.md)和[后端规范](internal/AGENTS.md)。复用源码、依赖与环境未变的可靠通过结果，失败或影响不明时扩大范围。
 - 测试使用隔离数据与服务；jshook 的认证及外网验证不属于默认测试，只有任务针对该流程时运行。结果明确区分本次执行、缓存复用与未验证项。
-- 提交使用 Conventional Commits，PR 写清问题、变更及实际验证；UI 变化按需要提供截图，配置和部署变化说明影响。
-- PR 创建、更新、合并运行 CI，关闭未合并跳过，普通分支推送不触发；发布只构建打包，不重复测试或等待 CI。版本及发布说明格式遵循发布规范。
 
 ## 安全与文档维护
 

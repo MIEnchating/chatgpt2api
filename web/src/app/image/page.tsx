@@ -131,7 +131,7 @@ import {
 } from "@/lib/image-task-state";
 import { isRetryableTaskPollError } from "@/lib/generation-task-contract";
 import { Button } from "@/components/ui/button";
-import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { resolveConfiguredVideoModel, supportsVideoMultimodalReferences, videoDefaultSeconds, videoDefaultSize, videoDefaultResolution, videoAudioControl, videoModelRequiresHTTPSReferences, videoReferenceImageLimit, videoRequiresMultimodalReferenceMode, videoRequiresReferenceAudio, videoRequiresReferenceImage, videoRequiresReferenceVideo, videoWorkbenchDisplaySeconds, videoWorkbenchReferenceLimits } from "@/lib/video-model-capabilities";
 import {
   Dialog,
@@ -4520,9 +4520,9 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
   return (
     <>
-      <div data-image-workbench-layout aria-label="创作台" className={cn("relative grid h-full min-h-0 w-full grid-cols-1 overflow-hidden transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none lg:grid-cols-[0px_minmax(0,1fr)]", sidebarOpen && "lg:grid-cols-[280px_minmax(0,1fr)] xl:grid-cols-[304px_minmax(0,1fr)]")}>
+      <div data-image-workbench-layout aria-label="创作台" className={cn("relative grid h-full min-h-0 w-full grid-cols-1 overflow-hidden [--studio-sidebar-width:14.5rem] transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none lg:grid-cols-[0px_minmax(0,1fr)] xl:[--studio-sidebar-width:15.5rem]", sidebarOpen && "lg:grid-cols-[var(--studio-sidebar-width)_minmax(0,1fr)]")}>
         <div id="studio-conversation-sidebar" data-studio-sidebar aria-hidden={!sidebarOpen} inert={!sidebarOpen} className="hidden h-full min-h-0 overflow-hidden lg:block">
-          <div className={cn("h-full w-[280px] border-r border-border p-4 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none xl:w-[304px]", !sidebarOpen && "-translate-x-3 opacity-0")}>
+          <div className={cn("h-full w-(--studio-sidebar-width) border-r px-3 pt-2 pb-3 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none", !sidebarOpen && "-translate-x-3 opacity-0")}>
 
           <ImageSidebar
             conversations={conversations}
@@ -4566,15 +4566,12 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         </Dialog>
 
         <Dialog open={isHistoryOpen} onOpenChange={setIsHistoryOpen}>
-          <DialogContent className={cn("sm:max-w-[460px]", cn("h-[min(82dvh,760px)]", "flex w-[92vw] max-w-[460px] flex-col overflow-hidden"))}>
-            <DialogHeader >
-              <DialogTitle className="flex items-center">
-                <History className="size-5" />
-                历史记录
-              </DialogTitle>
+          <DialogContent className="flex h-[min(82dvh,760px)] w-[92vw] max-w-[460px] flex-col overflow-hidden sm:max-w-[460px]">
+            <DialogHeader>
+              <DialogTitle>历史记录</DialogTitle>
               <DialogDescription className="sr-only">查找和管理创作会话。</DialogDescription>
             </DialogHeader>
-            <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1 px-5 pb-8 sm:px-8" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0">
+            <div className="min-h-0 flex-1 px-4 pb-4 sm:px-6">
               <ImageSidebar
                 conversations={conversations}
                 isLoadingHistory={isLoadingHistory}
@@ -4600,7 +4597,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 onRenameConversation={openRenameConversation}
                 hideActionButtons
               />
-            </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+            </div>
           </DialogContent>
         </Dialog>
 
@@ -4916,7 +4913,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
         <section data-studio-main aria-label="创作工作区" className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
           {imageModelConfigError ? (
-            <Alert variant="destructive" className="mx-1 flex w-auto items-center gap-2 sm:mx-4">
+            <Alert variant="destructive" className="mx-page flex w-auto items-center gap-2">
               <CircleAlert className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 break-words">模型配置加载失败：{imageModelConfigError}</span>
               <Button type="button" variant="outline" size="sm" onClick={() => setImageModelConfigReloadKey((value) => value + 1)}>
@@ -4924,33 +4921,34 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               </Button>
             </Alert>
           ) : null}
-          <header className="grid min-h-20 shrink-0 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 px-3 py-3 sm:px-6" aria-label="当前会话">
-            <div className="flex min-w-0 items-center gap-2">
+          <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b px-page py-1 sm:min-h-14 sm:gap-4" aria-label="当前会话">
+            <div className="flex min-w-0 items-center gap-1 sm:gap-2">
               <TooltipHint content={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}><Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"} aria-expanded={sidebarOpen} aria-controls="studio-conversation-sidebar" onClick={() => setSidebarOpen((open) => !open)}><PanelLeftClose className="size-5" /></Button></TooltipHint>
               <TooltipHint content="历史记录"><Button variant="ghost" size="icon" className="lg:hidden" aria-label={`历史记录 (${conversations.length})`} onClick={() => setIsHistoryOpen(true)}><History /></Button></TooltipHint>
               <TooltipHint content="新建对话"><Button variant="ghost" size="icon" className="lg:hidden" aria-label="新建对话" onClick={handleCreateDraft}><Plus /></Button></TooltipHint>
-              {displayedConversation ? <h1 className="hidden min-w-0 truncate text-sm font-medium xl:block" title={displayedConversation.title}>{displayedConversation.title}</h1> : null}
+              {isEmptyWorkspace ? <span className="truncate text-sm font-semibold">创作台</span> : (
+                <h1 className="truncate text-sm font-semibold" title={displayedConversation?.title}>{displayedConversation?.title || "创作台"}</h1>
+              )}
             </div>
-            <Tabs value={composerMode} onValueChange={(mode) => { if (mode === "image" || mode === "video") handleComposerModeChange(mode); }}>
-              <TabsList aria-label="创作类型" className="w-30 rounded-full group-data-horizontal/tabs:h-9 sm:w-60 sm:group-data-horizontal/tabs:h-10">
-                <TabsTrigger value="image" className="h-full rounded-full px-2 sm:px-4">图片</TabsTrigger>
-                <TabsTrigger value="video" className="h-full rounded-full px-2 sm:px-4">视频</TabsTrigger>
+            <Tabs value={composerMode} className="shrink-0" onValueChange={(mode) => { if (mode === "image" || mode === "video") handleComposerModeChange(mode); }}>
+              <TabsList aria-label="创作类型" className="w-26 sm:w-42">
+                <TabsTrigger value="image"><ImagePlus aria-hidden="true" className="hidden sm:block" />图片</TabsTrigger>
+                <TabsTrigger value="video"><Video aria-hidden="true" className="hidden sm:block" />视频</TabsTrigger>
               </TabsList>
             </Tabs>
-            <div aria-hidden="true" />
           </header>
 
-          <div data-studio-workspace data-empty={isEmptyWorkspace} className={cn("flex min-h-0 flex-1 flex-col", isEmptyWorkspace && "justify-center py-6")}>
-          {isEmptyWorkspace ? <div className="mx-auto w-full max-w-4xl px-6 pb-6 text-center sm:pb-8">
+          <div data-studio-workspace data-empty={isEmptyWorkspace} className={cn("flex min-h-0 flex-1 flex-col", isEmptyWorkspace && "justify-center-safe overflow-y-auto py-page [scrollbar-gutter:stable_both-edges]")}>
+          {isEmptyWorkspace ? <div className="studio-column mb-4 shrink-0 sm:mb-5">
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{composerMode === "video" ? "让想象，动起来" : "把想法，变成画面"}</h1>
-            <p className="mt-3 text-sm text-muted-foreground">{composerMode === "video" ? "描述一个场景，开启你的下一段故事。" : "从一句描述、一张参考图，开始新的创作。"}</p>
+            <p className="mt-2 text-sm text-muted-foreground">{composerMode === "video" ? "描述一个场景，开启你的下一段故事。" : "从一句描述、一张参考图，开始新的创作。"}</p>
           </div> : null}
 
           <div
             data-creation-results
-            className={cn("studio-results relative min-h-0 min-w-0 flex-1 [container-type:size]", isEmptyWorkspace && "hidden")}
+            className={cn("studio-results relative min-h-0 min-w-0 flex-1", isEmptyWorkspace && "hidden")}
           >
-            <Conversation key={`${session.key}:${selectedConversationId ?? "draft"}:${Boolean(displayedConversation && !displayedConversation.historySummaryOnly)}`} ref={conversationViewportRef} aria-label="创作对话" className="size-full" contentClassName="gap-8 px-3 py-4 sm:gap-10 sm:px-6 sm:py-6" onWheel={(event) => { event.stopPropagation(); }}>
+            <Conversation key={`${session.key}:${selectedConversationId ?? "draft"}:${Boolean(displayedConversation && !displayedConversation.historySummaryOnly)}`} ref={conversationViewportRef} aria-label="创作对话" className="size-full" contentClassName="studio-column gap-5 px-0 py-4 sm:gap-6 sm:py-5">
                 <ImageResults
                   conversationId={selectedConversationId}
                   selectedConversation={displayedConversation}
@@ -4977,12 +4975,11 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
           </div>
 
-          {/* Match the results viewport's global scrollbar gutter. */}
           <div
             data-creation-composer
-            className={cn("relative z-30 shrink-0 px-3 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-5", !isEmptyWorkspace && "pr-6 sm:pr-9")}
+            className={cn("studio-column relative z-30 shrink-0", !isEmptyWorkspace && "pt-2 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:pb-4 [@media(max-height:540px)]:pt-1 [@media(max-height:540px)]:pb-[max(0.5rem,env(safe-area-inset-bottom))]")}
           >
-            <div className="relative mx-auto w-full max-w-4xl">
+            <div className="relative space-y-2">
               {submitDisabledReason && !historyError && !isLoadingHistory && !selectedConversationNeedsDetail && !selectedConversationHasActiveTurn ? (
                 <Alert role="status" className="flex flex-wrap items-center gap-2">
                   {isSubmitDispatching || isLoadingHistory ? <Spinner className="size-3.5 shrink-0 animate-spin text-primary" /> : <CircleAlert className="size-3.5 shrink-0" />}
@@ -5088,24 +5085,24 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               />
             </div>
           </div>
-          {isEmptyWorkspace ? <section data-studio-suggestions aria-label={composerMode === "video" ? "视频灵感" : "图片灵感"} className="mx-auto w-full max-w-4xl px-3 pt-5 sm:px-6">
+          {isEmptyWorkspace ? <section data-studio-suggestions aria-label={composerMode === "video" ? "视频灵感" : "图片灵感"} className="studio-column mt-6 shrink-0 sm:mt-8">
             <div className="mb-3 flex items-center justify-between gap-3">
-              <h2 className="text-sm font-medium">{composerMode === "video" ? "试试这些场景" : "从灵感开始"}</h2>
+              <h2 className="text-base font-semibold">{composerMode === "video" ? "试试这些场景" : "从灵感开始"}</h2>
               <Button variant="ghost" size="sm" onClick={() => setIsPromptMarketOpen(true)}><span>素材库</span><BookOpenText /></Button>
             </div>
-            {composerMode === "video" ? <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            {composerMode === "video" ? <div className="grid grid-cols-1 gap-section sm:grid-cols-3">
               {[
                 { title: "电影感运镜", prompt: "黄昏的海边，一位旅人缓缓走向海岸，镜头从背后平稳推进，暖色逆光，海风轻轻吹动衣角，电影质感。" },
                 { title: "产品展示", prompt: "一瓶香水置于石质台面上，镜头缓慢环绕，柔和的自然光透过玻璃瓶身，水面反光轻轻流动，简洁高级的产品短片。" },
                 { title: "自然风景", prompt: "山谷中的晨雾缓缓散去，阳光穿过树林，镜头平稳升高，展现远处的群山与河流，安静自然的氛围。" },
-              ].map((idea) => <Suggestion key={idea.title} suggestion={idea.prompt} className="h-auto min-h-24 items-start justify-start gap-3 whitespace-normal p-4 text-left sm:min-h-32 sm:flex-col" onClick={() => { setImagePrompt(idea.prompt); textareaRef.current?.focus(); }} aria-label={`使用视频灵感：${idea.title}`}>
+              ].map((idea) => <Suggestion size="default" key={idea.title} suggestion={idea.prompt} className="h-auto min-h-20 items-start justify-start gap-3 whitespace-normal p-4 text-left sm:min-h-32 sm:flex-col" onClick={() => { setImagePrompt(idea.prompt); textareaRef.current?.focus(); }} aria-label={`使用视频灵感：${idea.title}`}>
                 <Video className="shrink-0" />
                 <span className="flex min-w-0 flex-col gap-2"><span className="text-sm font-medium">{idea.title}</span><span className="line-clamp-2 text-xs leading-5 text-muted-foreground">{idea.prompt}</span></span>
               </Suggestion>)}
-            </div> : <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {IMAGE_PROMPT_PRESETS.map((preset) => <Suggestion key={preset.id} suggestion={preset.prompt} className="h-auto w-full flex-col items-stretch justify-start gap-0 overflow-hidden whitespace-normal p-0 text-left" onClick={() => void handleApplyPromptPreset(preset)} aria-label={`套用预设：${preset.title}`}>
-                <img src={preset.previewSrc} alt="" loading="lazy" className="hidden h-32 w-full object-cover sm:block" />
-                <span className="flex min-w-0 flex-col gap-1.5 p-3.5"><span className="text-sm font-medium">{preset.title}</span><span className="line-clamp-2 text-xs leading-5 text-muted-foreground">{preset.hint}</span></span>
+            </div> : <div className="grid grid-cols-1 gap-section sm:grid-cols-3">
+              {IMAGE_PROMPT_PRESETS.map((preset) => <Suggestion size="default" key={preset.id} suggestion={preset.prompt} className="h-auto w-full items-stretch justify-start gap-0 overflow-hidden whitespace-normal p-0 text-left sm:flex-col" onClick={() => void handleApplyPromptPreset(preset)} aria-label={`套用预设：${preset.title}`}>
+                <img src={preset.previewSrc} alt="" loading="lazy" className="h-24 w-20 shrink-0 self-center object-cover sm:h-32 sm:w-full" />
+                <span className="flex min-w-0 flex-col justify-center gap-1 p-3 sm:p-4"><span className="text-sm font-semibold">{preset.title}</span><span className="line-clamp-2 text-xs leading-5 text-muted-foreground">{preset.hint}</span></span>
               </Suggestion>)}
             </div>}
           </section> : null}

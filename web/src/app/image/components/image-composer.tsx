@@ -268,12 +268,6 @@ function hasDraggedImage(dataTransfer: DataTransfer) {
   });
 }
 
-function ImageComposerDock({ children }: { children: ReactNode }) {
-  return (
-    <div className="w-full">{children}</div>
-  );
-}
-
 export function ImageComposer({
   composerMode,
   prompt,
@@ -594,7 +588,7 @@ export function ImageComposer({
   };
 
   return (
-    <ImageComposerDock>
+    <div className="@container/studio-composer w-full">
       <input
         ref={fileInputRef}
         type="file"
@@ -611,9 +605,9 @@ export function ImageComposer({
       />
 
       {composerMode !== "video" && displayReferenceImages.length > 0 ? (
-        <AttachmentGroup className="mb-2 gap-2 px-1 sm:mb-3" onWheel={(event) => { event.stopPropagation(); }}>
+        <AttachmentGroup className="mb-2 gap-2 px-1" onWheel={(event) => { event.stopPropagation(); }}>
           {displayReferenceImages.map((image, index) => (
-            <Attachment key={image.id} orientation="vertical" size="sm" state={image.uploading ? "uploading" : "done"} aria-busy={image.uploading} className="w-14 sm:w-16">
+            <Attachment key={image.id} orientation="vertical" size="sm" state={image.uploading ? "uploading" : "done"} aria-busy={image.uploading} className="w-14 sm:w-16 [@media(max-height:540px)]:w-11">
               <AttachmentMedia variant="image">
                 <AuthenticatedImage src={image.dataUrl} alt={image.name || `参考图 ${index + 1}`} className="size-full object-cover" placeholderClassName="min-h-0" />
                 {image.uploading ? <Spinner className="absolute" aria-label={`正在上传参考图 ${image.name || index + 1}`} /> : null}
@@ -680,24 +674,28 @@ export function ImageComposer({
               if (activeModelAvailable && !submitDisabled) void onSubmit();
             }
           }}
-          className="min-h-20 max-h-48 w-full flex-none"
+          className="min-h-20 max-h-48 w-full flex-none [@media(max-height:540px)]:min-h-14 [@media(max-height:540px)]:max-h-24"
         />
 
         <PromptInputFooter
           onClick={(event) => event.stopPropagation()}
         >
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
-            {composerMode !== "video" ? <InputGroupButton size="icon-sm" onClick={handlePickReferenceImage} disabled={!referenceEditingSupported} aria-label="上传参考图"><Plus /></InputGroupButton> : null}
-            {composerMode !== "chat" ? <InputGroupButton size="icon-sm" onClick={onOpenPromptMarket} aria-label="打开提示词"><BookOpenText /></InputGroupButton> : null}
-            <div className="ml-auto flex w-full min-w-0 items-center justify-end gap-2 sm:w-auto">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 @lg/studio-composer:flex-nowrap">
+            <div className="flex shrink-0 items-center gap-1">
+              {composerMode !== "video" ? <InputGroupButton size="icon-sm" onClick={handlePickReferenceImage} disabled={!referenceEditingSupported} aria-label="上传参考图"><Plus /></InputGroupButton> : null}
+              {composerMode !== "chat" ? <InputGroupButton size="icon-sm" onClick={onOpenPromptMarket} aria-label="打开提示词"><BookOpenText /></InputGroupButton> : null}
+            </div>
+            <div className="ml-auto min-w-0 flex-1 text-right">
               <CreationModelSelector kind={composerMode === "video" ? "video" : "image"} value={activeModel} options={activeModelOptions}
                 isDisabled={(model) => composerMode !== "video" && hasReferenceImages && !imageWorkbenchAcceptsReferenceImages(model)}
                 onChange={(model) => { if (composerMode === "video") onVideoModelChange(model); else onImageModelChange(model as ImageModel); }}
                 onOpen={() => setIsImageSettingsOpen(false)} />
+            </div>
+            <div className="flex min-w-0 basis-full items-center gap-2 @lg/studio-composer:shrink-0 @lg/studio-composer:basis-auto">
               {usesNativeGeminiImageConversation(activeModel, composerMode) ? <Badge variant="secondary">多轮对话</Badge> : <div className="flex shrink-0 items-center gap-1.5">
                   <Label className="flex items-center gap-2 text-xs">
                     <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
-                    <span className="hidden sm:inline">智能生成</span>
+                    <span>智能生成</span>
                   </Label>
                   <Popover open={isContextSettingsOpen} onOpenChange={setIsContextSettingsOpen}>
                     <PopoverTrigger asChild>
@@ -729,7 +727,7 @@ export function ImageComposer({
                       aria-expanded={isImageSettingsOpen}
                     >
                       <SlidersHorizontal />
-                      <span className="hidden sm:inline">参数</span>
+                      <span>参数</span>
                     </InputGroupButton>
                   </PopoverTrigger>
                   <PopoverContent
@@ -761,7 +759,7 @@ export function ImageComposer({
                         aria-expanded={isImageSettingsOpen}
                       >
                         <SlidersHorizontal />
-                        <span className="hidden sm:inline">参数</span>
+                        <span>参数</span>
                       </InputGroupButton>
                     </PopoverTrigger>
                     <PopoverContent
@@ -831,7 +829,6 @@ export function ImageComposer({
                 type="button"
                 onClick={() => void onSubmit()}
                 disabled={(!prompt.trim() && !(imageOptions?.image_task === "upscale" && imageModel.trim().toLowerCase() === "gemini-nano-banana-3" && referenceImages.length > 0) && !(composerMode === "video" && videoModelContract(videoModel)?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
-                className="shrink-0"
                 aria-label={submitLabel}
               >
                 <ArrowUp  />
@@ -840,6 +837,6 @@ export function ImageComposer({
           </div>
         </PromptInputFooter>
       </PromptInput>
-    </ImageComposerDock>
+    </div>
   );
 }

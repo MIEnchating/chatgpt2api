@@ -11,7 +11,7 @@ import { Card } from "@/components/ui/card";
 
 
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
 import { FunnelIcon as ListFilter } from "@phosphor-icons/react/dist/csr/Funnel";
 import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
@@ -23,7 +23,7 @@ import { AuthenticatedImage } from "@/components/authenticated-image";
 import { DateRangeFilter } from "@/components/date-range-filter";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { ManagementHeader, ManagementPage, ManagementPagination, ManagementPanel, ManagementToolbar } from "@/components/management-page";
-import { Item, ItemGroup } from "@/components/ui/item";
+import { Item, ItemGroup, ItemSeparator } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -252,12 +252,12 @@ function levelLabel(level: string) {
 
 function levelDotClass(level: string) {
   if (level === "error") return "bg-destructive";
-  if (level === "warning") return "bg-muted-foreground";
+  if (level === "warning") return "bg-chart-4";
   return "bg-muted-foreground";
 }
 
 function methodBadgeVariant(method: string) {
-  if (method === "POST") return "default";
+  if (method === "POST") return "outline";
   if (method === "DELETE") return "destructive";
   if (method === "PATCH" || method === "PUT") return "outline";
   return "secondary";
@@ -519,38 +519,41 @@ function LogsContent() {
     };
   }, [loadFirstLogPage, pageSize, query]);
 
+  const primaryFilters = (values: SystemLogFilters, onChange: (next: SystemLogFilters) => void) => (
+    <>
+      <Select value={values.view || defaultLogView} onValueChange={(value) => onChange({ ...values, view: normalizeLogView(value) })}>
+        <SelectTrigger className="w-full xl:w-[150px]" aria-label="日志视图"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          {logViewOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <Select value={values.log_level || "all"} onValueChange={(value) => onChange({ ...values, log_level: value })}>
+        <SelectTrigger className="w-full xl:w-[128px]" aria-label="日志级别"><SelectValue /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value="all">全部级别</SelectItem>
+          {logLevelOptions.map((level) => <SelectItem key={level} value={level}>{level}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <DateRangeFilter
+        className="col-span-2 xl:w-[240px]"
+        startDate={values.start_date || ""}
+        endDate={values.end_date || ""}
+        onChange={(startDate, endDate) => {
+          onChange({ ...values, start_date: startDate, end_date: endDate });
+        }}
+      />
+    </>
+  );
+
   return (
     <ManagementPage data-logs-layout aria-label="请求日志">
       <ManagementHeader title="请求日志" description="检索请求记录、用量和运行状态。" />
       <ManagementPanel className="flex-1">
         <ManagementToolbar>
-          <form className="flex min-w-0 flex-col gap-2 xl:flex-row xl:items-center" onSubmit={handleSearch}>
-              <SearchInput aria-label="搜索日志摘要或接口" placeholder="搜索摘要或接口" value={filters.summary || ""} onValueChange={(value) => updateFilter("summary", value)} containerClassName="flex-1" />
-              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap">
-                <Select value={filters.view || defaultLogView} onValueChange={(value) => updateFilter("view", value)}>
-                  <SelectTrigger className="w-full sm:w-[150px]" aria-label="日志视图"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {logViewOptions.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <Select value={filters.log_level || "all"} onValueChange={(value) => updateFilter("log_level", value)}>
-                  <SelectTrigger className="w-full sm:w-[128px]" aria-label="日志级别"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">全部级别</SelectItem>
-                    {logLevelOptions.map((level) => <SelectItem key={level} value={level}>{level}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <DateRangeFilter
-                  className="col-span-2 sm:w-[240px]"
-                  startDate={filters.start_date || ""}
-                  endDate={filters.end_date || ""}
-                  onChange={(startDate, endDate) => {
-                    updateFilter("start_date", startDate);
-                    updateFilter("end_date", endDate);
-                  }}
-                />
-              </div>
-              <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={handleSearch}>
+              <SearchInput aria-label="搜索日志摘要或接口" placeholder="搜索摘要或接口" value={filters.summary || ""} onValueChange={(value) => updateFilter("summary", value)} containerClassName="flex-[1_1_14rem]" />
+              <div className="hidden gap-2 xl:flex">{primaryFilters(filters, setFilters)}</div>
+              <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
                 <Button type="submit" disabled={isLoading} className="flex-1 xl:flex-none">
                   {isLoading ? <Spinner /> : <Search  />}
                   查询
@@ -563,7 +566,7 @@ function LogsContent() {
                   onClick={() => setAdvancedDraft(filters)}
                 >
                   <ListFilter  />
-                  更多筛选
+                  <span><span className="hidden xl:inline">更多</span>筛选</span>
                   {activeFilters > 0 ? <Badge variant="secondary" className="min-w-5">{activeFilters}</Badge> : null}
                 </Button>
                 <Button
@@ -571,16 +574,18 @@ function LogsContent() {
                   variant="outline"
                   onClick={retryLogs}
                   disabled={isLoading}
-                  className="flex-1 xl:flex-none"
+                  size="icon"
+                  title="刷新"
+                  aria-label="刷新"
                 >
                   {isLoading ? <Spinner /> : <RefreshCw />}
-                  刷新
                 </Button>
+                {activeFilters ? <Button type="button" variant="outline" size="icon" aria-label="清空筛选" title="清空筛选" onClick={clearFilters}><X /></Button> : null}
               </div>
           </form>
         </ManagementToolbar>
 
-        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-5 gap-y-2 border-b border-border bg-muted/15 px-4 py-2 text-xs text-muted-foreground sm:px-5">
+        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-5 border-b border-border bg-muted/15 px-page py-2 text-xs text-muted-foreground">
           <div className="flex items-baseline gap-1.5">
             <span className="text-base font-semibold tabular-nums text-foreground">{isLoading && items.length === 0 ? "—" : items.length}</span>
             <span>条本页结果</span>
@@ -606,10 +611,10 @@ function LogsContent() {
         {loadError && items.length === 0 ? (
           <EmptyState role="alert" compact title="日志加载失败" description={loadError} className="flex-1" action={<Button type="button" variant="outline" onClick={retryLogs}>重试</Button>} />
         ) : (
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-h-full min-w-0">
-            <div className="hidden min-h-full flex-col lg:flex">
-            <Table aria-label="请求日志" aria-busy={isLoading} className="min-w-[1040px] table-fixed">
-              <TableHeader className="sticky top-0 z-10">
+          <ScrollArea className="flex-1" contentClassName="@container/logs min-h-full">
+            <div className="hidden min-h-full flex-col @[1040px]/logs:flex">
+            <Table aria-label="请求日志" aria-busy={isLoading} className="table-fixed">
+              <TableHeader className="sticky top-0 z-10 bg-muted">
                 <TableRow>
                   <TableHead className="w-[150px]">时间</TableHead>
                   <TableHead>事件</TableHead>
@@ -683,33 +688,36 @@ function LogsContent() {
             </Table>
             {isLoading && items.length === 0 ? <LoadingState className="min-h-40 flex-1" label="正在加载日志" /> : null}
             </div>
-            <div className="flex min-h-full flex-col lg:hidden">
-            <ItemGroup className="divide-y" aria-label="请求日志" aria-busy={isLoading}>
+            <div className="flex min-h-full flex-col @[1040px]/logs:hidden">
+            <ItemGroup className="gap-0! pl-page pr-page-end" aria-label="请求日志" aria-busy={isLoading}>
               {currentRows.map((item, index) => (
-                <Item key={`${item.time}-${index}`} className="min-w-0 flex-col items-stretch gap-2 p-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <time className="font-mono text-xs text-muted-foreground">{item.time}</time>
-                    <Badge variant={statusBadgeVariant(item)}>{statusText(item)}</Badge>
-                  </div>
-                  <div className="flex min-w-0 items-start gap-2">
-                    {detailText(item, "method") ? <Badge variant={methodBadgeVariant(detailText(item, "method"))}>{detailText(item, "method")}</Badge> : null}
-                    <span className="min-w-0 break-words text-sm font-medium">{eventText(item)}</span>
-                  </div>
-                  {eventPathText(item) ? <code className="break-all text-xs text-muted-foreground">{eventPathText(item)}</code> : null}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span className="break-all">{actorText(item)}</span>
-                    <span>{moduleText(item)}</span>
-                    <span>{levelLabel(logLevel(item))}</span>
-                    <span className="font-mono">{formatDuration(item)}</span>
-                  </div>
-                  <Button variant="outline" size="sm" className="self-start" onClick={() => openDetail(item)} aria-label="查看日志详情"><Eye />查看详情</Button>
-                </Item>
+                <Fragment key={`${item.time}-${index}`}>
+                  {index > 0 ? <ItemSeparator className="my-0" /> : null}
+                  <Item className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-0 py-3">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <time className="font-mono text-xs text-muted-foreground">{item.time}</time>
+                      <Badge variant={statusBadgeVariant(item)}>{statusText(item)}</Badge>
+                    </div>
+                    <div className="col-span-full flex min-w-0 items-start gap-2">
+                      {detailText(item, "method") ? <Badge variant={methodBadgeVariant(detailText(item, "method"))}>{detailText(item, "method")}</Badge> : null}
+                      <span className="min-w-0 break-words text-sm font-semibold">{eventText(item)}</span>
+                    </div>
+                    {eventPathText(item) ? <code className="col-span-full break-all text-xs text-muted-foreground">{eventPathText(item)}</code> : null}
+                    <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span className="break-all">{actorText(item)}</span>
+                      <span>{moduleText(item)}</span>
+                      <span>{levelLabel(logLevel(item))}</span>
+                      <span className="font-mono">{formatDuration(item)}</span>
+                    </div>
+                    <Button variant="ghost" size="icon" className="col-start-2 row-start-1" onClick={() => openDetail(item)} aria-label="查看日志详情" title="查看详情"><Eye /></Button>
+                  </Item>
+                </Fragment>
               ))}
               {!isLoading && items.length === 0 ? <EmptyState compact icon={ListFilter} title={activeFilters > 0 ? "没有匹配的日志" : "暂无日志"} description="调整筛选条件后再试" /> : null}
             </ItemGroup>
             {isLoading && items.length === 0 ? <LoadingState className="min-h-40 flex-1" label="正在加载日志" /> : null}
             </div>
-          </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+          </ScrollArea>
         )}
           <ManagementPagination
             mode="cursor"
@@ -734,6 +742,7 @@ function LogsContent() {
           </DialogHeader>
           <ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1">
             <form id="log-advanced-filters" onSubmit={applyAdvancedFilters} className="grid gap-4 py-1 sm:grid-cols-2">
+              {advancedDraft ? <div className="col-span-full grid grid-cols-2 gap-2 xl:hidden">{primaryFilters(advancedDraft, setAdvancedDraft)}</div> : null}
               {([["username", "操作人"], ["module", "模块"], ["ip_address", "IP 地址"], ["operation_type", "操作类型"]] as const).map(([key, label]) => (
                 <LabeledField key={key} label={label}>
                   {(id) => <Input id={id} value={advancedDraft?.[key] || ""} onChange={(event) => {
@@ -786,8 +795,8 @@ function LogsContent() {
               <CodeBlockCopyButton variant="outline" size="default" className="shrink-0 self-start" value={detailJSON(detailLog)}>复制 JSON</CodeBlockCopyButton>
             </div>
           </DialogHeader>
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 p-4 sm:p-5">
-            <div className="space-y-5">
+          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 py-1">
+            <div className="space-y-4">
               <section className="space-y-3">
                 <div className="text-sm font-semibold text-foreground">摘要</div>
                 <Card className="p-4 gap-0">

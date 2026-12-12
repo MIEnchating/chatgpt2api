@@ -51,7 +51,7 @@ export function ContractRequestEditor({ contract, contractID, generation, disabl
     <Input id={`video-contract-${item.key}`} className="font-mono" value={request[item.key]} disabled={disabled} placeholder={`例如 ${item.placeholder}`} onChange={(event) => onChange((next) => { next.request[item.key] = event.target.value; })} />
     <div className="flex items-start gap-1.5 text-xs leading-5 text-muted-foreground"><ArrowRight className="mt-1 size-3 shrink-0" /><code className="break-all">{request[item.key] ? `${request[item.key]} = ${item.example}` : "未设置自定义字段"}</code></div>
   </Field>;
-  return <div className="grid min-w-0 gap-5">
+  return <div className="grid min-w-0 gap-4">
     <Collapsible className="group">
       <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm" className="justify-start"><CircleHelp />什么时候需要配置？<ChevronDown className="ml-auto group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
       <CollapsibleContent forceMount className="data-[state=closed]:hidden">

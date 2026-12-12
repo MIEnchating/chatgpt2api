@@ -139,7 +139,7 @@ function VideoContractPluginView({ targets, selectedIndex, draft, onChange, onSe
           <DialogTitle className="flex items-center"><Code2 className="size-5" />生成 New API 视频插件</DialogTitle>
           <DialogDescription>{contract.name} · {target.label}。根据契约生成带中文注释的单文件插件，预览后下载并上传到 New API。</DialogDescription>
         </DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-        <div className="space-y-5">
+        <div className="space-y-4">
           {targets.length > 1 ? <Field>
             <FieldLabel htmlFor="video-plugin-contract">选择契约（已生成 {completedCount}/{targets.length}）</FieldLabel>
             <Select value={String(selectedIndex)} onValueChange={value => onSelect(Number(value))} disabled={busy}>

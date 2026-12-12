@@ -31,7 +31,7 @@ export function CanvasNodeInfoContent({ node, configInputs }: { node: CanvasNode
         <TabsTrigger value="json">JSON</TabsTrigger>
       </TabsList>
       <TabsContent value="info">
-          <div className="space-y-5 text-sm">
+          <div className="space-y-4 text-sm">
             <div className="flex min-w-0 items-center gap-3">
               <ItemMedia variant="icon" className="grid size-10 shrink-0 place-items-center [&>svg]:size-4.5"><NodeIcon /></ItemMedia>
               <div className="min-w-0 flex-1">

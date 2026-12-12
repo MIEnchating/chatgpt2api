@@ -4,9 +4,11 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"html/template"
 	"io"
 	"net/http"
 	"net/url"
@@ -98,22 +100,44 @@ func ssoHeaders(w http.ResponseWriter) {
 	w.Header().Set("Referrer-Policy", "no-referrer")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 }
+
+//go:embed sso_error.html
+var ssoErrorHTML string
+
+var ssoErrorPage = template.Must(template.New("sso-error").Parse(ssoErrorHTML))
+
+func (cfg ssoConfig) writeSSOError(w http.ResponseWriter, issuer string, status int, message string) {
+	// Use only configured origins, including for rejected login requests.
+	site := ""
+	if slices.Contains(cfg.issuers, issuer) {
+		site = issuer
+	} else if len(cfg.issuers) > 0 {
+		site = cfg.issuers[0]
+	}
+	nonce := rand.Text()
+	header := w.Header()
+	header.Set("Content-Type", "text/html; charset=utf-8")
+	header.Set("Content-Security-Policy", header.Get("Content-Security-Policy")+"; style-src 'nonce-"+nonce+"'")
+	w.WriteHeader(status)
+	ssoErrorPage.Execute(w, struct{ Nonce, Message, Site string }{nonce, message, site})
+}
+
 func ssoCookie(w http.ResponseWriter, value string, age int) {
 	http.SetCookie(w, &http.Cookie{Name: ssoCookieName, Value: value, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteLaxMode, MaxAge: age})
 }
 func (a *App) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	ssoHeaders(w)
 	cfg, err := loadSSOConfig()
+	issuer := r.URL.Query().Get("issuer")
 	if err != nil || !isHTTPSRequest(r) || "https://"+r.Host != cfg.origin {
-		util.WriteError(w, http.StatusServiceUnavailable, "单点登录未正确配置")
+		cfg.writeSSOError(w, issuer, http.StatusServiceUnavailable, "单点登录未正确配置，请联系管理员。")
 		return
 	}
-	issuer := r.URL.Query().Get("issuer")
 	if issuer == "" {
 		issuer = cfg.issuers[0]
 	}
 	if !slices.Contains(cfg.issuers, issuer) {
-		util.WriteError(w, http.StatusBadRequest, "单点登录来源无效")
+		cfg.writeSSOError(w, issuer, http.StatusBadRequest, "单点登录来源无效，请从原平台重新发起登录。")
 		return
 	}
 	// Confirm the current browser identity at the issuer before reusing a
@@ -122,7 +146,7 @@ func (a *App) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	for _, field := range []*string{&transaction.State, &transaction.Verifier} {
 		var random [32]byte
 		if _, err := rand.Read(random[:]); err != nil {
-			util.WriteError(w, http.StatusInternalServerError, "单点登录失败")
+			cfg.writeSSOError(w, issuer, http.StatusInternalServerError, "暂时无法发起登录，请稍后重试。")
 			return
 		}
 		*field = base64.RawURLEncoding.EncodeToString(random[:])
@@ -131,13 +155,13 @@ func (a *App) handleSSOStart(w http.ResponseWriter, r *http.Request) {
 	transaction.Challenge = base64.RawURLEncoding.EncodeToString(digest[:])
 	cookie, err := sealSSO(transaction, cfg.secret, "browser")
 	if err != nil {
-		util.WriteError(w, http.StatusInternalServerError, "单点登录失败")
+		cfg.writeSSOError(w, issuer, http.StatusInternalServerError, "暂时无法发起登录，请稍后重试。")
 		return
 	}
 	transaction.Verifier = ""
 	request, err := sealSSO(transaction, cfg.secret, "request")
 	if err != nil {
-		util.WriteError(w, http.StatusInternalServerError, "单点登录失败")
+		cfg.writeSSOError(w, issuer, http.StatusInternalServerError, "暂时无法发起登录，请稍后重试。")
 		return
 	}
 	ssoCookie(w, cookie, 600)
@@ -190,22 +214,23 @@ func (cfg ssoConfig) request(r *http.Request, issuer, endpoint string, payload a
 func (a *App) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 	ssoHeaders(w)
 	cfg, err := loadSSOConfig()
+	issuer := r.URL.Query().Get("iss")
 	if err != nil || !isHTTPSRequest(r) || "https://"+r.Host != cfg.origin {
-		util.WriteError(w, http.StatusUnauthorized, "单点登录失败，请从平台重新进入")
+		cfg.writeSSOError(w, issuer, http.StatusUnauthorized, "无法验证登录请求，请从平台重新进入。")
 		return
 	}
 	cookie, err := r.Cookie(ssoCookieName)
 	var transaction ssoTransaction
 	if err != nil || openSSO(cookie.Value, cfg.secret, "browser", &transaction) != nil || transaction.Audience != cfg.origin ||
 		transaction.ExpiresAt <= time.Now().Unix() || transaction.ExpiresAt > time.Now().Add(10*time.Minute).Unix() || transaction.Verifier == "" ||
-		!hmac.Equal([]byte(transaction.State), []byte(r.URL.Query().Get("state"))) || transaction.Issuer != r.URL.Query().Get("iss") {
-		util.WriteError(w, http.StatusUnauthorized, "单点登录已失效，请从平台重新进入")
+		!hmac.Equal([]byte(transaction.State), []byte(r.URL.Query().Get("state"))) || transaction.Issuer != issuer {
+		cfg.writeSSOError(w, issuer, http.StatusUnauthorized, "单点登录已失效，请从平台重新进入。")
 		return
 	}
 	ssoCookie(w, "", -1)
 	user, err := cfg.request(r, transaction.Issuer, "exchange", map[string]string{"code": r.URL.Query().Get("code"), "verifier": transaction.Verifier, "issuer": transaction.Issuer})
 	if err != nil || user.Reference == "" {
-		util.WriteError(w, http.StatusUnauthorized, "单点登录已失效，请从平台重新进入")
+		cfg.writeSSOError(w, issuer, http.StatusUnauthorized, "单点登录已失效，请从平台重新进入。")
 		return
 	}
 	// The exchange confirms the current platform session. Reuse the local
@@ -230,7 +255,7 @@ func (a *App) handleSSOCallback(w http.ResponseWriter, r *http.Request) {
 		SSOReference: user.Reference, SSOIssuer: transaction.Issuer, SSOExpiresAt: user.ExpiresAt,
 	})
 	if err != nil {
-		util.WriteError(w, http.StatusForbidden, "无法建立登录会话，请联系管理员")
+		cfg.writeSSOError(w, issuer, http.StatusForbidden, "无法建立登录会话，请联系管理员。")
 		return
 	}
 	*r = *r.WithContext(withRequestIdentity(r.Context(), *identity))

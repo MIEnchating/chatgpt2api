@@ -149,10 +149,10 @@ export function WorkflowEditor({
         </Button>
       }
     >
-      <FieldSet disabled={saving} className="contents space-y-6">
+      <FieldSet disabled={saving} className="contents space-y-section">
         <section className="border-b border-border pb-6">
           <h2 className="mb-4 text-sm font-semibold">基本信息</h2>
-          <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 @min-[32rem]/editor:gap-4 @min-[54rem]/editor:grid-cols-4">
             <Field label="工作流名称">{(fieldId) => <Input id={fieldId}
                 value={workflow.name}
                 onChange={(event) => patch({ name: event.target.value })}
@@ -192,7 +192,7 @@ export function WorkflowEditor({
                   <SelectItem value="public">公开工作流</SelectItem>
                 </SelectContent>
               </Select>}</Field>
-            <div className="sm:col-span-2 lg:col-span-4">
+            <div className="col-span-full">
               <Field label="适用场景">{(fieldId) => <Textarea id={fieldId}
                   rows={2}
                   value={workflow.description}
@@ -246,7 +246,7 @@ export function WorkflowEditor({
           ) : null}
           <WorkflowReferenceGrid
             references={workflow.template_references}
-            className="grid-cols-3 sm:grid-cols-5 lg:grid-cols-7"
+            className="grid-cols-3 @min-[32rem]/editor:grid-cols-5 @min-[54rem]/editor:grid-cols-7"
             emptyMessage="还没有模板图"
             disabled={referenceBusy}
             onRemove={removeTemplateReference}
@@ -254,8 +254,8 @@ export function WorkflowEditor({
           />
         </section>
 
-        <div className="grid min-w-0 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-          <div className="min-w-0 space-y-6">
+        <div className="grid min-w-0 items-start gap-section @min-[56rem]/editor:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="min-w-0 space-y-section">
             <section className="border-b border-border pb-6">
               <div className="mb-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -350,7 +350,7 @@ export function WorkflowEditor({
                     建议把固定要求写在模板中，把产品名称、风格、受众等变化内容定义为变量。变量名必须与上方设置完全一致。
                   </p>
                 </div>
-                <div className="grid gap-4 sm:grid-cols-2">
+                <div className="grid gap-4 @min-[32rem]/editor:grid-cols-2">
                   <Field label="系统提示词">{(fieldId) => <PromptInput><InputGroupTextarea id={fieldId}
                       rows={3}
                       value={workflow.config.system_prompt}
@@ -373,7 +373,7 @@ export function WorkflowEditor({
                   <Layers3 className="size-4" />
                   多图提示词规划
                 </h2>
-                <Card className="grid gap-4 p-4 xl:grid-cols-[240px_minmax(0,1fr)]">
+                <Card className="grid gap-4 p-4 @min-[68rem]/editor:grid-cols-[240px_minmax(0,1fr)]">
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-3">
                       <Field label="草稿张数">{(fieldId) => <Input id={fieldId}
@@ -414,7 +414,7 @@ export function WorkflowEditor({
             ) : null}
           </div>
 
-          <Card className="min-w-0 overflow-hidden lg:sticky lg:top-0 gap-0 p-0">
+          <Card className="min-w-0 overflow-hidden @min-[56rem]/editor:sticky @min-[56rem]/editor:top-0 gap-0 p-0">
             <div className="p-4">
               <WorkflowImageSettings
                 models={models}
@@ -446,7 +446,7 @@ export function WorkflowEditor({
 function VariableEditor({ index, variable, onChange, onDelete }: { index: number; variable: WorkflowVariable; onChange: (value: Partial<WorkflowVariable>) => void; onDelete: () => void }) {
   const [optionsText, setOptionsText] = useState(() => variable.options.join(" / "));
   return (
-    <Card className="p-3.5 gap-0">
+    <Card className="@container/variable p-3.5 gap-0">
       <div className="mb-3 flex items-center justify-between gap-3">
         <h3 className="text-xs font-semibold text-muted-foreground">变量 {index + 1}</h3>
         <div className="flex items-center gap-2">
@@ -454,7 +454,7 @@ function VariableEditor({ index, variable, onChange, onDelete }: { index: number
           <TooltipHint content={"删除变量"}><Button aria-label="删除变量" size="icon" variant="ghost" onClick={onDelete}><Trash2 /></Button></TooltipHint>
         </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+      <div className="grid gap-3 @min-[22rem]/variable:grid-cols-2 @min-[38rem]/variable:grid-cols-3">
         <Field label="变量名">{(fieldId) => <Input id={fieldId} value={variable.key} onChange={(event) => onChange({ key: event.target.value.replace(/[^\w.-]/g, "_") })} placeholder="例如 product_name" />}</Field>
         <Field label="显示名称">{(fieldId) => <Input id={fieldId} value={variable.label} onChange={(event) => onChange({ label: event.target.value })} placeholder="例如 产品名称" />}</Field>
         <Field label="输入类型">{(fieldId) => <Select value={variable.type} onValueChange={(type: WorkflowVariable["type"]) => onChange({ type })}>
@@ -472,7 +472,7 @@ function VariableEditor({ index, variable, onChange, onDelete }: { index: number
           <Field label="默认值">{(fieldId) => <Input id={fieldId} type={variable.type === "number" ? "number" : "text"} value={variable.default_value} onChange={(event) => onChange({ default_value: event.target.value })} placeholder="可选" />}</Field>
         )}
         {variable.type === "select" ? (
-          <div className="sm:col-span-2 xl:col-span-2">
+          <div className="@min-[22rem]/variable:col-span-2">
             <Field label="选项">
               {(fieldId) => (
                 <Input
@@ -490,7 +490,7 @@ function VariableEditor({ index, variable, onChange, onDelete }: { index: number
             </Field>
           </div>
         ) : null}
-        <div className="sm:col-span-2 xl:col-span-2"><Field label="输入提示">{(fieldId) => <Input id={fieldId} value={variable.placeholder || ""} onChange={(event) => onChange({ placeholder: event.target.value })} placeholder="可选" />}</Field></div>
+        <div className="@min-[22rem]/variable:col-span-2"><Field label="输入提示">{(fieldId) => <Input id={fieldId} value={variable.placeholder || ""} onChange={(event) => onChange({ placeholder: event.target.value })} placeholder="可选" />}</Field></div>
       </div>
     </Card>
   );

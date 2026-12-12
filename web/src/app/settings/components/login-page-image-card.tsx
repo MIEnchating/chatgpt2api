@@ -123,9 +123,9 @@ export function LoginPageImageCard() {
         </Button>
       }
     >
-      <div className="grid gap-8">
+      <div className="grid gap-page">
         <SettingsSection title="展示设置">
-        <section className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_10rem]">
+        <section className="grid gap-3 @[34rem]/settings:grid-cols-[minmax(0,1fr)_10rem]">
           <Field >
             <FieldLabel htmlFor="settings-login-image-url">图片地址</FieldLabel>
             <Input

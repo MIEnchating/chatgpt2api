@@ -149,6 +149,22 @@ try {
       if (screenshotDir && kind === "text") await expanded.screenshot({ path: `${screenshotDir}/node-input-expanded.png` });
       await restore.click(); await editor.waitFor();
       assert.equal(await input.evaluate(el => el.value ?? el.textContent), "A".repeat(1000));
+      if (kind === "text") {
+        for (const [width, height] of [[520, 740], [844, 390], [1440, 960]]) {
+          await page.setViewportSize({ width, height });
+          await page.waitForFunction(() => {
+            const bounds = selector => document.querySelector(selector)?.getBoundingClientRect();
+            const box = bounds("[data-canvas-node-input-anchor]");
+            const actions = bounds("[data-canvas-node-toolbar]");
+            const dock = bounds("[data-canvas-controls]");
+            return box?.width && actions?.width && dock && box.left >= 0 && box.right <= innerWidth
+              && box.top >= 0 && box.bottom <= dock.top && actions.top >= 0 && actions.bottom <= dock.top
+              && (actions.bottom <= box.top || actions.top >= box.bottom);
+          });
+          assert.ok(await editor.isVisible(), "Selected node editor stays visible after resizing");
+          assert.equal(await input.evaluate(el => el.value ?? el.textContent), "A".repeat(1000));
+        }
+      }
       if (screenshotDir && kind === "text") {
         await input.fill("请根据上游参考，整理一段清晰的产品说明，保留主要特点。 ");
         await editor.screenshot({ path: `${screenshotDir}/node-input.png` });

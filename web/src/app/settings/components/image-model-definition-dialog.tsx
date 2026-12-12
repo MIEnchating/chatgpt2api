@@ -60,7 +60,7 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
           <DialogTitle>图片模型协议与能力</DialogTitle>
           <p className="text-sm text-muted-foreground [overflow-wrap:anywhere]">{model}</p>
         </DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-        <div className="grid min-w-0 gap-5 py-2">
+        <div className="grid min-w-0 gap-4 py-2">
           <div className="grid gap-2">
             <Label htmlFor="image-adapter-protocol" className="text-sm font-medium">调用协议</Label>
             <Select value={draft.protocol} onValueChange={(value) => selectProtocol(value as ImageAdapterProtocol)}>
@@ -84,7 +84,7 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
           </div>
           {draft.protocol !== "google-gemini-image" ? <FieldSet className="grid gap-2">
             <FieldLegend variant="label">质量档位</FieldLegend>
-            <div className="flex flex-wrap gap-5">{[["low", "低"], ["medium", "中"], ["high", "高"], ...(draft.protocol === "openai-image" ? [["xhigh", "超高"], ["max", "最高"]] : [])].map(([value, label]) => (
+            <div className="flex flex-wrap gap-4">{[["low", "低"], ["medium", "中"], ["high", "高"], ...(draft.protocol === "openai-image" ? [["xhigh", "超高"], ["max", "最高"]] : [])].map(([value, label]) => (
               <Label key={value} className="flex items-center gap-2 text-sm"><Checkbox checked={draft.quality_values.includes(value)} onCheckedChange={(checked) => toggleValue("quality_values", value, checked === true)} />{label}</Label>
             ))}</div>
           </FieldSet> : null}

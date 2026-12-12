@@ -197,8 +197,8 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
             <DialogTitle >选择资产</DialogTitle>
             <DialogDescription >选择文本、图片、视频或音频，点击即可插入画布。</DialogDescription>
           </DialogHeader>
-          <div className="shrink-0 space-y-3 border-b border-border/60 px-4 py-3 sm:px-6">
-            <div className="flex items-center justify-between gap-3">
+          <div className="shrink-0 space-y-3 border-b border-border/60 pb-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <div role="group" aria-label="资产来源" className="inline-flex shrink-0 gap-1 p-1">
                 {([{"value":"my-assets","label":"我的资产"},{"value":"library","label":"资产库"}] as const).map((item) => (
                   <Toggle  key={item.value} type="button" pressed={tab === item.value} onClick={() => setTab(item.value)} >{item.label}</Toggle>
@@ -214,7 +214,7 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
               {kinds.map((item) => <Toggle  key={item.value} type="button" pressed={kind === item.value} onClick={() => setKind(item.value)} className="shrink-0">{item.label}</Toggle>)}
             </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
           </div>
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 px-4 sm:px-6 py-4">
+          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 py-1">
             {sourceErrors.map(({ name, error, retry }) => error ? (
               <Alert key={name} variant="destructive" role="alert" className="mb-3 flex flex-wrap items-center gap-2">
                 <AlertDescription className="min-w-0 flex-1 break-words">{name}读取失败：{error}</AlertDescription>

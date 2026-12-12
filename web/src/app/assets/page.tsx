@@ -43,6 +43,7 @@ import { useAssetGroups } from "@/lib/use-asset-groups";
 import { assetListKey, assetModel, canManageAsset, collectAssetStorageKeys, managedImageAsset, mergeAssetLibrary, selectPersistedAssets, settleAssetOperations } from "@/app/assets/asset-library";
 import { downloadMyAsset } from "@/app/assets/asset-media";
 import { useMyAssets } from "@/lib/use-my-assets";
+import { cn } from "@/lib/utils";
 import { ManagementPage, ManagementPagination, ManagementToolbar } from "@/components/management-page";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -445,7 +446,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                     key={option.value}
                     data-library-filter
                     variant={groupFilter === "all" && kind === option.value ? "secondary" : "ghost"}
-                    className="h-11 w-full justify-start font-normal"
+                    className="h-10 w-full justify-start gap-2 px-3 font-normal"
                     onClick={() => {
                       setKind(option.value);
                       setGroupFilter("all");
@@ -474,7 +475,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
               <Button
                 data-library-filter
                 variant={groupFilter === "ungrouped" ? "secondary" : "ghost"}
-                className="h-11 w-full justify-start font-normal"
+                className="h-10 w-full justify-start gap-2 px-3 font-normal"
                 onClick={() => {
                   setGroupFilter("ungrouped");
                   setKind("all");
@@ -488,7 +489,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   <Button
                     data-library-filter
                     variant={groupFilter === group.id ? "secondary" : "ghost"}
-                    className="h-11 min-w-0 flex-1 justify-start font-normal"
+                    className="h-10 min-w-0 flex-1 justify-start gap-2 px-3 font-normal"
                     onClick={() => {
                       setGroupFilter(group.id);
                       setKind("all");
@@ -519,18 +520,18 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       >
         {(sidebarToggle) => (
           <>
-            <ManagementToolbar className="space-y-3">
-              <div data-asset-filter-bar className="flex flex-wrap items-center justify-between gap-3">
+            <ManagementToolbar className="space-y-2">
+              <div data-asset-filter-bar className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,24rem)_auto]">
                 <div className="flex min-w-0 items-center gap-2">
                   {sidebarToggle}
-                  <h1 className="min-w-0 truncate text-2xl font-semibold tracking-tight">{sectionTitle}</h1>
+                  <h1 className="min-w-0 truncate text-2xl font-bold" title={sectionTitle}>{sectionTitle}</h1>
                 </div>
-                <div className="flex min-w-0 flex-1 basis-full items-center justify-end gap-2 sm:basis-auto">
+                <div className="contents">
                   <SearchInput
                     value={keyword}
                     onValueChange={setKeyword}
                     placeholder="搜索标题、标签、内容、来源或备注"
-                    containerClassName="min-w-24 max-w-sm flex-1"
+                    containerClassName="col-span-full row-start-2 lg:col-span-1 lg:row-start-1 lg:col-start-2"
                   />
                   <Button onClick={createAsset}>
                     <Plus />
@@ -538,10 +539,27 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   </Button>
                 </div>
               </div>
-              <div data-asset-toolbar-row className="flex min-w-0 items-start gap-3">
-                <ScrollAreaRoot type="auto" className="relative h-12 min-w-0 flex-1 overflow-hidden">
+              <div data-asset-toolbar-row className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
+                {hasSelection ? (
+                  <Item variant="muted" className="flex h-9 w-auto shrink-0 flex-nowrap items-center gap-1 py-1 pr-1 pl-2.5">
+                    <span className="tabular-nums">已选 {selectedAssets.length} 项</span>
+                    <TooltipHint content="清空选择">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        className="shrink-0"
+                        onClick={() => setSelectedKeys(new Set())}
+                        aria-label="清空选择"
+                      >
+                        <X />
+                      </Button>
+                    </TooltipHint>
+                  </Item>
+                ) : null}
+                <ScrollAreaRoot type="auto" className={cn("relative h-12 min-w-0 flex-1 overflow-hidden", hasSelection && "max-sm:order-last max-sm:basis-full")}>
                   <ScrollAreaViewport ref={toolbarViewportRef} className="h-full w-full [&>div]:block!" tabIndex={0} role="region" aria-label="资产操作">
-                    <div data-asset-selection-toolbar={hasSelection ? true : undefined} className="flex h-9 w-max min-w-full items-center gap-2">
+                    <div data-asset-selection-toolbar={hasSelection ? true : undefined} className="flex h-9 w-max min-w-full items-center gap-1 sm:gap-2">
                       {view === "grid" || hasSelection ? <Label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs has-disabled:cursor-not-allowed">
                         <Checkbox
                           aria-label="全选当前页"
@@ -549,24 +567,9 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                           disabled={!visibleAssets.length}
                           onCheckedChange={(checked) => toggleVisibleSelection(checked === true)}
                         />
-                        全选当前页
+                        <span className="max-sm:sr-only">全选当前页</span>
                       </Label> : null}
                       {hasSelection ? <>
-                        <Item variant="muted" className="flex h-8 w-auto shrink-0 flex-nowrap items-center gap-1 py-1 pr-1 pl-2.5">
-                          <span className="tabular-nums">已选 {selectedAssets.length} 项</span>
-                          <TooltipHint content="清空选择">
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="icon-xs"
-                              className="shrink-0"
-                              onClick={() => setSelectedKeys(new Set())}
-                              aria-label="清空选择"
-                            >
-                              <X />
-                            </Button>
-                          </TooltipHint>
-                        </Item>
                         <AssetGroupMenu
                           state={groupState}
                           filter={groupFilter}
@@ -619,7 +622,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                           </Button>
                         </div>
                       </> : (
-                        <div role="group" aria-label="资产可见范围" className="flex items-center gap-1">
+                        <div role="group" aria-label="资产可见范围" className="flex items-center gap-1 max-sm:[&_svg]:hidden">
                           {visibilityOptions.map((option) => {
                             const Icon = option.icon;
                             return (
@@ -663,10 +666,10 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
             </ManagementToolbar>
             <ScrollArea
               className="min-h-0 min-w-0 flex-1"
-              contentClassName="p-4 pr-1 sm:p-6 sm:pr-3"
+              contentClassName="p-page pr-page-end"
               onWheel={(event) => event.stopPropagation()}
             >
-              <div data-asset-content className="flex min-w-0 w-full flex-col gap-[var(--page-section-gap)]">
+              <div data-asset-content className="flex min-w-0 w-full flex-col gap-section">
                 {[
                   { name: "自有资产", error: loadError, retry: reload },
                   { name: "生成图片", error: managedError, retry: () => setManagedReloadKey((value) => value + 1) },
@@ -710,7 +713,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                         <TableBody>{assetItems}</TableBody>
                       </Table>
                     ) : (
-                      <div data-asset-grid className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-4">
+                      <div data-asset-grid className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-section">
                         {assetItems}
                       </div>
                     )}

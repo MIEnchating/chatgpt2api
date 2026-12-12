@@ -1530,16 +1530,19 @@ function CreativeWorkflowWorkspaceContent({
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
+        <DropdownMenuItem onSelect={() => setAgentOpen(true)}>
+          <Bot />Agent 创建
+        </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => createWorkflow("single_image")}>
-          <WorkflowImageIcon className="size-4.5 dark:text-white" aria-hidden="true" />
+          <WorkflowImageIcon className="size-4.5" aria-hidden="true" />
           新建工作流
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => createWorkflow("multi_image_series")}>
-          <StackIcon className="size-4.5 dark:text-white" aria-hidden="true" />
+          <StackIcon className="size-4.5" aria-hidden="true" />
           新建多图系列
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={createDetailWorkflow}>
-          <FileTextIcon className="size-4.5 dark:text-white" aria-hidden="true" />
+          <FileTextIcon className="size-4.5" aria-hidden="true" />
           新建详情模板
         </DropdownMenuItem>
       </DropdownMenuContent>
@@ -1581,8 +1584,8 @@ function CreativeWorkflowWorkspaceContent({
           title="工作流"
           sidebar={
             <>
-              <Button variant="ghost" className="h-11 w-full justify-start" onClick={() => createWorkflow("single_image")}>
-                <PlusCircleIcon className="size-4.5 dark:text-white" aria-hidden="true" />
+              <Button variant="ghost" className="h-10 w-full justify-start gap-2 px-3" onClick={() => createWorkflow("single_image")}>
+                <PlusCircleIcon className="size-4.5" aria-hidden="true" />
                 创建工作流
               </Button>
               <nav aria-label="工作流分类" className="space-y-1">
@@ -1599,13 +1602,13 @@ function CreativeWorkflowWorkspaceContent({
                       key={value}
                       data-library-filter
                       variant={active ? "secondary" : "ghost"}
-                      className="h-11 w-full justify-start font-normal"
+                      className="h-10 w-full justify-start gap-2 px-3 font-normal"
                       onClick={() => {
                         setCategory("all");
                         setModeFilter(value);
                       }}
                     >
-                      <Icon className="size-4.5 dark:text-white" aria-hidden="true" />
+                      <Icon className="size-4.5" aria-hidden="true" />
                       {label}
                     </Button>
                   );
@@ -1619,13 +1622,13 @@ function CreativeWorkflowWorkspaceContent({
                       key={item}
                       data-library-filter
                       variant={category === item ? "secondary" : "ghost"}
-                      className="h-11 w-full justify-start font-normal"
+                      className="h-10 w-full justify-start gap-2 px-3 font-normal"
                       onClick={() => {
                         setCategory(item);
                         setModeFilter("all");
                       }}
                     >
-                      <FolderSimpleIcon className="size-4.5 dark:text-white" aria-hidden="true" />
+                      <FolderSimpleIcon className="size-4.5" aria-hidden="true" />
                       <span className="truncate">{item}</span>
                     </Button>
                   ))}
@@ -1635,8 +1638,8 @@ function CreativeWorkflowWorkspaceContent({
           }
           footer={
             !hideTaskList ? (
-              <Button variant="ghost" className="h-11 w-full justify-start" aria-label="任务记录" onClick={() => setTaskHistoryOpen(true)}>
-                {runningTaskCount ? <Spinner className="size-4.5 dark:text-white" /> : <FileTextIcon className="size-4.5 dark:text-white" aria-hidden="true" />}任务记录
+              <Button variant="ghost" className="h-10 w-full justify-start gap-2 px-3" aria-label="任务记录" onClick={() => setTaskHistoryOpen(true)}>
+                {runningTaskCount ? <Spinner className="size-4.5" /> : <FileTextIcon className="size-4.5" aria-hidden="true" />}任务记录
                 {runningTaskCount ? <Badge variant="secondary">{runningTaskCount}</Badge> : null}
               </Button>
             ) : null
@@ -1644,31 +1647,22 @@ function CreativeWorkflowWorkspaceContent({
         >
           {(sidebarToggle) => (
             <>
-              <ManagementToolbar className={cn("space-y-5", embedded && "pr-14 sm:pr-14")}>
-                <div data-workflow-toolbar className="flex flex-wrap items-center justify-between gap-3">
+              <ManagementToolbar className="@container/toolbar space-y-2">
+                <div data-workflow-toolbar className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[36rem]/toolbar:grid-cols-[minmax(0,1fr)_minmax(12rem,22rem)_auto]", embedded && "pr-10")}>
                   <div className="flex min-w-0 items-center gap-2">
                     {sidebarToggle}
-                    <h1 className="text-2xl font-semibold tracking-tight">{sectionTitle}</h1>
+                    <h1 className="truncate text-2xl font-bold" title={sectionTitle}>{sectionTitle}</h1>
                   </div>
-                  <div
-                    data-workflow-actions
-                    className="grid min-w-0 flex-1 basis-full grid-cols-2 items-center gap-2 sm:flex sm:basis-auto sm:justify-end"
-                  >
-                    <SearchInput
-                      aria-label="搜索工作流"
-                      value={query}
-                      onValueChange={setQuery}
-                      placeholder="搜索工作流"
-                      containerClassName="col-span-2 min-w-0 max-w-sm sm:min-w-24 sm:flex-1"
-                    />
-                    <Button variant="outline" onClick={() => setAgentOpen(true)}>
-                      <Bot />
-                      Agent 创建
-                    </Button>
-                    {workflowActions}
-                  </div>
+                  <div data-workflow-actions className="@[36rem]/toolbar:col-start-3">{workflowActions}</div>
+                  <SearchInput
+                    aria-label="搜索工作流"
+                    value={query}
+                    onValueChange={setQuery}
+                    placeholder="搜索工作流"
+                    containerClassName="col-span-full @[36rem]/toolbar:col-span-1 @[36rem]/toolbar:col-start-2 @[36rem]/toolbar:row-start-1"
+                  />
                 </div>
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div role="group" aria-label="工作流范围" className="flex items-center gap-1">
                     {workflowScopeOptions.map((option) => {
                       const Icon = option.icon;
@@ -1708,10 +1702,10 @@ function CreativeWorkflowWorkspaceContent({
               </ManagementToolbar>
               <ScrollArea
                 className="min-h-0 min-w-0 flex-1"
-                contentClassName="p-4 pr-1 sm:p-6 sm:pr-3"
+                contentClassName="p-page pr-page-end"
                 onWheel={(event) => event.stopPropagation()}
               >
-                <div className="flex w-full flex-col gap-8">
+                <div className="flex w-full flex-col gap-section">
                   {loading && !items.length ? (
                     <LoadingState label="正在加载工作流" />
                   ) : loadError && !items.length ? (
@@ -1729,7 +1723,7 @@ function CreativeWorkflowWorkspaceContent({
                       ) : (
                         <div
                           data-workflow-grid
-                          className="grid grid-cols-1 gap-3 @min-[36rem]/workflows:grid-cols-2 @min-[56rem]/workflows:grid-cols-3 @min-[80rem]/workflows:grid-cols-4"
+                          className="grid grid-cols-1 gap-section @min-[36rem]/workflows:grid-cols-2 @min-[56rem]/workflows:grid-cols-3 @min-[80rem]/workflows:grid-cols-4"
                         >
                           {visibleWorkflows.map((workflow) => (
                             <WorkflowCard
@@ -1929,7 +1923,7 @@ function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow:
         <ItemMedia variant="icon" className="grid size-9 shrink-0 place-items-center"><WorkflowIcon className="size-4" /></ItemMedia>
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-center gap-2"><h3 className="truncate text-sm font-semibold">{workflow.name}</h3><span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">{workflow.scope === "public" ? <Globe2 className="size-3" /> : <LockKeyhole className="size-3" />}{workflow.scope === "public" ? "公开" : "个人"}</span></div>
-          <p className="mt-0.5 text-xs text-muted-foreground">{workflow.category || "未分类"}</p>
+          <p className="mt-0.5 truncate text-xs text-muted-foreground">{workflow.category || "未分类"}</p>
         </div>
       </div>
       <p className="mt-3 line-clamp-2 flex-1 text-xs leading-5 text-muted-foreground">{workflow.description || workflow.config.prompt_template}</p>

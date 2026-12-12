@@ -84,7 +84,7 @@ export function LibraryWorkspace({
         <div
           className="flex h-full min-h-0 min-w-0 flex-col border-b border-border md:w-[224px] md:border-r md:border-b-0 xl:w-[248px]"
         >
-          <div className="flex h-16 shrink-0 items-center px-5">
+          <div className="flex h-14 shrink-0 items-center px-6">
             <h2 className="text-lg font-semibold">{title}</h2>
           </div>
           <div
@@ -96,7 +96,7 @@ export function LibraryWorkspace({
           >
             <ScrollArea
               className="max-h-[min(35dvh,200px)] min-h-0 flex-1 md:max-h-none"
-              contentClassName="space-y-6 pl-4 pr-1 pb-5"
+              contentClassName="space-y-4 pl-4 pr-1 pb-4"
             >
               {sidebar}
             </ScrollArea>

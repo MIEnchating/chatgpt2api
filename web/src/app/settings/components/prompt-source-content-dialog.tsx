@@ -115,7 +115,7 @@ export function PromptSourceContentDialog({ source, open, onOpenChange, onPull }
     <>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className={cn("sm:max-w-none", cn("h-[min(88dvh,780px)]", "flex w-[min(94vw,1180px)] max-w-none flex-col overflow-hidden"))}>
-          <div className="flex min-h-20 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border px-5 py-4 pr-14 sm:px-6 sm:pr-16">
+          <div className="flex min-h-20 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border pb-4 pr-8">
             <div className="min-w-0">
               <DialogTitle className="break-words">{source?.label || "素材来源"} · 提示词内容</DialogTitle>
               <DialogDescription className="mt-1">{isLoading && prompts.length === 0 ? "正在读取..." : `共 ${prompts.length} 条`}</DialogDescription>
@@ -126,7 +126,7 @@ export function PromptSourceContentDialog({ source, open, onOpenChange, onPull }
             </Button>
           </div>
 
-          <div className="hidden grid-cols-[80px_minmax(0,1fr)_minmax(180px,240px)_150px] border-b border-border bg-muted/35 px-5 py-3 text-xs font-semibold text-muted-foreground md:grid sm:px-6">
+          <div className="hidden grid-cols-[80px_minmax(0,1fr)_minmax(180px,240px)_150px] border-b border-border bg-muted/35 gap-3 py-3 text-xs font-semibold text-muted-foreground md:grid">
             <span>封面</span><span>标题</span><span>标签</span><span>操作</span>
           </div>
 
@@ -142,7 +142,7 @@ export function PromptSourceContentDialog({ source, open, onOpenChange, onPull }
                 {visiblePrompts.map((prompt) => {
                   const tags = Array.from(new Set([prompt.category, ...prompt.tags].filter(Boolean))).slice(0, 4);
                   return (
-                    <div key={prompt.id} className="grid gap-3 border-b border-border px-5 py-4 last:border-b-0 md:grid-cols-[80px_minmax(0,1fr)_minmax(180px,240px)_150px] md:items-center sm:px-6">
+                    <div key={prompt.id} className="grid gap-3 border-b border-border py-4 last:border-b-0 md:grid-cols-[80px_minmax(0,1fr)_minmax(180px,240px)_150px] md:items-center">
                       <PromptCover prompt={prompt} />
                       <div className="min-w-0">
                         <TooltipHint content={prompt.title}><p className="truncate text-sm font-semibold">{prompt.title}</p></TooltipHint>
@@ -178,7 +178,7 @@ export function PromptSourceContentDialog({ source, open, onOpenChange, onPull }
             <div className="flex min-h-0 items-center justify-center overflow-hidden bg-muted">
               {selectedPrompt ? <PromptCover prompt={selectedPrompt} large /> : null}
             </div>
-            <div className="flex min-h-0 flex-col p-5 pr-7 sm:p-6 sm:pr-8">
+            <div className="flex min-h-0 flex-col p-4 pr-8">
               <DialogTitle className="line-clamp-2 shrink-0">{selectedPrompt?.title}</DialogTitle>
               <DialogDescription className="mt-1.5">{[selectedPrompt?.category, selectedPrompt?.author].filter(Boolean).join(" · ")}</DialogDescription>
               <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden mt-5 flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0">

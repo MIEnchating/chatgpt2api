@@ -169,7 +169,7 @@ export function PromptSourcesCard() {
 
   return (
     <>
-      <SettingsPanel
+      <SettingsPanel className="max-w-5xl"
         title="素材来源"
         description="管理素材库的数据来源，并按需检查远端内容。"
         action={
@@ -192,7 +192,7 @@ export function PromptSourcesCard() {
             const isPulling = pullState.status === "pulling";
             return (
               <Card key={source.id} className="p-3 sm:p-4">
-                <div className="flex min-w-0 flex-col gap-3 lg:flex-row lg:items-center">
+                <div className="flex min-w-0 flex-col gap-3 @[46rem]/settings:flex-row @[46rem]/settings:items-center">
                   <div className="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
                     <Switch checked={source.enabled} aria-label={`启用${source.label}`} onCheckedChange={(enabled) => updateSource(source.id, { enabled })} />
                     <div className="min-w-0">
@@ -206,7 +206,7 @@ export function PromptSourcesCard() {
                       </a></TooltipHint>
                     </div>
                   </div>
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground lg:max-w-[330px] lg:justify-end">
+                  <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground @[46rem]/settings:max-w-[330px] @[46rem]/settings:justify-end">
                     {typeof pullState.count === "number" ? <span className="shrink-0 tabular-nums">{pullState.count} 条</span> : null}
                     <TooltipHint content={pullState.error || (isPulling ? "拉取中" : pullState.status === "success" ? "正常" : pullState.status === "error" ? "失败" : "尚未拉取")}><Badge variant={isPulling ? "secondary" : pullState.status === "error" ? "destructive" : pullState.status === "success" ? "default" : "secondary"}
                       className="shrink-0"
@@ -215,7 +215,7 @@ export function PromptSourcesCard() {
                     </Badge></TooltipHint>
                     {pullState.lastSuccess ? <span className="shrink-0 tabular-nums">上次成功 {formatPullTime(pullState.lastSuccess)}</span> : null}
                   </div>
-                  <div className="flex flex-wrap items-center gap-2 lg:justify-end">
+                  <div className="flex flex-wrap items-center gap-2 @[46rem]/settings:justify-end">
                     <Button type="button" variant="outline" size="sm" disabled={!source.enabled} onClick={() => setViewingSource(source)}>
                       <Eye  />
                       查看内容
@@ -263,8 +263,8 @@ export function PromptSourcesCard() {
             <DialogDescription className="sr-only">配置素材来源的名称、JSON 地址、主页和启用状态。</DialogDescription>
           </DialogHeader>
           <ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="py-1">
-            <form id="prompt-source-form" onSubmit={submitSource} className="flex flex-col gap-5">
-              <div className="flex flex-col gap-5">
+            <form id="prompt-source-form" onSubmit={submitSource} className="flex flex-col gap-4">
+              <div className="flex flex-col gap-4">
                 <Field>
                   <FieldLabel htmlFor="prompt-source-name">来源名称</FieldLabel>
                   <Input id="prompt-source-name" value={draft.label} onChange={(event) => { setDraft((current) => ({ ...current, label: event.target.value })); setFormError(""); }} placeholder="用于分类展示"  />

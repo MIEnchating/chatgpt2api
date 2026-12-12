@@ -18,4 +18,4 @@
 - 复用主题、Tailwind 工具类和组件公开 API，保持键盘操作、语义化标签、焦点及错误反馈；不为单页需求将业务逻辑塞进通用组件。
 - 纵向表单字段复用 `LabeledField` 或 `ui/field`，字段组明确保留行列间距、窄屏排列和 `min-w-0`，不依赖行内 `label` 的 `space-y-*`。列表和表格排序统一复用 `SortableList`、`SortableItem`、`SortableHandle`，保留拖动让位、键盘排序、禁用状态和减少动态效果设置；文件投放与画布坐标拖动沿用各自的交互组件。
 - 完成前执行 `npm run build`（包含类型检查）和 `npm run lint`。现有回归位于 `tests/`，通过 `bun test tests/<相关文件>.test.mjs` 或现有 `npm run test` 脚本执行。
-- 行为变更补对应回归，优先扩展已有测试；纯样式布局不增加只绑定类名的测试，不擅自引入 UI 测试框架。视觉验证复用现有 Vite 服务，截图放 `assets/`。
+- 纯样式布局不增加只绑定类名的测试，不擅自引入 UI 测试框架。视觉验证复用现有 Vite 服务，截图放 `assets/`。

@@ -59,9 +59,9 @@ function Metric({
   warning?: boolean;
 }) {
   return (
-    <div className="min-w-0 sm:px-5 sm:first:pl-0 sm:last:pr-0">
+    <div className="min-w-0 @min-[32rem]/settings:px-5 @min-[32rem]/settings:first:pl-0 @min-[32rem]/settings:last:pr-0">
       <p className="text-xs leading-5 text-muted-foreground">{label}</p>
-      <p className={cn("mt-0.5 break-words text-sm font-semibold text-foreground sm:text-base", warning && "text-destructive")}>{value}</p>
+      <p className={cn("mt-0.5 break-words text-sm font-semibold text-foreground @min-[32rem]/settings:text-base", warning && "text-destructive")}>{value}</p>
     </div>
   );
 }
@@ -101,7 +101,7 @@ function AssetKindMetric({
   unit?: "个" | "条";
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 xl:px-4 xl:first:pl-0 xl:last:pr-0">
+    <div className="flex min-w-0 items-center gap-3 @min-[44rem]/settings:px-4 @min-[44rem]/settings:first:pl-0 @min-[44rem]/settings:last:pr-0">
       <ItemMedia variant="icon">
         <Icon />
       </ItemMedia>
@@ -191,7 +191,7 @@ export function ImageStorageGovernanceCard() {
         </Button>
       }
     >
-      <div className="grid gap-8">
+      <div className="grid gap-page">
         {isLoadingImageStorageGovernance && !governance ? (
           <LoadingState className="h-auto" label="正在加载媒体统计" />
         ) : !governance ? (
@@ -199,12 +199,12 @@ export function ImageStorageGovernanceCard() {
         ) : (
           <>
             <SettingsSection title="本机资产" description="文本、图片、视频和音频均按服务器本机实际文件统计，容量上限在“存储配置”中设置。">
-              <div className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x">
+              <div className="grid gap-3 @min-[32rem]/settings:grid-cols-3 @min-[32rem]/settings:gap-0 @min-[32rem]/settings:divide-x">
                 <Metric label="媒体文件占用" value={formatBytes(localMediaBytes)} warning={(localMedia?.over_limit_bytes ?? 0) > 0} />
                 <Metric label="媒体容量上限" value={(localMedia?.limit_bytes ?? 0) > 0 ? formatBytes(localMedia?.limit_bytes) : "不限制"} />
                 <Metric label="资产总数" value={`${localAssetCount} 项`} />
               </div>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-4 py-1 xl:grid-cols-4 xl:gap-0 xl:divide-x xl:divide-border/70">
+              <div className="grid grid-cols-2 gap-x-4 gap-y-4 py-1 @min-[44rem]/settings:grid-cols-4 @min-[44rem]/settings:gap-0 @min-[44rem]/settings:divide-x @min-[44rem]/settings:divide-border/70">
                 <AssetKindMetric icon={FileText} label="文本" count={localMedia?.text_count ?? 0} bytes={localMedia?.text_bytes ?? 0} unit="条" />
                 <AssetKindMetric icon={ImageIcon} label="图片" count={localMedia?.image_count ?? 0} bytes={localMedia?.image_bytes ?? 0} />
                 <AssetKindMetric icon={Film} label="视频" count={localMedia?.video_count ?? 0} bytes={localMedia?.video_bytes ?? 0} />
@@ -214,18 +214,18 @@ export function ImageStorageGovernanceCard() {
             </SettingsSection>
 
             <SettingsSection title="生成图库" description="缩略图用于列表和画布预览，清理后会按需重新生成，不影响原图。">
-              <div className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x">
+              <div className="grid gap-3 @min-[32rem]/settings:grid-cols-3 @min-[32rem]/settings:gap-0 @min-[32rem]/settings:divide-x">
                 <Metric label="已用 / 上限" value={`${formatBytes(totalBytes)} / ${limitBytes > 0 ? formatBytes(limitBytes) : "不限制"}`} warning={overLimit} />
                 <Metric label="图片总数" value={`${governance?.images_count ?? 0} 张`} />
                 <Metric label="公开 / 私有" value={`${governance?.public_images_count ?? 0} / ${governance?.private_images_count ?? 0}`} />
               </div>
-              <div className="grid gap-4 sm:grid-cols-3">
+              <div className="grid gap-4 @min-[32rem]/settings:grid-cols-3">
                 <UsageBar label="原图" value={governance?.images_bytes ?? 0} total={totalBytes} />
                 <UsageBar label={`参考附件 · ${(governance?.reference_files ?? 0) + (governance?.conversation_asset_count ?? 0)} 个`} value={(governance?.metadata_bytes ?? 0) + (governance?.reference_bytes ?? 0) + (governance?.conversation_asset_bytes ?? 0)} total={totalBytes} />
                 <UsageBar label={`缩略图 · ${governance?.thumbnail_files ?? 0} 个`} value={governance?.thumbnails_bytes ?? 0} total={totalBytes} />
               </div>
               <p className="text-xs text-muted-foreground">存储时间：{formatTime(governance?.oldest_image_at)} 至 {formatTime(governance?.latest_image_at)}</p>
-              <div className="grid gap-2 sm:grid-cols-3">
+              <div className="grid gap-2 @min-[32rem]/settings:grid-cols-3">
                 <Button type="button" variant="outline" onClick={() => setCleanupAction("thumbnails")} disabled={isLoadingImageStorageGovernance || isCleaningImageStorage || (governance?.thumbnail_files ?? 0) === 0}><ImageIcon data-icon="inline-start" />清缩略图</Button>
                 <Button type="button" variant="outline" onClick={() => setCleanupAction("retention")} disabled={isLoadingImageStorageGovernance || isCleaningImageStorage || storedImageCount === 0}><Trash2 data-icon="inline-start" />按天数清理</Button>
                 <Button type="button" variant={overLimit ? "destructive" : "outline"} onClick={() => setCleanupAction("quota")} disabled={isLoadingImageStorageGovernance || isCleaningImageStorage || limitMb <= 0 || storedImageCount === 0}><Database data-icon="inline-start" />按容量清理</Button>

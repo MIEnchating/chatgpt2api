@@ -96,7 +96,7 @@ export function DesktopConnectionSettings() {
     }
   }
 
-  return <TooltipProvider><ScrollArea className="h-dvh" contentClassName="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center-safe gap-5 px-5 py-8 sm:px-8">
+  return <TooltipProvider><ScrollArea className="h-dvh" contentClassName="mx-auto flex min-h-dvh w-full max-w-xl flex-col justify-center-safe gap-section p-page pr-page-end [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:py-3">
     <header className="flex items-center gap-2 text-sm font-medium">chatgpt2api <Badge variant="secondary">桌面版</Badge></header>
     <Card>
       <CardHeader>
@@ -105,7 +105,7 @@ export function DesktopConnectionSettings() {
       </CardHeader>
       <CardContent>
         <form id="connection-form" onSubmit={(event) => void connect(event)}>
-          <FieldSet disabled={loading || busy || !settings}>
+          <FieldSet className="min-w-0 [@media(max-height:700px)]:gap-3" disabled={loading || busy || !settings}>
             <FieldSet>
               <FieldLegend variant="label">运行方式</FieldLegend>
               <RadioGroup name="mode" value={mode} disabled={loading || busy || !settings} onValueChange={(value) => setMode(value as ConnectionMode)}>
@@ -125,8 +125,8 @@ export function DesktopConnectionSettings() {
             <Button id="connect" type="submit" disabled={loading || busy || !settings} aria-busy={busy} className="w-full">{busy ? <Spinner /> : null}{busy ? "正在连接" : attempted ? "重试连接" : "打开创作空间"}{!busy ? <ArrowRight aria-hidden="true" /> : null}</Button>
           </FieldSet>
           {loading ? <LoadingState compact label="正在读取连接设置…" className="mt-4" /> : busy ? <LoadingState compact className="mt-4" label={local && !settings?.development ? "正在启动本地空间，首次启动可能需要一些时间…" : "正在连接服务器…"} /> : null}
-          {error ? <Alert variant="destructive" role="alert" className="mt-4">
-            <AlertDescription>{error}</AlertDescription>
+          {error ? <Alert variant="destructive" role="alert" className="mt-2">
+            <AlertDescription className="min-w-0 whitespace-pre-wrap wrap-anywhere">{error}</AlertDescription>
             {!settings && !loading ? <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => {
               setError("");
               setLoading(true);

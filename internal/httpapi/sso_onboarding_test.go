@@ -120,6 +120,22 @@ func newTestSSOIssuer(t *testing.T, handler http.HandlerFunc) string {
 	return upstream.URL
 }
 
+func assertSSOErrorPage(t *testing.T, res *httptest.ResponseRecorder, message, site string) {
+	t.Helper()
+	body := res.Body.String()
+	if res.Header().Get("Content-Type") != "text/html; charset=utf-8" ||
+		!strings.Contains(body, message) || !strings.Contains(body, `href="/login"`) || !strings.Contains(body, "返回登录页") {
+		t.Fatalf("expected SSO error page with login link, got %s", body)
+	}
+	if res.Header().Get("Cache-Control") != "no-store" || res.Header().Get("Referrer-Policy") != "no-referrer" ||
+		res.Header().Get("Location") != "" || strings.Contains(body, "untrusted.example.test") || strings.Contains(body, "expected-state") {
+		t.Fatal("SSO error page must not cache, redirect or disclose request parameters")
+	}
+	if !strings.Contains(body, `href="`+site+`"`) || !strings.Contains(body, "返回原站点") {
+		t.Fatalf("expected a return link to %s", site)
+	}
+}
+
 func TestSSOStartValidatesExistingSession(t *testing.T) {
 	for _, scenario := range []string{"same-user", "same-admin", "password-session", "different-issuer", "local-expired", "issuer-expired", "revoked", "wrong-user", "promoted", "demoted", "invalid-issuer"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -181,9 +197,10 @@ func TestSSOStartValidatesExistingSession(t *testing.T) {
 				t.Fatal("SSO start must redirect to verify the current browser account instead of trusting a previous session reference")
 			}
 			if scenario == "invalid-issuer" {
-				if res.Code != http.StatusBadRequest || sessions.Load() != 0 || res.Header().Get("Location") != "" {
-					t.Fatalf("untrusted issuer status=%d sessions=%d location=%q", res.Code, sessions.Load(), res.Header().Get("Location"))
+				if res.Code != http.StatusBadRequest {
+					t.Fatalf("untrusted issuer status=%d", res.Code)
 				}
+				assertSSOErrorPage(t, res, "单点登录来源无效", issuer)
 				return
 			}
 			if res.Code != http.StatusSeeOther {
@@ -330,7 +347,7 @@ func TestSSOCallbackRefreshesTrustedIdentityAndRole(t *testing.T) {
 }
 
 func TestSSOCallbackRejectsInvalidTransactions(t *testing.T) {
-	for _, scenario := range []string{"state-mismatch", "expired", "bad-signature", "untrusted-issuer", "exchange-rejected"} {
+	for _, scenario := range []string{"state-mismatch", "expired", "bad-signature", "untrusted-issuer", "exchange-rejected", "replay-without-cookie"} {
 		t.Run(scenario, func(t *testing.T) {
 			app := newTestApp(t)
 			defer app.Close()
@@ -341,6 +358,7 @@ func TestSSOCallbackRejectsInvalidTransactions(t *testing.T) {
 			})
 			transaction := ssoTransaction{Issuer: issuer, Audience: testSSOOrigin, State: "expected-state", Verifier: "secret-verifier", ExpiresAt: time.Now().Add(time.Minute).Unix()}
 			if scenario == "expired" {
+				t.Setenv("NEWAPI_SSO_ORIGINS", "https://default.example.test,"+issuer)
 				transaction.ExpiresAt = time.Now().Add(-time.Minute).Unix()
 			}
 			if scenario == "untrusted-issuer" {
@@ -359,7 +377,9 @@ func TestSSOCallbackRejectsInvalidTransactions(t *testing.T) {
 				state = "wrong-state"
 			}
 			req := httptest.NewRequest(http.MethodGet, testSSOOrigin+"/auth/sso/callback?iss="+url.QueryEscape(transaction.Issuer)+"&state="+state+"&code=code&is_admin=true", nil)
-			req.AddCookie(&http.Cookie{Name: ssoCookieName, Value: sealed})
+			if scenario != "replay-without-cookie" {
+				req.AddCookie(&http.Cookie{Name: ssoCookieName, Value: sealed})
+			}
 			res := httptest.NewRecorder()
 			app.Handler().ServeHTTP(res, req)
 			wantExchanges := int32(0)
@@ -370,6 +390,7 @@ func TestSSOCallbackRejectsInvalidTransactions(t *testing.T) {
 			if res.Code != http.StatusUnauthorized || exchanges.Load() != wantExchanges || cookie != nil && cookie.Value != "" {
 				t.Fatalf("invalid callback status=%d exchanges=%d session=%#v", res.Code, exchanges.Load(), cookie)
 			}
+			assertSSOErrorPage(t, res, "单点登录已失效", issuer)
 		})
 	}
 }

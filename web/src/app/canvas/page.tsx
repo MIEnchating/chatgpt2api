@@ -151,7 +151,7 @@ import { Switch } from "@/components/ui/switch";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { CanvasEmptyState } from "./canvas-empty-state";
-import { CANVAS_AGENT_WIDTH, canvasWorkspaceControlsStacked, type CanvasTool } from "./canvas-workspace-layout";
+import { CANVAS_AGENT_WIDTH, type CanvasTool } from "./canvas-workspace-layout";
 import { CANVAS_DOCK_BREAKPOINT, CANVAS_DOCK_MIN_WIDTH, CANVAS_DOCK_COMPACT_WIDTH, CANVAS_DOCK_WIDTH, CanvasNodeCreatePalette, CanvasWorkspaceControls, type CanvasCreatableNodeType } from "@/app/canvas/canvas-workspace-controls";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { cancelCreationTask, createAudioGenerationTask, createChatGenerationTask, createImageEditTask, createImageGenerationTask, createVideoGenerationTask, recoverVideoTask, fetchCreationTasks, fetchManagedImages, fetchModelConfig, imageReferenceImageLimit, supportsImageEditing, supportsImageOutputControls, supportsImageQualityValue, supportsImageResolution, supportsImageStreaming, supportsStructuredImageParameters, uploadAudioReference, uploadVideoImageReference, uploadVideoReference, type CreationTask, type CreationTaskMessage, type ImageModel, type ManagedImage } from "@/lib/api";
@@ -658,6 +658,13 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const [loadError, setLoadError] = useState("");
   const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 });
   const [workspaceWidth, setWorkspaceWidth] = useState(0);
+  const [controlsHeight, setControlsHeight] = useState(0);
+  const measureControls = useCallback((element: HTMLDivElement | null) => {
+    if (!element) return;
+    const observer = new ResizeObserver(() => setControlsHeight(element.offsetHeight));
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const [colorTheme, setColorTheme] = useState<ColorTheme>(() => getPreferredColorTheme());
   const [, setHistoryVersion] = useState(0);
 
@@ -5688,7 +5695,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const showWorkspaceControls = !loading && !switchPhase && reservedAgentWidth < agentAreaWidth
     && controlsWidth >= CANVAS_DOCK_MIN_WIDTH + 24;
   const dockClearance = showWorkspaceControls
-    ? `calc(${canvasWorkspaceControlsStacked(controlsWidth, sidePanel.open, agentOpen, viewControlsInset) ? 116 : 60}px + max(1rem, env(safe-area-inset-bottom)))`
+    ? `calc(${controlsHeight + 12}px + max(1rem, env(safe-area-inset-bottom)))`
     : "12px";
   const dockWidth = Math.min(controlsWidth - 24, (controlsWidth < CANVAS_DOCK_BREAKPOINT ? CANVAS_DOCK_COMPACT_WIDTH : CANVAS_DOCK_WIDTH) - (agentOpen ? (controlsWidth < CANVAS_DOCK_BREAKPOINT ? 46 : 56) : 0));
   // Reserve dock height only when the right panel would overlap the centered toolbar.
@@ -5740,12 +5747,14 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       <ConfirmDialog open={Boolean(discardRecoveryDraft)} onOpenChange={(open) => { if (!open) { setDiscardRecoveryDraft(null); setRecoveryDialogOpen(true); } }} title="丢弃本地草稿" description="此草稿中的未保存修改将永久删除。" confirmLabel="丢弃草稿" destructive busy={processingRecoveryDraft} onConfirm={() => { if (discardRecoveryDraft) void actOnCanvasDraft(discardRecoveryDraft, false); }}>
         {recoveryDraftError ? <p role="alert" className="text-sm text-destructive">{recoveryDraftError}</p> : null}
       </ConfirmDialog>
-      {canvasSaveError && !(agentOpen && (agentHistoryConflict || resolvingAgentHistory)) ? <Alert variant="destructive" data-canvas-save-error className="absolute inset-x-3 top-16 z-50 mx-auto w-auto max-w-lg">
+      {canvasSaveError && !(agentOpen && (agentHistoryConflict || resolvingAgentHistory)) ? <Alert variant="destructive" data-canvas-save-error className="absolute inset-x-3 top-16 z-50 mx-auto flex max-h-[calc(100%-var(--canvas-dock-clearance)-4rem)] w-auto max-w-lg flex-col">
         <AlertTitle>画布修改尚未保存</AlertTitle>
-        <AlertDescription className="break-words">
-          <p>{canvasSaveError}</p>
-          <p>修改仍保留在当前页面，请保存成功后再刷新或关闭。</p>
-          {recoveryDraftError ? <p>{recoveryDraftError}</p> : null}
+        <AlertDescription className="flex min-h-0 flex-col items-start gap-2 wrap-anywhere">
+          <ScrollArea className="min-h-0 w-full" contentClassName="grid gap-1">
+            <p>{canvasSaveError}</p>
+            <p>修改仍保留在当前页面，请保存成功后再刷新或关闭。</p>
+            {recoveryDraftError ? <p>{recoveryDraftError}</p> : null}
+          </ScrollArea>
           <Button type="button" variant="outline" size="sm" disabled={savingCanvas} onClick={() => void persistCanvas()}>{savingCanvas ? "正在保存" : "重试保存"}</Button>
         </AlertDescription>
       </Alert> : null}
@@ -5938,7 +5947,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
           <DialogHeader>
             <DialogTitle>画布快捷键</DialogTitle>
           </DialogHeader>
-          <ScrollArea className="min-h-0 flex-1" contentClassName="grid grid-cols-1 items-start gap-6 py-1 sm:grid-cols-2 lg:grid-cols-3" onWheel={event => event.stopPropagation()}>
+          <ScrollArea className="min-h-0 flex-1" contentClassName="grid grid-cols-1 items-start gap-section py-1 sm:grid-cols-2 lg:grid-cols-3" onWheel={event => event.stopPropagation()}>
             <section aria-labelledby="canvas-shortcuts-view" className="min-w-0">
               <h3 id="canvas-shortcuts-view" className="mb-2 border-b pb-2 text-sm font-medium">画布视图</h3>
               <CanvasShortcut keys={["H"]} description="抓手工具：平移画布" />
@@ -6173,6 +6182,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       {navigationBlocker.state !== "blocked" && (loading || switchPhase) ? <CanvasSwitchShell label={loading ? "正在加载画布…" : switchLabel} revealing={!loading && switchPhase === "revealing"} /> : null}
       </div>
       {showWorkspaceControls ? <div data-canvas-workspace-overlay className="pointer-events-none absolute inset-0 z-30"><CanvasWorkspaceControls
+        controlsRef={measureControls}
         width={controlsWidth}
         viewInset={viewControlsInset}
         zoom={viewport.zoom}

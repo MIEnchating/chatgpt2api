@@ -152,7 +152,7 @@ type InfoRowProps = {
 
 function AccountInfoField({ label, value, code = false }: InfoRowProps) {
   return (
-    <div className="grid min-w-0 gap-1.5 py-3 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:items-baseline sm:gap-4 sm:py-2.5">
+    <div className="grid min-w-0 gap-1.5 py-3 @[32rem]/settings:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] @[32rem]/settings:items-baseline @[32rem]/settings:gap-4 @[32rem]/settings:py-2.5">
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="text-sm font-medium wrap-anywhere">
         {code ? <code className="font-mono">{value || "-"}</code> : value || "-"}
@@ -190,7 +190,7 @@ function RelayKeyPreference({
   const selected = selectedTokenNames.filter((name) => options.some((option) => option.value === name));
 
   return (
-    <div className="grid min-w-0 gap-3 py-4 first:pt-0 last:pb-0 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center sm:gap-5">
+    <div className="grid min-w-0 gap-3 py-4 first:pt-0 last:pb-0 @[32rem]/settings:grid-cols-[8rem_minmax(0,1fr)] @[32rem]/settings:items-center @[32rem]/settings:gap-4">
       <Label id={`profile-${kind}-key-label`} htmlFor={`profile-${kind}-key`} className="flex items-center gap-2 text-sm font-medium">
         <metadata.icon className="size-4 text-muted-foreground" />
         {metadata.title}
@@ -378,7 +378,7 @@ function AccountResourcesCard({
       <TooltipButton tooltip="按选择顺序匹配模型，前面的 Key 优先。" aria-label="查看 Key 匹配顺序说明"><CircleHelp /></TooltipButton>
     }>
       <Card className="gap-0 py-0">
-        <CardContent className="min-w-0 divide-y p-4 sm:p-5">
+        <CardContent className="min-w-0 divide-y p-(--card-spacing)">
           {(["text", "image", "video", "audio"] as const).map((kind) => (
             <RelayKeyPreference
               key={kind}
@@ -717,7 +717,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
         <TabsContent value="models" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="min-w-0 py-1 pl-1">
             <SettingsSection title="默认模型" description="从管理员开放的模型中选择个人默认值，创作时仍可临时切换。">
-              <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+              <div className="grid gap-4 @[36rem]/settings:grid-cols-2">
                 {([
                   ["text", "文本模型", "default_text_model", TextCursorInput],
                   ["image", "图片模型", "default_image_model", ImageIcon],
@@ -749,7 +749,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
         <TabsContent value="canvas" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="min-w-0 py-1 pl-1">
             <SettingsSection title="画布默认参数" description="设置节点再生成方式，以及新建节点的默认参数。已有节点保留自身参数。">
-              <div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+              <div className="grid gap-4 @[36rem]/settings:grid-cols-2">
                 <LabeledField className="grid min-w-0 gap-2 text-sm font-medium" label={<span>已有内容的节点再次生成时</span>}>{(fieldId) => <><Select value={preferences.node_regenerate_behavior} disabled={isLoading || isSaving} onValueChange={(node_regenerate_behavior: ImageGenerationPreferences["node_regenerate_behavior"]) => setPreferences((current) => ({ ...current, node_regenerate_behavior }))}><SelectTrigger id={fieldId} ><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new-node">新建衍生节点，保留原结果</SelectItem><SelectItem value="overwrite">覆盖当前节点</SelectItem></SelectContent></Select></>}</LabeledField>
                 <Label className="flex items-center justify-between gap-3 text-sm font-medium"><span>视频同步生成声音<span className="mt-1 block text-xs font-normal text-muted-foreground">与工作台声音选项同步，作为新建视频节点和 Agent 的默认值；实际以模型能力为准。</span></span><Switch checked={preferences.workbench.video_generate_audio} disabled={isLoading || isSaving} onCheckedChange={(video_generate_audio) => setPreferences((current) => ({ ...current, workbench: { ...current.workbench, video_generate_audio } }))} /></Label>
                 <LabeledField className="grid min-w-0 gap-2 text-sm font-medium" label={<span>默认生图张数</span>}>{(fieldId) => <><NumberInput id={fieldId} min={1} max={15} step={1} value={preferences.canvas_default_image_count} controlsLayout="split" suffix="张" disabled={isLoading || isSaving} onValueChange={(value) => setPreferences((current) => ({ ...current, canvas_default_image_count: Math.max(1, Math.min(15, Math.floor(Number(value) || 1))) }))} /></>}</LabeledField>
@@ -763,8 +763,8 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
         <TabsContent value="api" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="min-w-0 py-1 pl-1">
             <SettingsSection title="接口行为" description="控制图片请求的传输和兼容方式。">
-              <div className="grid gap-x-6 md:grid-cols-2 md:divide-x md:divide-border/70">
-                <div className="divide-y divide-border/70 md:pr-6">
+              <div className="grid gap-x-6 @[40rem]/settings:grid-cols-2 @[40rem]/settings:divide-x @[40rem]/settings:divide-border/70">
+                <div className="divide-y divide-border/70 @[40rem]/settings:pr-6">
                   <LabeledField className="grid min-h-20 content-center gap-2 py-3 text-sm font-medium" label={<span>默认图片接口模式</span>}>{(fieldId) => <><Select value={preferences.api_mode} disabled={isLoading} onValueChange={(api_mode: ImageGenerationPreferences["api_mode"]) => setPreferences((current) => ({ ...current, api_mode }))}>
                       <SelectTrigger id={fieldId} ><SelectValue /></SelectTrigger>
                       <SelectContent><SelectItem value="images">images</SelectItem><SelectItem value="responses">responses</SelectItem><SelectItem value="chat">chat</SelectItem></SelectContent>
@@ -777,7 +777,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
                     </Select>
                   </div>
                 </div>
-                <div className="divide-y divide-border/70 md:pl-6">
+                <div className="divide-y divide-border/70 @[40rem]/settings:pl-6">
                   <PreferenceRow title="流式传输" description="请求中发送 stream，并接收生成过程中的中间图片。" checked={preferences.stream} disabled={isLoading} onCheckedChange={(stream) => setPreferences((current) => ({ ...current, stream }))} />
                   <PreferenceRow title="返回 Base64 图片数据" description="请求中发送 response_format=b64_json，适用于需要直接读取图片数据的接口。" checked={preferences.response_format_b64_json} disabled={isLoading} onCheckedChange={(response_format_b64_json) => setPreferences((current) => ({ ...current, response_format_b64_json }))} />
                   <PreferenceRow title="Codex CLI 兼容模式" description="省略 quality，并给提示词添加防改写前缀，减少 Codex CLI 图片接口不兼容。" checked={preferences.codex_cli_compatibility} disabled={isLoading} onCheckedChange={(codex_cli_compatibility) => setPreferences((current) => ({ ...current, codex_cli_compatibility }))} />
@@ -789,7 +789,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
         <TabsContent value="instructions" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="min-w-0 py-1 pl-1">
             <SettingsSection title="音频与系统指令">
-              <div className="grid gap-5">
+              <div className="grid gap-4">
               <LabeledField label="默认音频指令">{(fieldId) => <PromptInput><InputGroupTextarea id={fieldId}
                   value={preferences.audio_instructions}
                   disabled={isLoading || isSaving}
@@ -840,9 +840,9 @@ function AccountOverviewCard({ balance, error, isLoading, onRefresh, session }: 
     ];
   return (
     <SettingsPanel className="max-w-4xl" title="账户信息" showHeader={false}>
-      <div className="grid min-w-0 gap-8 pb-4 sm:gap-10">
-        <header data-account-identity className="flex min-w-0 flex-col items-center gap-3 pt-6 text-center sm:pt-10">
-          <Avatar className="size-24"><AvatarFallback className="text-3xl">{initial}</AvatarFallback></Avatar>
+      <div className="grid min-w-0 gap-page pb-4">
+        <header data-account-identity className="flex min-w-0 flex-col items-center gap-3 pt-2 text-center @[36rem]/settings:pt-6">
+          <Avatar className="size-20 @[36rem]/settings:size-24"><AvatarFallback className="text-3xl">{initial}</AvatarFallback></Avatar>
           <div className="grid min-w-0 max-w-full gap-1.5">
             <h2 className="text-2xl font-semibold wrap-anywhere">{name}</h2>
             <p className="text-sm text-muted-foreground wrap-anywhere">@{subjectId}</p>
@@ -850,12 +850,12 @@ function AccountOverviewCard({ balance, error, isLoading, onRefresh, session }: 
           <Badge variant="secondary">{sessionRoleLabel(session)}</Badge>
         </header>
 
-        <Card data-account-metrics className="gap-0 py-0">
+        <Card data-account-metrics className="@container/metrics gap-0 py-0">
           <CardContent className="px-0">
-            <dl className={`grid min-w-0 grid-cols-1 divide-y sm:divide-x sm:divide-y-0 ${metrics.length === 4 ? "sm:grid-cols-4" : "sm:grid-cols-3"}`}>
-              {metrics.map((metric) => <div key={metric.label} className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 sm:flex-col-reverse sm:justify-center sm:gap-1 sm:py-5 sm:text-center">
+            <dl className={`grid min-w-0 grid-cols-1 @[24rem]/metrics:grid-cols-2 ${metrics.length === 4 ? "@[42rem]/metrics:grid-cols-4" : "@[32rem]/metrics:grid-cols-3 @[24rem]/metrics:@max-[32rem]/metrics:[&>*:last-child]:col-span-2"}`}>
+              {metrics.map((metric) => <div key={metric.label} className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 @[24rem]/metrics:flex-col-reverse @[24rem]/metrics:justify-center @[24rem]/metrics:gap-1 @[24rem]/metrics:py-4 @[24rem]/metrics:text-center">
                 <dt className="text-xs text-muted-foreground">{metric.label}</dt>
-                <dd className="text-lg font-semibold wrap-anywhere">{metric.value}</dd>
+                <dd className="min-w-0 text-lg font-semibold tabular-nums wrap-anywhere">{metric.value}</dd>
               </div>)}
             </dl>
           </CardContent>

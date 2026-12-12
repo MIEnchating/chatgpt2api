@@ -35,6 +35,7 @@ import { MediaVideoPlayer } from "@/components/media-video-player";
 import { OverflowMarqueeText } from "@/components/overflow-marquee-text";
 import { Button } from "@/components/ui/button";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
+import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
@@ -58,14 +59,14 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
       className="group relative row-span-6 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden p-0"
     >
       {onSelectedChange ? (
-        <Card className="absolute left-3 top-3 z-10 w-fit gap-0 p-1.5">
+        <Label className="absolute top-2 left-2 z-10 size-9 justify-center">
           <Checkbox
             checked={selected}
             onCheckedChange={(checked) => onSelectedChange(checked === true)}
 
             aria-label={`选择资产 ${asset.title}`}
           />
-        </Card>
+        </Label>
       ) : null}
       <Button data-item-action variant="ghost" type="button" className="block h-auto justify-start whitespace-normal p-0 w-full overflow-hidden text-left" onClick={onOpen} aria-label={`查看资产 ${asset.title}`}>
         <div className="flex aspect-[16/10] items-center justify-center overflow-hidden bg-muted/35">
@@ -266,14 +267,23 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
               </ScrollArea>
             ) : null}
           </div>
-        <ScrollAreaRoot data-asset-preview-scroll data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain" tabIndex={0} aria-label="资产详情内容"><div className="min-w-0 px-4 py-1 md:pl-1">
+        <ScrollAreaRoot data-asset-preview-scroll data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain" tabIndex={0} aria-label="资产详情内容"><div className="@container/details min-w-0 px-4 py-1 md:pl-1">
           <div className="space-y-4">
             {asset && asset.kind !== "text" && prompt ? <LabeledField label="提示词">{(id) => <Textarea id={id} key={asset.id} ref={promptRef} value={prompt} readOnly rows={6} className="resize-none" />}</LabeledField> : null}
-            {asset ? <div className="grid gap-2 text-sm sm:grid-cols-2"><Info label="媒体信息" value={assetMediaSummary(asset)} />{assetModel(asset) ? <Info label="生成模型" value={assetModel(asset)} /> : null}{asset.tags.length ? <Info label="标签" value={asset.tags.join("、")} className="sm:col-span-2" /> : null}<Info label="来源" value={asset.source || "未标注"} /><Info label="创建时间" value={formatAssetCreatedTime(asset.createdAt)} /><Info label="可见范围" value={asset.visibility === "public" ? "公开" : "个人"} /><Info label="所有者" value={asset.ownerName || (asset.owned !== false ? "我" : "未知")} />{asset.note ? <Info label="备注" value={asset.note} className="sm:col-span-2" /> : null}</div> : null}
+            {asset ? <div className="grid gap-2 text-sm @min-[22rem]/details:grid-cols-2">
+              {asset.kind !== "text" ? <Info label="媒体信息" value={assetMediaSummary(asset)} /> : null}
+              {assetModel(asset) ? <Info label="生成模型" value={assetModel(asset)} /> : null}
+              {asset.tags.length ? <Info label="标签" value={asset.tags.join("、")} className="col-span-full" /> : null}
+              <Info label="来源" value={asset.source || "未标注"} />
+              <Info label="创建时间" value={formatAssetCreatedTime(asset.createdAt)} />
+              <Info label="可见范围" value={asset.visibility === "public" ? "公开" : "个人"} />
+              <Info label="所有者" value={asset.ownerName || (asset.owned !== false ? "我" : "未知")} />
+              {asset.note ? <Info label="备注" value={asset.note} className="col-span-full" /> : null}
+            </div> : null}
           </div>
         </div></ScrollAreaViewport><ScrollBar /></ScrollAreaRoot>
         </div>
-        <DialogFooter>{asset?.kind === "text" ? <CodeBlockCopyButton variant="outline" size="default" value={asset.content || ""}>复制文本</CodeBlockCopyButton> : null}{asset && asset.kind !== "text" && prompt ? <Button type="button" variant="outline" onClick={() => void copyPrompt()}><Copy />复制提示词</Button> : null}{asset && asset.kind !== "text" ? <Button type="button" variant="outline" onClick={onDownload}><Download />下载{assetKindLabel(asset.kind)}</Button> : null}<Button type="button" onClick={onClose}>关闭</Button></DialogFooter>
+        <DialogFooter className="flex-row flex-wrap justify-end">{asset?.kind === "text" ? <CodeBlockCopyButton variant="outline" size="default" value={asset.content || ""}>复制文本</CodeBlockCopyButton> : null}{asset && asset.kind !== "text" && prompt ? <Button type="button" variant="outline" onClick={() => void copyPrompt()}><Copy />复制提示词</Button> : null}{asset && asset.kind !== "text" ? <Button type="button" variant="outline" onClick={onDownload}><Download />下载{assetKindLabel(asset.kind)}</Button> : null}<Button type="button" onClick={onClose}>关闭</Button></DialogFooter>
       </DialogContent>
     </Dialog>
   );

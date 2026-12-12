@@ -87,6 +87,7 @@ export function CanvasNodeCreatePalette({ point, viewport, connecting, onCreate 
 }
 
 type CanvasWorkspaceControlsProps = {
+  controlsRef: (element: HTMLDivElement | null) => void;
   readOnly?: boolean;
   width: number;
   viewInset: number;
@@ -133,9 +134,9 @@ export function CanvasWorkspaceControls(props: CanvasWorkspaceControlsProps) {
   const compact = props.width < CANVAS_DOCK_BREAKPOINT;
   const stacked = canvasWorkspaceControlsStacked(props.width, props.sidePanelOpen, props.agentOpen, props.viewInset);
   const create = (type: CanvasCreatableNodeType) => { setCreateOpen(false); props.onCreate(type); };
-  const surface = "pointer-events-auto flex h-12 max-w-full items-center justify-center gap-0.5 rounded-2xl border border-border/80 bg-card/95 px-1.5  backdrop-blur-xl";
+  const surface = "pointer-events-auto flex h-12 max-w-full items-center justify-center gap-1 rounded-xl border border-border/80 bg-card/95 px-1.5  backdrop-blur-xl";
   return (
-    <div data-canvas-controls className={cn("pointer-events-none absolute inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex items-center", stacked ? "flex-col gap-2" : "h-12 justify-center")}>
+    <div ref={props.controlsRef} data-canvas-controls className={cn("pointer-events-none absolute inset-x-3 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 flex items-center", stacked ? "flex-col gap-2" : "h-12 justify-center")}>
       <div data-canvas-view-controls role="group" aria-label="画布视图" style={stacked ? { marginLeft: compact ? 0 : props.viewInset } : { left: props.viewInset }} className={cn(surface, !stacked && "absolute left-0", stacked && !compact && "self-start")}>
         {!props.sidePanelOpen ? <Tooltip><TooltipTrigger asChild><Button variant="ghost"  aria-label="资产管理" aria-expanded={props.sidePanelOpen} onClick={props.onManagement}><PanelLeft  />{!compact && "资产管理"}</Button></TooltipTrigger><TooltipContent>资产管理</TooltipContent></Tooltip> : null}
         <ControlButton label="整理画布" disabled={props.readOnly || !props.hasNodes} onClick={props.onArrange}><Grid2X2 /></ControlButton>

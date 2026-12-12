@@ -1320,12 +1320,12 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
         event.stopPropagation();
         panelDrag.moveBy(direction[0], direction[1]);
       }}
-      className={cn("grid shrink-0 gap-1.5 border-b px-3 pt-2.5 pb-1.5", displayMode === "floating" && "touch-none select-none cursor-grab", panelDrag.dragging && "cursor-grabbing")}>
+      className={cn("grid shrink-0 gap-1.5 border-b px-3 pt-2.5 pb-1.5 [@container_agent_(height<20rem)]:py-1 [@container_agent_(height<20rem)_and_(width>=28rem)]:grid-cols-[minmax(0,1fr)_auto]", displayMode === "floating" && "touch-none select-none cursor-grab", panelDrag.dragging && "cursor-grabbing")}>
       <div className="flex min-w-0 items-center gap-2">
         <ItemMedia variant="icon" className="grid size-8 shrink-0 place-items-center"><Bot className="size-4" /></ItemMedia>
         <div className="min-w-0 flex-1">
           <span title={view === "history" ? "历史对话" : activeSession.title || "Agent"} className="block truncate text-sm font-semibold">{view === "history" ? "历史对话" : activeSession.title || "Agent"}</span>
-          {view === "chat" ? <span className="block truncate text-xs text-muted-foreground">{agentMode === "codex" ? "本地 Codex" : "内置 Agent"}</span> : null}
+          {view === "chat" ? <span className="block truncate text-xs text-muted-foreground [@container_agent_(height<20rem)]:hidden">{agentMode === "codex" ? "本地 Codex" : "内置 Agent"}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
           <TooltipHint content={displayMode === "docked" ? "切换为悬浮" : "切换为停靠"}><span className="inline-flex shrink-0"><Toggle size="sm" aria-label={displayMode === "docked" ? "切换为悬浮" : "切换为停靠"} pressed={displayMode === "docked"} onMouseDown={(event) => event.preventDefault()} onClick={() => onDisplayModeChange(displayMode === "docked" ? "floating" : "docked")}><PanelRight /></Toggle></span></TooltipHint>
@@ -1364,7 +1364,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
       <Button size="sm"  variant="ghost" aria-label="删除所选对话" disabled={busy || !checkedSessionIDs.length} onClick={() => setDeleteSessionIDs(checkedSessionIDs)}><Trash2  />删除所选</Button>
       <Button size="sm"  variant="ghost" aria-label="删除全部对话" disabled={busy || !historySessions.length} onClick={() => setDeleteSessionIDs(historySessions.map((item) => item.id))}>清空</Button>
     </div> : null}
-    <Conversation key={activeSession.id} showScrollButton={view === "chat"} className="min-w-0 [&:has([data-agent-history-window])_[data-slot=message-scroller-button]]:hidden" contentClassName="gap-5 px-3 py-3" onWheel={(event) => event.stopPropagation()}>
+    <Conversation key={activeSession.id} showScrollButton={view === "chat"} className="min-w-0 [&:has([data-agent-history-window])_[data-slot=message-scroller-button]]:hidden" contentClassName="gap-4 px-3 py-3" onWheel={(event) => event.stopPropagation()}>
       {view === "history" ? <AssistantHistory projectID={canvasId} onOpenMatch={(match) => void openHistorySession(match.session_id, undefined, match.message_id)} onQuoteMatch={(match) => quoteHistory(match.snippet, match.title)} sessions={historySessions} activeSession={activeSession} checkedIDs={checkedSessionIDs} deleteDisabled={busy} copyDisabled={busy || copyingSession} onReference={agentMode === "native" && !activeSession.agentState.pendingQuestion ? referenceHistory : undefined} onCopy={copyHistory} onToggleChecked={(id, checked) => setCheckedSessionIDs((current) => checked ? [...new Set([...current, id])] : current.filter((item) => item !== id))} onOpen={(id) => void openHistorySession(id)} onDelete={(id) => setDeleteSessionIDs([id])} onRename={(id, nextTitle) => void openHistorySession(id, nextTitle)} /> : activeSession.messages.length ? <CanvasAgentConversation
         sendingMessageID={submissionPhase ? latestAssistantMessage?.id : undefined}
         active={open && view === "chat"}
@@ -1411,7 +1411,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
         pendingQuestion={activeSession.agentState.pendingQuestion?.question}
       /> : <EmptyState icon={Sparkles} title="从一个想法开始" description="描述创作目标，Agent 会与你沟通并直接操作当前画布" action={!input.trim() ? <Suggestions className="grid w-full gap-2 text-left">{["帮我整理当前画布的创作思路", "规划一组风格统一的品牌海报", "把当前创意拆解成分镜方案"].map((suggestion) => <Suggestion key={suggestion} suggestion={suggestion} className="text-left justify-start h-auto min-h-8 whitespace-normal py-2" onClick={(prompt) => { setInput(prompt); requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('[contenteditable="true"][role="textbox"]')?.focus()); }} />)}</Suggestions> : undefined} />}
     </Conversation>
-    {view === "chat" ? <div data-agent-input-area className="flex min-h-0 max-h-[70%] shrink-0 flex-col border-t px-3 pt-2 pb-3">
+    {view === "chat" ? <div data-agent-input-area className="flex min-h-0 max-h-[70%] shrink-0 flex-col border-t px-3 pt-2 pb-3 [@container_agent_(height<20rem)]:py-1 @max-[22rem]/agent:px-1.5">
       <ScrollArea data-agent-controls-scroll className="min-h-0 max-h-[min(8rem,18cqh)] shrink" contentClassName="space-y-2">
       {open ? <CanvasAgentTaskBoard key={activeSession.id} projectID={canvasId} sessionID={activeSession.id} documentRevision={documentRevision} tasks={activeSession.textEditTasks} nodes={nodes} onFocusNode={onFocusNode} /> : null}
       {submissionPhase ? <RunStatus status="running" stopping={pausing && canCancelSend} title={submissionPhase === "preparing" ? "正在准备消息" : submissionPhase === "saving" ? "正在保存消息" : "正在提交请求"} description={canCancelSend ? "尚未请求模型，取消后保留输入草稿。" : "消息已保存，等待执行回执。"} /> : null}
@@ -1461,7 +1461,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
           }}
           onPasteImages={(files) => { void draftAttachments.upload(files); }}
           onSubmit={(prompt, referenceIDs) => void sendDraft(prompt, referenceIDs)}
-          className="min-h-[min(6rem,18cqh)] w-full px-2.5 py-2 text-base md:text-sm"
+          className="min-h-[min(6rem,18cqh)] [@container_agent_(height<20rem)]:min-h-9 w-full px-2.5 py-2 text-base md:text-sm"
           placeholder={activeSession.agentState.pendingQuestion ? "回答上方问题，或补充新的要求" : statusNeedsReview ? "先核对画布和任务状态，再继续" : canQueueDuringCompaction ? "正在整理上下文，发送后将加入队列" : busy ? "Agent 正在执行，发送后将加入队列" : "开始你的创作，或 @ 引用资源"}
         />
         </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>

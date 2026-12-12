@@ -8,11 +8,12 @@ import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 import { PasswordInput } from "@/components/password-input";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowDownIcon as ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown";
 import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { ArrowsDownUpIcon as ArrowUpDown } from "@phosphor-icons/react/dist/csr/ArrowsDownUp";
 import { ProhibitIcon as Ban } from "@phosphor-icons/react/dist/csr/Prohibit";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CheckCircleIcon as CheckCircle2 } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { KeyIcon as KeyRound } from "@phosphor-icons/react/dist/csr/Key";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
@@ -21,6 +22,7 @@ import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/dist/csr/S
 import { WarningIcon as TriangleAlert } from "@phosphor-icons/react/dist/csr/Warning";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { UserIcon as UserRound } from "@phosphor-icons/react/dist/csr/User";
+import { FunnelIcon } from "@phosphor-icons/react/dist/csr/Funnel";
 import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 
@@ -28,7 +30,7 @@ import { ManagementHeader, ManagementPage, ManagementPagination, ManagementPanel
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
-import { Item, ItemGroup } from "@/components/ui/item";
+import { Item, ItemGroup, ItemSeparator } from "@/components/ui/item";
 import { Checkbox } from "@/components/ui/checkbox";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import {
@@ -43,7 +45,7 @@ import { Input } from "@/components/ui/input";
 import { LoadingState } from "@/components/ui/loading-state";
 import { SearchInput } from "@/components/ui/search-input";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TooltipHint } from "@/components/ui/tooltip";
@@ -536,7 +538,8 @@ function UsersContent() {
   }, [items]);
 
   const safePage = Math.min(page, totalPages);
-  const hasActiveFilters = searchInput.trim() !== "" || providerFilter !== "all" || statusFilter !== "all";
+  const filterCount = Number(providerFilter !== "all") + Number(statusFilter !== "all");
+  const hasActiveFilters = searchInput.trim() !== "" || filterCount > 0;
   const pageUserIds = useMemo(() => items.map((item) => item.id), [items]);
   const allPageSelected = pageUserIds.length > 0 && pageUserIds.every((id) => selectedUserIds.has(id));
   const somePageSelected = pageUserIds.some((id) => selectedUserIds.has(id));
@@ -762,58 +765,35 @@ function UsersContent() {
 
   return (
     <ManagementPage data-users-layout aria-label="用户管理">
-      <ManagementHeader title="用户管理" description="查看账号、访问权限与创作额度。" />
+      <ManagementHeader title="用户管理" description="查看账号、访问权限与创作额度。" action={
+        <Button onClick={openCreateDialog}><Plus />创建用户</Button>
+      } />
       <ManagementPanel className="flex-1">
           <ManagementToolbar>
-            <div data-user-toolbar className="grid min-w-0 grid-cols-2 gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] xl:grid-cols-[minmax(12rem,1fr)_140px_140px_auto_auto]">
-              <div className="relative col-span-2 min-w-0 sm:col-span-3 xl:col-span-1">
-                <SearchInput
-                  value={searchInput}
-                  onValueChange={setSearchInput}
-                  onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                      setSearchText(searchInput.trim());
-                      setPage(1);
-                    }
-                  }}
-                  placeholder="搜索用户名、用户 ID、owner 或会话"
-                />
-              </div>
-              <Select
-                value={providerFilter}
-                onValueChange={(value) => {
-                  setProviderFilter(value);
-                  setPage(1);
+            <Collapsible data-user-toolbar className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2">
+              <SearchInput
+                value={searchInput}
+                onValueChange={setSearchInput}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                    setSearchText(searchInput.trim());
+                    setPage(1);
+                  }
                 }}
-              >
-                <SelectTrigger aria-label="筛选登录来源">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部来源</SelectItem>
-                  <SelectItem value="local">{providerFilterLabel("local")}</SelectItem>
-                </SelectContent>
-              </Select>
-              <Select
-                value={statusFilter}
-                onValueChange={(value) => {
-                  setStatusFilter(value);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger aria-label="筛选用户状态">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">全部状态</SelectItem>
-                  <SelectItem value="enabled">已启用</SelectItem>
-                  <SelectItem value="disabled">已禁用</SelectItem>
-                </SelectContent>
-              </Select>
+                placeholder="搜索用户名、用户 ID、owner 或会话"
+              />
+              <CollapsibleTrigger asChild>
+                <Button variant="outline" className="lg:hidden" aria-label={filterCount ? `筛选，已选 ${filterCount} 项` : "筛选"}>
+                  <FunnelIcon /><span className="hidden sm:inline">筛选</span>
+                  {filterCount ? <Badge variant="secondary">{filterCount}</Badge> : null}
+                </Button>
+              </CollapsibleTrigger>
               <Button
                 type="button"
                 variant="outline"
-                className="col-span-2 sm:col-span-1"
+                size="icon"
+                title="清除筛选"
+                aria-label="清除筛选"
                 disabled={!hasActiveFilters}
                 onClick={() => {
                   setSearchInput("");
@@ -823,25 +803,50 @@ function UsersContent() {
                   setPage(1);
                 }}
               >
-                <X  />
-                清除
+                <X />
               </Button>
-              <div className="col-span-2 flex min-w-0 flex-wrap items-center justify-end gap-2 sm:col-span-3 xl:col-span-1">
-                <Button variant="outline" onClick={() => void loadUsers()} disabled={isLoading} >
-                  {isLoading ? <Spinner /> : <RefreshCw />}
-                  刷新
-                </Button>
-                <Button onClick={openCreateDialog} >
-                  <Plus  />
-                  创建用户
-                </Button>
-              </div>
-            </div>
+              <Button variant="outline" size="icon" title="刷新" aria-label="刷新" onClick={() => void loadUsers()} disabled={isLoading}>
+                {isLoading ? <Spinner /> : <RefreshCw />}
+              </Button>
+              <CollapsibleContent forceMount className="col-span-full grid grid-cols-2 gap-2 data-[state=closed]:hidden lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:grid-cols-[140px_140px] lg:data-[state=closed]:grid">
+                <Select
+                  value={providerFilter}
+                  onValueChange={(value) => {
+                    setProviderFilter(value);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full" aria-label="筛选登录来源">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部来源</SelectItem>
+                    <SelectItem value="local">{providerFilterLabel("local")}</SelectItem>
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={statusFilter}
+                  onValueChange={(value) => {
+                    setStatusFilter(value);
+                    setPage(1);
+                  }}
+                >
+                  <SelectTrigger className="w-full" aria-label="筛选用户状态">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">全部状态</SelectItem>
+                    <SelectItem value="enabled">已启用</SelectItem>
+                    <SelectItem value="disabled">已禁用</SelectItem>
+                  </SelectContent>
+                </Select>
+              </CollapsibleContent>
+            </Collapsible>
           </ManagementToolbar>
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0">
+          <ScrollArea className="flex-1" contentClassName="@container/users">
             {loadError ? <EmptyState role="alert" icon={TriangleAlert} title="无法加载用户" description={loadError} action={<Button variant="outline" onClick={() => void loadUsers()}>重试</Button>} /> : null}
-            <div className="lg:hidden">
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b p-3">
+            <div className="@[1320px]/users:hidden">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b py-2 pl-page pr-page-end">
                 <Label className="flex items-center gap-2 text-xs">
                   <Checkbox checked={allPageSelected || (somePageSelected ? "indeterminate" : false)} onCheckedChange={(checked) => togglePageSelection(checked === true)} aria-label="选择当前页用户" />
                   选择本页
@@ -860,39 +865,42 @@ function UsersContent() {
                   <Button variant="ghost" size="icon" onClick={() => handleSort(sortBy)} aria-label={sortOrder === "asc" ? "改为降序排列" : "改为升序排列"}>{sortIcon(sortBy)}</Button>
                 </div>
               </div>
-              <ItemGroup className="divide-y" aria-label="用户列表" aria-busy={isLoading}>
-                {items.map((user) => (
-                  <Item key={user.id} className="min-w-0 flex-col items-stretch gap-3 p-4">
-                    <div className="flex min-w-0 items-start gap-3">
-                      <Checkbox className="mt-1" checked={selectedUserIds.has(user.id)} onCheckedChange={(checked) => toggleSelectedUser(user.id, checked === true)} aria-label={`选择 ${user.name || user.username || user.id}`} />
-                      <div className="min-w-0 flex-1 space-y-1.5">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="min-w-0 break-words font-medium">{user.name || "普通用户"}</span>
-                          <Badge variant={user.enabled ? "default" : "destructive"}>{user.enabled ? "启用" : "禁用"}</Badge>
+              <ItemGroup className="gap-0! pl-page pr-page-end" aria-label="用户列表" aria-busy={isLoading}>
+                {items.map((user, index) => (
+                  <Fragment key={user.id}>
+                    {index > 0 ? <ItemSeparator className="my-0" /> : null}
+                    <Item data-item-surface data-selected={selectedUserIds.has(user.id)} className="grid min-w-0 grid-cols-1 items-center gap-2 px-0 py-3 @[40rem]/users:grid-cols-[minmax(0,1fr)_auto]">
+                      <div className="flex min-w-0 items-start gap-3">
+                        <Checkbox className="mt-1" checked={selectedUserIds.has(user.id)} onCheckedChange={(checked) => toggleSelectedUser(user.id, checked === true)} aria-label={`选择 ${user.name || user.username || user.id}`} />
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="min-w-0 break-words font-semibold">{user.name || "普通用户"}</span>
+                            <Badge variant={user.enabled ? "secondary" : "destructive"}>{user.enabled ? "启用" : "禁用"}</Badge>
+                          </div>
+                          <p className="break-all text-xs text-muted-foreground">{user.username || user.id}</p>
+                          <div className="flex flex-wrap gap-1.5"><Badge variant="outline" className="max-w-full"><span className="truncate">{roleLabel(user, roles)}</span></Badge><Badge variant="outline">{userSourceLabel(user)}</Badge></div>
                         </div>
-                        <p className="break-all text-xs text-muted-foreground">{user.username || user.id}</p>
-                        <div className="flex flex-wrap gap-1.5"><Badge variant="secondary">{roleLabel(user, roles)}</Badge><Badge variant="outline">{userSourceLabel(user)}</Badge></div>
                       </div>
-                    </div>
-                    <ManagedUserActions user={user} isPending={pendingIds.has(user.id)} onRole={openRoleDialog} onToggle={handleToggle} onDelete={setDeletingUser} />
-                    <Collapsible>
-                      <CollapsibleTrigger asChild><Button variant="ghost" size="sm">账号详情与用量</Button></CollapsibleTrigger>
-                      <CollapsibleContent className="pt-2">
-                        <dl className="grid gap-2 text-xs text-muted-foreground">
-                          <div><dt>用户 ID</dt><dd className="break-all font-mono">{user.id}</dd></div>
-                          <div><dt>创建时间</dt><dd>{formatDateTime(user.created_at)}</dd></div>
-                          <div><dt>最近使用</dt><dd>{formatDateTime(user.last_used_at)}</dd></div>
-                          {usageStatsAvailable ? <div><dt>近 14 日调用</dt><dd>总计 {formatCompactNumber(user.call_count)} · 今日 {formatCompactNumber(todayCallCount(user))} · 失败 {formatCompactNumber(user.failure_count)}</dd><UsageSparkline points={user.usage_curve} /></div> : <div role="status">统计暂时不可用，用户操作不受影响</div>}
-                        </dl>
-                      </CollapsibleContent>
-                    </Collapsible>
-                  </Item>
+                      <ManagedUserActions user={user} isPending={pendingIds.has(user.id)} onRole={openRoleDialog} onToggle={handleToggle} onDelete={setDeletingUser} />
+                      <Collapsible className="col-span-full">
+                        <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group/details">账号详情与用量<CaretDownIcon className="transition-transform group-aria-expanded/details:rotate-180" /></Button></CollapsibleTrigger>
+                        <CollapsibleContent className="pt-2">
+                          <dl className="grid gap-2 text-xs text-muted-foreground @[40rem]/users:grid-cols-2 @[60rem]/users:grid-cols-4">
+                            <div><dt>用户 ID</dt><dd className="break-all font-mono">{user.id}</dd></div>
+                            <div><dt>创建时间</dt><dd>{formatDateTime(user.created_at)}</dd></div>
+                            <div><dt>最近使用</dt><dd>{formatDateTime(user.last_used_at)}</dd></div>
+                            {usageStatsAvailable ? <div><dt>近 14 日调用</dt><dd>总计 {formatCompactNumber(user.call_count)} · 今日 {formatCompactNumber(todayCallCount(user))} · 失败 {formatCompactNumber(user.failure_count)}</dd><UsageSparkline points={user.usage_curve} /></div> : <div role="status">统计暂时不可用，用户操作不受影响</div>}
+                          </dl>
+                        </CollapsibleContent>
+                      </Collapsible>
+                    </Item>
+                  </Fragment>
                 ))}
               </ItemGroup>
             </div>
-            <div className="hidden lg:block">
-            <Table aria-label="用户列表" aria-busy={isLoading} className="min-w-[1320px]">
-              <TableHeader className="sticky top-0 z-10">
+            <div className="hidden @[1320px]/users:block">
+            <Table aria-label="用户列表" aria-busy={isLoading} className="table-fixed">
+              <TableHeader className="sticky top-0 z-10 bg-muted">
                 <TableRow>
                   <TableHead className="w-12">
                     <Checkbox
@@ -901,11 +909,11 @@ function UsersContent() {
                       aria-label="选择当前页用户"
                     />
                   </TableHead>
-                  {sortableHead("name", "用户", "w-[240px]")}
-                  {sortableHead("id", "用户 ID", "w-[220px]")}
-                  {sortableHead("role_name", "角色", "w-[180px]")}
+                  {sortableHead("name", "用户", "w-[190px]")}
+                  {sortableHead("id", "用户 ID", "w-[190px]")}
+                  {sortableHead("role_name", "角色", "w-[164px]")}
                   {sortableHead("call_count", "近 14 日调用", "w-[280px]")}
-                  {sortableHead("last_used_at", "时间", "w-[170px]")}
+                  {sortableHead("last_used_at", "时间", "w-[160px]")}
                   <TableHead className="w-[260px] text-right">操作</TableHead>
                 </TableRow>
               </TableHeader>
@@ -913,7 +921,7 @@ function UsersContent() {
                 {items.map((user) => {
                   const isPending = pendingIds.has(user.id);
                   return (
-                    <TableRow key={user.id} >
+                    <TableRow key={user.id} data-item-surface data-state={selectedUserIds.has(user.id) ? "selected" : undefined}>
                       <TableCell>
                         <Checkbox
                           checked={selectedUserIds.has(user.id)}
@@ -924,8 +932,8 @@ function UsersContent() {
                       <TableCell className="max-w-[240px]">
                         <div className="min-w-0 space-y-1.5">
                           <div className="flex min-w-0 items-center gap-2">
-                            <div className="truncate font-medium text-foreground">{user.name || "普通用户"}</div>
-                            <Badge variant={user.enabled ? "default" : "destructive"} className="shrink-0">
+                            <div className="truncate font-semibold text-foreground">{user.name || "普通用户"}</div>
+                            <Badge variant={user.enabled ? "secondary" : "destructive"} className="shrink-0">
                               {user.enabled ? "启用" : "禁用"}
                             </Badge>
                           </div>
@@ -943,16 +951,16 @@ function UsersContent() {
                         </div>
                       </TableCell>
                       <TableCell>
-                        <TooltipHint content={user.id}><code className="block max-w-[220px] truncate font-mono text-xs text-muted-foreground">
+                        <TooltipHint content={user.id}><code className="block max-w-full truncate font-mono text-xs text-muted-foreground">
                           {user.id}
                         </code></TooltipHint>
                       </TableCell>
                       <TableCell>
                         <div className="flex flex-col items-start gap-1">
-                          <Badge variant="secondary" className="max-w-[170px]">
+                          <Badge variant="secondary" className="max-w-full">
                             <span className="truncate">{roleLabel(user, roles)}</span>
                           </Badge>
-                          <code className="max-w-[170px] truncate font-mono text-[11px] text-muted-foreground">
+                          <code className="max-w-full truncate font-mono text-[11px] text-muted-foreground">
                             {user.role_id || "default-user"}
                           </code>
                         </div>
@@ -995,7 +1003,7 @@ function UsersContent() {
             </div>
             {isLoading && items.length === 0 ? <LoadingState label="正在加载用户" /> : null}
             {!isLoading && !loadError && items.length === 0 ? <EmptyState icon={UserRound} title={hasActiveFilters ? "没有匹配的用户" : "暂无用户"} description={hasActiveFilters ? "调整搜索或筛选条件后再试" : "创建用户后可在这里管理账号与权限"} /> : null}
-          </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+          </ScrollArea>
           <ManagementPagination
             page={safePage}
             totalPages={totalPages}

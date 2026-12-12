@@ -26,7 +26,7 @@ export function AppearanceSettings() {
   const theme = useColorTheme();
   return (
     <SettingsPanel title="外观">
-      <SettingsSection title="视觉风格" contentClassName="flex flex-wrap items-center justify-between gap-6">
+      <SettingsSection title="视觉风格" contentClassName="flex flex-wrap items-center justify-between gap-4">
             <div className="min-w-0">
               <h3 className="text-sm font-medium">界面模式</h3>
               <p className="mt-1 text-xs leading-5 text-muted-foreground">选择你习惯的明暗风格。</p>

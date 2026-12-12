@@ -76,7 +76,7 @@ export function WorkflowAgentDialog({
   const modelAvailable = isWorkflowModelConfigured(model, textModelOptions);
   return (
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent className="w-[min(96vw,980px)] sm:max-w-none">
+      <DialogContent className="@container/draft w-[min(96vw,980px)] sm:max-w-none">
         <DialogHeader>
           <DialogTitle>Agent</DialogTitle>
           <DialogDescription>描述创作目标与需要填写的变量，生成草稿后可继续编辑。</DialogDescription>
@@ -84,9 +84,9 @@ export function WorkflowAgentDialog({
         <ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
           <AgentExecutionRecovery domain="workflow" busy={busy} activeID={activeID} onResult={onRecovered} />
           {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+          <div className="grid items-start gap-4 @min-[50rem]/draft:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid gap-3 @min-[22rem]/draft:grid-cols-2">
                 <Select disabled={busy} value={scope} onValueChange={onScopeChange}>
                   <SelectTrigger aria-label="工作流可见范围"><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -97,7 +97,7 @@ export function WorkflowAgentDialog({
                 <ModelPicker label="Agent 文本模型" value={model} options={textModelOptions} disabled={busy} onValueChange={onModelChange} placeholder="暂无可用文本模型" />
               </div>
               <PromptInput>
-                <InputGroupTextarea aria-label="创作需求" className="min-h-36 sm:min-h-56" rows={6} required disabled={busy} value={prompt} onChange={(event) => onPromptChange(event.target.value)} placeholder="例如：创建一个电商海报工作流，输入产品名称、核心卖点和活动信息，生成摄影方案与营销文案。" />
+                <InputGroupTextarea aria-label="创作需求" className="min-h-36 @min-[50rem]/draft:min-h-56 [@media(max-height:540px)]:h-20 [@media(max-height:540px)]:min-h-20" rows={6} required disabled={busy} value={prompt} onChange={(event) => onPromptChange(event.target.value)} placeholder="例如：创建一个电商海报工作流，输入产品名称、核心卖点和活动信息，生成摄影方案与营销文案。" />
                 <PromptInputFooter>
                   <PromptInputSubmit disabled={busy || !prompt.trim() || !modelAvailable} aria-label="生成工作流草稿" onClick={onRun}>{busy ? <Spinner /> : <Sparkles />}</PromptInputSubmit>
                 </PromptInputFooter>

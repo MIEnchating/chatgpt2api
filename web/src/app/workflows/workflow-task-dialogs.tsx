@@ -269,7 +269,7 @@ export function WorkflowTaskDialog({ task, onClose }: { task: WorkflowTask | nul
         </DialogHeader>
         <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0">
           <div className="grid min-h-full lg:grid-cols-[minmax(0,1.35fr)_minmax(340px,0.65fr)]">
-            <section className="min-w-0 border-b border-border p-4 sm:p-6 lg:border-r lg:border-b-0">
+            <section className="min-w-0 border-b border-border pb-4 lg:pr-4 lg:pb-0 lg:border-r lg:border-b-0">
               {activeImage ? (
                 <>
                   <Card className="flex min-h-72 items-center justify-center overflow-hidden lg:min-h-[520px] gap-0 p-0 flex-row">
@@ -289,9 +289,9 @@ export function WorkflowTaskDialog({ task, onClose }: { task: WorkflowTask | nul
                 task.status === "running" ? <LoadingState className="min-h-72 lg:min-h-[520px]" label={`任务生成中，已运行 ${duration}`} /> : <EmptyState className="min-h-72 lg:min-h-[520px]" icon={ImageIcon} title="任务没有返回图片" />
               )}
             </section>
-            <aside className="min-w-0 p-4 sm:p-6">
-              {task.error ? <Alert variant="destructive" className="mb-5"><AlertTitle>失败原因</AlertTitle><AlertDescription className="whitespace-pre-wrap">{task.error}</AlertDescription></Alert> : null}
-              <section className="border-b border-border pb-5">
+            <aside className="min-w-0 pt-4 lg:pl-4 lg:pt-0">
+              {task.error ? <Alert variant="destructive" className="mb-4"><AlertTitle>失败原因</AlertTitle><AlertDescription className="whitespace-pre-wrap">{task.error}</AlertDescription></Alert> : null}
+              <section className="border-b border-border pb-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="text-sm font-semibold">当前图片提示词</h3>

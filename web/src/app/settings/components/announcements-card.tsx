@@ -331,11 +331,11 @@ export function AnnouncementsCard({ sessionKey }: { sessionKey: string }) {
             description="添加后会显示在所有已登录用户的导航下方。"
           /> : null
         ) : (
-          <div className="flex flex-col gap-3">
+          <div className="grid min-w-0 gap-3 @[44rem]/settings:grid-cols-2">
             {items.map((item) => {
               const pending = pendingIds.has(item.id);
               return (
-                <Card key={item.id} className="p-4">
+                <Card key={item.id} className="min-w-0 gap-3 p-4">
                   <div className="flex min-w-0 items-start gap-3">
                     <TooltipHint content={item.enabled ? "停用公告" : "启用公告"}>
                       <span className="inline-flex shrink-0"><Checkbox
@@ -360,7 +360,7 @@ export function AnnouncementsCard({ sessionKey }: { sessionKey: string }) {
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 pl-7">
+                  <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pl-7">
                     <p className="text-xs text-muted-foreground">
                       更新于 {formatDateTime(item.updated_at)}
                     </p>

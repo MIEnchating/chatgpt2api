@@ -80,7 +80,7 @@ export function CanvasAudioTrimDialog({ node, busy, onClose, onTrim }: {
         if (!Number.isFinite(length) || length <= 0) { setError("无法读取音频时长"); return; }
         setDuration(length); setRange({ start: 0, end: length });
       }} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => setPlaying(false)} onError={() => setError("当前浏览器无法播放该音频")} /> : null}
-      {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : <Card className="space-y-5 p-4 gap-0">
+      {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : <Card className="space-y-4 p-4 gap-0">
         <LabeledField className="grid gap-2 text-sm" label="开始" meta={`${range.start.toFixed(2)} 秒`}>{(fieldId) => <><Slider id={fieldId} aria-label="音频开始时间" min={0} max={Math.max(0, range.end - 0.5)} step={0.01} value={[range.start]} disabled={busy || duration < 0.5} onValueChange={([nextValue]) => updateRange({ ...range, start: nextValue })} /></>}</LabeledField>
         <LabeledField className="grid gap-2 text-sm" label="结束" meta={`${range.end.toFixed(2)} 秒`}>{(fieldId) => <><Slider id={fieldId} aria-label="音频结束时间" min={range.start + 0.5} max={Math.max(range.start + 0.5, duration)} step={0.01} value={[range.end]} disabled={busy || duration < 0.5} onValueChange={([nextValue]) => updateRange({ ...range, end: nextValue })} /></>}</LabeledField>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4 text-xs tabular-nums text-muted-foreground"><span>{duration ? `选中 ${(range.end - range.start).toFixed(2)} 秒 / 总计 ${duration.toFixed(2)} 秒` : "正在读取音频…"}</span><Button type="button" variant="outline" size="sm" disabled={busy || !valid} onClick={() => {

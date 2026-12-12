@@ -372,7 +372,7 @@ test("video contracts support page selection and ordered bulk operations", () =>
 test("large dialog pagination and actions use the shared footer layouts", () => {
   assert.match(canvasAssetPickerSource, /<DialogFooter className="[^"]*[^"]*flex-row[^"]*justify-between/);
   assert.match(promptSourceContentDialogSource, /<DialogFooter className="[^"]*flex-row flex-wrap justify-center/);
-  assert.match(assetDisplaySource, /<DialogFooter>/);
+  assert.match(assetDisplaySource, /<DialogFooter\b[^>]*>[\s\S]*?复制文本[\s\S]*?关闭<\/Button><\/DialogFooter>/);
   assert.doesNotMatch(assetDisplaySource, /flex justify-end gap-2 border-t border-border pt-4/);
 });
 
@@ -396,16 +396,16 @@ test("workflow runner prioritizes inputs and prompt preview over read-only setti
   assert.match(workflowRunnerSource, />生成提示词预览</);
   assert.match(workflowRunnerSource, /aria-expanded=\{settingsOpen\}/);
   assert.match(workflowRunnerSource, /showHeading=\{false\}/);
-  assert.match(workflowRunnerSource, /lg:grid-cols-\[minmax\(0,1\.15fr\)_minmax\(340px,0\.85fr\)\]/);
+  assert.match(workflowRunnerSource, /@min-\[50rem\]\/runner:grid-cols-\[minmax\(0,1\.15fr\)_minmax\(340px,0\.85fr\)\]/);
 });
 
 test("multi-image workflow runner exposes a full-width guided review workspace", () => {
   assert.match(workflowRunnerSource, /data-workflow-series-workspace/);
-  assert.match(workflowRunnerSource, /lg:col-span-2/);
+  assert.match(workflowRunnerSource, /data-workflow-series-workspace[^>]*col-span-full/);
   assert.match(workflowRunnerSource, /data-workflow-series-steps/);
   assert.match(workflowRunnerSource, /\["填写内容", "生成提示词", "审核提示词", "生成图片"\]/);
   assert.match(workflowRunnerSource, /seriesNextStep/);
-  assert.match(workflowRunnerSource, /className="[^"]*grid min-w-0 gap-3 2xl:grid-cols-2"/);
+  assert.match(workflowRunnerSource, /className="[^"]*grid min-w-0 gap-3 @min-\[62rem\]\/runner:grid-cols-2"/);
   assert.match(workflowRunnerSource, /data-series-draft-card/);
   assert.match(workflowRunnerSource, /const resultURL = draft\.result_ids\?\.\[0\] \|\| ""/);
   assert.match(workflowRunnerSource, /<AuthenticatedImage src=\{resultURL\}/);
@@ -429,14 +429,14 @@ test("workflow editor keeps multi-image planning in the main flow and a stable s
   assert.match(workflowEditorSource, />\s*提示词模板\s*</);
   assert.match(workflowEditorSource, />\s*多图提示词规划\s*</);
   assert.match(workflowEditorSource, /<FieldSet disabled=\{saving\}/);
-  assert.match(workflowEditorSource, /lg:grid-cols-\[minmax\(0,1fr\)_340px\]/);
-  assert.ok(workflowEditorSource.indexOf("多图提示词规划") < workflowEditorSource.indexOf("lg:sticky lg:top-0"));
+  assert.match(workflowEditorSource, /@min-\[56rem\]\/editor:grid-cols-\[minmax\(0,1fr\)_340px\]/);
+  assert.ok(workflowEditorSource.indexOf("多图提示词规划") < workflowEditorSource.indexOf("@min-[56rem]/editor:sticky @min-[56rem]/editor:top-0"));
   assert.match(workflowEditorSource, /<Field label="工作流名称">/);
   assert.match(workflowEditorSource, /<Label htmlFor="workflow-prompt-template"[^>]*>\s*用户提示词模板\s*<\/Label>/);
   assert.match(workflowEditorSource, /<InputGroupTextarea\s+id="workflow-prompt-template"/);
   assert.match(workflowEditorSource, /function VariableEditor\(\{ index,/);
   assert.match(workflowEditorSource, />变量 \{index \+ 1\}</);
-  assert.match(workflowEditorSource, /sm:grid-cols-2 xl:grid-cols-3/);
+  assert.match(workflowEditorSource, /@min-\[22rem\]\/variable:grid-cols-2 @min-\[38rem\]\/variable:grid-cols-3/);
 });
 
 test("workflow editor reuses the image workbench settings component", () => {

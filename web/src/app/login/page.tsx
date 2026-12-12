@@ -101,14 +101,14 @@ export default function LoginPage() {
   }
 
   return (
-    <ScrollAreaRoot data-slot="scroll-area" style={{ position: "fixed" }} className={cn("group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden", `${loginBackgroundClass} fixed inset-0 z-50 w-full font-sans`)} onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain [&>div]:block! [&>div]:h-full"><div className="flex min-h-full min-w-0 w-full items-center px-4 sm:px-6 lg:px-8 pt-16 pb-8">
-      <div className="fixed right-4 top-4 z-50 flex items-center gap-2 sm:right-6 sm:top-6">
+    <ScrollAreaRoot data-slot="scroll-area" style={{ position: "fixed" }} className={cn("group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden", `${loginBackgroundClass} fixed inset-0 z-50 w-full font-sans`)} onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain [&>div]:block! [&>div]:h-full"><div className="flex min-h-full min-w-0 w-full items-center pl-page pr-page-end pt-16 pb-8 [@media(max-height:700px)]:pt-12 [@media(max-height:700px)]:pb-3">
+      <div className="absolute right-page top-2 z-50 flex items-center gap-2 [@media(min-height:701px)]:top-4">
         <ThemeToggle variant="outline" />
       </div>
 
-      <Card className="relative z-10 mx-auto grid w-full max-w-[58rem] overflow-hidden transition-[min-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none lg:min-h-[39rem] lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] gap-0 p-0">
-        <section className="flex min-w-0 flex-col justify-center px-6 py-6 sm:px-10 sm:py-10 lg:px-12">
-          <div className="flex flex-col gap-6 sm:gap-8">
+      <Card className="relative z-10 mx-auto grid w-full max-w-[58rem] overflow-hidden transition-[min-height] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none lg:[@media(min-height:720px)]:min-h-[39rem] lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] gap-0 p-0">
+        <section className="flex min-w-0 flex-col justify-center p-page sm:p-8 [@media(max-height:700px)]:py-4">
+          <div className="flex flex-col gap-page [@media(max-height:700px)]:gap-3">
             <div className="flex items-center gap-3">
               <img
                 src={resolveSiteIconSrc(appMeta.site_icon_url)}
@@ -120,18 +120,18 @@ export default function LoginPage() {
                 <div className="truncate text-sm font-semibold text-foreground">
                   {appMeta.app_title || "云棉"}
                 </div>
-                <div className="truncate text-[10px] font-medium tracking-[0.28em] text-muted-foreground uppercase">
+                <div className="truncate text-[10px] font-medium text-muted-foreground uppercase">
                   {appMeta.project_name && appMeta.project_name !== appMeta.app_title ? appMeta.project_name : "控制台"}
                 </div>
               </div>
             </div>
 
             <div className="flex flex-col gap-2">
-              <h1 className="text-2xl font-semibold text-foreground">登录</h1>
+              <h1 className="text-2xl font-bold text-foreground">登录</h1>
             </div>
 
             <form
-              className="flex flex-col gap-5"
+              className="flex flex-col gap-4 [@media(max-height:700px)]:gap-3"
               aria-busy={isSubmitting}
               aria-describedby={loginError ? "login-error" : undefined}
               onSubmit={(event) => {
@@ -203,7 +203,7 @@ export default function LoginPage() {
                   className="w-full"
                   disabled={isSubmitting}
                 >
-                  <span className="relative z-10 flex items-center gap-2 font-semibold tracking-[-0.01em] transition-opacity duration-150">
+                  <span className="relative z-10 flex items-center gap-2 font-semibold transition-opacity duration-150">
                     {isSubmitting ? (
                       <Spinner />
                     ) : (

@@ -26,7 +26,7 @@ import type { CanvasResourceReference } from "./canvas-resources";
 export function CanvasScriptNode({ node, completedSteps = [false, false, false], summary, onOpen, onFocusMovie }: { node: CanvasNode; completedSteps?: readonly boolean[]; summary?: ReturnType<typeof scriptProductionSummary>; onOpen: () => void; onFocusMovie: (id: string) => void }) {
   const currentStep = completedSteps.findIndex((complete) => !complete);
   return (
-    <div className="flex size-full flex-col items-center justify-center gap-5 bg-card p-5 text-center">
+    <div className="flex size-full flex-col items-center justify-center gap-4 bg-card p-4 text-center">
       <AlignLeft className="size-8 text-muted-foreground" />
       {node.prompt ? <p className="line-clamp-3 w-full whitespace-pre-wrap text-left text-sm">{node.prompt}</p> : null}
       <ol aria-label="脚本制作进度" className="grid w-full grid-cols-3 text-xs">

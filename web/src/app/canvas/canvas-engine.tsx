@@ -1164,7 +1164,7 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
         {isGroup ? <Badge variant="secondary" className="shrink-0 tabular-nums">{groupChildCount} 个节点</Badge> : null}
       </div>
       <NodeSurface
-        className={cn("relative size-full transition-[border-color,box-shadow,transform]", !isGroup && "rounded-2xl border-2", isBatchRoot ? "overflow-visible" : "overflow-hidden", !isGroup && (mediaNode && node.url ? "bg-transparent" : "bg-card"), groupDropTarget
+        className={cn("relative size-full transition-[border-color,box-shadow,transform]", !isGroup && "rounded-xl border-2", isBatchRoot ? "overflow-visible" : "overflow-hidden", !isGroup && (mediaNode && node.url ? "bg-transparent" : "bg-card"), groupDropTarget
     ? "border-primary ring-2 ring-primary/40" : active
     ? "border-primary ring-1 ring-primary/35" : related
     ? "border-[var(--canvas-connection-muted)] shadow-[0_0_0_1px_var(--canvas-connection-shadow)]" : mediaNode && node.url ? "border-transparent" : "border-border")}
@@ -1245,7 +1245,7 @@ function CanvasBatchStack({ count, expanded, opening, recovering }: { count: num
       {Array.from({ length: Math.min(Math.max(0, count - 1), 5) }, (_, index) => (
         <span
           key={index}
-          className="absolute inset-0 rounded-2xl border border-border bg-card transition-transform duration-300"
+          className="absolute inset-0 rounded-xl border border-border bg-card transition-transform duration-300"
           style={{
             opacity: expanded && !opening ? 0.34 : 1,
             transform: opening || recovering

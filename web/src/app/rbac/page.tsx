@@ -302,14 +302,20 @@ function RBACContent() {
   };
 
   return (
-    <ManagementPage data-rbac-layout aria-label="角色权限" className="p-4 sm:p-6">
-      <ManagementHeader title="角色权限" description="管理角色可访问的页面与 API 权限。" className="px-0 pt-0 sm:px-0" />
+    <ManagementPage data-rbac-layout aria-label="角色权限" className="p-page">
+      <ManagementHeader title="角色权限" description="管理角色可访问的页面与 API 权限。" className="px-0 pt-0 pb-(--page-section-gap)" />
       {loadError ? (
         <EmptyState role="alert" compact icon={ShieldCheck} title="无法加载角色权限" description={loadError}
           action={<Button variant="outline" size="sm" onClick={() => void loadRBAC()} disabled={isMutating}>重试</Button>} />
       ) : null}
-      {/* Bound Radix's content wrapper so nested panels keep their own scroll height. */}
-      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain xl:h-full [&>div]:block! xl:[&>div]:h-full"><div className="min-w-0 grid h-full grid-rows-[auto_minmax(40rem,1fr)] gap-[var(--page-section-gap)] xl:grid-rows-1 xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
+      {!roles.length ? isLoading ? (
+        <LoadingState label="正在加载角色" className="flex-1" />
+      ) : !loadError ? (
+        <EmptyState className="flex-1" icon={ShieldCheck} title="暂无角色" description="创建角色后可配置菜单与功能权限" action={
+          <Button disabled={isMutating} onClick={requestCreate}><Plus />创建角色</Button>
+        } />
+      ) : null : (
+      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative -mr-3 flex min-h-0 min-w-0 flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain xl:h-full [&>div]:block! xl:[&>div]:h-full"><div className="min-w-0 grid h-full grid-rows-[auto_minmax(40rem,1fr)] gap-section xl:grid-rows-1 xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
         <div className="flex min-w-0 items-center gap-2 xl:hidden">
           <Select value={selectedRoleId || ""} disabled={isLoading || isMutating} onValueChange={(id) => {
             const role = roles.find((item) => item.id === id);
@@ -344,12 +350,12 @@ function RBACContent() {
               <Plus  />
             </Button></TooltipHint>
             </ManagementToolbar>
-            <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0">
+            <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain [&>div]:block!"><div className="min-w-0">
               {isLoading ? (
                 <LoadingState className="min-h-[320px]" label="正在加载角色" />
               ) : null}
               {!isLoading && !loadError && filteredRoles.length === 0 ? (
-                <EmptyState compact icon={ShieldCheck} title={searchText.trim() ? "没有匹配的角色" : "暂无角色"} description={searchText.trim() ? "换个关键词，或清除搜索查看全部角色。" : "创建角色后可配置菜单与功能权限"} action={searchText.trim() ? <Button variant="outline" size="sm" onClick={() => setSearchText("")}>清除搜索</Button> : undefined} />
+                <EmptyState compact icon={ShieldCheck} title="没有匹配的角色" description="换个关键词，或清除搜索查看全部角色。" action={<Button variant="outline" size="sm" onClick={() => setSearchText("")}>清除搜索</Button>} />
               ) : null}
               {!isLoading
                 ? filteredRoles.map((role) => {
@@ -364,8 +370,8 @@ function RBACContent() {
                       >
                         <div className="flex min-w-0 items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-semibold text-foreground">{role.name}</div>
-                            <code className="mt-1 block truncate font-mono text-xs text-muted-foreground">{role.id}</code>
+                            <div className="truncate text-sm font-semibold text-foreground" title={role.name}>{role.name}</div>
+                            <code className="mt-1 block truncate font-mono text-xs text-muted-foreground" title={role.id}>{role.id}</code>
                           </div>
                           {role.builtin ? (
                             <Badge variant="secondary" className="shrink-0">
@@ -393,9 +399,9 @@ function RBACContent() {
         </ManagementPanel>
 
         <ManagementPanel className="min-h-0">
-            <ManagementToolbar className="flex flex-col gap-4">
-              <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-                <div className="min-w-0">
+            <ManagementToolbar className="flex flex-col gap-3 max-xl:px-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="min-w-0 flex-[1_1_10rem]">
                   <div className="flex min-w-0 items-center gap-2">
                     <ShieldCheck className="size-5 shrink-0 text-primary" />
                     <h2 className="truncate text-lg font-semibold text-foreground">
@@ -490,12 +496,11 @@ function RBACContent() {
                   }}
                   disabled={isMutating}
                 />
-              ) : !loadError ? (
-                <EmptyState icon={ShieldCheck} title="暂无角色" description="请先创建或选择一个角色" className="min-h-[420px]" />
               ) : null}
             </div>
         </ManagementPanel>
       </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+      )}
 
       <Dialog open={isCreateDialogOpen} onOpenChange={(open) => { if (!mutationPendingRef.current) setIsCreateDialogOpen(open); }}>
         <DialogContent showCloseButton={!isCreating}>

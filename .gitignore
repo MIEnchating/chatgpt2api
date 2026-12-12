@@ -1,4 +1,5 @@
 # Generated files
+.vite/
 build/
 dist/
 web_dist
@@ -35,11 +36,10 @@ docs/examples/*
 !docs/model-call-methods.md
 !docs/ui-icons.md
 !docs/user-quota-allocation-requirements.md
-!jshook/docs/
+!docs/ui-layout-recommendations.md
 
 # Local UI review artifacts
 .playwright-cli/
-web/.playwright-cli/
 web/test-results/
 assets/canvas-*.png
 assets/workflow-*.png

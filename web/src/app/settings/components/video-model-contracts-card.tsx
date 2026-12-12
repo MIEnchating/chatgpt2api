@@ -1700,13 +1700,13 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
           data-video-contract-dialog
           showCloseButton={!isSaving}
           aria-busy={isSaving || editorLoading}
-          className="h-[min(94dvh,940px)] w-[min(96vw,1360px)] max-w-none sm:max-w-none"
+          className="h-[min(94dvh,940px)] [@media(max-height:540px)]:gap-2 w-[min(96vw,1360px)] max-w-none sm:max-w-none"
         >
-          <DialogHeader >
-            <div className="flex items-start gap-3">
-              <ItemMedia variant="icon" className="flex size-11 shrink-0 items-center justify-center"><Film className="size-5" /></ItemMedia>
-              <div className="min-w-0 space-y-1.5">
-                <DialogTitle>
+          <DialogHeader>
+            <div className="flex items-start gap-3 [@media(max-height:540px)]:items-center">
+              <ItemMedia variant="icon" className="flex size-11 shrink-0 items-center justify-center [@media(max-height:540px)]:hidden"><Film className="size-5" /></ItemMedia>
+              <div className="min-w-0 space-y-1.5 [@media(max-height:540px)]:flex [@media(max-height:540px)]:items-center [@media(max-height:540px)]:gap-3 [@media(max-height:540px)]:space-y-0">
+                <DialogTitle className="shrink-0">
                   {generatedEditingIndex !== null
                     ? `审核视频契约（${generatedEditingIndex + 1}/${generatedContracts.length}）`
                     : readOnly ? "查看视频契约" : editingItem ? "编辑视频契约" : "添加视频契约"}
@@ -1722,7 +1722,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
             </Select>
           </div>
           <FieldSet disabled={isSaving || editorLoading} data-video-contract-layout className="grid min-h-0 min-w-0 flex-1 grid-rows-[minmax(0,1fr)] gap-0 overflow-hidden lg:grid-cols-[176px_minmax(0,1fr)] xl:grid-cols-[176px_minmax(0,1fr)_300px]">
-            <ScrollArea className="hidden min-h-0 border-r lg:flex" contentClassName="grid gap-5 py-4 pr-4">
+            <ScrollArea className="hidden min-h-0 border-r lg:flex" contentClassName="grid gap-4 py-4 pr-1">
               <div className="space-y-1 px-3">
                 <p className="text-xs font-medium text-muted-foreground">契约配置</p>
                 <p className="break-words text-sm font-medium [overflow-wrap:anywhere]">{draft.contract.name || "新视频契约"}</p>
@@ -1736,11 +1736,11 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                 ))}
               </nav>
             </ScrollArea>
-            <ScrollArea ref={detailsRef} data-video-contract-details aria-label="契约表单" className={cn("min-h-0 min-w-0", editorSection === "preview" && "hidden xl:flex")} contentClassName="grid gap-5 p-1 pr-3 pb-4 lg:p-5" onWheel={(event) => event.stopPropagation()}>
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "basic" && editorSection !== "preview" && "hidden")}>
+            <ScrollArea ref={detailsRef} data-video-contract-details aria-label="契约表单" className={cn("min-h-0 min-w-0", editorSection === "preview" && "hidden xl:flex")} contentClassName="grid gap-4 p-1 pr-3 pb-4 lg:p-4 lg:pr-1" onWheel={(event) => event.stopPropagation()}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "basic" && editorSection !== "preview" && "hidden")}>
                 <SectionTitle>基本信息</SectionTitle>
                 <div className="grid items-start gap-4 sm:grid-cols-2">
-                  <div className="sm:col-span-2"><TextField id="video-contract-name" label="契约名称" value={draft.contract.name} disabled={readOnly} placeholder="例如 MiniMax H3" onChange={(value) => updateContract((contract) => { contract.name = value; })} /></div>
+                  <div className="min-w-0"><TextField id="video-contract-name" label="契约名称" value={draft.contract.name} disabled={readOnly} placeholder="例如 MiniMax H3" onChange={(value) => updateContract((contract) => { contract.name = value; })} /></div>
                   <Field>
                     <ContractFieldLabel htmlFor="video-contract-driver" label="接口协议" help="选择当前模型采用的视频协议。协议决定请求结构和参数转换，不控制创作页面显示哪些模型。" />
                     <Select value={draft.contract.driver} disabled={readOnly} onValueChange={(value) => updateContract((contract) => { contract.driver = value as VideoModelContract["driver"]; })}>
@@ -1763,7 +1763,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                 </div>
               </Card>
 
-              <Card className={cn("gap-3 p-4 sm:p-5", !["capability", "preview"].includes(editorSection) && "hidden")}>
+              <Card className={cn("gap-3 px-(--card-spacing)", !["capability", "preview"].includes(editorSection) && "hidden")}>
                 <Field>
                   <ContractFieldLabel htmlFor="video-contract-profile" label="当前配置的模型能力" help="选择一个型号，分别配置它的参数、生成方式和输入能力；没有独立配置的型号沿用通用能力。" />
                   <ModelPicker id="video-contract-profile" label="模型能力配置" value={draft.profileModel || "__default__"}
@@ -1777,7 +1777,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                   setDraft(draftFromContract(contract, draft.enabled, ""));
                 }}>移除该模型的独立配置</Button> : null}
               </Card>
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "capability" && editorSection !== "preview" && "hidden")}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "capability" && editorSection !== "preview" && "hidden")}>
                 <SectionTitle description="先填写模型支持的选项，再单独指定默认值。默认值用于首次选择该模型或请求未指定参数时。">生成参数</SectionTitle>
                 <div className="grid items-start gap-4 sm:grid-cols-2 xl:grid-cols-3">
                   <div className="grid min-w-0 gap-4">
@@ -1799,16 +1799,16 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                 </div>
               </Card>
 
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "capability" && editorSection !== "preview" && "hidden")}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "capability" && editorSection !== "preview" && "hidden")}>
                 <SectionTitle>附加参数与输入约束</SectionTitle>
                 <ContractParametersEditor capability={capability} disabled={readOnly} onChange={value => updateProfile(profile => { profile.capability = value; })} />
               </Card>
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "capability" && editorSection !== "preview" && "hidden")}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "capability" && editorSection !== "preview" && "hidden")}>
                 <SectionTitle description="只勾选模型实际支持的输入方式，选中后再配置对应的上传要求。">支持哪些输入</SectionTitle>
                 <ContractMaterialsEditor generation={activeProfile.generation} disabled={readOnly} onChange={(generation) => updateProfile((profile) => { profile.generation = generation; })} />
               </Card>
 
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "capability" && "hidden")}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "capability" && "hidden")}>
                 <Collapsible key={draft.profileModel} className="group" defaultOpen={activeProfile.rules.length > 0}>
                   <CollapsibleTrigger asChild><Button type="button" variant="ghost" className="h-auto min-h-8 w-full justify-start whitespace-normal px-0 text-left"><span className="min-w-0 flex-1"><span className="block font-medium">高级条件规则</span><span className="mt-1 block text-xs font-normal text-muted-foreground">仅在参数之间存在依赖时配置 · {activeProfile.rules.length} 条</span></span><ChevronDown className="shrink-0 transition-transform group-data-[state=open]:rotate-180" /></Button></CollapsibleTrigger>
                   <CollapsibleContent forceMount className="data-[state=closed]:hidden">
@@ -1824,12 +1824,12 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                 </Collapsible>
               </Card>
 
-              <section className={cn("grid gap-5", editorSection !== "request" && "hidden")}>
+              <section className={cn("grid gap-4", editorSection !== "request" && "hidden")}>
                 <SectionTitle description="按上游文档映射创建请求，并配置任务状态和视频获取方式。">请求设置</SectionTitle>
                 <ContractRequestEditor key={`${editingItem?.id ?? `draft-${generatedEditingIndex ?? draft.contract.name}`}:${draft.profileModel}`} contract={previewContract} contractID={editingItem?.id} generation={activeProfile.generation} disabled={readOnly} onChange={(update) => updateProfile((profile) => { update(profile as VideoModelContract); })} onGenerationChange={(generation) => updateProfile((profile) => { profile.generation = generation; })} />
               </section>
 
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "request" && "hidden")}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "request" && "hidden")}>
                 <SectionTitle description="任务完成后，选择从响应中的下载地址还是独立下载接口获取视频。">获取生成的视频</SectionTitle>
                 <div className="grid items-start gap-4 sm:grid-cols-2">
                   <Field>
@@ -1860,7 +1860,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                 </div>
               </Card>
 
-              <Card className={cn("gap-5 p-4 sm:p-5", editorSection !== "request" && "hidden")}>
+              <Card className={cn("px-(--card-spacing)", editorSection !== "request" && "hidden")}>
                 <SectionTitle description="创建视频任务后，系统定时查询生成状态，并从上游返回的 JSON 中读取任务编号、进度和视频地址。">读取任务结果</SectionTitle>
                 <Item variant="muted" className="space-y-2 p-3"><p>例如上游返回下列内容：任务编号填 data.id，生成状态填 data.status，完成进度填 data.progress，视频下载地址填 data.video_url。</p><ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden font-mono" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><CodeBlock><CodeBlockContent wrap>{JSON.stringify({ data: { id: "task_123", status: "completed", progress: 100, video_url: "https://example.com/video.mp4" } }, null, 2)}</CodeBlockContent></CodeBlock></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot><p>“data.progress”表示 data 对象中的 progress 字段。多项按填写顺序读取；选填字段没有对应数据时可留空。</p></Item>
                 <div className="grid items-start gap-4 sm:grid-cols-2">
@@ -1928,7 +1928,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
               </CollapsibleContent></Collapsible>
             </ScrollArea>
           </FieldSet>
-          <DialogFooter className="shrink-0 flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+          <DialogFooter className="shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between [@media(max-height:540px)]:py-2">
             {editorError ? <Alert variant="destructive" role="alert" className="max-h-24 w-full overflow-auto [overflow-wrap:anywhere]"><CircleAlert /><span>{editorError}</span></Alert> : null}
             {editor && listError ? <Alert variant="destructive" role="alert" className="w-full [overflow-wrap:anywhere]"><CircleAlert /><span>{listError}</span><Button type="button" variant="outline" size="sm" onClick={() => void loadContracts(sessionKey, true)}>重试</Button></Alert> : null}
             <div className="flex flex-wrap items-center gap-2">
@@ -2042,7 +2042,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
             {moreActions}
           </CardAction>
         </CardHeader>
-        <CardContent className="grid flex-1 content-start gap-5">
+        <CardContent className="grid flex-1 content-start gap-4">
           {modelBadges}
           <dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm" aria-label="能力范围">
             <div className="min-w-0 space-y-1"><dt className="text-xs text-muted-foreground">视频时长</dt><dd className="font-medium">{formatDurationRange(item.contract.capability.seconds)}</dd></div>
@@ -2074,7 +2074,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         className="hidden"
         onChange={(event) => void prepareJSONImport(event.target.files?.[0] || null)}
       />
-      <SettingsPanel className="max-w-none gap-5"
+      <SettingsPanel className="max-w-5xl"
         contentClassName="p-0 sm:p-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col"
         contentScrollable={false}
         title="视频契约"
@@ -2133,7 +2133,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         ) : listError && !items.length ? (
           <EmptyState role="alert" icon={Film} title="无法加载视频契约" description={listError} action={<Button variant="outline" onClick={() => void loadContracts(sessionKey, true)}>重试</Button>} />
         ) : items.length === 0 ? (
-          <div className="p-5 sm:p-6"><SettingsEmptyState icon={Film} title="暂无视频模型契约" description="添加后可为模型设置中的视频模型提供参数和请求转换规则。" /></div>
+          <div className="p-4"><SettingsEmptyState icon={Film} title="暂无视频模型契约" description="添加后可为模型设置中的视频模型提供参数和请求转换规则。" /></div>
         ) : (
           <div data-video-contract-list className="@container/video-contract-list flex min-h-0 flex-1 flex-col">
             {listError ? <Alert role="alert" className="mb-3"><CircleAlert /><span>{listError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadContracts(sessionKey, false)}>重试</Button></Alert> : null}

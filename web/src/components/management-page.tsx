@@ -52,7 +52,7 @@ function ManagementToolbar({ className, ...props }: ComponentProps<"div">) {
   return (
     <div
       data-management-toolbar
-      className={cn("min-w-0 shrink-0 border-b border-border px-4 py-4 sm:px-6", className)}
+      className={cn("min-w-0 shrink-0 border-b border-border px-(--page-padding) py-3", className)}
       {...props}
     />
   );
@@ -65,10 +65,10 @@ function ManagementHeader({ title, description, action, className }: {
   className?: string;
 }) {
   return (
-    <header data-management-header className={cn("flex shrink-0 flex-wrap items-center justify-between gap-4 px-4 pt-6 pb-4 sm:px-6", className)}>
+    <header data-management-header className={cn("flex shrink-0 flex-wrap items-center justify-between gap-2 px-(--page-padding) pt-(--page-padding) pb-1", className)}>
       <div className="min-w-0">
-        <h1 className="text-2xl font-semibold tracking-tight">{title}</h1>
-        {description ? <p className="mt-2 text-sm text-muted-foreground">{description}</p> : null}
+        <h1 className="text-2xl font-bold">{title}</h1>
+        {description ? <p className="mt-1 text-sm text-muted-foreground max-sm:sr-only">{description}</p> : null}
       </div>
       {action ? <div className="flex max-w-full flex-wrap items-center gap-2">{action}</div> : null}
     </header>
@@ -117,7 +117,7 @@ function ManagementPagination(props: ManagementPaginationProps) {
       className={cn("mt-auto grid shrink-0 items-center gap-2 border-t border-border text-xs text-muted-foreground",
         props.compact
           ? "min-h-12 grid-cols-[1fr_auto] py-1"
-          : "min-h-16 grid-cols-[minmax(0,1fr)_auto_auto] px-4 py-4 sm:grid-cols-[1fr_auto_1fr] sm:gap-4 sm:px-6")}
+          : "min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] px-page py-2 sm:grid-cols-[1fr_auto_1fr] sm:gap-4")}
     >
       <span className={cn("min-w-0 break-words leading-5 tabular-nums", props.compact && "sr-only")} role="status" aria-live="polite">
         {cursorMode ? "本页" : "共"} {cursorMode ? props.currentItems : props.totalItems} {itemLabel}

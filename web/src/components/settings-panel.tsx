@@ -31,17 +31,17 @@ export function SettingsPanel({
     <section
       data-settings-panel
       aria-labelledby={headingId}
-      className={cn("mx-auto flex h-full min-h-0 w-full min-w-0 max-w-3xl flex-col gap-8", className)}
+      className={cn("mx-auto flex h-full min-h-0 w-full min-w-0 max-w-3xl flex-col gap-section", className)}
       {...props}
     >
-      {showHeader ? <header data-settings-panel-header className="flex shrink-0 flex-wrap items-start justify-between gap-4">
-        <div className="flex min-w-0 flex-[1_1_16rem] items-start gap-3">
+      {showHeader ? <header data-settings-panel-header className="flex shrink-0 flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-[1_1_12rem] items-start gap-3">
           <div className="min-w-0">
             <div className="flex flex-wrap items-center gap-3">
-              <h1 id={headingId} className="text-2xl font-semibold tracking-tight">{title}</h1>
+              <h1 id={headingId} className="text-2xl font-bold">{title}</h1>
               {meta}
             </div>
-            {description ? <p className="mt-2 text-sm text-muted-foreground">{description}</p> : null}
+            {description ? <p className="mt-1 text-sm text-muted-foreground wrap-anywhere">{description}</p> : null}
           </div>
         </div>
         {action ? <div className="flex max-w-full flex-wrap items-center gap-2">{action}</div> : null}
@@ -81,16 +81,16 @@ export function SettingsSection({
 }) {
   const headingId = useId();
   return (
-    <section data-settings-section aria-labelledby={headingId} className={cn("grid min-w-0 gap-4", className)} {...props}>
+    <section data-settings-section aria-labelledby={headingId} className={cn("grid min-w-0 gap-3", className)} {...props}>
       <header className="flex min-w-0 flex-wrap items-center justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <h2 id={headingId} className="text-base font-medium">{title}</h2>
+          <h2 id={headingId} className="text-base font-semibold">{title}</h2>
           {description ? <p className="mt-1 text-xs leading-5 text-muted-foreground">{description}</p> : null}
         </div>
         {action ? <div className="flex max-w-full flex-wrap items-center gap-2">{action}</div> : null}
       </header>
       <Card className="gap-0 py-0">
-        <CardContent className={cn("grid min-w-0 gap-5 p-4 sm:p-5", contentClassName)}>{children}</CardContent>
+        <CardContent className={cn("grid min-w-0 gap-4 p-(--card-spacing)", contentClassName)}>{children}</CardContent>
       </Card>
     </section>
   );

@@ -40,7 +40,8 @@ try {
     const page = await studioContext.newPage(), errors = [], writes = [];
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
     const stamp = '2026-12-04T00:00:00Z';
-    const conversation = { id: 'parameter-history', revision: 1, title: '参数验证', composerMode: 'image', createdAt: stamp, updatedAt: stamp, turns: [{ id: 'turn', prompt: '设计一个包装', model: 'gpt-image-2.6-sunburst', mode: 'generate', referenceImages: [], count: 3, size: '1008x784', sizeSelection: { mode: 'custom', aspectRatio: '', resolution: 'auto', customWidth: '1008', customHeight: '784' }, quality: 'high', outputFormat: 'png', images: [{ id: 'result', status: 'success', text_response: '已完成' }], status: 'success', createdAt: stamp }] };
+    const prompt = ['设计一个包装', '主体为纸质礼盒', '使用明亮的背景色', '添加细线插画', '用柔和的侧光', '增加几张设计草图', '保留品牌文字的空白区域'].join('\n');
+    const conversation = { id: 'parameter-history', revision: 1, title: '参数验证', composerMode: 'image', createdAt: stamp, updatedAt: stamp, turns: [{ id: 'turn', prompt, model: 'gpt-image-2.6-sunburst', mode: 'generate', referenceImages: [], count: 3, size: '1008x784', sizeSelection: { mode: 'custom', aspectRatio: '', resolution: 'auto', customWidth: '1008', customHeight: '784' }, quality: 'high', outputFormat: 'png', images: [{ id: 'result', status: 'success', text_response: '已完成' }], status: 'success', createdAt: stamp }] };
     const history = { items: [conversation], has_more: false, next_cursor: null, generation: '1' };
     await studioContext.route(url => url.origin === new URL(baseURL).origin, async route => {
       const pathname = new URL(route.request().url()).pathname;
@@ -56,9 +57,17 @@ try {
       await route.fulfill({ json });
     });
     await page.goto(`${baseURL}/studio`, { waitUntil: 'domcontentloaded' });
+    const expandPrompt = page.getByRole('button', { name: '展开提示词', exact: true });
+    const collapsePrompt = page.getByRole('button', { name: '收起提示词', exact: true });
+    assert.equal(await expandPrompt.getAttribute('aria-expanded'), 'false');
+    await expandPrompt.press('Enter');
+    assert.equal(await collapsePrompt.getAttribute('aria-expanded'), 'true');
+    await collapsePrompt.press('Enter');
+    assert.equal(await expandPrompt.getAttribute('aria-expanded'), 'false');
     await page.getByRole('button', { name: '编辑生成设置', exact: true }).click();
     await page.getByRole('button', { name: '编辑生成参数', exact: true }).click();
     const dialog = page.getByRole('dialog');
+    assert.equal(await dialog.getByRole('textbox', { name: '提示词', exact: true }).inputValue(), prompt);
     await dialog.getByRole('button', { name: '自定义尺寸', exact: true }).waitFor();
     assert.equal(await dialog.getByRole('button', { name: '自定义尺寸', exact: true }).getAttribute('aria-expanded'), 'false');
     assert.equal(await dialog.getByRole('button', { name: '输出设置', exact: true }).getAttribute('aria-expanded'), 'false');

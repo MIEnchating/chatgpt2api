@@ -74,7 +74,7 @@ function formatBytes(bytes: number) {
 
 function StorageMetric({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 sm:px-5 sm:first:pl-0 sm:last:pr-0">
+    <div className="min-w-0 @min-[32rem]/settings:px-5 @min-[32rem]/settings:first:pl-0 @min-[32rem]/settings:last:pr-0">
       <p className="text-xs leading-5 text-muted-foreground">{label}</p>
       <div className="mt-0.5 min-w-0 text-sm font-semibold text-foreground">{children}</div>
     </div>
@@ -175,9 +175,9 @@ export function StorageProvidersCard() {
             })}
         </TabsList>
 
-        {activeTab === "local" ? <TabsContent value="local" className="grid gap-8">
+        {activeTab === "local" ? <TabsContent value="local" className="grid gap-page">
           <SettingsSection title="服务器本机" description="资产保存在服务器目录，可跨设备访问。" action={<Button type="button" variant="outline" size="sm" onClick={() => void measure(-1)} disabled={measuringIndex !== null}>{measuringIndex === -1 ? <Spinner /> : <Gauge />}统计容量</Button>}>
-          <div className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x">
+          <div className="grid gap-3 @min-[32rem]/settings:grid-cols-3 @min-[32rem]/settings:gap-0 @min-[32rem]/settings:divide-x">
             <StorageMetric label="状态"><span className="inline-flex items-center gap-2">可用 <Badge variant="secondary">默认回退</Badge></span></StorageMetric>
             <StorageMetric label="资产占用">{localUsage ? formatBytes(localUsage.bytes) : "尚未统计"}</StorageMetric>
             <StorageMetric label="存储位置"><code className="break-all font-mono text-xs font-medium">data/storage_files</code></StorageMetric>
@@ -196,13 +196,13 @@ export function StorageProvidersCard() {
           </SettingsSection>
         </TabsContent> : null}
 
-        {activeTab === "providers" ? <TabsContent value="providers" className="grid gap-8">
+        {activeTab === "providers" ? <TabsContent value="providers" className="grid gap-page">
           <div data-storage-provider-toolbar className="flex flex-wrap items-start justify-between gap-4">
             <div className="min-w-0"><h3 className="text-base font-semibold text-foreground">全局外部存储</h3><p className="mt-1 text-sm leading-5 text-muted-foreground">统一配置 S3、R2 与 WebDAV；资产写入失败时自动回退到服务器本机。</p></div>
             <div className="flex shrink-0 flex-wrap gap-2"><Button type="button" variant="outline" size="sm" onClick={() => updateSetting({ providers: [...setting.providers, newProvider("s3", setting.providers.length)] })}><Plus />S3 / R2</Button><Button type="button" variant="outline" size="sm" onClick={() => updateSetting({ providers: [...setting.providers, newProvider("webdav", setting.providers.length)] })}><Plus />WebDAV</Button></div>
           </div>
 
-          <SettingsSection title="存储概览"><div data-storage-provider-overview className="grid grid-cols-2 gap-x-4 gap-y-3 lg:grid-cols-4 lg:gap-0 lg:divide-x">
+          <SettingsSection title="存储概览"><div data-storage-provider-overview className="grid grid-cols-2 gap-x-4 gap-y-3 @min-[40rem]/settings:grid-cols-4 @min-[40rem]/settings:gap-0 @min-[40rem]/settings:divide-x">
             <StorageMetric label="已配置">{setting.providers.length} 个</StorageMetric>
             <StorageMetric label="已启用">{enabledProviderCount} 个</StorageMetric>
             <StorageMetric label="容量上限">{formatBytes(setting.capacityLimitBytes)}</StorageMetric>
@@ -211,7 +211,7 @@ export function StorageProvidersCard() {
 
           </SettingsSection>
 
-          <div data-storage-provider-policy className="grid items-start gap-8">
+          <div data-storage-provider-policy className="grid items-start gap-page">
             <SettingsSection title="自动统计容量" description="按 Cron 计划定期检查所有外部存储，关闭后仍可手动统计。">
               <div className="flex items-center justify-between gap-4">
                 <span className="text-sm font-medium">启用自动统计</span>
@@ -232,7 +232,7 @@ export function StorageProvidersCard() {
                   <TooltipHint content={"统计容量"}><Button aria-label="统计容量" type="button" variant="outline" size="icon" onClick={() => void measure(index)} disabled={measuringIndex !== null}>{measuringIndex === index ? <Spinner /> : <Gauge />}</Button></TooltipHint>
                   <TooltipHint content={"删除外部存储"}><Button aria-label="删除外部存储" type="button" variant="ghost" size="icon" onClick={() => updateSetting({ providers: setting.providers.filter((_, providerIndex) => providerIndex !== index) })}><Trash2 /></Button></TooltipHint>
                 </div>}>
-              <div className="grid grid-cols-1 gap-x-4 gap-y-4 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-x-4 gap-y-4 @min-[36rem]/settings:grid-cols-2">
                 <StorageField label="配置名称">{(fieldId) => <Input id={fieldId}  value={provider.name} onChange={(event) => patchProvider(index, { name: event.target.value })} placeholder={providerTypeLabel(provider.type)} />}</StorageField>
                 <StorageField label={provider.type === "webdav" ? "WebDAV 服务器地址" : "S3 / R2 服务地址"} hint={provider.type === "webdav" ? "管理员存储支持服务器可访问的内网 WebDAV 地址；个人存储仅支持公网地址。" : undefined}>{(fieldId) => <Input id={fieldId}  value={provider.endpoint} onChange={(event) => patchProvider(index, { endpoint: event.target.value })} placeholder={provider.type === "webdav" ? "https://dav.example.com" : "https://account.r2.cloudflarestorage.com"} />}</StorageField>
                 {provider.type === "s3" ? <>

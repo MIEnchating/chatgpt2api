@@ -56,7 +56,7 @@ export function SiteIconSettings() {
   const previewUrl = pendingPreviewUrl || resolveSiteIconSrc(currentIconUrl) || DEFAULT_SITE_ICON;
 
   return (
-    <div className="min-w-0 border-t border-border/70 pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-5">
+    <div className="min-w-0 border-t border-border/70 pt-5 @min-[36rem]/settings:border-t-0 @min-[36rem]/settings:border-l @min-[36rem]/settings:pt-0 @min-[36rem]/settings:pl-5">
       <div>
         <p className="text-sm leading-6 font-medium text-foreground">网站图标</p>
         <p className="text-xs leading-5 text-muted-foreground">PNG、JPEG、WebP 或 GIF，最大 2MB</p>

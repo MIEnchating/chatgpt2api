@@ -145,20 +145,20 @@ export function CanvasScriptWorkspace(props: Props) {
       <DialogContent
         aria-describedby="script-workspace-description"
         showCloseButton={false}
-        className="inset-0 top-0 left-0 h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 sm:max-w-none"
+        className="inset-0 top-0 left-0 gap-section p-page h-dvh max-h-none w-screen max-w-none translate-x-0 translate-y-0 sm:max-w-none"
         data-canvas-script-workspace
       >
         <DialogTitle className="sr-only">{node.title || "脚本"}编辑器</DialogTitle>
         <DialogDescription id="script-workspace-description" className="sr-only">
           确认镜头、准备资产并合成提示词。修改会自动保存到画布。
         </DialogDescription>
-        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-8">
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3">
           <nav
             aria-label="脚本制作步骤"
-            className="flex min-w-0 flex-1 items-center justify-center gap-1 sm:gap-6"
+            className="flex min-w-0 flex-1 items-center justify-center gap-1 sm:gap-4"
           >
             {["确认镜头", "准备资产", "合成提示词"].map((label, index) => (
-              <div key={label} className="flex min-w-0 items-center gap-2 sm:gap-6">
+              <div key={label} className="flex min-w-0 items-center gap-2 sm:gap-4">
                 <Button variant="ghost"
                   type="button"
                   aria-current={project.step === index ? "step" : undefined}
@@ -200,14 +200,14 @@ export function CanvasScriptWorkspace(props: Props) {
           </div>
         </header>
         {node.generation_error ? (
-          <FieldError className="px-8 pb-2">
+          <FieldError className="pb-2">
             {node.generation_error}
           </FieldError>
         ) : null}
-        <div className="flex min-h-0 flex-1 flex-col px-3 pb-3 sm:px-8 sm:pb-6">
+        <div className="flex min-h-0 flex-1 flex-col">
           {project.step === 1 ? (
             <>
-              <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="py-5">
+              <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="py-1">
                 {(["character", "scene", "prop"] as const).map((kind) => (
                   <section key={kind} className="mb-8">
                     <h2 className="mb-3 text-sm font-medium">
@@ -768,7 +768,7 @@ export function CanvasScriptWorkspace(props: Props) {
             {promptShot ? (
               <>
                 {promptShot.image_prompt_outdated || promptShot.video_prompt_outdated ? <FieldError>脚本已修改。已保留原提示词，请重新合成或核对后确认。</FieldError> : null}
-                <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="space-y-5">
+                <ScrollArea className="min-h-0 min-w-0 flex-1" contentClassName="space-y-4">
                   <LabeledField className="grid gap-2 text-sm" label="分镜提示词">{(fieldId) => <PromptInput><InputGroupTextarea id={fieldId}
                       aria-label="分镜提示词"
                       disabled={running}

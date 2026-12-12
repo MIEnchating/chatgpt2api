@@ -410,31 +410,34 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
 
   return (
     <section aria-label="无限画布" className="flex h-full min-h-0 flex-col overflow-hidden">
-      <ManagementHeader title="无限画布" description="管理画布项目，继续创作或导入已有画布。" />
+      <ManagementHeader title="无限画布" description="管理画布项目，继续创作或导入已有画布。" action={
+        <Button type="button" disabled={busy} onClick={() => void createAndOpen()}>{busy ? <Spinner /> : <Plus />}新建画布</Button>
+      } />
       <ManagementPanel className="flex-1">
-        <ManagementToolbar data-canvas-project-toolbar className="flex min-w-0 shrink-0 flex-wrap items-center gap-3">
-          <SearchInput value={query} onValueChange={setQuery} placeholder="搜索画布名称" containerClassName="min-w-40 flex-1 sm:max-w-sm" />
-          <span className="shrink-0 text-xs tabular-nums text-muted-foreground" role="status">{loading ? "正在加载" : `共 ${visibleProjects.length} 个画布`}</span>
-          {projects.length ? <Button type="button" variant="ghost" size="sm" disabled={busy || !visibleProjects.length} onClick={toggleAllProjects}><CheckSquare />{allVisibleSelected ? "取消全选" : "全选当前结果"}</Button> : null}
-          <div data-canvas-project-actions className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-            <Button type="button" variant="outline" disabled={busy} onClick={() => importInputRef.current?.click()}><FileUp />导入画布</Button>
+        <ManagementToolbar data-canvas-project-toolbar className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
+          <SearchInput value={query} onValueChange={setQuery} placeholder="搜索画布名称" containerClassName="basis-full lg:max-w-sm lg:flex-1" />
+          <span className="hidden shrink-0 text-xs tabular-nums text-muted-foreground sm:block" role="status">{loading ? "正在加载" : `共 ${visibleProjects.length} 个画布`}</span>
+          {projects.length ? <Button type="button" variant="ghost" size="sm" disabled={busy || !visibleProjects.length} aria-label={allVisibleSelected ? "取消全选" : "全选当前结果"} onClick={toggleAllProjects}><CheckSquare /><span className="max-[380px]:sr-only">{allVisibleSelected ? "取消全选" : "全选"}</span></Button> : null}
+          <div data-canvas-project-actions className="ml-auto flex min-w-0 items-center gap-1 sm:gap-2">
             {selectedProjectIDs.size ? <>
-              <Button type="button" variant="outline" disabled={busy} onClick={() => void exportSelectedProjects()}><Download />导出选中 ({selectedProjectIDs.size})</Button>
-              <Button type="button" variant="outline"  disabled={busy} onClick={() => void deleteSelectedProjects()}><Trash2 />删除选中</Button>
+              <span role="status" className="shrink-0 text-xs tabular-nums">已选 {selectedProjectIDs.size}</span>
+              <Button type="button" variant="outline" aria-label="导出选中" disabled={busy} onClick={() => void exportSelectedProjects()}><Download />导出</Button>
+              <Button type="button" variant="outline" aria-label="删除选中" disabled={busy} onClick={() => void deleteSelectedProjects()}><Trash2 />删除</Button>
               <TooltipHint content={"取消选择"}><Button type="button" variant="ghost" size="icon"  aria-label="取消选择" disabled={busy} onClick={() => setSelectedProjectIDs(new Set())}><X /></Button></TooltipHint>
-            </> : null}
-            <Button type="button" variant="outline" disabled={busy} onClick={() => { setAgentModels(emptyAgentModels); setAgentModelError(""); setAgentStarterOpen(true); }}><Bot />Agent</Button>
-            <Button type="button" disabled={busy} onClick={() => void createAndOpen()}>{busy ? <Spinner /> : <Plus />}新建画布</Button>
+            </> : <>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => importInputRef.current?.click()}><FileUp />导入画布</Button>
+              <Button type="button" variant="outline" disabled={busy} onClick={() => { setAgentModels(emptyAgentModels); setAgentModelError(""); setAgentStarterOpen(true); }}><Bot />Agent</Button>
+            </>}
           </div>
         </ManagementToolbar>
       <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0">
-        <div data-canvas-project-content className="w-full p-4 sm:p-6">
+        <div data-canvas-project-content className="w-full p-page pr-page-end">
         {loading ? (
           <LoadingState className="min-h-[360px]" label="正在加载画布..." />
         ) : loadError ? (
           <EmptyState icon={FolderOpen} title="画布加载失败" description={loadError} className="min-h-72" action={<Button variant="outline" onClick={() => setReloadKey((key) => key + 1)}>重新加载</Button>} />
         ) : visibleProjects.length ? (
-          <div data-canvas-project-grid className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
+          <div data-canvas-project-grid className="grid grid-cols-1 gap-section md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
             {visibleProjects.map((project) => (
               <Card key={project.id} data-canvas-project-card data-item-surface data-selected={selectedProjectIDs.has(project.id)} className="group flex min-w-0 flex-col gap-0 p-4 text-left transition-colors">
                 <div className="mb-3 flex min-h-5 items-center justify-between gap-3">

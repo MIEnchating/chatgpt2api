@@ -26,7 +26,7 @@ test("creative workbench separates the conversation sidebar from the centered wo
   assert.doesNotMatch(imagePageSource, /max-w-\[1380px\]/);
   assert.match(imagePageSource, /data-studio-workspace/);
   assert.match(imagePageSource, /data-studio-suggestions/);
-  assert.match(imageResultsSource, /max-w-4xl/);
+  assert.match(imagePageSource, /aria-controls="studio-conversation-sidebar"/);
 });
 
 test("video generation results use a dedicated compact result workspace", () => {
@@ -99,5 +99,6 @@ test("management pages add density without removing their table overflow guards"
   assert.match(logsPageSource, /更多筛选/);
   assert.match(logsPageSource, /慢请求（≥ 3 秒）/);
   assert.match(logsPageSource, /pageSizeOptions/);
-  assert.match(logsPageSource, /min-w-\[1040px\]/);
+  assert.match(logsPageSource, /@container\/logs/);
+  assert.match(logsPageSource, /@\[1040px\]\/logs:flex[\s\S]*?<Table [\s\S]*?@\[1040px\]\/logs:hidden[\s\S]*?<ItemGroup/);
 });

@@ -103,7 +103,7 @@ export function VideoContractImportDialog({
                   <CardTitle>生成设置</CardTitle>
                   <CardDescription>选择分析模型和草稿生成后的操作。</CardDescription>
                 </CardHeader>
-                <CardContent className="grid gap-5">
+                <CardContent className="grid gap-4">
                   <Field>
                     <FieldLabel htmlFor="video-contract-analysis-model">分析模型</FieldLabel>
                     <ModelPicker id="video-contract-analysis-model" label="契约分析模型" value={model} options={models} disabled={running || loadingModels || Boolean(modelsError)} onValueChange={onModelChange} placeholder={loadingModels ? "读取模型中" : "暂无可用文本模型"} />

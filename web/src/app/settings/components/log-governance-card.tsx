@@ -44,9 +44,9 @@ function formatLogTime(value?: string) {
 
 function LogMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="min-w-0 py-1 sm:px-5 sm:first:pl-0 sm:last:pr-0">
+    <div className="min-w-0 py-1 @min-[32rem]/settings:px-5 @min-[32rem]/settings:first:pl-0 @min-[32rem]/settings:last:pr-0">
       <p className="text-xs leading-5 text-muted-foreground">{label}</p>
-      <p className="mt-0.5 truncate text-sm font-semibold text-foreground sm:text-base">{value}</p>
+      <p className="mt-0.5 truncate text-sm font-semibold text-foreground @min-[32rem]/settings:text-base">{value}</p>
     </div>
   );
 }
@@ -185,9 +185,9 @@ export function LogGovernanceCard() {
         </div>
       }
     >
-      <div className="grid gap-8">
+      <div className="grid gap-page">
         <SettingsSection title="保留与展示" description="统一控制日志保存范围和日志页默认展示内容。">
-          <div className="grid gap-x-6 gap-y-4 lg:grid-cols-2">
+          <div className="grid gap-x-6 gap-y-4 @min-[40rem]/settings:grid-cols-2">
             <Field >
               <FieldLabel htmlFor="settings-log-retention-days">
                 日志保留天数
@@ -221,7 +221,7 @@ export function LogGovernanceCard() {
               </FieldDescription>
             </Field>
           </div>
-          <div className="flex flex-col gap-3 border-y border-border/70 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="flex flex-col gap-3 border-y border-border/70 py-3 @min-[32rem]/settings:flex-row @min-[32rem]/settings:items-center @min-[32rem]/settings:justify-between">
             <div className="flex min-w-0 items-center gap-3">
               <ItemMedia variant="icon" className="flex size-8 shrink-0 items-center justify-center">
                 <Clock3 className="size-4" />
@@ -231,7 +231,7 @@ export function LogGovernanceCard() {
                 <p className="mt-0.5 text-xs leading-5 text-muted-foreground">按上方保留天数删除过期日志</p>
               </div>
             </div>
-            <div className="flex items-center gap-3 sm:justify-end">
+            <div className="flex items-center gap-3 @min-[32rem]/settings:justify-end">
               <Switch
                 checked={scheduleEnabled}
                 aria-label="启用日志定时清理"
@@ -264,7 +264,7 @@ export function LogGovernanceCard() {
         </SettingsSection>
 
         <SettingsSection title="记录级别" description="选择需要写入控制台和业务日志的级别。">
-          <div className="grid grid-cols-2 gap-x-6 gap-y-1 sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-1 @min-[32rem]/settings:grid-cols-4">
             {LOG_LEVEL_OPTIONS.map((level) => (
               <LogLevelOption
                 key={level}
@@ -281,7 +281,7 @@ export function LogGovernanceCard() {
               type="button"
               variant="destructive"
               size="sm"
-              className="w-full sm:w-auto"
+              className="w-full @min-[32rem]/settings:w-auto"
               onClick={() => setCleanupDialogOpen(true)}
               disabled={isLoadingLogGovernance || isCleaningLogs || total === 0}
             >
@@ -297,7 +297,7 @@ export function LogGovernanceCard() {
           ) : !logGovernance ? (
             <EmptyState compact title="暂无日志统计" action={<Button variant="outline" size="sm" onClick={() => void loadLogGovernance()}>重试</Button>} />
           ) : (
-            <div className="grid gap-3 sm:grid-cols-3 sm:gap-0 sm:divide-x sm:divide-border/70">
+            <div className="grid gap-3 @min-[32rem]/settings:grid-cols-3 @min-[32rem]/settings:gap-0 @min-[32rem]/settings:divide-x @min-[32rem]/settings:divide-border/70">
               <LogMetric label="日志总量" value={String(total)} />
               <LogMetric
                 label="最早日志"

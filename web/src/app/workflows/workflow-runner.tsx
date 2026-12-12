@@ -97,15 +97,15 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
   const imageSize = buildImageSize(imageSettings, { snapToMultiple16: imageSettings.snapToMultiple16 }) || "自动";
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className={cn("sm:max-w-none", cn("h-[min(92dvh,900px)]", "w-[min(96vw,1120px)] max-w-none"))}>
+      <DialogContent className={cn("sm:max-w-none", cn("@container/runner h-[min(92dvh,900px)]", "w-[min(96vw,1120px)] max-w-none"))}>
         <DialogHeader>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <DialogTitle className="min-w-0 [overflow-wrap:anywhere]">{workflow.name}</DialogTitle>
+            <DialogTitle title={workflow.name} className="line-clamp-2 min-w-0 wrap-anywhere">{workflow.name}</DialogTitle>
             <Badge variant="secondary">{workflow.mode === "multi_image_series" ? "多图生成" : "单图生成"}</Badge>
           </div>
           <DialogDescription>{workflow.description || "填写内容，确认提示词后启动生成任务。"}</DialogDescription>
         </DialogHeader>
-        <ScrollArea data-slot="dialog-body" className="min-h-0 flex-1" contentClassName="grid items-start gap-5 py-1 pr-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
+        <ScrollArea data-slot="dialog-body" className="min-h-0 flex-1" contentClassName="grid items-start gap-4 py-1 pr-2 @min-[50rem]/runner:grid-cols-[minmax(0,1.15fr)_minmax(340px,0.85fr)]">
           <section aria-label="填写生成内容" className="min-w-0">
             <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3.5">
               <div>
@@ -200,7 +200,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
             </Card>
           </div>
           {workflow.mode === "multi_image_series" ? (
-            <section data-workflow-series-workspace className="min-w-0 border-t lg:col-span-2">
+            <section data-workflow-series-workspace className="min-w-0 border-t col-span-full">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <h3 ref={draftHeadingRef} tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold"><Layers3 className="size-4" />多图提示词</h3>
@@ -220,7 +220,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                   </div>
                 ) : null}
               </div>
-              <div className="p-4 sm:p-5">
+              <div className="p-4">
                 <div data-workflow-series-steps className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {["填写内容", "生成提示词", "审核提示词", "生成图片"].map((label, index) => {
                     const step = index + 1;
@@ -252,7 +252,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                         <Button type="button" size="sm" className="ml-auto" variant="outline" disabled={!batchAppend.trim() || runningDraftCount > 0} onClick={onBatchAppend}>批量追加</Button>
                       </PromptInputFooter>
                     </PromptInput>
-                    <div className="mt-4 grid min-w-0 gap-3 2xl:grid-cols-2">
+                    <div className="mt-4 grid min-w-0 gap-3 @min-[62rem]/runner:grid-cols-2">
                       {drafts.map((draft, index) => (
                         <SeriesDraftCard
                           key={draft.id}

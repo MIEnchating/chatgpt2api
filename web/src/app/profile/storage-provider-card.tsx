@@ -120,7 +120,7 @@ export function StorageProviderCard() {
       action={<Button type="button" onClick={() => void save()} disabled={saving}>{saving ? <Spinner /> : <Save />}保存</Button>}
     >
       <SettingsSection title="存储配置">
-      <Tabs value={activeType} onValueChange={(value) => setActiveType(value as "s3" | "webdav")} className="grid min-w-0 gap-5">
+      <Tabs value={activeType} onValueChange={(value) => setActiveType(value as "s3" | "webdav")} className="grid min-w-0 gap-4">
         <TabsList aria-label="资产存储设置" className="h-auto">
           <TabsTrigger value="s3" ><Database className="size-4" />S3 / R2</TabsTrigger>
           <TabsTrigger value="webdav" ><Cloud className="size-4" />WebDAV</TabsTrigger>

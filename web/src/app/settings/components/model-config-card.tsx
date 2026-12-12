@@ -757,7 +757,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
   return (
     <>
       <SettingsPanel
-        className="max-w-5xl gap-6"
+        className="max-w-5xl"
         title="模型服务"
         description="管理全站统一使用的模型，按类型配置能力与默认顺序。"
         contentScrollable={false}
@@ -773,7 +773,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
           </>
         }
       >
-        <Tabs defaultValue="text" className="min-h-0 flex-1 gap-5">
+        <Tabs defaultValue="text" className="min-h-0 flex-1 gap-4">
           <TabsList aria-label="模型类型" className="grid w-full shrink-0 grid-cols-4 sm:w-fit">
             {modelKinds.map((kind) => {
               const { label, icon: Icon } = modelKindMetadata[kind];

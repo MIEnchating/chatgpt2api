@@ -72,7 +72,8 @@ test("asset deletion commits the record before best-effort file cleanup", () => 
 
 test("prompt and workflow libraries keep dense wide-screen layouts", () => {
   assert.match(promptsSource, /data-prompt-library-grid/);
-  assert.match(promptsSource, /grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4/);
+  assert.match(promptsSource, /observer\.observe\(grid\)/);
+  assert.match(promptsSource, /promptColumns\[index % columnCount\]\.push\(entry\)/);
   assert.match(promptsSource, /promptColumns\.map/);
   assert.match(promptsSource, /IntersectionObserver/);
   assert.match(workflowsSource, /data-workflow-grid/);
@@ -90,7 +91,7 @@ test("prompt and workflow libraries keep dense wide-screen layouts", () => {
   assert.match(workflowsSource, /channelID: tokenNameForModel\("text", model\)/);
   assert.match(workflowsSource, /generationSource: "workflow"/);
   assert.match(workflowsSource, /@container\/workflows/);
-  assert.match(workflowsSource, /grid-cols-1 gap-3 @min-\[36rem\]\/workflows:grid-cols-2 @min-\[56rem\]\/workflows:grid-cols-3 @min-\[80rem\]\/workflows:grid-cols-4/);
+  assert.match(workflowsSource, /grid-cols-1 gap-section @min-\[36rem\]\/workflows:grid-cols-2 @min-\[56rem\]\/workflows:grid-cols-3 @min-\[80rem\]\/workflows:grid-cols-4/);
   assert.match(workflowsSource, /data-workflow-toolbar/);
   assert.match(workflowsSource, /data-workflow-actions/);
   assert.doesNotMatch(workflowsSource, /<PageHeader actions=\{workflowActions\}/);

@@ -82,6 +82,38 @@ export type ImageLightboxItem = {
   dimensions?: string;
 };
 
+function TurnPrompt({ prompt }: { prompt: string }) {
+  const previewRef = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [truncated, setTruncated] = useState(false);
+
+  useEffect(() => {
+    const preview = previewRef.current;
+    if (open || !preview) return;
+    const measure = () => setTruncated(preview.scrollHeight > preview.clientHeight + 1);
+    const observer = new ResizeObserver(measure);
+    measure();
+    observer.observe(preview);
+    return () => observer.disconnect();
+  }, [open, prompt]);
+
+  return (
+    <Collapsible open={open} onOpenChange={setOpen}>
+      <CollapsibleContent forceMount>
+        <p ref={previewRef} className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", !open && "line-clamp-4 sm:line-clamp-6")}>{prompt}</p>
+      </CollapsibleContent>
+      {truncated ? (
+        <CollapsibleTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" className="mt-1 -ml-2">
+            {open ? "收起提示词" : "展开提示词"}
+            <ChevronDown className={open ? "rotate-180" : undefined} />
+          </Button>
+        </CollapsibleTrigger>
+      ) : null}
+    </Collapsible>
+  );
+}
+
 type DownloadableImage = {
   id: string;
   selectionKey: string;
@@ -581,8 +613,8 @@ export const ImageResults = memo(function ImageResults({
         const turnBusy = effectiveStatus === "queued" || effectiveStatus === "generating";
         const isVideoTurn = turn.mode === "video";
         const turnFrameAspectRatio = generationFrameAspectRatio(turn);
-        const [videoWidth, videoHeight] = turnFrameAspectRatio.split(" / ").map(Number);
-        const turnVideoFrameMaxWidth = `min(${videoFrameMaxWidth(turnFrameAspectRatio)}, max(14rem, ${(22 * videoWidth / videoHeight).toFixed(3)}rem))`;
+        const [frameWidth, frameHeight] = turnFrameAspectRatio.split(" / ").map(Number);
+        const turnVideoFrameMaxWidth = `min(${videoFrameMaxWidth(turnFrameAspectRatio)}, max(14rem, ${(22 * frameWidth / frameHeight).toFixed(3)}rem))`;
         const videoResolutionLabel = turn.videoResolution || "默认清晰度";
         const videoDurationLabel = turn.videoSeconds === -1 ? "智能时长" : turn.videoSeconds ? `${turn.videoSeconds} 秒` : "默认时长";
         const videoAudioLabel = turn.videoGenerateAudio === false ? "静音" : turn.videoGenerateAudio === true ? "含声音" : "默认音频";
@@ -643,17 +675,17 @@ export const ImageResults = memo(function ImageResults({
           ) : null;
 
         return (
-          <MessageScrollerItem key={turn.id} messageId={turn.id} scrollAnchor data-conversation-turn className="mx-auto flex w-full max-w-4xl flex-col gap-4 [content-visibility:visible] sm:gap-5">
+          <MessageScrollerItem key={turn.id} messageId={turn.id} scrollAnchor data-conversation-turn className="flex w-full flex-col gap-4 not-first:border-t not-first:pt-5 [content-visibility:visible] sm:gap-5 sm:not-first:pt-6">
             <section data-message-role="user" aria-label="你的消息" className="min-w-0">
               <Message from="user">
-                <MessageContent className="max-w-[min(90%,42rem)]">
+                <MessageContent className="max-w-2xl gap-1.5">
                   <MessageHeader className="flex-wrap justify-end gap-x-2 px-0">
                     <span>你</span>
                     <span>第 {turnIndex + 1} 轮 · {formatConversationTime(turn.createdAt)}</span>
                   </MessageHeader>
                   <Bubble align="end" variant="secondary" className="max-w-full">
                     <BubbleContent>
-                      <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{turn.prompt}</p>
+                      <TurnPrompt prompt={turn.prompt} />
                       {displayedReferenceImages.length > 0 ? (
                         <AttachmentGroup className="mt-2 flex-wrap gap-2 overflow-visible">
                           {displayedReferenceImages.map((image, index) => (
@@ -737,15 +769,16 @@ export const ImageResults = memo(function ImageResults({
               <Message from="assistant">
                 <MessageContent>
                 {turn.studioAgent ? <StudioAgentProcess runId={turn.studioAgent.runId} needsResult={turn.status !== "success" && turn.status !== "message"} onResume={() => onResumeAgent(selectedConversation.id, turn.id)} /> : null}
-                <div className="mb-2" data-video-result-summary={isVideoTurn || undefined}>
-                  <MessageHeader data-result-header className="min-h-7 flex-wrap gap-x-2 gap-y-1 px-0">
-                    <Sparkles className="size-4 shrink-0" aria-hidden="true" />
-                    <span>模型回复</span>
-                    <TooltipHint content={turn.model}><span className="min-w-0 max-w-full break-all sm:max-w-48 sm:truncate">{turn.model}</span></TooltipHint>
-                    <Badge variant={effectiveStatus === "error" ? "destructive" : "secondary"}>{getTurnStatusLabel(effectiveStatus)}</Badge>
-                    {showResultSummary ? <span>{resultCount}{turnBusy || turn.count !== resultCount ? ` / ${turn.count}` : ""} {isVideoTurn ? "个视频" : "张"}</span> : null}
-                    {isRunning ? <TurnElapsedTime turn={turn} /> : null}
-                    {mismatchedImages.length > 0 ? <Badge variant="destructive">{resultQualityCheckLabel}</Badge> : null}
+                <div data-video-result-summary={isVideoTurn || undefined}>
+                  <MessageHeader data-result-header className="min-h-7 justify-between gap-x-4 gap-y-1 px-0 @max-xl:flex-wrap">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground"><Sparkles className="size-4" aria-hidden="true" />模型回复</span>
+                      <TooltipHint content={turn.model}><span className="min-w-0 max-w-[min(100%,16rem)] truncate">{turn.model}</span></TooltipHint>
+                      <Badge variant={effectiveStatus === "error" ? "destructive" : "secondary"}>{getTurnStatusLabel(effectiveStatus)}</Badge>
+                      {showResultSummary ? <span>{resultCount}{turnBusy || turn.count !== resultCount ? ` / ${turn.count}` : ""} {isVideoTurn ? "个视频" : "张"}</span> : null}
+                      {isRunning ? <TurnElapsedTime turn={turn} /> : null}
+                      {mismatchedImages.length > 0 ? <Badge variant="destructive">{resultQualityCheckLabel}</Badge> : null}
+                    </div>
                     <div className="flex flex-wrap items-center gap-1">
                       {downloadActions}
                       {showResultSummary ? (
@@ -835,7 +868,11 @@ export const ImageResults = memo(function ImageResults({
 
                 {generationNotes.map((text) => <Bubble key={text} variant="outline" className="w-full max-w-[min(94%,760px)]"><BubbleContent className="w-full"><ChatMarkdown>{text}</ChatMarkdown></BubbleContent></Bubble>)}
                 {visualImages.length > 0 ? (
-                  <div className={turn.mode === "video" ? "grid min-w-0 grid-cols-1 items-start gap-4" : "grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,16rem),1fr))] items-start gap-3 sm:gap-4"}>
+                  <div className={cn(
+                    "grid min-w-0 items-start gap-3 sm:gap-4",
+                    !isVideoTurn && visualImages.length === 1 && "max-w-xl",
+                    isVideoTurn || visualImages.length === 1 ? "grid-cols-1" : "grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]",
+                  )}>
                     {visualImages.map(({ image, index }) => {
                     const imageSrc = getStoredImageSrc(image, resolvedStorageURLs);
                     const video = isStoredVideo(image) || turn.mode === "video";
@@ -938,6 +975,7 @@ export const ImageResults = memo(function ImageResults({
                       );
                     }
                     if (image.status === "success" || isPreview) {
+                      const previewRatio = image.width && image.height ? image.width / image.height : frameWidth / frameHeight;
                       const currentIndex = successfulTurnImages.findIndex((item) => item.id === image.id);
                       const selectionKey = imageSelectionKey(selectedConversation.id, turn.id, image.id);
                       const selected = !isPreview && Boolean(selectedImageIds[selectionKey]);
@@ -953,10 +991,11 @@ export const ImageResults = memo(function ImageResults({
                           key={image.id}
                           data-image-result-card
                           data-selected={selected}
-                          className="group relative w-full min-w-0 max-w-xs overflow-hidden gap-0"
+                          className="group relative w-full min-w-0 overflow-hidden gap-0"
+                          style={{ maxWidth: `max(14rem, calc(var(--studio-preview-height) * ${previewRatio}))` }}
                           onMouseLeave={(event) => blurFocusedElementInContainer(event.currentTarget)}
                         >
-                          <div className="relative w-full max-h-[max(8rem,min(20rem,calc(100cqh-7rem)))] overflow-hidden" style={{ aspectRatio: image.width && image.height ? `${image.width} / ${image.height}` : turnFrameAspectRatio }}>
+                          <div className="relative w-full max-h-(--studio-preview-height) overflow-hidden" style={{ aspectRatio: previewRatio }}>
                             {imageSrc ? <ImagePreview
                               src={imageSrc}
                               alt={`Generated result ${index + 1}`}
@@ -1053,9 +1092,9 @@ export const ImageResults = memo(function ImageResults({
                               </TooltipButton>
                             </div> : null}
                           </div>
-                          <div data-image-result-visibility className="flex w-full items-center justify-between gap-2 px-3 py-2">
+                          <div data-image-result-visibility className="flex w-full flex-wrap items-center justify-between gap-x-2 gap-y-1 px-2.5 py-1.5">
                             <TooltipHint content={visibility === "public" ? "所有用户可见" : "仅自己可见"}>
-                              <Badge aria-live="polite">
+                              <Badge variant="secondary" aria-live="polite">
                                 {visibility === "public" ? <Globe2 /> : <Lock />}
                                 {imageVisibilityLabel(visibility)}
                               </Badge>
@@ -1101,7 +1140,7 @@ export const ImageResults = memo(function ImageResults({
                           key={image.id}
                           className="h-[160px] w-full min-w-0 max-w-xs overflow-hidden gap-0 p-0"
                         >
-                          <div className="flex h-full min-h-16 items-center justify-center px-4 py-4 text-center text-sm leading-6 text-amber-700 sm:px-6 sm:py-8 dark:text-amber-300">
+                          <div className="flex h-full min-h-16 items-center justify-center px-4 py-4 text-center text-sm leading-6 text-amber-700 dark:text-amber-300">
                             {image.error || "任务已终止"}
                           </div>
                         </Card>
@@ -1114,7 +1153,7 @@ export const ImageResults = memo(function ImageResults({
                           key={image.id}
                           className="min-h-[160px] w-full min-w-0 max-w-xs flex-col overflow-hidden gap-0 p-0"
                         >
-                          <div className="flex min-h-[112px] min-w-0 flex-1 flex-col items-start gap-2.5 px-5 py-5 text-left text-sm leading-6 text-destructive sm:px-6">
+                          <div className="flex min-h-[112px] min-w-0 flex-1 flex-col items-start gap-3 p-4 text-left text-sm leading-6 text-destructive">
                             <span className="inline-flex items-center gap-2 font-semibold">
                               <AlertCircle className="size-4 shrink-0" />
                               {video ? "视频生成失败" : "生成失败"}
@@ -1123,7 +1162,7 @@ export const ImageResults = memo(function ImageResults({
                               {video ? videoTaskErrorMessage(image.error) : image.error || "请稍后重试"}
                             </p>
                           </div>
-                          <div className="flex shrink-0 justify-end border-t border-destructive/20 bg-card/70 px-5 py-3 sm:px-6">
+                          <div className="flex shrink-0 justify-end border-t border-destructive/20 bg-card/70 px-4 py-3">
                             <Button
                               type="button"
                               variant="outline"

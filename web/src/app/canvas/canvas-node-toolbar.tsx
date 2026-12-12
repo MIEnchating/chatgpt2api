@@ -26,7 +26,7 @@ export function CanvasNodeToolbar({ node, viewport, expanded, editor, children }
 }) {
   const layerRef = useRef<HTMLDivElement>(null);
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ width: 0, height: 0, toolbarWidth: 0, toolbarHeight: 0, editorHeight: 0 });
+  const [size, setSize] = useState({ width: 0, height: 0, toolbarWidth: 0, toolbarHeight: 0, editorWidth: 0, editorHeight: 0 });
 
   useLayoutEffect(() => {
     const layer = layerRef.current;
@@ -34,7 +34,7 @@ export function CanvasNodeToolbar({ node, viewport, expanded, editor, children }
     if (!layer || !toolbar) return;
     const editor = layer.querySelector<HTMLElement>("[data-canvas-node-input-anchor]");
     const measure = () => setSize((previous) => {
-      const next = { width: layer.clientWidth, height: layer.clientHeight, toolbarWidth: toolbar.offsetWidth, toolbarHeight: toolbar.offsetHeight, editorHeight: editor?.offsetHeight || 0 };
+      const next = { width: layer.clientWidth, height: layer.clientHeight, toolbarWidth: toolbar.offsetWidth, toolbarHeight: toolbar.offsetHeight, editorWidth: editor?.offsetWidth || 0, editorHeight: editor?.offsetHeight || 0 };
       return Object.keys(next).every((key) => next[key as keyof typeof next] === previous[key as keyof typeof next]) ? previous : next;
     });
     measure();
@@ -50,16 +50,34 @@ export function CanvasNodeToolbar({ node, viewport, expanded, editor, children }
   const nodeWidth = node.width * viewport.zoom;
   const nodeBottom = nodeTop + node.height * viewport.zoom;
   // Reserve the project navigation and the workspace dock while following the node.
-  const visible = size.width > 0;
+  const visible = size.width > 0 && nodeLeft < size.width && nodeLeft + nodeWidth > 0 && nodeTop < size.height && nodeBottom > 0;
   const safeTop = Math.min(72, Math.max(8, size.height - size.toolbarHeight - 24));
   const bottom = Math.max(safeTop, size.height - 8);
   const left = Math.max(8, Math.min(nodeLeft + nodeWidth / 2 - size.toolbarWidth / 2, size.width - size.toolbarWidth - 8));
   const titleTop = nodeTop - 36 * viewport.zoom;
-  const protectedBottom = expanded ? nodeBottom + 12 + size.editorHeight : nodeBottom;
-  const wantedTop = nodeTop - 36 * viewport.zoom - size.toolbarHeight - 12;
-  const toolbarSpaces = canvasOverlayVerticalSpaces(safeTop, bottom,
-    left < nodeLeft + nodeWidth && left + size.toolbarWidth > nodeLeft ? [{ top: titleTop - 12, bottom: protectedBottom + 12 }] : []);
+  const editorHalfWidth = size.editorWidth / 2;
+  const editorCenter = Math.max(8 + editorHalfWidth, Math.min(nodeLeft + nodeWidth / 2, size.width - 8 - editorHalfWidth));
+  // Keep a separate row for actions when neither side of the node has enough room.
+  const editorLimit = bottom - size.editorHeight;
+  const above = titleTop - 12 - size.editorHeight;
+  const actionRow = size.toolbarHeight + 8;
+  let editorTop = Math.max(safeTop, nodeBottom + 12);
+  if (editorTop > editorLimit) {
+    editorTop = above >= safeTop + actionRow ? above : Math.max(8, editorLimit);
+  }
+  const wantedTop = titleTop - size.toolbarHeight - 12;
+  const blocked: CanvasOverlaySpace[] = [];
+  if (expanded) blocked.push({ top: editorTop - 8, bottom: editorTop + size.editorHeight + 8 });
+  if (left < nodeLeft + nodeWidth && left + size.toolbarWidth > nodeLeft) {
+    blocked.push({ top: titleTop - 12, bottom: nodeBottom + 12 });
+  }
+  const toolbarSpaces = canvasOverlayVerticalSpaces(safeTop, bottom, blocked);
   let top = safeTop;
+  if (expanded && editorTop < safeTop + actionRow) {
+    top = editorTop + size.editorHeight + actionRow <= bottom
+      ? editorTop + size.editorHeight + 8
+      : Math.max(8, editorTop - actionRow);
+  }
   let distance = Infinity;
   for (const space of toolbarSpaces) {
     if (space.bottom - space.top < size.toolbarHeight) continue;
@@ -73,7 +91,7 @@ export function CanvasNodeToolbar({ node, viewport, expanded, editor, children }
     <div ref={toolbarRef} data-canvas-node-toolbar data-canvas-no-pan data-toolbar-node-id={node.id} role="group" aria-label="选中节点操作" className="pointer-events-auto absolute w-max max-w-[min(600px,calc(100%-1rem))]" style={{ left, top, visibility: visible ? "visible" : "hidden" }}>
       {children}
     </div>
-    <div data-canvas-node-input-anchor data-canvas-no-pan className="pointer-events-auto absolute w-[640px] -translate-x-1/2" style={{ left: nodeLeft + nodeWidth / 2, top: nodeBottom + 12, visibility: expanded ? "visible" : "hidden" }}>
+    <div data-canvas-node-input-anchor data-canvas-no-pan className="pointer-events-auto absolute w-[min(640px,calc(100%-1rem))] -translate-x-1/2" style={{ left: editorCenter, top: editorTop, visibility: visible && expanded ? "visible" : "hidden" }}>
       {editor}
     </div>
   </div>;

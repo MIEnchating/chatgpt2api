@@ -28,8 +28,8 @@ export function CanvasAgentReasoningPicker({ config, model, models, disabled, on
   }
   return <Popover open={open && !disabled} onOpenChange={setOpen}>
     <PopoverTrigger asChild>
-      <InputGroupButton type="button" variant="outline" size="sm" className="h-7 w-full min-w-0 justify-start gap-1 @max-[24rem]/agent:px-1" disabled={disabled || !models.length} aria-label={`模型与思考强度：${model || "未选择"}，${label}`}>
-        <span className="min-w-0 truncate">{models.find(item => item.value === model)?.label || "选择模型"}</span><span className="w-[2em] shrink-0 text-center">{label}</span><CaretDownIcon className="shrink-0" />
+      <InputGroupButton type="button" variant="outline" size="sm" className="h-7 w-full min-w-0 justify-start gap-1 @max-[24rem]/agent:px-1" disabled={disabled || !models.length} title={`${model || "未选择"} · ${label}`} aria-label={`模型与思考强度：${model || "未选择"}，${label}`}>
+        <span className="min-w-0 truncate">{models.find(item => item.value === model)?.label || "选择模型"}</span><span className="w-[2em] shrink-0 text-center @max-[22rem]/agent:hidden">{label}</span><CaretDownIcon className="shrink-0" />
       </InputGroupButton>
     </PopoverTrigger>
     <PopoverContent side="top" align="end" aria-label="模型与思考强度设置" className="w-72 max-w-[calc(100vw-2rem)]">

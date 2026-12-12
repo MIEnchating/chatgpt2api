@@ -10,6 +10,7 @@
 .ace-tool
 .github
 .playwright-cli
+.vite
 
 .env
 .env.*
@@ -29,11 +30,8 @@ web_dist
 
 web/node_modules
 web/dist
-web/.next
-web/out
 web/build
 web/coverage
-web/.vercel
 web/.playwright-cli
 web/test-results
 web/tests
@@ -52,7 +50,6 @@ README.md
 CHANGELOG.md
 RELEASE_NOTES.md
 AGENTS.md
-DESIGN.md
 LICENSE
 docker-compose*.yml
 Dockerfile.release

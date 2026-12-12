@@ -20,9 +20,9 @@ export function SectionNavigation({ items, activeId, title }: { items: SettingsN
   const navigationRef = useActiveNavigation(`${activeId}:${query}:${open}`);
 
   return (
-    <aside data-section-navigation className="flex min-h-0 min-w-0 flex-col border-b border-border p-4 md:h-full md:border-r md:border-b-0">
-      <div className="flex min-h-9 items-center justify-between gap-2 pb-3">
-        <h1 className="px-2 text-lg font-semibold">{title}</h1>
+    <aside data-section-navigation className="flex min-h-0 min-w-0 flex-col border-b border-border px-4 py-2 md:h-full md:py-4 md:border-r md:border-b-0">
+      <div className="flex min-h-9 items-center justify-between gap-2 md:pb-3">
+        <h1 className="shrink-0 text-lg md:px-2 font-semibold">{title}</h1>
         <Button variant="ghost" className="min-w-0 md:hidden" aria-label="展开设置分类" aria-expanded={open} aria-controls="settings-navigation-content" onClick={() => setOpen((value) => !value)}>
           <span className="truncate">{activeItem?.label}</span><ChevronDown className={cn("size-4 transition-transform", open && "rotate-180")} />
         </Button>
@@ -30,7 +30,7 @@ export function SectionNavigation({ items, activeId, title }: { items: SettingsN
       <div id="settings-navigation-content" className={cn("hidden min-h-0 flex-col gap-4 md:flex md:flex-1", open && "flex")}>
         <SearchInput containerClassName="h-10" value={query} onValueChange={setQuery} placeholder="搜索设置" />
         {/* The viewport gutter completes the right inset while the rail stays at the sidebar edge. */}
-        <ScrollArea className="-mx-4 max-h-[50dvh] min-h-0 w-[calc(100%+2rem)] flex-1 md:max-h-none" contentClassName="space-y-5 pb-3 pl-4 pr-1">
+        <ScrollArea className="-mx-4 max-h-[50dvh] min-h-0 w-[calc(100%+2rem)] flex-1 md:max-h-none" contentClassName="space-y-4 pb-3 pl-4 pr-1">
           <nav ref={navigationRef} aria-label="设置分类" onKeyDown={(event) => {
             if (!["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
             const links = Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a"));
@@ -39,14 +39,14 @@ export function SectionNavigation({ items, activeId, title }: { items: SettingsN
             event.preventDefault();
             const next = event.key === "Home" ? 0 : event.key === "End" ? links.length - 1 : (index + (event.key === "ArrowUp" ? -1 : 1) + links.length) % links.length;
             links[next]?.focus();
-          }} className="space-y-5">
+          }} className="space-y-4">
             {groups.map((group) => <div key={group} className="space-y-1">
-              <h2 className="px-2 pb-1 text-xs text-muted-foreground">{group}</h2>
+              <h2 className="px-2 pb-1 text-xs font-semibold text-muted-foreground">{group}</h2>
               {visibleItems.filter((item) => item.group === group).map((item) => {
                 const Icon = item.icon;
                 const active = item.id === activeId;
-                return <Button asChild key={item.id} variant={active ? "secondary" : "ghost"} className="h-11 w-full justify-start gap-2 px-3 font-normal">
-                  <Link to={item.href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}><Icon className="size-[18px] shrink-0" /><span className="min-w-0 truncate">{item.label}</span></Link>
+                return <Button asChild key={item.id} variant={active ? "secondary" : "ghost"} className={cn("h-10 w-full justify-start gap-2 px-3", active ? "font-semibold" : "font-normal")}>
+                  <Link to={item.href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}><Icon weight={active ? "fill" : "regular"} className="size-[18px] shrink-0" /><span className="min-w-0 truncate">{item.label}</span></Link>
                 </Button>;
               })}
             </div>)}

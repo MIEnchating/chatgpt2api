@@ -77,13 +77,13 @@ test("every page-level pagination stays fixed to the bottom of its full-height p
     assert.match(source, /<ManagementPagination/);
   }
   for (const source of [usersSource, logsSource]) {
-    assert.match(source, /<ScrollAreaRoot[^>]*className="[^"]*min-h-0[^"]*flex-1"/);
+    assert.match(source, /<ScrollArea className="flex-1"[^>]*>[\s\S]*?<\/ScrollArea>[\s\S]*?<ManagementPagination/);
   }
 });
 
 test("role panels use the full shared management content height", () => {
   assert.doesNotMatch(rbacSource, /max-h-\[calc\(100dvh-/);
-  assert.match(rbacSource, /<ManagementPage data-rbac-layout[\s\S]*className="p-4 sm:p-6"/);
+  assert.match(rbacSource, /<ManagementPage data-rbac-layout[\s\S]*className="p-page"/);
   assert.match(rbacSource, /<ScrollAreaViewport[^>]*className="[^"]*flex-1[^"]*"[^>]*><div className="min-w-0 grid h-full/);
 });
 
@@ -104,9 +104,9 @@ test("switching roles protects unsaved authorization changes", () => {
   assert.match(rbacSource, /撤销未保存修改/);
 });
 
-test("management actions share the same row as their filters", () => {
+test("management pages retain create and refresh actions alongside filters", () => {
   assert.match(assetsSource, /data-asset-filter-bar[\s\S]*新增资产/);
-  assert.match(usersSource, /data-user-toolbar[\s\S]*刷新[\s\S]*创建用户/);
+  assert.match(usersSource, /<ManagementHeader[\s\S]*?创建用户[\s\S]*?data-user-toolbar[\s\S]*?刷新/);
   assert.match(logsSource, /<ManagementToolbar[^>]*>[\s\S]*刷新[\s\S]*<\/ManagementToolbar>/);
   assert.match(rbacSource, /<ManagementToolbar className="flex items-center gap-2[^"]*">[\s\S]*刷新角色权限[\s\S]*创建角色/);
   for (const source of [assetsSource, usersSource, rbacSource, logsSource]) {

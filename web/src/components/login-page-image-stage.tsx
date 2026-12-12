@@ -46,7 +46,7 @@ export function LoginPageImageStage({
     >
       <div
         ref={frameRef}
-        className={cn("relative flex w-full items-center justify-center overflow-hidden rounded-[1.8rem]", fillParent ? "h-full w-full min-h-0 rounded-none" : "aspect-[16/10]", frameClassName)}
+        className={cn("relative flex w-full items-center justify-center overflow-hidden rounded-xl", fillParent ? "h-full w-full min-h-0 rounded-none" : "aspect-[16/10]", frameClassName)}
       >
         <img
           src={currentSrc}

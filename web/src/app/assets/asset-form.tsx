@@ -319,8 +319,8 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
           if (!busy) void submit();
         }}
       >
-        <FieldSet disabled={busy} className="grid min-w-0 gap-6 md:grid-cols-[minmax(0,1fr)_240px]">
-          <div className="grid min-w-0 gap-4">
+        <FieldSet disabled={busy} className="grid min-w-0 gap-section @min-[44rem]/editor:grid-cols-[minmax(0,1fr)_240px]">
+          <div className="@container/fields grid min-w-0 gap-4">
             <FieldSet className="grid min-w-0 gap-1.5">
               <FieldLegend variant="label">类型</FieldLegend>
               <div className="grid grid-cols-4 gap-1 p-1">
@@ -385,7 +385,7 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
                   {busyTarget === "cover" ? <Spinner /> : <Upload />}上传
                 </Button>
               </div>}</Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid gap-4 @min-[21rem]/fields:grid-cols-2">
               <Field label="来源">{(fieldId) => <Input id={fieldId}
                   value={source}
                   onChange={(event) => setSource(event.target.value)}
@@ -471,7 +471,7 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
 
 function AssetFormPreview({ asset }: { asset: MyAsset }) {
   return (
-    <aside className="min-w-0 border-t border-border pt-5 md:sticky md:top-0 md:self-start md:border-t-0 md:border-l md:pt-0 md:pl-6">
+    <aside className="min-w-0 border-t border-border pt-5 @min-[44rem]/editor:sticky @min-[44rem]/editor:top-0 @min-[44rem]/editor:self-start @min-[44rem]/editor:border-t-0 @min-[44rem]/editor:border-l @min-[44rem]/editor:pt-0 @min-[44rem]/editor:pl-6">
       <p className="text-xs font-semibold text-foreground">预览</p>
       <div className="mt-3 flex aspect-[4/3] items-center justify-center overflow-hidden rounded-lg bg-muted/50">
         {asset.coverUrl ? (
@@ -483,13 +483,13 @@ function AssetFormPreview({ asset }: { asset: MyAsset }) {
         ) : asset.kind === "audio" ? (
           <AudioLines className="size-12 text-primary" />
         ) : (
-          <p className="line-clamp-6 px-5 text-center text-sm leading-6 text-muted-foreground">
+          <p className="line-clamp-6 min-w-0 wrap-anywhere px-5 text-center text-sm leading-6 text-muted-foreground">
             {asset.content || "文本内容预览"}
           </p>
         )}
       </div>
       <h3 className="mt-3 truncate text-sm font-semibold">{asset.title || "未命名资产"}</h3>
-      <p className="mt-1 break-words text-xs text-muted-foreground">{asset.source || "未标注来源"}</p>
+      <p className="mt-1 wrap-anywhere text-xs text-muted-foreground">{asset.source || "未标注来源"}</p>
     </aside>
   );
 }

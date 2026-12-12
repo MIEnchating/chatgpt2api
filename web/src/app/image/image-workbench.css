@@ -1,3 +1,17 @@
+[data-studio-main] {
+  container-type: inline-size;
+}
+
+.studio-column {
+  inline-size: min(60rem, calc(100cqw - 2 * var(--page-padding)));
+  margin-inline: auto;
+}
+
 .studio-results {
   container: studio-results / size;
+  --studio-preview-height: clamp(9rem, calc(100cqh - 4rem), 26rem);
+}
+
+.studio-results [data-slot="message-scroller-viewport"] {
+  scrollbar-gutter: stable both-edges;
 }
