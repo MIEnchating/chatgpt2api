@@ -17,15 +17,17 @@ import (
 )
 
 type studioAgentInput struct {
-	RunID          string `json:"runId"`
-	ConversationID string `json:"conversationId"`
-	TurnID         string `json:"turnId"`
-	Model          string `json:"model"`
-	TokenName      string `json:"tokenName"`
+	RunID           string `json:"runId"`
+	ConversationID  string `json:"conversationId"`
+	TurnID          string `json:"turnId"`
+	Model           string `json:"model"`
+	TokenName       string `json:"tokenName"`
+	ReasoningEffort string `json:"reasoningEffort,omitempty"`
 }
 type studioAgentQuestion struct {
-	CallID string `json:"callId"`
-	Text   string `json:"text"`
+	CallID    string           `json:"callId"`
+	Text      string           `json:"text"`
+	Questions []map[string]any `json:"questions,omitempty"`
 }
 type studioAgentTask struct {
 	ID       string         `json:"id"`
@@ -46,7 +48,7 @@ get_generation_config 的 media_type 是本轮已选择的媒体类型（image �
 你可以使用 set_generation_parameters 自主调整当前任务的尺寸、数量、画质、格式、视频时长、清晰度、声音及模型声明的 parameters；按用户意图选择合法参数，保留未要求改变的设置。不切换模型或媒体类型，不修改用户全局默认设置。
 使用 generate_image、edit_image 或 generate_video 提交媒体，reference_ids 只能来自工具返回的引用 ID，顺序就是参考图顺序。编辑必须选择正确的原图。当前手动参考图不得遗漏。全新主体无需默认携带上一张成品。
 一次请求可以分批生成不同方案。每个生成调用都会产生费用，仅在用户当前要求的范围内提交。已提交任务用 get_generation_task 查看和等待，恢复时不重新提交；失败或未知状态不能换 ID 重试，不自动付费重画。
-信息确实不足时用 ask_user_question，等待真实用户回答。不要为常规创作选择反复追问。
+信息确实不足时用 ask_user_question，等待真实用户回答。多个必要问题必须用一次调用的 questions 数组逐题提供 question 和 options，text 只写摘要，不将多题拼成一段话。跳过表示未提供答案，不代表同意或授权。不要为常规创作选择反复追问。
 生成后读取真实任务结果，需要时用 read_image 检查。完成前调用 finish_task，text 简明说明实际结果；存在未完成、失败或未知任务时不能宣布成功。每轮仅调用一个工具。`
 
 func (a *App) handleStudioAgent(w http.ResponseWriter, r *http.Request) {
@@ -63,6 +65,10 @@ func (a *App) handleStudioAgent(w http.ResponseWriter, r *http.Request) {
 	decoder.DisallowUnknownFields()
 	if decoder.Decode(&input) != nil || decoder.Decode(new(any)) != io.EOF || input.ConversationID == "" || input.TurnID == "" || allowedPersonalModel(input.Model, a.config.TextModels()) == "" {
 		util.WriteError(w, 400, "无效的创作 Agent 请求或文本模型")
+		return
+	}
+	if err := a.validateAgentReasoningEffort(identity, input.Model, input.ReasoningEffort); err != nil {
+		util.WriteError(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	conversation, found, _, err := a.history.GetItem(r.Context(), identityScope(identity), input.ConversationID)
@@ -127,7 +133,7 @@ func studioAgentTools() []map[string]any {
 		add(entry[0], entry[1]+"。使用当前已校验参数，返回任务 ID，不自动重试付费任务。视频的 reference_ids 为图片引用，首末帧和视频、音频使用各自的引用字段。", properties, "prompt", "reference_ids")
 	}
 	add("get_generation_task", "等待本轮已提交任务，返回真实状态和媒体引用。", map[string]any{"task_id": str}, "task_id")
-	add("ask_user_question", "缺少必要信息时暂停，等待用户回答。", map[string]any{"text": str}, "text")
+	add("ask_user_question", "缺少必要信息时暂停，单题填 text，多题用 questions 数组并在 text 填写摘要。", map[string]any{"text": str, "questions": service.AgentQuestionBatchSchema()}, "text")
 	add("finish_task", "核验本轮任务后交付，或回答用户的问题。", map[string]any{"text": str}, "text")
 	return tools
 }
@@ -329,10 +335,19 @@ func (a *App) executeStudioAgent(ctx context.Context, identity service.Identity,
 				if function["name"] == "ask_user_question" {
 					var args map[string]any
 					_ = json.Unmarshal([]byte(util.Clean(function["arguments"])), &args)
-					if strings.TrimSpace(util.Clean(args["text"])) == "" {
+					text, _ := args["text"].(string)
+					if strings.TrimSpace(text) == "" {
 						return map[string]any{"error": "问题内容不能为空"}, nil
 					}
-					state.Question = &studioAgentQuestion{CallID: util.Clean(call["id"]), Text: util.Clean(args["text"])}
+					question := &studioAgentQuestion{CallID: util.Clean(call["id"]), Text: strings.TrimSpace(text)}
+					if batch, present := args["questions"]; present {
+						questions, err := service.ParseAgentQuestionBatch(batch)
+						if err != nil {
+							return map[string]any{"error": err.Error()}, nil
+						}
+						question.Questions = questions
+					}
+					state.Question = question
 					if err := publish(); err != nil {
 						return nil, err
 					}
@@ -340,7 +355,7 @@ func (a *App) executeStudioAgent(ctx context.Context, identity service.Identity,
 			}
 			return prepared, nil
 		case "model":
-			result, err := a.runDomainAgentModel(ctx, identity, worker, input.Model, input.TokenName, tools, params, nil, "required")
+			result, err := a.runDomainAgentModel(ctx, identity, worker, input.Model, input.TokenName, input.ReasoningEffort, tools, params, nil, "required")
 			if err == nil && util.Clean(result["text_response"]) != "" {
 				if err = worker.Event(map[string]any{"stage": "assistant", "message": util.Clean(result["text_response"])}); err != nil {
 					return nil, err

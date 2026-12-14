@@ -639,6 +639,11 @@ func (a *App) handleVideoModelContractImport(w http.ResponseWriter, r *http.Requ
 		fail(http.StatusBadRequest, "文本模型不可用")
 		return
 	}
+	effort := r.FormValue("reasoning_effort")
+	if err := a.validateAgentReasoningEffort(identity, model, effort); err != nil {
+		fail(http.StatusBadRequest, err.Error())
+		return
+	}
 	tokenName := firstNonEmpty(strings.TrimSpace(r.FormValue("token_name")), firstString(preferences.DefaultTextRelayTokens, ""))
 	warnings = append(warnings, source.Warnings...)
 	content, truncated := truncateVideoContractDocument(content)
@@ -665,7 +670,7 @@ func (a *App) handleVideoModelContractImport(w http.ResponseWriter, r *http.Requ
 			Message: fmt.Sprintf("文档读取完成，共 %d 个字符", utf8.RuneCountInString(content)),
 		})
 	}
-	generated, err := a.generateVideoModelContracts(context.WithValue(r.Context(), agentExecutionIDKey{}, requestAgentExecutionID(r)), identity, model, tokenName, source, content, r.FormValue("generate_plugin") == "true", reportProgress)
+	generated, err := a.generateVideoModelContracts(context.WithValue(r.Context(), agentExecutionIDKey{}, requestAgentExecutionID(r)), identity, model, tokenName, effort, source, content, r.FormValue("generate_plugin") == "true", reportProgress)
 	if err != nil {
 		if progressWriter != nil {
 			progressWriter.write(videoContractImportProgressEvent{Stage: "failed", Message: err.Error()})

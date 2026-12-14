@@ -75,8 +75,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 ENV PRODUCER_HEADLESS_SHELL_PATH=/usr/bin/chromium
 COPY motion/package*.json ./motion/
 RUN npm ci --prefix motion --omit=dev --ignore-scripts
-COPY motion/*.mjs motion/*.js motion/fonts.css ./motion/
+COPY motion/*.mjs motion/*.js motion/*.jsx motion/hosts motion/fonts.css ./motion/
 COPY motion/fonts ./motion/fonts
+RUN npm run build --prefix motion
 COPY --from=go-build /out/chatgpt2api ./chatgpt2api
 COPY --from=agent-deps /app/agent-runtime ./agent-runtime
 

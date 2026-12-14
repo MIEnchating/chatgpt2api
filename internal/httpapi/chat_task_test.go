@@ -315,10 +315,25 @@ func TestChatTaskFailedResponsesStreamCanRetry(t *testing.T) {
 
 func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
 	for _, mode := range []string{"chat", "responses"} {
-		for _, effort := range []string{"auto", "low", "medium", "high"} {
+		for _, effort := range []string{"auto", "inherit", "low", "medium", "high"} {
 			t.Run(mode+"/"+effort, func(t *testing.T) {
 				app := newTestApp(t)
 				defer app.Close()
+				owner := service.Identity{ID: "owner", Role: service.AuthRoleAdmin}
+				want := effort
+				if effort != "auto" {
+					prefs, err := app.imagePreferences.Preferences(identityScope(owner))
+					if err != nil {
+						t.Fatal(err)
+					}
+					prefs.DefaultTextReasoningEffort = "xhigh"
+					if _, err := app.imagePreferences.UpdateProfile(identityScope(owner), prefs, nil, nil); err != nil {
+						t.Fatal(err)
+					}
+					if effort == "inherit" {
+						want = "xhigh"
+					}
+				}
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var body map[string]any
 					if err := util.DecodeJSON(r.Body, &body); err != nil {
@@ -328,8 +343,8 @@ func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
 					if mode == "responses" {
 						actual = util.StringMap(body["reasoning"])["effort"]
 					}
-					if effort == "auto" && actual != nil || effort != "auto" && actual != effort {
-						t.Errorf("effort = %v, want %s", actual, effort)
+					if effort == "auto" && actual != nil || effort != "auto" && actual != want {
+						t.Errorf("effort = %v, want %s", actual, want)
 					}
 					if body["reasoning_enabled"] != nil || mode == "responses" && body["reasoning_effort"] != nil {
 						t.Errorf("unexpected reasoning fields: %v", body)
@@ -345,10 +360,10 @@ func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
 					t.Fatal(err)
 				}
 				payload := map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "model": "gpt-6.1-sol", "messages": []map[string]any{{"role": "user", "content": "read canvas"}}}
-				if effort != "auto" {
+				if effort != "auto" && effort != "inherit" {
 					payload["reasoning_effort"] = effort
 				}
-				if _, err := app.runLoggedChatTaskCaptured(context.Background(), service.Identity{ID: "owner", Role: service.AuthRoleAdmin}, payload, "/api/agent-model", "Agent 档位测试", auditRequestCapture{}); err != nil {
+				if _, err := app.runLoggedChatTaskCaptured(context.Background(), owner, payload, "/api/agent-model", "Agent 档位测试", auditRequestCapture{}); err != nil {
 					t.Fatal(err)
 				}
 			})

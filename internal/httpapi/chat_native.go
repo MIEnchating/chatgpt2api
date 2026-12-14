@@ -109,10 +109,10 @@ func (a *App) executeNativeChatTask(ctx context.Context, payload map[string]any,
 	return map[string]any{"created": time.Now().Unix(), "output_type": "text", "data": []map[string]any{data}}, nil
 }
 
-func textReasoningEfforts(model string, methods protocol.ModelCallMethods, groups config.ModelGroups) []string {
+func textReasoningEfforts(model, defaultMode string, methods protocol.ModelCallMethods, groups config.ModelGroups) []string {
 	id := config.TextModelCallMethodID(model, methods.TextModels, methods.TextGroups, groups)
 	if id == "" {
-		return protocol.ChatReasoningEfforts(model, "chat")
+		return protocol.ChatReasoningEfforts(model, defaultMode)
 	}
 	method, err := methods.Resolve(id)
 	if err != nil || method.Kind != "text" {
@@ -178,7 +178,9 @@ func (a *App) applyUserAgentCallMethod(identity service.Identity, req *service.C
 	req.APIMode = util.Clean(payload["api_mode"])
 	req.CallMethodID = util.Clean(payload["call_method_id"])
 	if req.APIMode == "messages" || req.APIMode == "gemini" {
-		req.ReasoningEffort = "auto"
+		if len(protocol.ChatReasoningEfforts(req.Model, req.APIMode)) == 0 {
+			req.ReasoningEffort = "auto"
+		}
 		req.Reasoning = false
 	}
 }

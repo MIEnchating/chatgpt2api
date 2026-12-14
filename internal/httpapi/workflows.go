@@ -146,6 +146,10 @@ func (a *App) handleWorkflowAgentDraft(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	input.Model = model
+	if err := a.validateAgentReasoningEffort(identity, model, input.ReasoningEffort); err != nil {
+		util.WriteError(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	if err := a.validateRelayCredentialForIdentitySelection(r.Context(), identity, "", strings.TrimSpace(input.ChannelID)); err != nil {
 		a.writeCreationTaskSubmitError(w, err)
 		return

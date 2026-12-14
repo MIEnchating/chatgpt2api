@@ -27,6 +27,11 @@ test("each conversation restores its own media choice including empty conversati
 test("Agent execution identity survives persistence without introducing credential fields", () => {
   expect(normalizeStudioAgent({ runId: "run", model: "text", tokenName: "key", apiKey: "private" })).toEqual({ runId: "run", model: "text", tokenName: "key" });
   expect(normalizeStudioAgent({ model: "text" })).toBeUndefined();
+  const agent = { runId: "run", model: "text", tokenName: "key" };
+  expect(normalizeStudioAgent({ ...agent, reasoningEffort: "xhigh" }).reasoningEffort).toBe("xhigh");
+  for (const reasoningEffort of ["auto", "invalid", "constructor", true]) {
+    expect(normalizeStudioAgent({ ...agent, reasoningEffort })).toEqual(agent);
+  }
 });
 
 test("Agent video parameters preserve explicit false and task outputs retain their IDs", () => {

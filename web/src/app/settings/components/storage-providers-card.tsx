@@ -164,8 +164,8 @@ export function StorageProvidersCard() {
       description="仅管理图片、视频、音频等资产文件；画布文档、设置和业务数据不在此范围内。"
       action={<Button type="button" onClick={() => void saveConfig()} disabled={isSaving}>{isSaving ? <Spinner /> : <Save />}保存</Button>}
     >
-      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "local" | "providers")} className="block">
-        <TabsList aria-label="资产存储设置" className="h-auto">
+      <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as "local" | "providers")} className="min-w-0 gap-5">
+        <TabsList aria-label="资产存储设置" className="w-full @[32rem]/settings:w-fit">
             {([
               { id: "local", label: "基础设置", icon: HardDrive },
               { id: "providers", label: `外部存储${setting.providers.length ? ` (${setting.providers.length})` : ""}`, icon: Cloud },

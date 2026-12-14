@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseMotionPlan } from "../src/lib/motion.ts";
-import { directorReply, projectMessages, projectRequest, projectFlow, recordProduction, shotName, projectSteps, storyboardFrames } from "../src/app/motion/project.ts";
+import { addedImages, reviewHistory, revisionFiles, directorReply, projectMessages, projectRequest, projectFlow, recordProduction, shotName, projectSteps, storyboardFrames } from "../src/app/motion/project.ts";
 import { videoGenerationTaskRequestBody } from "../src/lib/video-request-normalizer.ts";
 
 const project = {
@@ -34,11 +34,57 @@ test("director asks for missing details without rendering and passes answers bac
   assert.ok(!("motion" in body));
 });
 
+test("director keeps one pending batch across reload and a numbered reply resumes planning", () => {
+  const questions = [{ question: "产品？", options: [] }, { question: "受众？", options: ["学生", "上班族"] }];
+  const asked = JSON.parse(JSON.stringify(directorReply(project, JSON.stringify({ questions }))));
+  assert.deepEqual(asked.questions, questions);
+  assert.equal(projectMessages(asked).pending.content, "1. 产品？\n2. 受众？");
+  assert.throws(() => projectRequest(asked));
+  const prompt = "1. 笔记软件\n2. 学生";
+  const request = projectRequest({ ...asked, stage: "planning", prompt, turns: [...asked.turns, { role: "user", content: prompt }] });
+  assert.equal(request.dialogue.at(-1).content, "1. 产品？\n2. 受众？");
+  assert.equal(request.prompt, prompt);
+  assert.equal(request.planOnly, true);
+  for (const invalid of [[], [null, null], [questions[0], { question: " ", options: [] }], [...questions, ...questions, ...questions]]) {
+    assert.throws(() => directorReply(project, JSON.stringify({ questions: invalid })));
+  }
+});
+
 const brief = {
   title: "拾光", concept: "星星的轨迹", summary: "光点展开", direction: "点阵配合节拍",
   seconds: 5, size: "9:16", resolution: "720p", fps: 30, audio: false,
   shots: [{ start: 0, chapter: "星芒", description: "从角落飞出" }, { start: 3, chapter: "星空", description: "聚成星座" }],
 };
+
+test("the board owns the current plan and video while older exports survive a new edit", () => {
+  const first = { url: "/first", title: "第一版" };
+  const current = { url: "/saved", storageKey: "current", title: "第二版" };
+  const turns = [
+    { id: "one", role: "user", content: brief.summary },
+    { id: "old", role: "assistant", content: "旧版已完成", video: first },
+    { id: "plan", role: "assistant", content: brief.summary },
+    { id: "done", role: "assistant", content: "成片已生成。你可以预览、下载，或告诉我想改哪里。", video: current },
+  ];
+  const done = { ...project, turns, brief, stage: "complete", taskId: "done", video: { ...current, url: "/refreshed" } };
+  const view = projectMessages(done);
+  assert.deepEqual(view.records.map(t => t.id), ["one", "old", "done"]);
+  assert.deepEqual(view.history, [first]);
+  assert.equal(view.records.at(-1).content, "第 2 版成片已生成。");
+  const selection = { task: "done", version: 1 };
+  const previewing = projectMessages(done, selection);
+  assert.deepEqual(previewing.preview, { version: 1, video: first });
+  assert.deepEqual(previewing.records, view.records);
+  assert.equal(done.video.url, "/refreshed");
+  assert.equal(projectMessages(done).preview, undefined);
+  assert.equal(projectMessages(done, { task: "done", version: 2 }).preview, undefined);
+  assert.deepEqual(projectMessages({ ...done, turns: turns.slice(2) }).history, []);
+  const editing = { ...done, stage: "planning", taskId: "next", video: undefined };
+  assert.deepEqual(projectMessages(editing).history, [first, current]);
+  assert.equal(projectMessages(editing, selection).preview, undefined);
+  assert.deepEqual(projectMessages(editing, { task: "next", version: 2 }).preview, { version: 2, video: current });
+  assert.equal(projectRequest(editing).dialogue.at(-2).content, brief.summary);
+  assert.equal(turns[3].content.includes("下载"), true);
+});
 
 test("a director cannot bypass approval, inject source files, or send a renderable preset as a brief", () => {
   const review = directorReply(project, JSON.stringify({ ...brief, review: false, files: { "main.js": "test" } }));
@@ -454,4 +500,53 @@ test("a failed draft resumes after reload, while ordinary revisions start from t
   assert.equal(body.client_task_id, "retry");
   const revised = { ...resumed, stage: "planning", turns: [...project.turns, { role: "user", content: "慢一点" }] };
   assert.ok(!JSON.stringify(projectRequest(revised)).includes("function draw"));
+});
+
+test("switching renderers reuses the brief and model but never mixes source files", () => {
+  const original = { ...project, stage: "complete", artifact: { files: { "main.js": "function draw(){}" } }, brief };
+  assert.equal(revisionFiles(original, "hyperframes"), original.artifact.files);
+  assert.equal(revisionFiles(original, "remotion"), undefined);
+  const next = { ...original, renderer: "remotion", stage: "rendering", reasoningEffort: "high", draftFiles: { "Film.jsx": "export default ()=>null" } };
+  const body = videoGenerationTaskRequestBody(projectRequest(next));
+  assert.equal(body.renderer, "remotion");
+  assert.equal(body.reasoning_effort, "high");
+  assert.equal(body.model, project.model);
+  assert.deepEqual(body.production, { brief, files: next.draftFiles, resume: true });
+  assert.throws(() => videoGenerationTaskRequestBody({ renderer: "remotion", motion: plan }));
+});
+
+test("only newly submitted images belong to the turn while future requests inherit the project library", () => {
+  const first = { id: "one", name: "产品.png" };
+  const next = { id: "two", name: "底图.png" };
+  const images = [first, next];
+  const sent = addedImages([first], images);
+  assert.deepEqual(sent, [{ ...next, number: 2 }]);
+  assert.deepEqual(addedImages(images, images), []);
+  assert.deepEqual(addedImages(images, [next]), []);
+  const restored = JSON.parse(JSON.stringify({ ...project, images, turns: [{ ...project.turns[0], images: sent }] }));
+  assert.deepEqual(projectMessages(restored).records[0].images, sent);
+  assert.deepEqual(projectRequest(restored).imageIds, ["one", "two"]);
+  assert.deepEqual(projectRequest({ ...restored, stage: "rendering", brief }).imageIds, ["one", "two"]);
+});
+
+test("only active checking and rendering report a shot, with process visible until completion", () => {
+  const active = { ...project, brief, stage: "rendering" };
+  const run = (phase, shot, queued = false, stopping = false) => projectFlow(active, phase, 4, 70, queued, stopping, shot);
+  assert.equal(run("checking", 1).workingShot, 0);
+  assert.equal(run("rendering", 2).workingShot, 1);
+  assert.equal(run("rendering", 2).tab, "process");
+  assert.equal(run("rendering", 2).hasVideo, true);
+  for (const phase of ["reviewing", "authoring", "repairing", "saving"]) assert.equal(run(phase, 1).workingShot, undefined);
+  for (const shot of [0, 3, 1.5, undefined]) assert.equal(run("checking", shot).workingShot, undefined);
+  assert.equal(run("checking", 1, true).workingShot, undefined);
+  assert.equal(run("rendering", 1, false, true).workingShot, undefined);
+});
+
+test("resume preserves review notes without submitting them as model input", () => {
+  const note = { note: "标题溢出，缩短字号", state: "pending", files: ["Film.jsx"] };
+  const draft = { ...project, stage: "rendering", renderer: "remotion", brief, draftFiles: { "Film.jsx": "source" }, draftRevisions: [note] };
+  const next = { note: "", files: ["scene-intro.jsx"], state: "checked" };
+  assert.deepEqual(reviewHistory(draft, [next]), [note, next]);
+  assert.deepEqual(reviewHistory(draft), [note]);
+  assert.deepEqual(projectRequest(draft).production, { brief, files: draft.draftFiles, resume: true });
 });

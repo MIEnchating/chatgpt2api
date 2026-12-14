@@ -47,7 +47,6 @@ import {
 } from "@/lib/api";
 import { LoadingState } from "@/components/ui/loading-state";
 import { useAuthGuard } from "@/lib/use-auth-guard";
-import { cn } from "@/lib/utils";
 
 function normalizeManagedRoles(items: ManagedRole[] | null | undefined) {
   return Array.isArray(items) ? items : [];
@@ -303,7 +302,7 @@ function RBACContent() {
 
   return (
     <ManagementPage data-rbac-layout aria-label="角色权限" className="p-page">
-      <ManagementHeader title="角色权限" description="管理角色可访问的页面与 API 权限。" className="px-0 pt-0 pb-(--page-section-gap)" />
+      <ManagementHeader title="角色权限" className="px-0 pt-0 pb-3" />
       {loadError ? (
         <EmptyState role="alert" compact icon={ShieldCheck} title="无法加载角色权限" description={loadError}
           action={<Button variant="outline" size="sm" onClick={() => void loadRBAC()} disabled={isMutating}>重试</Button>} />
@@ -315,7 +314,7 @@ function RBACContent() {
           <Button disabled={isMutating} onClick={requestCreate}><Plus />创建角色</Button>
         } />
       ) : null : (
-      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative -mr-3 flex min-h-0 min-w-0 flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain xl:h-full [&>div]:block! xl:[&>div]:h-full"><div className="min-w-0 grid h-full grid-rows-[auto_minmax(40rem,1fr)] gap-section xl:grid-rows-1 xl:grid-cols-[300px_minmax(0,1fr)] 2xl:grid-cols-[340px_minmax(0,1fr)]">
+      <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative -mr-3 flex min-h-0 min-w-0 flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain [&>div]:block! [&>div]:h-full"><div className="min-w-0 grid h-full min-h-[34rem] grid-rows-[auto_minmax(0,1fr)] gap-3 xl:min-h-[26rem] xl:grid-rows-1 xl:grid-cols-[16rem_minmax(0,1fr)] xl:gap-0 2xl:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="flex min-w-0 items-center gap-2 xl:hidden">
           <Select value={selectedRoleId || ""} disabled={isLoading || isMutating} onValueChange={(id) => {
             const role = roles.find((item) => item.id === id);
@@ -327,8 +326,8 @@ function RBACContent() {
           <Button variant="outline" size="icon" aria-label="刷新角色权限" disabled={isLoading || isDirty || isMutating} onClick={() => void loadRBAC()}>{isLoading ? <Spinner /> : <RefreshCw />}</Button>
           <Button size="icon" aria-label="创建角色" disabled={isLoading || isMutating || Boolean(loadError)} onClick={requestCreate}><Plus /></Button>
         </div>
-        <ManagementPanel className="hidden min-h-0 xl:flex">
-            <ManagementToolbar className="flex items-center gap-2 px-4 py-3">
+        <ManagementPanel className="hidden min-h-0 border-r xl:flex">
+            <ManagementToolbar className="flex items-center gap-2 py-3 pr-3 pl-0">
               <div className="relative min-w-0 flex-1">
                 <SearchInput value={searchText} onValueChange={setSearchText} placeholder="搜索角色" />
               </div>
@@ -350,7 +349,7 @@ function RBACContent() {
               <Plus  />
             </Button></TooltipHint>
             </ManagementToolbar>
-            <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain [&>div]:block!"><div className="min-w-0">
+            <ScrollArea className="flex-1" contentClassName="space-y-1 py-2">
               {isLoading ? (
                 <LoadingState className="min-h-[320px]" label="正在加载角色" />
               ) : null}
@@ -361,10 +360,10 @@ function RBACContent() {
                 ? filteredRoles.map((role) => {
                     const active = role.id === selectedRoleId;
                     return (
-                      <Toggle variant="outline"
+                      <Toggle
                         key={role.id}
                         type="button"
-                        className={cn("block h-auto justify-start whitespace-normal p-0", cn("group relative block w-full px-4 py-3 text-left sm:px-5 xl:py-4", active ? "before:absolute before:inset-y-3 before:left-0 before:w-1" : undefined))}
+                        className="block h-auto w-full min-w-0 px-3 py-2.5 text-left whitespace-normal"
                         pressed={active}
                         onClick={() => requestRoleSelection(role)}
                       >
@@ -380,35 +379,33 @@ function RBACContent() {
                           ) : null}
                         </div>
                         {role.description ? (
-                          <p className="mt-1 line-clamp-1 text-xs leading-5 text-muted-foreground xl:mt-2 xl:line-clamp-2">{role.description}</p>
+                          <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]">{role.description}</p>
                         ) : null}
-                        <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-                          <Badge variant="secondary">{permissionCountLabel(role)}</Badge>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground tabular-nums">
+                          <span>{permissionCountLabel(role)}</span>
                           <span className="flex items-center gap-1">
-                            <Badge variant="secondary" className="flex items-center gap-1">
-                            <Users  />
-                            {role.user_count || 0}
-                            </Badge>
+                            <Users className="size-3.5" />
+                            {role.user_count || 0} 人
                           </span>
                         </div>
                       </Toggle>
                     );
                   })
                 : null}
-            </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+            </ScrollArea>
         </ManagementPanel>
 
         <ManagementPanel className="min-h-0">
-            <ManagementToolbar className="flex flex-col gap-3 max-xl:px-0">
+            <ManagementToolbar className="flex flex-col gap-2 px-0 pt-0 xl:pt-2 xl:pl-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="min-w-0 flex-[1_1_10rem]">
-                  <div className="flex min-w-0 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                  <div className="hidden min-w-0 items-center gap-2 sm:flex">
                     <ShieldCheck className="size-5 shrink-0 text-primary" />
                     <h2 className="truncate text-lg font-semibold text-foreground">
                       {selectedRole?.name || "未选择角色"}
                     </h2>
                   </div>
-                  <code className="mt-1 block truncate font-mono text-xs text-muted-foreground">
+                  <code className="block truncate font-mono text-xs text-muted-foreground sm:mt-1" title={selectedRole?.id}>
                     {selectedRole?.id || "-"}
                   </code>
                 </div>
@@ -454,8 +451,8 @@ function RBACContent() {
                   </Button>
                 </div>
               </div>
-              <div className="grid gap-3 lg:grid-cols-[240px_minmax(0,1fr)]">
-                <LabeledField className="grid gap-1.5 text-xs font-medium text-muted-foreground" label="角色名称">{(fieldId) => <><Input id={fieldId}
+              <div className="grid min-w-0 grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-2 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:gap-3">
+                <LabeledField className="grid min-w-0 gap-1" label="角色名称">{(fieldId) => <><Input id={fieldId}
                     value={roleName}
                     onChange={(event) => {
                       draftVersionRef.current += 1;
@@ -465,7 +462,7 @@ function RBACContent() {
                     disabled={!selectedRole || isLoading || isMutating}
 
                   /></>}</LabeledField>
-                <LabeledField className="grid gap-1.5 text-xs font-medium text-muted-foreground" label="角色说明">{(fieldId) => <><Input id={fieldId}
+                <LabeledField className="grid min-w-0 gap-1" label="角色说明">{(fieldId) => <><Input id={fieldId}
                     value={roleDescription}
                     onChange={(event) => {
                       draftVersionRef.current += 1;
@@ -499,7 +496,7 @@ function RBACContent() {
               ) : null}
             </div>
         </ManagementPanel>
-      </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+      </div></ScrollAreaViewport><ScrollBar /></ScrollAreaRoot>
       )}
 
       <Dialog open={isCreateDialogOpen} onOpenChange={(open) => { if (!mutationPendingRef.current) setIsCreateDialogOpen(open); }}>

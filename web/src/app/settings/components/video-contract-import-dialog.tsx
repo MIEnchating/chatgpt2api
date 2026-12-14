@@ -33,6 +33,7 @@ type VideoContractImportDialogProps = {
   url: string;
   urlCount: number;
   model: string;
+  reasoningPicker: React.ReactNode;
   models: string[];
   generatePlugin: boolean;
   activity: VideoContractImportActivity | null;
@@ -57,7 +58,7 @@ type VideoContractImportDialogProps = {
 };
 
 export function VideoContractImportDialog({
-  open, sourceType, file, url, urlCount, model, models, generatePlugin,
+  open, sourceType, file, url, urlCount, model, reasoningPicker, models, generatePlugin,
   activity, details, error, startedAt, endedAt, loadingModels, modelsError, running,
   onSourceTypeChange, onFileChange, onURLChange, onModelChange, onRetryModels, onGeneratePluginChange,
   onEdit, onGenerate, onRecovered, onStop, onClose,
@@ -106,6 +107,7 @@ export function VideoContractImportDialog({
                 <CardContent className="grid gap-4">
                   <Field>
                     <FieldLabel htmlFor="video-contract-analysis-model">分析模型</FieldLabel>
+                    {reasoningPicker}
                     <ModelPicker id="video-contract-analysis-model" label="契约分析模型" value={model} options={models} disabled={running || loadingModels || Boolean(modelsError)} onValueChange={onModelChange} placeholder={loadingModels ? "读取模型中" : "暂无可用文本模型"} />
                     <FieldDescription>需支持工具调用，使用个人默认文本 Key。</FieldDescription>
                   </Field>

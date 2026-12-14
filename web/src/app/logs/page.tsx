@@ -1,8 +1,5 @@
 "use client";
 
-import { Separator } from "@/components/ui/separator";
-
-
 import { Spinner } from "@/components/ui/spinner";
 
 import { CodeBlock, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";
@@ -547,13 +544,26 @@ function LogsContent() {
 
   return (
     <ManagementPage data-logs-layout aria-label="请求日志">
-      <ManagementHeader title="请求日志" description="检索请求记录、用量和运行状态。" />
+      <ManagementHeader title="请求日志" className="pt-4" action={
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums sm:gap-x-5" role="status">
+          <span className="hidden sm:inline">本页 {isLoading && !items.length ? "—" : items.length} 条</span>
+          <span className="flex items-center gap-1.5">
+            <span className={`size-1.5 rounded-full ${levelDotClass("error")}`} />
+            本页错误 <strong className="text-foreground">{errorCount}</strong>
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className={`size-1.5 rounded-full ${levelDotClass("warning")}`} />
+            本页警告 <strong className="text-foreground">{warningCount}</strong>
+          </span>
+          <span title="慢请求（≥ 3 秒）">慢请求<span className="max-sm:sr-only">（≥ 3 秒）</span> <strong className="text-foreground">{slowRequestCount}</strong></span>
+        </div>
+      } />
       <ManagementPanel className="flex-1">
         <ManagementToolbar>
           <form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={handleSearch}>
-              <SearchInput aria-label="搜索日志摘要或接口" placeholder="搜索摘要或接口" value={filters.summary || ""} onValueChange={(value) => updateFilter("summary", value)} containerClassName="flex-[1_1_14rem]" />
+              <SearchInput aria-label="搜索日志摘要或接口" placeholder="搜索摘要或接口" value={filters.summary || ""} onValueChange={(value) => updateFilter("summary", value)} containerClassName="flex-1 sm:max-w-md" />
               <div className="hidden gap-2 xl:flex">{primaryFilters(filters, setFilters)}</div>
-              <div className="flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
+              <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2 max-sm:w-full">
                 <Button type="submit" disabled={isLoading} className="flex-1 xl:flex-none">
                   {isLoading ? <Spinner /> : <Search  />}
                   查询
@@ -585,43 +595,20 @@ function LogsContent() {
           </form>
         </ManagementToolbar>
 
-        <div className="flex min-h-11 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-5 border-b border-border bg-muted/15 px-page py-2 text-xs text-muted-foreground">
-          <div className="flex items-baseline gap-1.5">
-            <span className="text-base font-semibold tabular-nums text-foreground">{isLoading && items.length === 0 ? "—" : items.length}</span>
-            <span>条本页结果</span>
-          </div>
-          <Separator orientation="vertical" className="hidden h-4 sm:block" />
-          <div className="flex items-center gap-1.5">
-            <span className={`size-1.5 rounded-full ${"bg-destructive"}`} />
-            <span>本页错误</span>
-            <span className="font-medium tabular-nums text-foreground">{errorCount}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className={`size-1.5 rounded-full ${"bg-muted-foreground"}`} />
-            <span>本页警告</span>
-            <span className="font-medium tabular-nums text-foreground">{warningCount}</span>
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="size-1.5 rounded-full bg-muted-foreground/60" />
-            <span>本页慢请求（≥ 3 秒）</span>
-            <span className="font-medium tabular-nums text-foreground">{slowRequestCount}</span>
-          </div>
-        </div>
-
         {loadError && items.length === 0 ? (
           <EmptyState role="alert" compact title="日志加载失败" description={loadError} className="flex-1" action={<Button type="button" variant="outline" onClick={retryLogs}>重试</Button>} />
         ) : (
-          <ScrollArea className="flex-1" contentClassName="@container/logs min-h-full">
+          <ScrollArea className="flex-1" contentClassName="@container/logs min-h-full [&_[data-slot=table-container]]:overflow-visible">
             <div className="hidden min-h-full flex-col @[1040px]/logs:flex">
             <Table aria-label="请求日志" aria-busy={isLoading} className="table-fixed">
               <TableHeader className="sticky top-0 z-10 bg-muted">
                 <TableRow>
-                  <TableHead className="w-[150px]">时间</TableHead>
+                  <TableHead className="w-32 pl-page">时间</TableHead>
                   <TableHead>事件</TableHead>
-                  <TableHead className="w-[170px]">操作人</TableHead>
-                  <TableHead className="w-[130px]">模块</TableHead>
-                  <TableHead className="w-[150px]">状态</TableHead>
-                  <TableHead className="w-[86px]">耗时</TableHead>
+                  <TableHead className="w-[16%]">操作人</TableHead>
+                  <TableHead className="w-[12%]">模块</TableHead>
+                  <TableHead className="w-32">状态</TableHead>
+                  <TableHead className="w-24 text-right">耗时</TableHead>
                   <TableHead className="w-14"><span className="sr-only">详情</span></TableHead>
                 </TableRow>
               </TableHeader>
@@ -632,17 +619,17 @@ function LogsContent() {
                   const eventPath = eventPathText(item);
                   const time = logTimeParts(item);
                   return (
-                    <TableRow key={`${item.time}-${index}`} className="cursor-pointer" onClick={() => openDetail(item)}>
-                      <TableCell>
+                    <TableRow key={`${item.time}-${index}`} data-item-surface className="cursor-pointer" onClick={() => openDetail(item)}>
+                      <TableCell className="py-3 pl-page">
                         <div className="font-mono text-xs tabular-nums text-foreground">{time.time}</div>
                         {time.date ? <div className="mt-0.5 font-mono text-[11px] tabular-nums text-muted-foreground">{time.date}</div> : null}
                       </TableCell>
                       <TableCell className="min-w-0">
                         <div className="flex min-w-0 items-center gap-2">
                           {method ? <Badge variant={methodBadgeVariant(method)} className="shrink-0">{method}</Badge> : null}
-                          <span className="truncate font-medium text-foreground">{eventText(item)}</span>
+                          <span className="truncate font-medium" title={eventText(item)}>{eventText(item)}</span>
                         </div>
-                        {eventPath ? <div className="mt-1 truncate font-mono text-[11px] text-muted-foreground">{eventPath}</div> : null}
+                        {eventPath ? <div className="mt-1 truncate font-mono text-xs text-muted-foreground" title={eventPath}>{eventPath}</div> : null}
                       </TableCell>
                       <TableCell className="min-w-0">
                         <div className="truncate text-foreground">{actorText(item)}</div>
@@ -658,9 +645,10 @@ function LogsContent() {
                           </span>
                         </div>
                       </TableCell>
-                      <TableCell className="whitespace-nowrap font-mono tabular-nums">{formatDuration(item)}</TableCell>
-                      <TableCell className="text-right">
+                      <TableCell className="text-right font-mono text-xs tabular-nums">{formatDuration(item)}</TableCell>
+                      <TableCell className="pr-page-end text-right">
                         <Button
+                          data-item-action
                           variant="ghost"
                           size="icon"
 
@@ -693,23 +681,23 @@ function LogsContent() {
               {currentRows.map((item, index) => (
                 <Fragment key={`${item.time}-${index}`}>
                   {index > 0 ? <ItemSeparator className="my-0" /> : null}
-                  <Item className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 px-0 py-3">
+                  <Item data-item-surface className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1.5 px-0 py-3">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <time className="font-mono text-xs text-muted-foreground">{item.time}</time>
                       <Badge variant={statusBadgeVariant(item)}>{statusText(item)}</Badge>
+                      <time className="text-xs text-muted-foreground tabular-nums">{item.time}</time>
+                      <span className="ml-auto font-mono text-xs">{formatDuration(item)}</span>
                     </div>
                     <div className="col-span-full flex min-w-0 items-start gap-2">
                       {detailText(item, "method") ? <Badge variant={methodBadgeVariant(detailText(item, "method"))}>{detailText(item, "method")}</Badge> : null}
-                      <span className="min-w-0 break-words text-sm font-semibold">{eventText(item)}</span>
+                      <span className="min-w-0 text-sm font-semibold [overflow-wrap:anywhere]">{eventText(item)}</span>
                     </div>
                     {eventPathText(item) ? <code className="col-span-full break-all text-xs text-muted-foreground">{eventPathText(item)}</code> : null}
                     <div className="col-span-full flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <span className="break-all">{actorText(item)}</span>
-                      <span>{moduleText(item)}</span>
+                      <span className="break-all">{moduleText(item)}</span>
                       <span>{levelLabel(logLevel(item))}</span>
-                      <span className="font-mono">{formatDuration(item)}</span>
                     </div>
-                    <Button variant="ghost" size="icon" className="col-start-2 row-start-1" onClick={() => openDetail(item)} aria-label="查看日志详情" title="查看详情"><Eye /></Button>
+                    <Button data-item-action variant="ghost" size="icon" className="col-start-2 row-start-1" onClick={() => openDetail(item)} aria-label="查看日志详情" title="查看详情"><Eye /></Button>
                   </Item>
                 </Fragment>
               ))}

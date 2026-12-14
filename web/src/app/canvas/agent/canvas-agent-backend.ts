@@ -48,7 +48,7 @@ export class CanvasAgentObservationError extends Error {
 export function fetchCanvasAgentRun(projectID: string, signal?: AbortSignal) {
   return httpRequest<{ document: CanvasDocument }>(path(projectID), { signal });
 }
-export function compactCanvasAgentContext(projectID: string, body: Pick<CanvasBackendAgentRequest, "sessionId" | "model" | "relayTokenName" | "apiMode" | "callMethodId" | "modelRequestLimit">) {
+export function compactCanvasAgentContext(projectID: string, body: Pick<CanvasBackendAgentRequest, "sessionId" | "model" | "relayTokenName" | "apiMode" | "callMethodId" | "reasoningEffort" | "modelRequestLimit">) {
   return httpRequest<{ kind: "unchanged" | "pruned" | "summarized"; savedTokens: number }>(
     `/api/canvas/agent-context?project_id=${encodeURIComponent(projectID)}`,
     { method: "POST", body, timeout: 0 },

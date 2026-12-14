@@ -275,6 +275,18 @@ describe("canvas agent v2 tool contract", () => {
     assert.throws(() => normalizeCanvasAgentAction("run_canvas_workflow", { nodeIds: [] }), /nodeIds/);
   });
 
+  test("keeps batched questions separate from generation and workflow approval", () => {
+    const questions = [{ question: "生成图片的用途", options: ["展览", "海报"] }, { question: "风格", options: [] }];
+    const args = { kind: "confirmation", question: "确认生成需求", reason: "确定创作方向", options: [], questions };
+    const question = canvasAgentQuestion(normalizeCanvasAgentAction("ask_user_question", args, "brief"), "制作海报");
+    assert.deepEqual(question.questions, questions);
+    assert.equal(question.purpose, undefined);
+    assert.equal(canvasAgentQuestionMediaChoice(question, "立即生成"), undefined);
+    for (const purpose of ["workflow_review", "media_generation"]) {
+      assert.throws(() => normalizeCanvasAgentAction("ask_user_question", { ...args, purpose }), /授权审核必须单独提问/);
+    }
+  });
+
   test("preserves workflow review purpose on user questions", () => {
     const question = canvasAgentQuestion(normalizeCanvasAgentAction("ask_user_question", {
       question: "确认系列提示词后开始生成？",
@@ -716,18 +728,19 @@ test("batch deletion carries the full explicit node list and rejects ambiguous s
 });
 
 test("per-model Agent settings retain independent values and migrate only the selected legacy model", async () => {
+  const efforts = { "gpt-5": ["high"], "gpt-6.1-sol": ["low"] };
   const { canvasAgentModelSettings } = await import("../src/app/canvas/agent/canvas-agent-model-settings.ts");
   const migrated = normalizeCanvasAgentConfig({ textModel: "gpt-5", contextWindowTokens: 64000, textReasoningEffort: "high" });
   assert.equal(migrated.contextWindowTokens, undefined);
   assert.equal(migrated.textReasoningEffort, undefined);
-  assert.equal(canvasAgentModelSettings(migrated, "gpt-5").reasoningEffort, "high");
-  assert.equal(canvasAgentModelSettings(migrated, "gpt-6.1-sol").contextWindowTokens, 457000);
+  assert.equal(canvasAgentModelSettings(migrated, "gpt-5", efforts).reasoningEffort, "high");
+  assert.equal(canvasAgentModelSettings(migrated, "gpt-6.1-sol", efforts).contextWindowTokens, 457000);
   const config = normalizeCanvasAgentConfig({ ...migrated, modelSettings: { ...migrated.modelSettings, "gpt-6.1-sol": { contextWindowTokens: 128000, reasoningEffort: "low", autoCompact: false } } });
-  assert.deepEqual(canvasAgentModelSettings(config, "gpt-6.1-sol"), { contextWindowTokens: 128000, reasoningEffort: "low", autoCompact: false });
-  assert.equal(canvasAgentModelSettings(config, "gpt-5").contextWindowTokens, 64000);
-  assert.equal(canvasAgentModelSettings(config, "gpt-5").autoCompact, true);
+  assert.deepEqual(canvasAgentModelSettings(config, "gpt-6.1-sol", efforts), { contextWindowTokens: 128000, reasoningEffort: "low", autoCompact: false });
+  assert.equal(canvasAgentModelSettings(config, "gpt-5", efforts).contextWindowTokens, 64000);
+  assert.equal(canvasAgentModelSettings(config, "gpt-5", efforts).autoCompact, true);
   const anonymous = normalizeCanvasAgentConfig({ contextWindowTokens: 32000 }, "gpt-5");
-  assert.equal(canvasAgentModelSettings(anonymous, "gpt-5").contextWindowTokens, 32000);
+  assert.equal(canvasAgentModelSettings(anonymous, "gpt-5", efforts).contextWindowTokens, 32000);
   const restored = normalizeCanvasAgentConfig(JSON.parse(JSON.stringify(config)));
   assert.deepEqual(restored, config);
 });

@@ -29,6 +29,7 @@ type WorkflowAgentDialogProps = {
   prompt: string;
   scope: "private" | "public";
   model: string;
+  reasoningPicker: React.ReactNode;
   models: ModelConfig | null;
   references: WorkflowReference[];
   draft: CreativeWorkflow | null;
@@ -53,6 +54,7 @@ export function WorkflowAgentDialog({
   prompt,
   scope,
   model,
+  reasoningPicker,
   models,
   references,
   draft,
@@ -99,6 +101,7 @@ export function WorkflowAgentDialog({
               <PromptInput>
                 <InputGroupTextarea aria-label="创作需求" className="min-h-36 @min-[50rem]/draft:min-h-56 [@media(max-height:540px)]:h-20 [@media(max-height:540px)]:min-h-20" rows={6} required disabled={busy} value={prompt} onChange={(event) => onPromptChange(event.target.value)} placeholder="例如：创建一个电商海报工作流，输入产品名称、核心卖点和活动信息，生成摄影方案与营销文案。" />
                 <PromptInputFooter>
+                  {reasoningPicker}
                   <PromptInputSubmit disabled={busy || !prompt.trim() || !modelAvailable} aria-label="生成工作流草稿" onClick={onRun}>{busy ? <Spinner /> : <Sparkles />}</PromptInputSubmit>
                 </PromptInputFooter>
               </PromptInput>

@@ -1,14 +1,15 @@
+import { reasoningEffortLabels, type ReasoningEffort } from "./reasoning-effort";
 import { httpRequest } from "./request";
 import { watchAgentExecution, type AgentExecution } from "./agent-executions";
 import type { ImageTurn, StoredImage } from "./image-conversation-types";
 import { normalizeImageGenerationOptions } from "./image-generation-options";
 import { isImageOutputFormat, isImageQuality } from "./api";
 
-export type StudioAgent = { runId: string; model: string; tokenName: string };
+export type StudioAgent = { runId: string; model: string; tokenName: string; reasoningEffort?: Exclude<ReasoningEffort, "auto"> };
 export type StudioAgentResult = {
   settings: Record<string, unknown>;
   tasks: { id: string; settings: Record<string, unknown> }[];
-  question?: { callId: string; text: string };
+  question?: { callId: string; text: string; questions?: { question: string; options: string[] }[] };
   text: string;
 };
 
@@ -16,14 +17,19 @@ export function normalizeStudioAgent(value: unknown): StudioAgent | undefined {
   if (!value || typeof value !== "object") return;
   const item = value as Record<string, unknown>;
   if (typeof item.runId !== "string" || !item.runId || typeof item.model !== "string" || !item.model || typeof item.tokenName !== "string") return;
-  return { runId: item.runId, model: item.model, tokenName: item.tokenName };
+  const agent: StudioAgent = { runId: item.runId, model: item.model, tokenName: item.tokenName };
+  const effort = item.reasoningEffort;
+  if (typeof effort === "string" && effort !== "auto" && Object.hasOwn(reasoningEffortLabels, effort)) {
+    agent.reasoningEffort = effort as StudioAgent["reasoningEffort"];
+  }
+  return agent;
 }
 
 export async function startStudioAgent(conversationId: string, turn: ImageTurn, signal: AbortSignal) {
   const agent = turn.studioAgent;
   if (!agent) throw new Error("缺少智能生成配置");
   return (await httpRequest<{ run: AgentExecution<StudioAgentResult> }>("/api/creation-tasks/agent", {
-    method: "POST", signal, body: { conversationId, turnId: turn.id, runId: agent.runId, model: agent.model, tokenName: agent.tokenName },
+    method: "POST", signal, body: { conversationId, turnId: turn.id, runId: agent.runId, model: agent.model, tokenName: agent.tokenName, reasoningEffort: agent.reasoningEffort },
   })).run;
 }
 

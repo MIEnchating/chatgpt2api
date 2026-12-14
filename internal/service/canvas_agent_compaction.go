@@ -14,6 +14,7 @@ import (
 )
 
 type CanvasAgentCompactionRequest struct {
+	ReasoningEffort   string `json:"reasoningEffort,omitempty"`
 	SessionID         string `json:"sessionId"`
 	Model             string `json:"model"`
 	RelayTokenName    string `json:"relayTokenName"`
@@ -30,11 +31,16 @@ type CanvasAgentCompactionResult struct {
 func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, project string, request CanvasAgentCompactionRequest) (result CanvasAgentCompactionResult, err error) {
 	owner := canvasAgentOwner(identity)
 	key := agentKey(owner, project)
-	req := CanvasAgentRequest{ID: uuid.NewString(), SessionID: request.SessionID, Model: request.Model, RelayTokenName: request.RelayTokenName, APIMode: request.APIMode, CallMethodID: request.CallMethodID, ModelRequestLimit: request.ModelRequestLimit, ReadOnly: true}
+	req := CanvasAgentRequest{ID: uuid.NewString(), SessionID: request.SessionID, Model: request.Model, ReasoningEffort: request.ReasoningEffort, RelayTokenName: request.RelayTokenName, APIMode: request.APIMode, CallMethodID: request.CallMethodID, ModelRequestLimit: request.ModelRequestLimit, ReadOnly: true}
 	if req.SessionID == "" || req.Model == "" || req.RelayTokenName == "" || !protocol.ValidChatAPIMode(req.APIMode) || req.ModelRequestLimit < 0 || req.ModelRequestLimit > 1000 {
 		return result, invalidCanvasDocument("无效的上下文整理请求")
 	}
 
+	if req.ReasoningEffort != "" && req.ReasoningEffort != "auto" {
+		if err := protocol.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
+			return result, invalidCanvasDocument(err.Error())
+		}
+	}
 	s.mu.Lock()
 	if s.closed || s.active[key] != nil {
 		s.mu.Unlock()

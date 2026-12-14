@@ -25,7 +25,7 @@ import (
 func TestStudioAgentAdjustsParametersGeneratesAndResumesWithoutDuplicatePayment(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"text_models": []string{"studio-text"}, "image_models": []string{"gpt-image-2.6-sunburst"}}); err != nil {
+	if _, err := app.config.Update(map[string]any{"text_models": []string{"gpt-6.3-astra"}, "image_models": []string{"gpt-image-2.6-sunburst"}}); err != nil {
 		t.Fatal(err)
 	}
 	token := adminSessionToken(t, app)
@@ -57,8 +57,11 @@ func TestStudioAgentAdjustsParametersGeneratesAndResumesWithoutDuplicatePayment(
 		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
-		if r.Header.Get("Authorization") != "Bearer studio-test-secret" || body["model"] != "studio-text" {
+		if r.Header.Get("Authorization") != "Bearer studio-test-secret" || body["model"] != "gpt-6.3-astra" {
 			t.Error("planning request did not use the selected text channel and model")
+		}
+		if body["reasoning_effort"] != "xhigh" {
+			t.Errorf("studio agent lost explicit effort: %v", body["reasoning_effort"])
 		}
 		for _, tool := range util.AsMapSlice(body["tools"]) {
 			if tool["type"] != "function" {
@@ -140,7 +143,7 @@ func TestStudioAgentAdjustsParametersGeneratesAndResumesWithoutDuplicatePayment(
 		app.Handler().ServeHTTP(w, r)
 		return w
 	}
-	body := agentJSONValue(studioAgentInput{ConversationID: "conversation", TurnID: "turn", RunID: "turn-agent", Model: "studio-text", TokenName: textConfig.TokenName})
+	body := agentJSONValue(studioAgentInput{ConversationID: "conversation", TurnID: "turn", RunID: "turn-agent", Model: "gpt-6.3-astra", ReasoningEffort: "xhigh", TokenName: textConfig.TokenName})
 	if response := request("POST", "/api/creation-tasks/agent", body); response.Code != 200 {
 		t.Fatalf("start: %d %s", response.Code, response.Body.String())
 	}
@@ -594,5 +597,78 @@ func TestStudioVideoSubmissionPreservesContractParametersAndOwnership(t *testing
 	}
 	if submissions.Load() != 1 {
 		t.Fatal("invalid material incurred a paid submission")
+	}
+}
+
+func TestStudioAgentQuestionBatchPausesAndResumesOnce(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	if _, err := app.config.Update(map[string]any{"text_models": []string{"studio-text"}, "image_models": []string{"gpt-image-2.6-sunburst"}}); err != nil {
+		t.Fatal(err)
+	}
+	owner := *app.auth.Authenticate(adminSessionToken(t, app))
+	var calls atomic.Int32
+	answer := "主题？\n城市\n\n风格？\n已跳过"
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		call := calls.Add(1)
+		name, args := "ask_user_question", map[string]any{"text": "确认方向", "questions": []any{
+			map[string]any{"question": "主题？", "options": []string{"城市", "自然"}},
+			map[string]any{"question": "风格？", "options": []string{}},
+		}}
+		if call == 1 {
+			if !strings.Contains(agentJSONValue(body["tools"]), `"questions"`) {
+				t.Error("question batch schema missing")
+			}
+		} else {
+			var output map[string]any
+			for _, msg := range util.AsMapSlice(body["messages"]) {
+				if msg["role"] == "tool" && msg["name"] == name {
+					_ = json.Unmarshal([]byte(util.Clean(msg["content"])), &output)
+				}
+			}
+			if output["answer"] != answer {
+				t.Errorf("unexpected answer %v", output)
+			}
+			name, args = "finish_task", map[string]any{"text": "已收到"}
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		chunk := map[string]any{"choices": []map[string]any{{"delta": map[string]any{"tool_calls": []map[string]any{{"index": 0, "id": fmt.Sprintf("ask-%d", call), "type": "function", "function": map[string]any{"name": name, "arguments": agentJSONValue(args)}}}}, "finish_reason": "tool_calls"}}}
+		fmt.Fprintf(w, "data: %s\n\ndata: [DONE]\n\n", agentJSONValue(chunk))
+	}))
+	defer upstream.Close()
+	externalWorkflowTestClient(app, upstream)
+	config, err := app.customRelayConfigs.Create(identityScope(owner), "text", "text", "http://studio-model.example", "test-text-key", "openai", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	turn := map[string]any{"id": "turn", "prompt": "设计海报", "model": "gpt-image-2.6-sunburst", "mode": "image", "count": 1, "size": "1024x1024", "apiMode": "images", "status": "queued", "studioAgent": map[string]any{"runId": "batch"}}
+	conversation := map[string]any{"id": "conversation", "createdAt": util.NowISO(), "updatedAt": util.NowISO(), "turns": []any{turn}, "composerMode": "image"}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	if _, _, err := app.history.MergeWithAcknowledgementsMinimal(ctx, identityScope(owner), []map[string]any{conversation}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.agentExecutions.Start(owner, "batch", "studio", studioAgentInput{ConversationID: "conversation", TurnID: "turn", RunID: "batch", Model: "studio-text", TokenName: config.TokenName}); err != nil {
+		t.Fatal(err)
+	}
+	waiting, _ := app.waitAgentExecution(ctx, owner, "batch", nil)
+	q := util.StringMap(util.StringMap(waiting.Result)["question"])
+	if waiting.Status != "waiting" || calls.Load() != 1 || q["callId"] != "ask-1" || len(util.AsMapSlice(q["questions"])) != 2 {
+		t.Fatalf("batch lost: %+v", waiting)
+	}
+	if err := app.agentExecutions.AnswerQuestion(owner, "batch", "ask-1", answer); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.agentExecutions.Resume(owner, "batch"); err != nil {
+		t.Fatal(err)
+	}
+	done, err := app.waitAgentExecution(ctx, owner, "batch", nil)
+	if err != nil || calls.Load() != 2 || util.StringMap(done.Result)["question"] != nil {
+		t.Fatalf("resume: %v %+v", err, done)
 	}
 }

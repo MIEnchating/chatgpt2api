@@ -1,14 +1,12 @@
 import { useRef, useState } from "react";
 import { useAgentExecution } from "@/components/agent/use-agent-execution";
-import { Confirmation } from "@/components/ai-elements/confirmation";
+import { AgentQuestionCard } from "@/components/agent/agent-question-card";
+import { formatAgentAnswers } from "@/lib/agent-questions";
 import { AgentActivityLine } from "@/components/agent/agent-activity-line";
 import { Task } from "@/components/ai-elements/task";
 import { Tool, ToolDetails, type ToolState } from "@/components/ai-elements/tool";
 import { Message, MessageContent, MessageResponse } from "@/components/ai-elements/message";
-import { PromptInput, PromptInputFooter, PromptInputSubmit } from "@/components/ai-elements/prompt-input";
 import { Button } from "@/components/ui/button";
-import { InputGroupTextarea } from "@/components/ui/input-group";
-import { Spinner } from "@/components/ui/spinner";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
 import { httpRequest } from "@/lib/request";
@@ -48,19 +46,18 @@ export function StudioAgentProcess({ runId, model, active, liveRun, needsResult,
   const run = liveRun ?? (active ? null : history.run);
   const { refresh } = history;
   const error = active || liveRun ? "" : history.error;
-  const [answer, setAnswer] = useState("");
   const [busy, setBusy] = useState(false);
   const pendingRef = useRef(false);
   const [actionError, setActionError] = useState("");
   const question = run?.status === "waiting" ? run.result?.question : undefined;
-  async function resume() {
+  const questions = question?.questions?.length ? question.questions : question ? [{ question: question.text }] : [];
+  async function resume(answer = "") {
     if (pendingRef.current || question && !answer.trim()) return;
     pendingRef.current = true;
     setBusy(true); setActionError("");
     try {
       if (question) {
         await httpRequest(`/api/agent-runs?id=${encodeURIComponent(runId)}`, { method: "POST", body: { callId: question.callId, answer: answer.trim() } });
-        setAnswer("");
       } else await resumeAgentExecution(runId);
       onResume();
       if (!active) refresh();
@@ -103,16 +100,21 @@ export function StudioAgentProcess({ runId, model, active, liveRun, needsResult,
     {failure ? <Alert variant="destructive"><AlertDescription className="[overflow-wrap:anywhere]">{failure}</AlertDescription></Alert> : null}
     {run.status === "success" && needsResult ? <Button size="sm" variant="outline" onClick={onResume}>读取已完成结果</Button> : null}
     {canResume ? <Button size="sm" variant="outline" disabled={busy} onClick={() => void resume()}>继续任务</Button> : null}
-    {question ? <Confirmation title={question.text} busy={busy}>
-      <form className="flex w-full min-w-0 flex-col gap-2" onSubmit={event => { event.preventDefault(); void resume(); }}>
-        <PromptInput>
-          <InputGroupTextarea value={answer} onChange={event => setAnswer(event.target.value)} aria-label="回答 Agent" maxLength={12000} disabled={busy} />
-          <PromptInputFooter>
-            <PromptInputSubmit type="submit" size="sm" disabled={busy || !answer.trim()} aria-busy={busy}>{busy ? <Spinner aria-hidden="true" /> : null}回答并继续</PromptInputSubmit>
-          </PromptInputFooter>
-        </PromptInput>
-      </form>
-    </Confirmation> : null}
+    {question ? <AgentQuestionCard
+      key={question.callId}
+      questions={questions}
+      maxLength={12000}
+      busy={busy}
+      onAnswer={answers => {
+        const answer = formatAgentAnswers(questions, answers);
+        if (new TextEncoder().encode(answer).length > 12000) {
+          setActionError("回答过长，请精简后再发送（含题目最多 12000 字节）。");
+          return false;
+        }
+        void resume(answer);
+        return true;
+      }}
+    /> : null}
     {error || actionError ? <Alert variant="destructive"><AlertDescription>{actionError || error}</AlertDescription></Alert> : null}
   </section>;
 }

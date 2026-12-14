@@ -1,15 +1,16 @@
 "use client";
 
+import { useReasoningChoice } from "@/lib/use-reasoning-choice";
+import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
 import { Spinner } from "@/components/ui/spinner";
 import { useSearchParams } from "react-router-dom";
-import { LibraryWorkspace } from "@/components/library-workspace";
+import { LibraryScopeFilter, LibraryToolbar, LibraryViewSwitch, LibraryWorkspace } from "@/components/library-workspace";
 import { WorkflowList } from "./workflow-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { ItemMedia } from "@/components/ui/item";
-import { Card } from "@/components/ui/card";
-import { Toggle as ToggleButton } from "@/components/ui/toggle";
-import { TooltipHint } from "@/components/ui/tooltip";
+import { ClockIcon } from "@phosphor-icons/react/dist/csr/Clock";
+import { Card, CardFooter } from "@/components/ui/card";
+import { TooltipButton } from "@/components/ui/tooltip";
 import { watchCreationTasks, waitForCreationTask } from "@/lib/creation-task-events";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
@@ -23,9 +24,6 @@ import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/Car
 import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
 import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
 import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { StackIcon as Layers3 } from "@phosphor-icons/react/dist/csr/Stack";
-import { SquaresFourIcon as LayoutGrid } from "@phosphor-icons/react/dist/csr/SquaresFour";
-import { ListIcon as List } from "@phosphor-icons/react/dist/csr/List";
 import { LockKeyIcon as LockKeyhole } from "@phosphor-icons/react/dist/csr/LockKey";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
@@ -50,7 +48,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AuthenticatedImage } from "@/components/authenticated-image";
-import { ManagementPage, ManagementPagination, ManagementToolbar } from "@/components/management-page";
+import { ManagementPage, ManagementPagination } from "@/components/management-page";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { LoadingState } from "@/components/ui/loading-state";
@@ -68,7 +66,6 @@ import { useImageGenerationPreferences } from "@/lib/use-image-generation-prefer
 import { AUTH_SESSION_CHANGE_EVENT, hasAPIPermission, type StoredAuthSession } from "@/lib/auth-session";
 import { getCachedAuthSession } from "@/lib/session";
 import { useAuthSessionRevision } from "@/lib/use-auth-session-revision";
-import { cn } from "@/lib/utils";
 import { resolveConfiguredModel } from "@/lib/model-config-selection";
 import { WorkflowAgentDialog } from "./workflow-agent-dialog";
 import { WorkflowEditor } from "./workflow-editor";
@@ -99,16 +96,6 @@ function workflowGenerationDefaults(
     ...overrides,
   };
 }
-
-const workflowScopeOptions: Array<{
-  value: "all" | CreativeWorkflow["scope"];
-  label: string;
-  icon?: typeof LockKeyhole;
-}> = [
-  { value: "all", label: "全部" },
-  { value: "private", label: "个人", icon: LockKeyhole },
-  { value: "public", label: "公开", icon: Globe2 },
-];
 
 function taskID(prefix: string) {
   return `${prefix}-${typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : Date.now()}`;
@@ -227,6 +214,8 @@ function CreativeWorkflowWorkspaceContent({
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentScope, setAgentScope] = useState<"private" | "public">("private");
+  const agentReasoning = useReasoningChoice(models?.agent_reasoning_efforts, preferences.default_text_reasoning_effort);
+  const promptReasoning = useReasoningChoice(models?.text_reasoning_efforts, preferences.default_text_reasoning_effort);
   const [agentModel, setAgentModel] = useState("");
   const [agentReferences, setAgentReferences] = useState<WorkflowReference[]>([]);
   const [agentBusy, setAgentBusy] = useState(false);
@@ -1187,6 +1176,7 @@ function CreativeWorkflowWorkspaceContent({
       );
       const submitted = await createChatGenerationTask({
         clientTaskId: taskID("workflow-series"),
+        reasoningEffort: promptReasoning(model).value,
         stream: true,
         prompt,
         model,
@@ -1462,6 +1452,7 @@ function CreativeWorkflowWorkspaceContent({
         submit: (preparedReferences, signal) => draftWorkflowWithAgent({
           prompt: agentPrompt.trim(),
           scope: agentScope,
+          reasoningEffort: agentReasoning(model).value,
           model,
           channelID: tokenNameForModel("text", model),
           references: preparedReferences,
@@ -1582,12 +1573,13 @@ function CreativeWorkflowWorkspaceContent({
       ) : (
         <LibraryWorkspace
           title="工作流"
+          sidebarAction={
+            <TooltipButton tooltip="创建工作流" onClick={() => createWorkflow("single_image")}>
+              <PlusCircleIcon />
+            </TooltipButton>
+          }
           sidebar={
             <>
-              <Button variant="ghost" className="h-10 w-full justify-start gap-2 px-3" onClick={() => createWorkflow("single_image")}>
-                <PlusCircleIcon className="size-4.5" aria-hidden="true" />
-                创建工作流
-              </Button>
               <nav aria-label="工作流分类" className="space-y-1">
                 {(
                   [
@@ -1601,7 +1593,8 @@ function CreativeWorkflowWorkspaceContent({
                     <Button
                       key={value}
                       data-library-filter
-                      variant={active ? "secondary" : "ghost"}
+                      variant="ghost"
+                      aria-pressed={active}
                       className="h-10 w-full justify-start gap-2 px-3 font-normal"
                       onClick={() => {
                         setCategory("all");
@@ -1615,13 +1608,14 @@ function CreativeWorkflowWorkspaceContent({
                 })}
               </nav>
               {categories.length ? (
-                <div className="space-y-1">
-                  <h2 className="px-2 pb-2 text-xs text-muted-foreground">分类</h2>
+                <div className="space-y-1 border-t pt-3">
+                  <h2 className="flex h-7 items-center px-2 text-xs text-muted-foreground">分类</h2>
                   {categories.map((item) => (
                     <Button
                       key={item}
                       data-library-filter
-                      variant={category === item ? "secondary" : "ghost"}
+                      variant="ghost"
+                      aria-pressed={category === item}
                       className="h-10 w-full justify-start gap-2 px-3 font-normal"
                       onClick={() => {
                         setCategory(item);
@@ -1647,59 +1641,19 @@ function CreativeWorkflowWorkspaceContent({
         >
           {(sidebarToggle) => (
             <>
-              <ManagementToolbar className="@container/toolbar space-y-2">
-                <div data-workflow-toolbar className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 @[36rem]/toolbar:grid-cols-[minmax(0,1fr)_minmax(12rem,22rem)_auto]", embedded && "pr-10")}>
-                  <div className="flex min-w-0 items-center gap-2">
-                    {sidebarToggle}
-                    <h1 className="truncate text-2xl font-bold" title={sectionTitle}>{sectionTitle}</h1>
-                  </div>
-                  <div data-workflow-actions className="@[36rem]/toolbar:col-start-3">{workflowActions}</div>
-                  <SearchInput
-                    aria-label="搜索工作流"
-                    value={query}
-                    onValueChange={setQuery}
-                    placeholder="搜索工作流"
-                    containerClassName="col-span-full @[36rem]/toolbar:col-span-1 @[36rem]/toolbar:col-start-2 @[36rem]/toolbar:row-start-1"
-                  />
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div role="group" aria-label="工作流范围" className="flex items-center gap-1">
-                    {workflowScopeOptions.map((option) => {
-                      const Icon = option.icon;
-                      return (
-                        <ToggleButton
-                          key={option.value}
-                          pressed={scopeFilter === option.value}
-                          onPressedChange={() => setScopeFilter(option.value)}
-                        >
-                          {Icon ? <Icon /> : null}
-                          {option.label}
-                        </ToggleButton>
-                      );
-                    })}
-                  </div>
-                  <div role="group" aria-label="工作流视图" className="flex items-center gap-1">
-                    <Button
-                      variant={view === "grid" ? "secondary" : "ghost"}
-                      size="icon"
-                      aria-label="卡片视图"
-                      aria-pressed={view === "grid"}
-                      onClick={() => setView("grid")}
-                    >
-                      <LayoutGrid />
-                    </Button>
-                    <Button
-                      variant={view === "list" ? "secondary" : "ghost"}
-                      size="icon"
-                      aria-label="列表视图"
-                      aria-pressed={view === "list"}
-                      onClick={() => setView("list")}
-                    >
-                      <List />
-                    </Button>
-                  </div>
-                </div>
-              </ManagementToolbar>
+              <LibraryToolbar
+                data-workflow-toolbar
+                sidebarToggle={sidebarToggle}
+                title={sectionTitle}
+                search={query}
+                onSearchChange={setQuery}
+                placeholder="搜索工作流"
+                action={<div data-workflow-actions>{workflowActions}</div>}
+                embedded={embedded}
+              >
+                <LibraryScopeFilter label="工作流范围" value={scopeFilter} onChange={setScopeFilter} />
+                <LibraryViewSwitch label="工作流视图" value={view} onChange={setView} />
+              </LibraryToolbar>
               <ScrollArea
                 className="min-h-0 min-w-0 flex-1"
                 contentClassName="p-page pr-page-end"
@@ -1865,6 +1819,7 @@ function CreativeWorkflowWorkspaceContent({
         onReferencesAdd={(files) => void addReferences(files, "workflow")}
         onReferenceRemove={removeWorkflowReference}
         onRun={() => void runWorkflow()}
+        reasoningPicker={running && <ReasoningEffortPicker {...promptReasoning(resolveWorkflowTextModel(running, models, preferences))} disabled={seriesDraftLoading} />}
         onGenerateDrafts={() => void generateSeriesDrafts()}
         onRunAll={() => void runAllSeriesDrafts()}
         onRunDraft={(draft, index) => void runOneSeriesDraft(draft, index)}
@@ -1880,6 +1835,7 @@ function CreativeWorkflowWorkspaceContent({
         prompt={agentPrompt}
         scope={agentScope}
         model={agentModel}
+        reasoningPicker={<ReasoningEffortPicker {...agentReasoning(agentModel)} disabled={agentBusy || referenceBusy} />}
         models={models}
         references={agentReferences}
         draft={agentDraft}
@@ -1917,31 +1873,62 @@ function CreativeWorkflowWorkspaceContent({
 
 function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow: CreativeWorkflow; onRun: () => void; onEdit: () => void; onCopy: () => void; onDelete: () => void }) {
   const isSeries = workflow.mode === "multi_image_series";
+  const lastRun = workflow.last_run_at ? new Date(workflow.last_run_at) : null;
   return (
-    <Card className="group flex min-h-44 flex-col p-4 gap-0">
-      <div className="flex items-start gap-3">
-        <ItemMedia variant="icon" className="grid size-9 shrink-0 place-items-center"><WorkflowIcon className="size-4" /></ItemMedia>
-        <div className="min-w-0 flex-1">
-          <div className="flex min-w-0 items-center gap-2"><h3 className="truncate text-sm font-semibold">{workflow.name}</h3><span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-muted-foreground">{workflow.scope === "public" ? <Globe2 className="size-3" /> : <LockKeyhole className="size-3" />}{workflow.scope === "public" ? "公开" : "个人"}</span></div>
-          <p className="mt-0.5 truncate text-xs text-muted-foreground">{workflow.category || "未分类"}</p>
-        </div>
-      </div>
-      <p className="mt-3 line-clamp-2 flex-1 text-xs leading-5 text-muted-foreground">{workflow.description || workflow.config.prompt_template}</p>
-      <div className="mt-3 flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-        <Badge variant={isSeries ? "secondary" : "secondary"} className="shrink-0">
-          {isSeries ? <Layers3  /> : <ImageIcon  />}
+    <Card data-item-surface className="min-w-0 gap-3">
+      <div className="flex min-w-0 items-center gap-2 px-4">
+        <Badge variant="secondary">
+          {isSeries ? <StackIcon /> : <ImageIcon />}
           {isSeries ? "多图生成" : "单图生成"}
         </Badge>
-        <span className="shrink-0">{workflow.variables.length} 个变量</span>
-        {workflow.template_references.length ? <span className="shrink-0">{workflow.template_references.length} 张模板图</span> : null}
-        {workflow.last_run_at ? <span className="min-w-0 truncate">最近运行 {new Date(workflow.last_run_at).toLocaleString("zh-CN")}</span> : null}
+        <span className="truncate text-xs text-muted-foreground" title={workflow.category}>{workflow.category || "未分类"}</span>
+        <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
+          {workflow.scope === "public" ? <Globe2 className="size-3.5" /> : <LockKeyhole className="size-3.5" />}
+          {workflow.scope === "public" ? "公开" : "个人"}
+        </span>
       </div>
-      <div className="mt-3 flex items-center gap-1 border-t border-border/70 pt-3">
+      <div className="min-w-0 flex-1 space-y-1 px-4">
+        <h2>
+          <Button
+            data-item-action
+            variant="ghost"
+            className="h-auto w-full justify-start p-0 text-left text-base font-semibold whitespace-normal"
+            aria-label={`运行工作流：${workflow.name}`}
+            title={workflow.name}
+            onClick={onRun}
+          >
+            <span className="line-clamp-2 [overflow-wrap:anywhere]">{workflow.name}</span>
+          </Button>
+        </h2>
+        <p className="line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">
+          {workflow.description || workflow.config.prompt_template}
+        </p>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 text-xs text-muted-foreground">
+        <span>{workflow.variables.length} 个变量</span>
+        {workflow.template_references.length ? <span>{workflow.template_references.length} 张模板图</span> : null}
+        {lastRun ? (
+          <time
+            className="ml-auto flex items-center gap-1 tabular-nums"
+            dateTime={workflow.last_run_at}
+            title={`最近运行 ${lastRun.toLocaleString("zh-CN")}`}
+          >
+            <ClockIcon className="size-3.5" />
+            <span className="sr-only">最近运行</span>
+            {lastRun.toLocaleString("zh-CN", {
+              year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+            })}
+          </time>
+        ) : <span className="ml-auto">尚未运行</span>}
+      </div>
+      <CardFooter className="gap-1 py-2">
         <Button size="sm" onClick={onRun}><Play />运行</Button>
-        {workflow.editable !== false ? <TooltipHint content={"编辑"}><Button aria-label="编辑" size="icon" variant="ghost" onClick={onEdit}><Pencil /></Button></TooltipHint> : null}
-        <TooltipHint content={"复制"}><Button aria-label="复制" size="icon" variant="ghost" onClick={onCopy}><Copy /></Button></TooltipHint>
-        {workflow.editable !== false ? <TooltipHint content={"删除"}><Button aria-label="删除" size="icon" variant="ghost" className="ml-auto" onClick={onDelete}><Trash2 /></Button></TooltipHint> : null}
-      </div>
+        <div className="ml-auto flex items-center gap-1">
+          {workflow.editable !== false ? <TooltipButton tooltip="编辑" onClick={onEdit}><Pencil /></TooltipButton> : null}
+          <TooltipButton tooltip="复制" onClick={onCopy}><Copy /></TooltipButton>
+          {workflow.editable !== false ? <TooltipButton tooltip="删除" onClick={onDelete}><Trash2 /></TooltipButton> : null}
+        </div>
+      </CardFooter>
     </Card>
   );
 }

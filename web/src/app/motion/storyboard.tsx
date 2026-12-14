@@ -14,6 +14,8 @@ import { RunStatus } from "@/components/ai-elements/run-status";
 import { Trace, TraceLine, TraceIcon, TraceTitle, TraceDescription } from "@/components/ui/trace";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 import { Badge } from "@/components/ui/badge";
+import { cn } from "@/lib/utils";
+import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -23,7 +25,8 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { MediaVideoPlayer } from "@/components/media-video-player";
 import { Suggestion } from "@/components/ai-elements/suggestion";
 import { downloadMyAsset } from "@/app/assets/asset-media";
-import { motionDimensions, styles, transitions, fonts, musicStyles, shapes, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
+import { resolveMediaURL } from "@/services/file-storage";
+import { rendererLabels, motionDimensions, styles, transitions, fonts, musicStyles, shapes, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
 import { previews } from "./inspiration";
 import { productionPhases, shotName, storyboardFrames, type Project, type ProductionEvent, type ProjectFlow, type BoardTab } from "./project";
 import { MotionPlanDialog } from "./plan-dialog";
@@ -54,6 +57,45 @@ export function Inspiration({ choose }: { choose: (text: string) => void }) {
   </section>;
 }
 
+export function HistoricalFilm({ video, version, current, onBack }: {
+  video: NonNullable<Project["video"]>; version: number; current: boolean; onBack: () => void;
+}) {
+  const [src, setSrc] = useState<string>();
+  const [ratio, setRatio] = useState(16 / 9);
+  useEffect(() => {
+    let active = true;
+    void resolveMediaURL(video.storageKey, video.url).catch(() => "").then(url => {
+      if (active) setSrc(url);
+    });
+    return () => { active = false; };
+  }, [video.storageKey, video.url]);
+
+  return <>
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
+      <h2 className="flex min-w-0 flex-auto items-center gap-2 text-sm sm:flex-1" aria-live="polite">
+        <Badge variant="secondary" className="shrink-0">历史成片 · 第 {version} 版</Badge>
+        <span className="truncate" title={video.title}>{video.title}</span>
+      </h2>
+      <div className="flex items-center gap-2">
+        <Button size="sm" variant="outline" onClick={onBack}>{current ? "返回当前成片" : "返回当前任务"}</Button>
+        <Button size="sm" onClick={() => void downloadMyAsset({ ...video, title: `${video.title}-第${version}版` })}>
+          <DownloadSimpleIcon />导出视频
+        </Button>
+      </div>
+    </div>
+    <div className="flex min-h-0 flex-1 items-center justify-center p-3 [container-type:size] sm:p-4"
+      onLoadedMetadataCapture={({ target }) => {
+        if (target instanceof HTMLVideoElement && target.videoHeight) setRatio(target.videoWidth / target.videoHeight);
+      }}
+      onErrorCapture={({ target }) => { if (target instanceof HTMLVideoElement) setSrc(""); }}>
+      {src === undefined ? <LoadingState label="正在加载历史成片" /> : src ?
+        <div style={{ width: `min(100cqw, calc(100cqh * ${ratio}))` }}>
+          <MediaVideoPlayer src={src} title={`第 ${version} 版 · ${video.title}`} aspectRatio={String(ratio)} />
+        </div> : <EmptyState icon={FilmSlateIcon} title="无法预览这版成片" description="请检查视频文件是否仍然可用。" />}
+    </div>
+  </>;
+}
+
 function SceneDetails({ description }: { description: string }) {
   const [expanded, setExpanded] = useState(false);
   const chars = [...description];
@@ -64,6 +106,10 @@ function SceneDetails({ description }: { description: string }) {
       onClick={() => setExpanded(!expanded)}>{expanded ? "收起" : "展开说明"}</Button>}
   </div>;
 }
+
+const reviewStates = {
+  pending: "本轮结束时待复检", checked: "已重新抽帧", failed: "复检未通过", unapplied: "未应用",
+};
 
 export function Storyboard({ project, disabled, progress, flow, events, frames, save, tab, shot, selection, navigate, onShotChange }: {
   project: Project; disabled: boolean; progress: number; flow: ProjectFlow; events: ProductionEvent[]; frames: MotionSnapshot[];
@@ -127,14 +173,14 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
   };
   const live = stage === "rendering";
   const activity = events.at(-1);
-  const status = live && <div className="grid min-w-0 gap-2 lg:hidden">
-    <RunStatus status="running" title={flow.title}
-      description={flow.rendering ? `渲染进度 ${progress}%` : activity?.detail} />
-    {flow.rendering && <Progress value={progress} aria-label="成片制作进度" />}
-  </div>;
+  const working = flow.workingShot;
+  const detail = working !== undefined
+    ? `${flow.rendering ? "按帧数估算，约" : "正在抽帧 · "}第 ${working + 1}/${names.length} 镜 · ${names[working]}`
+    : flow.rendering ? undefined : activity?.detail;
+  const changes = artifact?.revisions ?? project.draftRevisions ?? [];
   const previous = live ? events.slice(0, -1) : events;
   return <Tabs value={tab} onValueChange={value => navigate(value as BoardTab)} className="min-h-0 min-w-0 flex-1 gap-0">
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-4">
       <TabsList variant="line" aria-label="视频制作">
         <TabsTrigger value="plan">制作计划</TabsTrigger>
         {flow.hasProcess && <TabsTrigger value="process">制作过程</TabsTrigger>}
@@ -146,38 +192,87 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
         {film && <Button size="sm" onClick={() => void downloadMyAsset(film)}><DownloadSimpleIcon />导出视频</Button>}
       </div>
     </div>
+    {live && <div className="grid min-w-0 gap-2 border-b px-4 py-3 xl:px-5">
+      <div role="status" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-sm tabular-nums">
+        <span className="flex items-center gap-2 font-medium"><Spinner />{flow.status}</span>
+        <span className="text-xs text-muted-foreground">{flow.progressLabel}</span>
+        {detail && (working !== undefined
+          ? <Button size="sm" variant="link" className="h-auto min-w-0 max-w-full px-0" onClick={() => navigate("process", working, "shots")}>
+            <span className="truncate">{detail}</span>
+          </Button>
+          : <span className="text-xs text-muted-foreground">{detail}</span>)}
+      </div>
+      {flow.rendering && <Progress value={progress} aria-label="成片制作进度" />}
+    </div>}
     {brief && flow.hasProcess && <TabsContent value="process" className="flex min-h-0 min-w-0 flex-col data-[state=inactive]:hidden">
-      <ScrollArea className="flex-1" contentClassName="mx-auto grid w-full max-w-5xl grid-cols-1 gap-5 p-4 sm:p-6">
-        {status}
+      <ScrollArea className="flex-1" contentClassName="mx-auto grid w-full max-w-5xl grid-cols-1 gap-3 p-3 sm:p-4 xl:px-5">
         {!live && !film && <div className="lg:hidden">
           <RunStatus status={stage === "cancelled" ? "cancelled" : "error"} title={flow.title}
             description={project.error || "制作已停止"} />
         </div>}
         <div ref={tab === "process" ? summary : undefined} className="grid min-w-0 gap-3">
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="mr-auto text-sm font-semibold">分镜时间线 · {names.length} 镜</h3>
+          {changes.length > 0 && <Card size="sm" aria-label="审片修改">
+            <CardContent className="grid min-w-0 gap-3">
+              <h3 className="text-sm font-semibold">审片修改 · {changes.length} 次</h3>
+              {changes.slice().reverse().map(({ note, files, state }, i) =>
+                <Collapsible key={changes.length-i} defaultOpen={i === 0}>
+                  <CollapsibleTrigger asChild>
+                    <Button variant="ghost" size="sm" className="group/change h-auto w-full justify-start px-0">
+                      <CaretDownIcon className="-rotate-90 group-aria-expanded/change:rotate-0" />
+                      第 {changes.length-i} 次修改<Badge variant="secondary">{reviewStates[state]}</Badge>
+                    </Button>
+                  </CollapsibleTrigger>
+                  <CollapsibleContent className="grid gap-1 pt-1 text-sm wrap-anywhere">
+                    <p className="leading-6">{note || "模型未提供文字说明。"}</p>
+                    <p className="text-xs leading-5 text-muted-foreground">{files.length ? "改动文件 · " + files.join("、") : "工程文件没有变化"}</p>
+                  </CollapsibleContent>
+                </Collapsible>)}
+            </CardContent>
+          </Card>}
+          {!changes.length && project.draftFiles && project.failedPhase === "reviewing" &&
+            <CardDescription>这份草稿没有保存审片修改记录。继续制作时会先重新检查草稿。</CardDescription>}
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <h3 className="mr-auto flex items-center gap-2 text-sm font-semibold">
+              分镜时间线<Badge variant="secondary">{names.length} 镜</Badge>
+            </h3>
             <span className="text-xs text-muted-foreground tabular-nums">{format.size} · {format.resolution} · {brief.fps} fps · {seconds} 秒</span>
           </div>
-          <div className="flex min-w-0 gap-1 overflow-x-auto lg:hidden" aria-label="分镜时长">
-            {brief.shots.map(({ start }, i) => <Button key={i} variant="outline" size="sm"
-              aria-label={`第 ${i+1} 镜，${names[i]}，${(cuts[i+1]-start).toFixed(1)} 秒`} aria-pressed={active === i}
-              style={{ flex: (cuts[i+1]-start) + " 0 0" }} className="min-w-7 px-1 tabular-nums"
-              onClick={() => navigate("process", i, "shots")}>{i+1}</Button>)}
-          </div>
-          <div className="grid min-w-0 grid-cols-1 gap-1">
+          <div className="@container/timeline grid min-w-0 grid-cols-1 gap-0.5">
+            <div className="mb-2 flex min-w-0 gap-0.5 @md/timeline:hidden" aria-label="分镜时长">
+              {brief.shots.map(({ start }, i) => <Button key={i} variant="outline" size="sm"
+                aria-label={`第 ${i+1} 镜，${names[i]}，${(cuts[i+1]-start).toFixed(1)} 秒`} aria-pressed={active === i}
+                style={{ flex: (cuts[i+1]-start) + " 1 0" }} className="min-w-5 px-0 tabular-nums"
+                onClick={() => navigate("process", i, "shots")}>{i+1}</Button>)}
+            </div>
+            <div aria-hidden="true" className="hidden items-center gap-3 px-2.5 pb-1 text-xs text-muted-foreground tabular-nums @md/timeline:flex">
+              <span className="w-5">#</span>
+              <span className="basis-[32%]">镜头名称</span>
+              <span className="flex flex-1 justify-between">
+                <span>0s</span><span>{seconds / 2}s</span><span>{seconds}s</span>
+              </span>
+              <span className="w-21 text-right">起止时间</span>
+              {flow.hasFrames && <span className="w-14 text-center">抽帧</span>}
+            </div>
             {brief.shots.map(({ start, description }, i) => <Item key={i} ref={tab === "process" && i === active ? selectedShot : undefined}
-              size="sm" data-item-surface data-current={i === active} className="min-w-0 flex-nowrap">
-              <ItemContent className="min-w-0">
-                <button type="button" data-item-action aria-expanded={i === active} className="flex w-full min-w-0 items-center gap-2 text-left"
-                  onClick={() => navigate("process", i)}>
-                  <span className="shrink-0 text-xs tabular-nums">{String(i+1).padStart(2, "0")}</span>
-                  <span className="min-w-0 flex-1 truncate font-medium">{names[i]}</span>
-                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{start.toFixed(1)} – {cuts[i+1].toFixed(1)}s</span>
+              size="xs" data-item-surface data-current={i === active} className="min-w-0 flex-nowrap gap-1 p-0">
+              <ItemContent className="min-w-0 gap-0">
+                <button type="button" data-item-action aria-expanded={i === active}
+                  className="flex w-full min-w-0 items-center gap-2 px-2.5 py-2 text-left @md/timeline:gap-3"
+                  onClick={() => navigate("process", i, "shots")}>
+                  <span className="w-5 shrink-0 text-xs text-muted-foreground tabular-nums">
+                    {working === i ? <Spinner aria-label={flow.rendering ? "估算渲染位置" : "正在抽帧"} /> : String(i+1).padStart(2, "0")}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-medium @md/timeline:flex-[0_0_32%]" title={names[i]}>{names[i]}</span>
+                  <span aria-hidden="true" className="relative hidden h-px flex-1 bg-border @md/timeline:block">
+                    <span className={cn("absolute top-1/2 h-2.5 min-w-px -translate-y-1/2", active === i ? "bg-foreground" : "bg-muted-foreground")}
+                      style={{ left: start / seconds * 100 + "%", width: (cuts[i+1] - start) / seconds * 100 + "%" }} />
+                  </span>
+                  <span className="w-21 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{start.toFixed(1)} – {cuts[i+1].toFixed(1)}s</span>
                 </button>
-                {active === i && <p className="pl-6 text-sm leading-6 wrap-anywhere text-muted-foreground">{description}</p>}
+                {active === i && <p className="px-2.5 pb-3 pl-9.5 text-sm leading-6 wrap-anywhere text-muted-foreground @md/timeline:pl-10.5">{description}</p>}
               </ItemContent>
-              {flow.hasFrames && <Button variant="ghost" size="sm" className="h-auto shrink-0 p-0" aria-label={`查看第 ${i+1} 镜画面`} onClick={() => navigate("video", i, "shots")}>
-                <img alt="" className="h-10 w-16 object-contain" src={snapshots[i*2+1].image} />
+              {flow.hasFrames && <Button variant="ghost" size="sm" className="mr-2 h-auto shrink-0 p-0" aria-label={`查看第 ${i+1} 镜画面`} onClick={() => navigate("video", i, "shots")}>
+                <img alt="" className="h-9 w-14 object-contain" src={snapshots[i*2+1].image} />
               </Button>}
             </Item>)}
           </div>
@@ -239,7 +334,6 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
     </TabsContent>
     <TabsContent value="video" className="flex min-h-0 min-w-0 flex-col data-[state=inactive]:hidden">
       <ScrollArea className="flex-1" contentClassName="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 p-4 xl:p-6">
-        {status}
         <div ref={tab === "video" ? summary : undefined} className="grid min-w-0 grid-cols-1 gap-3">
         {film ? <>
           <MediaVideoPlayer videoRef={setPlayer} src={film.url} onPositionChange={syncShot}
@@ -250,13 +344,13 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
               <SquaresFourIcon />{overview ? "收起分镜" : "查看全部分镜"}
             </Button>
           </div>
-          <div className="flex min-w-0 gap-1 overflow-x-auto">
+          {!overview && <div className="flex min-w-0 gap-1 overflow-x-auto">
             {names.map((_, i) => <Button key={i} size="sm" aria-label={`第 ${i+1} 镜，从 ${cuts[i].toFixed(1)} 秒开始`}
               style={{ flex: (cuts[i+1] - cuts[i]) + " 0 0" }} onClick={() => seek(cuts[i])}
               variant={i === active ? "secondary" : "outline"} aria-current={i === active ? "step" : undefined} className="min-w-max tabular-nums">
               {i+1} · {cuts[i].toFixed(1)}s
             </Button>)}
-          </div>
+          </div>}
         </> : <>
           {brief && flow.hasFrames && <>
             <img alt={names[active]} className="mx-auto max-h-[42dvh] w-full object-contain" src={snapshots[2*active+sample].image} />
@@ -275,14 +369,14 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
         {(overview || !film) && <div className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(min(100%,10rem),1fr))]">
           {stills.map((time, i) => {
             return <Card key={i} data-item-surface data-current={i === active} className="min-w-0 py-0">
-              <Button variant="ghost" data-item-action aria-pressed={active === i} className="h-auto w-full flex-col gap-2 p-0 pb-2" onClick={() => seek(time)}>
+              <Button variant="ghost" data-item-action aria-pressed={active === i} className="h-auto w-full flex-col gap-2 p-0 pb-2" onClick={() => seek(film ? cuts[i] : time)}>
                 {brief ? <img alt="" className="max-h-56 w-full object-contain" src={snapshots[i*2+1]?.image} /> : plan && <Frame plan={plan} time={time} />}
                 <span className="max-w-full truncate px-2">{i+1} · {names[i]}</span>
               </Button>
             </Card>;
           })}
         </div>}
-        {artifact && <Item variant="muted"><ItemContent><ItemTitle>视觉审片 · 检查 {artifact.passes} 版</ItemTitle><ItemDescription>{artifact.review}</ItemDescription></ItemContent></Item>}
+        {artifact && <Item variant="muted"><ItemContent><ItemTitle>{rendererLabels[artifact.renderer ?? "hyperframes"]} · 视觉审片 · 检查 {artifact.passes} 版</ItemTitle><ItemDescription>{artifact.review}</ItemDescription></ItemContent></Item>}
         {audio && plan && <Item variant="muted" size="xs"><MusicNotesIcon /><ItemContent><ItemTitle>{musicStyles[plan.options.music]} · {plan.options.bpm} BPM</ItemTitle></ItemContent><ItemDescription>音量 {plan.options.volume}%</ItemDescription></Item>}
       </ScrollArea>
     </TabsContent>

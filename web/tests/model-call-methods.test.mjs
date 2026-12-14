@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
 import { allCallMethods, exportCallMethods, importCallMethods, installModelCallMethods, textCallMethod } from "../src/lib/model-call-methods.ts";
 import { normalizeCanvasAgentConfig } from "../src/app/canvas/agent/canvas-agent-starter.ts";
+import { automaticEffortLabel, modelEffortLevels } from "../src/lib/reasoning-effort.ts";
 import { canvasAgentModelSettings, canvasAgentTextCall } from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
 
 afterEach(() => installModelCallMethods());
@@ -34,12 +35,22 @@ test("custom configuration export imports without credentials or model bindings"
   assert.throws(() => importCallMethods(JSON.stringify({ format: "chatgpt2api-call-methods", version: 1, definitions: [custom, custom] })));
 });
 
-test("native protocols use automatic thinking without losing saved OpenAI preferences", () => {
+test("the effective model binding decides whether a personal or explicit effort can be used", () => {
+  const levels = modelEffortLevels({ claude: ["low", "high"] }, "claude");
+  assert.equal(automaticEffortLabel(levels, "high"), "偏好 · 高");
+  assert.equal(automaticEffortLabel(levels, "max"), "自动");
+  assert.deepEqual(modelEffortLevels({}, "constructor"), []);
+  const saved = { modelSettings: { claude: { reasoningEffort: "low" } } };
+  assert.equal(canvasAgentModelSettings(saved, "claude", { claude: levels }).reasoningEffort, "low");
+  assert.equal(canvasAgentModelSettings(saved, "claude", {}).reasoningEffort, "auto");
+});
+
+test("unsupported protocols use automatic thinking without losing saved OpenAI preferences", () => {
   const config = { modelSettings: { "gpt-6.1-sol": { callMethodId: "text-messages", reasoningEffort: "high" } } };
   installModelCallMethods({ definitions: [], text_models: { "gpt-6.1-sol": "text-messages" } });
-  assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol").reasoningEffort, "auto");
+  assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol", {}).reasoningEffort, "auto");
   installModelCallMethods({ definitions: [], text_models: { "gpt-6.1-sol": "text-responses" } });
-  assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol").reasoningEffort, "high");
+  assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol", { "gpt-6.1-sol": ["high"] }).reasoningEffort, "high");
 });
 
 test("model groups inherit text methods for current and newly added models", () => {

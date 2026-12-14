@@ -473,19 +473,29 @@ func TestImageGenerationPreferencesArePersonal(t *testing.T) {
 		t.Fatalf("default image generation preferences status = %d body = %s", res.Code, res.Body.String())
 	}
 
-	req = httptest.NewRequest(http.MethodPut, "/api/profile/image-generation-preferences", strings.NewReader(`{"api_mode":"responses","stream":true,"partial_images":2,"response_format_b64_json":true,"codex_cli_compatibility":true,"system_prompt":"系统","video_system_prompt":"视频系统","audio_instructions":"自然、温暖、适合旁白。","default_text_model":"text-allowed","default_image_model":"image-allowed","default_video_model":"video-allowed","default_audio_model":"audio-allowed","canvas_default_image_count":4,"node_regenerate_behavior":"overwrite","default_audio_voice":"coral","default_audio_format":"wav","default_audio_speed":1.25}`))
+	req = httptest.NewRequest(http.MethodPut, "/api/profile/image-generation-preferences", strings.NewReader(`{"api_mode":"responses","stream":true,"partial_images":2,"response_format_b64_json":true,"codex_cli_compatibility":true,"system_prompt":"系统","video_system_prompt":"视频系统","audio_instructions":"自然、温暖、适合旁白。","default_text_model":"text-allowed","default_text_reasoning_effort":"high","default_image_model":"image-allowed","default_video_model":"video-allowed","default_audio_model":"audio-allowed","canvas_default_image_count":4,"node_regenerate_behavior":"overwrite","default_audio_voice":"coral","default_audio_format":"wav","default_audio_speed":1.25}`))
 	setRequestAuthCookie(req, "Bearer "+firstToken)
 	res = httptest.NewRecorder()
 	app.Handler().ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"api_mode":"responses"`) || !strings.Contains(res.Body.String(), `"partial_images":2`) || !strings.Contains(res.Body.String(), `"audio_instructions":"自然、温暖、适合旁白。"`) || !strings.Contains(res.Body.String(), `"default_video_model":"video-allowed"`) || !strings.Contains(res.Body.String(), `"canvas_default_image_count":4`) || !strings.Contains(res.Body.String(), `"node_regenerate_behavior":"overwrite"`) || !strings.Contains(res.Body.String(), `"default_audio_voice":"coral"`) || !strings.Contains(res.Body.String(), `"default_audio_format":"wav"`) || !strings.Contains(res.Body.String(), `"default_audio_speed":1.25`) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"api_mode":"responses"`) || !strings.Contains(res.Body.String(), `"partial_images":2`) || !strings.Contains(res.Body.String(), `"audio_instructions":"自然、温暖、适合旁白。"`) || !strings.Contains(res.Body.String(), `"default_video_model":"video-allowed"`) || !strings.Contains(res.Body.String(), `"default_text_reasoning_effort":"high"`) || !strings.Contains(res.Body.String(), `"canvas_default_image_count":4`) || !strings.Contains(res.Body.String(), `"node_regenerate_behavior":"overwrite"`) || !strings.Contains(res.Body.String(), `"default_audio_voice":"coral"`) || !strings.Contains(res.Body.String(), `"default_audio_format":"wav"`) || !strings.Contains(res.Body.String(), `"default_audio_speed":1.25`) {
 		t.Fatalf("update image generation preferences status = %d body = %s", res.Code, res.Body.String())
+	}
+
+	for _, invalid := range []string{`null`, `"bad"`, `true`, `""`} {
+		req = httptest.NewRequest(http.MethodPut, "/api/profile/image-generation-preferences", strings.NewReader(`{"default_text_reasoning_effort":`+invalid+`}`))
+		setRequestAuthCookie(req, "Bearer "+firstToken)
+		res = httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, req)
+		if res.Code != http.StatusBadRequest {
+			t.Fatalf("invalid effort %s returned %d", invalid, res.Code)
+		}
 	}
 
 	req = httptest.NewRequest(http.MethodPatch, "/api/profile/image-generation-preferences", strings.NewReader(`{"default_text_relay_token_names":["text-key","text-backup"],"default_image_relay_token_names":["image-key"],"default_video_relay_token_names":["video-key"],"default_audio_relay_token_names":["audio-key"]}`))
 	setRequestAuthCookie(req, "Bearer "+firstToken)
 	res = httptest.NewRecorder()
 	app.Handler().ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key","text-backup"]`) || !strings.Contains(res.Body.String(), `"default_image_relay_token_names":["image-key"]`) || !strings.Contains(res.Body.String(), `"default_video_relay_token_names":["video-key"]`) || !strings.Contains(res.Body.String(), `"default_audio_relay_token_names":["audio-key"]`) || !strings.Contains(res.Body.String(), `"system_prompt":"系统"`) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"default_text_reasoning_effort":"high"`) || !strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key","text-backup"]`) || !strings.Contains(res.Body.String(), `"default_image_relay_token_names":["image-key"]`) || !strings.Contains(res.Body.String(), `"default_video_relay_token_names":["video-key"]`) || !strings.Contains(res.Body.String(), `"default_audio_relay_token_names":["audio-key"]`) || !strings.Contains(res.Body.String(), `"system_prompt":"系统"`) {
 		t.Fatalf("update relay token preferences status = %d body = %s", res.Code, res.Body.String())
 	}
 
@@ -500,7 +510,7 @@ func TestImageGenerationPreferencesArePersonal(t *testing.T) {
 	setRequestAuthCookie(req, "Bearer "+firstToken)
 	res = httptest.NewRecorder()
 	app.Handler().ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key","text-backup"]`) || strings.Contains(res.Body.String(), "must-not-be-saved") {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"default_text_reasoning_effort":"high"`) || !strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key","text-backup"]`) || strings.Contains(res.Body.String(), "must-not-be-saved") {
 		t.Fatalf("invalid mixed preference patch changed data status = %d body = %s", res.Code, res.Body.String())
 	}
 
@@ -551,7 +561,7 @@ func TestImageGenerationPreferencesArePersonal(t *testing.T) {
 	setRequestAuthCookie(req, "Bearer "+secondToken)
 	res = httptest.NewRecorder()
 	app.Handler().ServeHTTP(res, req)
-	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), `"stream":true`) || strings.Contains(res.Body.String(), `"response_format_b64_json":true`) || strings.Contains(res.Body.String(), `"codex_cli_compatibility":true`) || strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key"`) {
+	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"default_text_reasoning_effort":"auto"`) || strings.Contains(res.Body.String(), `"stream":true`) || strings.Contains(res.Body.String(), `"response_format_b64_json":true`) || strings.Contains(res.Body.String(), `"codex_cli_compatibility":true`) || strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key"`) {
 		t.Fatalf("second user saw first user's preferences status = %d body = %s", res.Code, res.Body.String())
 	}
 

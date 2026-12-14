@@ -11,7 +11,18 @@ export type MotionBrief = {
   shots: { start: number; chapter: string; description: string }[];
 };
 export type MotionSnapshot = { time: number; image: string };
+export type MotionRenderer = "hyperframes" | "remotion";
+export const rendererLabels = { hyperframes: "HyperFrames", remotion: "Remotion" } as const;
+
+export type MotionRevision = {
+  note: string;
+  files: string[];
+  state: "pending" | "checked" | "failed" | "unapplied";
+};
+
 export type MotionArtifact = {
+  revisions?: MotionRevision[];
+  renderer: MotionRenderer;
   image_formats?: ("png" | "jpeg" | "webp")[];
   files: Record<string, string>;
   index: string;

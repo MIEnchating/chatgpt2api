@@ -7,9 +7,9 @@ import { getCachedAuthSession } from "@/lib/session";
 import { mergeImageConversationHistory, fetchImageConversationHistoryItem } from "@/services/api/image-conversations";
 import { resolveMediaURL } from "@/services/file-storage";
 import { persistCreationTaskOutputs } from "@/services/generation-result-storage";
-import { directorReply, projectRequest, recordProduction, type ProductionEvent, type Project, type ProjectImage, type ProjectSummary } from "./project";
+import { addedImages, reviewHistory, revisionFiles, directorReply, projectRequest, recordProduction, type ProductionEvent, type Project, type ProjectImage, type ProjectSummary } from "./project";
 import type { ReasoningEffort } from "@/lib/reasoning-effort";
-import type { MotionPlan, MotionBrief, MotionSnapshot } from "@/lib/motion";
+import { rendererLabels, type MotionRenderer, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
 
 export function useVideoProject(id: string, sessionKey: string, onSaved: (project: ProjectSummary) => void) {
   const [project, setProject] = useState<Project>();
@@ -18,6 +18,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
   const [issue, setIssue] = useState("");
   const [events, setEvents] = useState<ProductionEvent[]>([]);
   const [phase, setPhase] = useState("");
+  const [workingShot, setWorkingShot] = useState<number>();
   const [frames, setFrames] = useState<MotionSnapshot[]>([]);
   const [progress, setProgress] = useState(0);
   const [queued, setQueued] = useState(false);
@@ -58,6 +59,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
       if (!current()) return;
       setProgress(0);
       setPhase("");
+      setWorkingShot(undefined);
       setEvents([]);
       setFrames([]);
       setQueued(false);
@@ -90,6 +92,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
         if (task.status === "queued" || task.status === "success") return;
         activePhase = task.upstream_status || activePhase || (project?.brief ? "" : "rendering");
         setPhase(activePhase);
+        setWorkingShot(task.motion_shot);
         const snapshots = task.data?.[0]?.motion_frames ?? [];
         if (task.status !== "running") return;
         setFrames(snapshots);
@@ -119,6 +122,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
         await save({
           ...active, stage: "failed", failedStage: stage, events: history,
           failedPhase: result.upstream_status || activePhase, error: result.error || "任务失败，请重试",
+          draftRevisions: reviewHistory(active, result.data?.[0]?.motion_revisions),
           draftFiles: result.data?.[0]?.motion_draft ?? active.draftFiles,
         });
         return;
@@ -133,7 +137,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
       setProgress(100);
       const stored = await persistCreationTaskOutputs(result, {
         expectedSessionKey: sessionKey, signal,
-        assetContext: { prompt: active.title, source: "视频工作室" },
+        assetContext: { prompt: active.title, source: "代码动画" },
         onError: () => toast.warning("视频已生成，但未能保存到资产库，请及时下载"),
       });
       const output = stored.data?.[0];
@@ -145,8 +149,9 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
       const artifact = result.data?.[0]?.motion_artifact;
       if (active.brief && !artifact) throw new Error("未收到动画工程，请检查任务结果");
       if (!signal.aborted) await save({
-        ...active, stage: "complete", video, artifact, events: history, previousFiles: undefined, draftFiles: undefined,
-        turns: [...active.turns, { id: active.taskId, role: "assistant", content: "成片已生成。你可以预览、下载，或告诉我想改哪里。", video }],
+        ...active, stage: "complete", video, events: history, previousFiles: undefined, draftFiles: undefined, draftRevisions: undefined,
+        artifact: artifact && { ...artifact, revisions: reviewHistory(active, artifact.revisions) },
+        turns: [...active.turns, { id: active.taskId, role: "assistant", content: rendererLabels[active.renderer ?? "hyperframes"] + " 成片已生成。你可以预览、下载，或告诉我想改哪里。", video }],
       });
     }
 
@@ -158,28 +163,30 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     return () => controller.abort();
   }, [current, project, running, save, sessionKey]);
 
-  async function send(prompt: string, model: string, tokenName: string, reasoningEffort: ReasoningEffort, images: ProjectImage[]) {
+  async function send(prompt: string, model: string, tokenName: string, reasoningEffort: ReasoningEffort, images: ProjectImage[], renderer: MotionRenderer) {
     if (running || saving || !prompt.trim()) return;
     const now = new Date().toISOString();
     const taskId = nanoid();
+    const added = addedImages(project?.images, images);
     await save({
       id: project?.id ?? nanoid(), title: project?.title ?? prompt.slice(0, 36),
       createdAt: project?.createdAt ?? now, updatedAt: now, revision: project?.revision ?? 0,
-      model, tokenName, reasoningEffort, taskId, prompt, images, stage: "planning",
-      brief: project?.brief, previousFiles: project?.artifact?.files ?? project?.previousFiles,
+      model, tokenName, reasoningEffort, renderer, taskId, prompt, images, stage: "planning",
+      brief: project?.brief, previousFiles: revisionFiles(project, renderer),
       plan: project?.plan, descriptions: project?.descriptions, summary: project?.summary,
       concept: project?.concept, direction: project?.direction,
-      turns: [...(project?.turns ?? []), { role: "user", id: nanoid(), content: prompt }],
+      turns: [...(project?.turns ?? []), { role: "user", id: nanoid(), content: prompt, images: added.length ? added : undefined }],
     });
   }
 
-  async function render(plan: MotionPlan | MotionBrief, confirmed: boolean, director?: Pick<Project, "model" | "reasoningEffort" | "tokenName">) {
+  async function render(plan: MotionPlan | MotionBrief, confirmed: boolean, director?: Pick<Project, "model" | "reasoningEffort" | "tokenName" | "renderer">) {
     if (!project || running || saving) return;
+    const renderer = director?.renderer ?? project.renderer ?? "hyperframes";
     await save({
-      ...project, ...director, ...("shots" in plan ? { brief: plan, previousFiles: project.artifact?.files ?? project.previousFiles } : { plan }),
-      artifact: undefined, draftFiles: undefined, stage: confirmed ? "rendering" : "review", taskId: nanoid(),
+      ...project, ...director, renderer, ...("shots" in plan ? { brief: plan, previousFiles: revisionFiles(project, renderer) } : { plan }),
+      artifact: undefined, draftFiles: undefined, draftRevisions: undefined, stage: confirmed ? "rendering" : "review", taskId: nanoid(),
       error: undefined, failedStage: undefined, failedPhase: undefined, events: undefined, video: undefined, choices: undefined,
-      turns: [...project.turns, { role: "user", id: nanoid(), content: confirmed ? "确认计划，开始制作" : "已调整分镜与参数" }],
+      turns: [...project.turns, { role: "user", id: nanoid(), content: confirmed ? "确认计划，使用 " + rendererLabels[renderer] + " 制作" : "已调整分镜与参数" }],
     });
   }
 
@@ -199,5 +206,5 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     void save({ ...project, stage: project.failedStage, taskId: nanoid(), failedStage: undefined, failedPhase: undefined, events: undefined, error: undefined });
   }
 
-  return { project, loading, saving, running, issue, events: project?.events ?? events, phase, frames, progress, queued, stopping, send, render, stop, retry };
+  return { project, loading, saving, running, issue, events: project?.events ?? events, phase, workingShot, frames, progress, queued, stopping, send, render, stop, retry };
 }

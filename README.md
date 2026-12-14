@@ -20,7 +20,7 @@
   &nbsp;·&nbsp;
   <a href="#项目能力">✨ 项目能力</a>
   &nbsp;·&nbsp;
-  <a href="./docs/motion-generation.md">🎬 视频工作室</a>
+  <a href="./docs/motion-generation.md">🎬 代码动画</a>
   &nbsp;·&nbsp;
   <a href="#本地开发">🛠️ 本地开发</a>
 </p>
@@ -94,7 +94,7 @@
 | 查看生图参数、任务状态和错误码 | [生图任务文档](./docs/image-generation-api.md) |
 | 查看 Grok、Gemini 官方接口与项目参数映射 | [Grok / Gemini 生图接口及参数](./docs/grok-gemini-image-api.md) |
 | 查看视频模型参数和上游映射 | [视频生成参数文档](./docs/video-generation-api.md) |
-| 使用视频工作室创作短片 | [视频工作室说明](./docs/motion-generation.md) |
+| 使用代码动画创作短片 | [代码动画说明](./docs/motion-generation.md) |
 | 使用画布 Skill、Codex/MCP、AutoDL 和方舟 | [画布功能与接入说明](./docs/canvas-alignment.md) |
 | 构建和使用 Windows 桌面端 | [Windows 桌面说明](./docs/windows-desktop.md) |
 | 查看项目分层与依赖边界 | [架构文档](./docs/architecture.md) |
@@ -132,7 +132,7 @@
 - 默认支持 `gpt-image-2`、Google Gemini 和 Grok 图片模型，也可通过配置添加其他 NewAPI 图片模型。
 - Gemini 通过 NewAPI 聊天接口生成并支持参考图编辑；Grok 通过 NewAPI 图片接口生成。
 - 图片模型可在设置中独立配置 Gemini、Grok 或 OpenAI Images 协议及画幅、分辨率、参考图等能力；新增同协议型号或渠道别名无需修改代码。
-- 在视频工作室中用一句话发起创作。导演会按需追问。确认文字计划后，模型编写动画工程、检查关键帧并修正画面，最后导出 MP4 和工程 ZIP。制作需要支持图片输入的文本模型和 Linux bubblewrap 沙箱。详见[视频工作室说明](./docs/motion-generation.md)。
+- 在代码动画中用一句话发起创作。导演会按需追问。确认文字计划后，模型编写动画工程、检查关键帧并修正画面，最后导出 MP4 和工程 ZIP。制作需要支持图片输入的文本模型和 Linux bubblewrap 沙箱。详见[代码动画说明](./docs/motion-generation.md)。
 - Gemini 3 图片模型最多支持 14 张参考图；Grok 生图按 xAI 官方协议提供画幅比例、1K/2K 分辨率，Grok 2.0 另支持低/中质量档位。
 - 支持流式图片生成和渐进预览；部分渠道只返回最终图片，上游错误会保留原始请求语义并直接返回。
 - GPT 图片局部编辑使用官方 multipart `mask` 文件字段；遮罩会校验 PNG、alpha 通道和尺寸，并且不会把原始 base64 写入任务或图片元数据。

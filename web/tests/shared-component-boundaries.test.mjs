@@ -1,4 +1,6 @@
+import { formatAgentAnswers } from "../src/lib/agent-questions.ts";
 import * as callMethods from "../src/lib/model-call-methods.ts";
+import * as reasoningEffort from "../src/lib/reasoning-effort.ts";
 import * as agentModelSettings from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
 import * as agentMemory from "../src/app/canvas/agent/canvas-agent-memory.ts";
 import { canvasAgentGenerationSources } from "../src/app/canvas/agent/canvas-agent-generation-review.ts";
@@ -281,17 +283,17 @@ test("idle Codex approval skips dialog content and reopens with fresh answers", 
   const request = { title: "选择风格", questions: [{ id: "style", question: "风格", options: [] }] };
   const cancelled = current.ask(request, controller.signal);
   current = state.render(useCanvasCodexApproval);
-  descendants(current.dialog).find(node => node.type === "CanvasAgentAnswerInput").props.onChange("旧答案");
+  const staleCard = current.questionCard;
+  assert.equal(current.dialog, null);
   controller.abort();
   assert.equal((await cancelled).accepted, false);
   current = state.render(useCanvasCodexApproval);
   assert.equal(current.dialog, null);
   const reopened = current.ask(request, new AbortController().signal);
   current = state.render(useCanvasCodexApproval);
-  const nodes = descendants(current.dialog);
-  assert.equal(nodes.find(node => node.type === "CanvasAgentAnswerInput").props.value, "");
-  assert.equal(nodes.find(node => node.type === "Button" && node.props.children === "确认").props.disabled, true);
-  nodes.find(node => node.type === "CanvasAgentAnswerInput").props.onSelect("新答案");
+  assert.notEqual(current.questionCard.key, staleCard.key);
+  assert.equal(staleCard.props.onAnswer(["旧答案"]), false);
+  assert.equal(current.questionCard.props.onAnswer(["新答案"]), true);
   const answer = await reopened;
   assert.equal(answer.accepted, true);
   assert.deepEqual({ ...answer.answers }, { style: "新答案" });
@@ -338,27 +340,65 @@ test("Codex questions retain separate drafts and require every answer before con
     { id: "size", question: "选择尺寸", options: [{ label: "方形" }] },
   ] }, new AbortController().signal).then(answer => { settled = true; return answer; });
   current = state.render(useCanvasCodexApproval);
-  let nodes = descendants(current.dialog);
-  assert.equal(nodes.some(node => node.type === "Confirmation"), false);
-  assert.equal(nodes.find(node => node.type === "Button" && node.props.children === "确认").props.disabled, true);
-  nodes.filter(node => node.type === "CanvasAgentAnswerInput")[0].props.onChange("自定义风格");
-  current = state.render(useCanvasCodexApproval);
-  nodes = descendants(current.dialog);
-  const inputs = nodes.filter(node => node.type === "CanvasAgentAnswerInput");
-  assert.equal(inputs[0].props.value, "自定义风格");
-  assert.equal(inputs[1].props.value, "");
-  inputs[1].props.onSelect("方形");
+  assert.equal(current.dialog, null);
+  const card = current.questionCard;
+  assert.equal(card.type, "AgentQuestionCard");
+  const editor = hooks();
+  const { AgentQuestionCard } = loadSource("../src/components/agent/agent-question-card.tsx", { react: editor.react });
+  const render = () => editor.render(AgentQuestionCard, card.props);
+  const input = () => render().props.children.props;
+  const button = name => descendants(input().actions).find(node => [node.props.children].flat().includes(name));
+  const page = name => descendants(render().props.actions).find(node => node.props["aria-label"] === name);
+  assert.equal(page("上一题").props.disabled, true);
+  input().onChange("自定义风格");
+  button("下一题").props.onClick();
+  assert.equal(input().value, "");
+  assert.equal(page("下一题").props.disabled, true);
+  assert.equal(button("发送").props.disabled, true);
+  input().onSelect("方形");
+  assert.equal(input().value, "方形");
   await flush();
   assert.equal(settled, false, "a batch must remain editable until explicit confirmation");
-  current = state.render(useCanvasCodexApproval);
-  nodes = descendants(current.dialog);
-  assert.equal(nodes.filter(node => node.type === "CanvasAgentAnswerInput")[1].props.value, "方形");
-  nodes.filter(node => node.type === "CanvasAgentAnswerInput")[0].props.onChange("水彩风格");
-  current = state.render(useCanvasCodexApproval);
-  descendants(current.dialog).find(node => node.type === "Button" && node.props.children === "确认").props.onClick();
+  page("上一题").props.onClick();
+  assert.equal(input().value, "自定义风格");
+  input().onChange("水彩风格");
+  page("下一题").props.onClick();
+  assert.equal(input().value, "方形");
+  button("发送").props.onClick();
   const answer = await result;
   assert.equal(answer.accepted, true);
   assert.deepEqual({ ...answer.answers }, { style: "水彩风格", size: "方形" });
+});
+
+test("question card never silently drops unanswered pages and only submits explicit skips", () => {
+  const state = hooks();
+  const { AgentQuestionCard } = loadSource("../src/components/agent/agent-question-card.tsx", { react: state.react });
+  const questions = ["风格", "颜色", "主题"].map(question => ({ question, options: ["蓝色"] }));
+  const sent = [];
+  const render = () => state.render(AgentQuestionCard, { questions, submitOnSelect: true, onAnswer: answers => {
+    sent.push(formatAgentAnswers(questions, answers));
+    return true;
+  } });
+  const input = () => render().props.children.props;
+  const press = label => descendants(input().actions).find(node => [node.props.children].flat().includes(label)).props.onClick();
+  const next = () => descendants(render().props.actions).find(node => node.props["aria-label"] === "下一题").props.onClick();
+  next();
+  input().onSelect("蓝色");
+  press("跳过");
+  input().onChange("城市");
+  press("补答第 1 题");
+  assert.equal(input().value, "");
+  input().onChange("水彩");
+  next();
+  press("撤销跳过");
+  assert.equal(input().value, "蓝色");
+  press("跳过");
+  assert.equal(input().value, "城市");
+  assert.deepEqual(sent, []);
+  const send = descendants(input().actions).find(node => [node.props.children].flat().includes("发送")).props;
+  send.onClick();
+  send.onClick();
+  assert.deepEqual(sent, ["风格\n水彩\n\n颜色\n已跳过\n\n主题\n城市"]);
 });
 
 test("double-click opens the matching finished image without changing the selection", () => {
@@ -479,24 +519,31 @@ test("studio agent answers use shared input and keep drafts through failed singl
   const requests = [];
   let settle, fail, resumed = 0, refreshed = 0;
   const run = { status: "waiting", events: [], updatedAt: "2026-11-09T00:00:00Z", result: { question: { text: "需要哪种风格？", callId: "question-1" } } };
+  const editor = hooks();
+  const card = loadSource("../src/components/agent/agent-question-card.tsx", { react: editor.react });
   const { StudioAgentProcess } = loadSource("../src/app/image/components/studio-agent-process.tsx", {
     react: state.react,
+    "@/components/agent/agent-question-card": card,
+    "@/lib/agent-questions": { formatAgentAnswers },
     "@/components/agent/use-agent-execution": { useAgentExecution: () => ({ run, refresh: () => refreshed++ }) },
     "@/lib/request": { httpRequest: (url, options) => {
       requests.push({ url, options });
       return new Promise((resolve, reject) => { settle = resolve; fail = () => reject(new Error("提交失败，请重试")); });
     } },
-  }, { Error });
-  const render = () => state.render(StudioAgentProcess, { runId: "run/1", needsResult: false, onResume: () => resumed++ });
-  const find = (tree, type) => descendants(tree).find(node => node.type === type);
-  const submit = tree => find(tree, "form").props.onSubmit({ preventDefault() {} });
+  }, { Error, TextEncoder });
+  const render = () => {
+    const tree = state.render(StudioAgentProcess, { runId: "run/1", needsResult: false, onResume: () => resumed++ });
+    const question = descendants(tree).find(node => node.type === card.AgentQuestionCard);
+    const input = editor.render(card.AgentQuestionCard, question.props).props.children.props;
+    editor.effects.forEach(effect => effect());
+    return { tree, input, send: descendants(input.actions).find(node => node.props["aria-busy"] !== undefined).props };
+  };
+  const submit = tree => tree.send.onClick();
   let tree = render();
-  assert.ok(find(tree, "PromptInput"));
-  assert.ok(find(tree, "PromptInputFooter"));
-  assert.equal(find(tree, "InputGroupTextarea").props.maxLength, 12000);
+  assert.equal(tree.input.maxLength, 12000);
   submit(tree);
   assert.equal(requests.length, 0, "empty answers cannot be submitted even through the form handler");
-  find(tree, "InputGroupTextarea").props.onChange({ target: { value: "  水彩风格  " } });
+  tree.input.onChange("  水彩风格  ");
   tree = render();
   submit(tree);
   submit(tree);
@@ -505,22 +552,23 @@ test("studio agent answers use shared input and keep drafts through failed singl
   assert.equal(requests[0].options.body.callId, "question-1");
   assert.equal(requests[0].options.body.answer, "水彩风格");
   tree = render();
-  assert.equal(find(tree, "InputGroupTextarea").props.disabled, true);
-  assert.equal(find(tree, "PromptInputSubmit").props.disabled, true);
-  assert.equal(find(tree, "PromptInputSubmit").props["aria-busy"], true);
+  assert.equal(tree.input.disabled, true);
+  assert.equal(tree.send.disabled, true);
+  assert.equal(tree.send["aria-busy"], true);
   fail();
   await flush();
+  render();
   tree = render();
-  assert.equal(find(tree, "InputGroupTextarea").props.value, "  水彩风格  ");
-  assert.equal(find(tree, "PromptInputSubmit").props.disabled, false);
-  assert.ok(descendants(tree).some(node => node.type === "AlertDescription" && node.props.children === "提交失败，请重试"));
+  assert.equal(tree.input.value, "  水彩风格  ");
+  assert.equal(tree.send.disabled, false);
+  assert.ok(descendants(tree.tree).some(node => node.type === "AlertDescription" && node.props.children === "提交失败，请重试"));
   assert.equal(resumed, 0);
   submit(tree);
   assert.equal(requests.length, 2);
   settle();
   await flush();
-  tree = render();
-  assert.equal(find(tree, "InputGroupTextarea").props.value, "");
+  run.status = "running";
+  assert.ok(!descendants(state.render(StudioAgentProcess, { runId: "run/1" })).some(node => node.type === card.AgentQuestionCard));
   assert.equal(resumed, 1);
   assert.equal(refreshed, 1);
 });
@@ -2397,9 +2445,14 @@ test("closed prompt dialogs skip their content and preserve filters when reopene
   const search = nodes.find(node => node.type === "SearchInput" && node.props.value === "");
   assert.ok(search);
   search.props.onValueChange("雨夜");
+  const favorites = (elements) => elements.find(node => node.props["aria-label"] === "提示词收藏筛选");
+  assert.equal(favorites(nodes).props.value, "all");
+  favorites(nodes).props.onValueChange("favorites");
+  favorites(render(true)).props.onValueChange("");
   nodes = render(false);
   assert.equal(nodes.filter(node => node.type === "DialogContent").length, 0);
   nodes = render(true);
+  assert.equal(favorites(nodes).props.value, "favorites");
   assert.equal(nodes.find(node => node.type === "Combobox").props.value.id, "alpha-source");
   assert.ok(nodes.some(node => node.type === "SearchInput" && node.props.value === "雨夜"));
   assert.ok(render(false, "page").some(node => node.props?.["aria-label"] === "素材库"));
@@ -2696,13 +2749,16 @@ test("notification panels follow the navigation placement when the viewport chan
 test("settings search matches categories and keywords without changing the active destination", () => {
   const state = hooks();
   const { SectionNavigation } = loadSource("../src/components/section-navigation.tsx", { react: state.react, "@/lib/use-active-navigation": { useActiveNavigation: () => ({ current: null }) } });
-  const props = { activeId: "account", items: [
+  const props = { title: "设置中心", activeId: "account", items: [
     { id: "account", label: "账户信息", group: "个人设置", keywords: "余额", href: "/profile#account", icon: "svg" },
     { id: "keys", label: "API 密钥", group: "个人设置", keywords: "Key 自定义接口", href: "/profile#keys", icon: "svg" },
     { id: "config", label: "站点与运行", group: "系统管理", keywords: "数据库", href: "/settings#config", icon: "svg" },
   ] };
   const render = () => descendants(state.render(SectionNavigation, props));
   let nodes = render();
+  assert.equal(nodes.filter(node => node.type === "Link").length, 3);
+  nodes.find(node => node.type === "SearchInput").props.onValueChange("设置中心");
+  nodes = render();
   assert.equal(nodes.filter(node => node.type === "Link").length, 3);
   nodes.find(node => node.type === "SearchInput").props.onValueChange("key");
   nodes = render();
@@ -2854,6 +2910,23 @@ test("library sidebar animates position without resizing content and cancels int
     render();
     effects.at(-1)();
     assert.equal(animations[1].keyframes[0].transform, "translateX(-168px)", "resume from the current visual position");
+  }
+});
+
+test("workflow cards open the runner from the name and protect read-only entries", () => {
+  const { WorkflowCard } = loadSource("../src/app/workflows/creative-workflow-workspace.tsx", {}, {}, "\nexport { WorkflowCard };");
+  const calls = [];
+  const actions = Object.fromEntries(["onRun", "onEdit", "onCopy", "onDelete"].map(name => [name, () => calls.push(name)]));
+  for (const editable of [true, false]) {
+    calls.length = 0;
+    const workflow = { name: "海报", description: "海报模板", mode: "single_image", scope: "public", variables: [], template_references: [], editable };
+    const nodes = descendants(WorkflowCard({ workflow, ...actions }));
+    nodes.find(node => node.props?.["aria-label"] === "运行工作流：海报").props.onClick();
+    assert.deepEqual(calls, ["onRun"]);
+    const controls = nodes.filter(node => node.type === "TooltipButton");
+    assert.deepEqual(controls.map(node => node.props.tooltip), editable ? ["编辑", "复制", "删除"] : ["复制"]);
+    controls.forEach(node => node.props.onClick());
+    assert.deepEqual(calls, editable ? ["onRun", "onEdit", "onCopy", "onDelete"] : ["onRun", "onCopy"]);
   }
 });
 
@@ -3377,6 +3450,32 @@ test("channel instruction copies retain the current endpoint, models and protoco
   }
   const next = render({ baseURL: "https://changed.example", models: [] }).find(node => node.type === "CodeBlockCopyButton");
   assert.ok(next.props.value.startsWith("Base URL：https://changed.example\n模型列表：请填写实际模型名称\n"));
+});
+
+test("image details keep the full prompt out of a duplicate title and zoom the displayed image", () => {
+  const state = hooks();
+  const prompt = "生成一张横幅\n保留标题与留白";
+  const { AssetPreview } = loadSource("../src/app/assets/asset-display.tsx", {
+    react: state.react,
+    "@/app/assets/asset-library": { assetPrompt: () => prompt, assetModel: () => "", formatAssetCreatedTime: value => value },
+    "@/app/assets/asset-media": { assetMediaSummary: () => "1536 × 640" },
+  });
+  const render = title => descendants(state.render(AssetPreview, {
+    asset: { id: "banner", title, kind: "image", tags: [], url: "/banner.png", coverUrl: "/thumb.png" },
+    onClose() {}, onDownload() {},
+  }));
+  const nodes = render(prompt);
+  assert.equal(nodes.some(node => node.type === "OverflowMarqueeText"), false);
+  assert.equal(nodes.find(node => node.type === "Textarea").props.value, prompt);
+  const trigger = {};
+  nodes.find(node => node.props?.["aria-label"] === "放大查看图片").props.onClick({ currentTarget: trigger });
+  const zoom = render(prompt).find(node => node.type === "ImageLightbox");
+  assert.equal(zoom.props.images[0].src, "/banner.png");
+  assert.equal(zoom.props.returnFocus, trigger);
+  zoom.props.onOpenChange(false);
+  const named = render("首图");
+  assert.equal(named.some(node => node.type === "ImageLightbox"), false);
+  assert.equal(named.find(node => node.type === "OverflowMarqueeText").props.text, "首图");
 });
 
 test("text asset preview copying follows the displayed asset content", () => {
@@ -4238,11 +4337,11 @@ test("disposing a panel resize cancels pending width writes and removes pointer 
 
 test("combined model and reasoning picker remembers each model and locks unavailable choices", () => {
   const state = hooks();
-  const { CanvasAgentReasoningPicker } = loadSource("../src/app/canvas/canvas-agent-reasoning-picker.tsx", { react: state.react, "./agent/canvas-agent-model-settings": agentModelSettings });
+  const { CanvasAgentReasoningPicker } = loadSource("../src/app/canvas/canvas-agent-reasoning-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort, "./agent/canvas-agent-model-settings": agentModelSettings });
   let config = { modelSettings: { "gpt-6.1-sol": { reasoningEffort: "high" } } };
   const models = [{ value: "gpt-6.1-sol", label: "gpt-6.1-sol" }, { value: "custom-model", label: "custom-model" }];
   const changes = [];
-  const render = (model = "gpt-6.1-sol", disabled = false) => descendants(state.render(CanvasAgentReasoningPicker, { config, model, models, disabled, onModelChange: value => changes.push(value), onChange: patch => { config = { ...config, ...patch }; } }));
+  const render = (model = "gpt-6.1-sol", disabled = false) => descendants(state.render(CanvasAgentReasoningPicker, { canvasEfforts: { "gpt-6.1-sol": ["low", "medium", "high"] }, preference: "medium", config, model, models, disabled, onModelChange: value => changes.push(value), onChange: patch => { config = { ...config, ...patch }; } }));
   let nodes = render();
   assert.equal(nodes.find(node => node.type === "Slider").props["aria-valuetext"], "高");
   nodes.find(node => node.type === "Slider").props.onValueChange([1]);
@@ -4259,6 +4358,7 @@ test("combined model and reasoning picker remembers each model and locks unavail
   nodes = render();
   nodes.find(node => node.type === "Button" && node.props.children === "自动").props.onClick();
   assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "auto");
+  assert.equal(render().find(node => node.type === "Slider").props["aria-valuetext"], "偏好 · 中");
   assert.equal(nodes.some(node => node.props?.["aria-label"] === "恢复自动思考"), false);
 });
 
@@ -4600,7 +4700,10 @@ test("video studio keeps shots static until the current render has a saved video
     assert.equal(hasExport(nodes), false);
     assert.equal(nodes.some(n => n.props["aria-label"]?.includes("秒开始")), false);
     assert.ok(nodes.filter(n => n.type === frames.Frame && !n.props.preview).length >= 2);
-    if (args[0] === "rendering") assert.ok(nodes.some(n => n.type === "RunStatus"));
+    if (args[0] === "rendering") {
+      const status = nodes.find(n => n.props.role === "status");
+      assert.ok([status.props.children].flat().some(child => child?.props?.children?.includes(args[3] ? "任务排队中" : `渲染中 · ${args[1]}%`)));
+    }
   }
   const complete = render("complete", 0, video);
   assert.equal(complete.find(n => n.type === "MediaVideoPlayer").props.src, video.url);

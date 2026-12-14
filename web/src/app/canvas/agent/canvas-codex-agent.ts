@@ -32,7 +32,11 @@ function recordCodexQuestions(run: ActiveRun, requestId: string, questions: NonN
   }
 }
 
-export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: string; savedEffort?: string; onSettingsChange: (settings: { codexModel?: string; codexEffort?: string }) => void; onDisconnect: (reason?: "canvas-detached") => void; executeAction: (action: CanvasAgentAction, signal: AbortSignal) => Promise<CanvasAgentToolResult>; ask: (approval: CanvasCodexApproval, signal: AbortSignal) => Promise<CanvasCodexAnswer> }) {
+function codexEffort(model: CanvasCodexModel | undefined, preference: string, saved?: string) {
+  return [saved, preference].find(value => value && model?.supportedReasoningEfforts.some(item => item.reasoningEffort === value)) || model?.defaultReasoningEffort || "";
+}
+
+export function useCanvasCodexAgent(input: { preference: string; canvasId: string; savedModel?: string; savedEffort?: string; onSettingsChange: (settings: { codexModel?: string; codexEffort?: string }) => void; onDisconnect: (reason?: "canvas-detached") => void; executeAction: (action: CanvasAgentAction, signal: AbortSignal) => Promise<CanvasAgentToolResult>; ask: (approval: CanvasCodexApproval, signal: AbortSignal) => Promise<CanvasCodexAnswer> }) {
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
@@ -94,10 +98,10 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
         return { ok: true, plan: run.state.plan };
       }
       run.input.onEvent?.({ status: "waiting", label: "等待你的回答" });
-      const batch = action.arguments.purpose === undefined && Array.isArray(action.arguments.questions) ? action.arguments.questions as Array<{ question: string; options: string[] }> : undefined;
+      const question = canvasAgentQuestion(action, run.input.userText);
+      const batch = question.questions;
       const questions = batch?.length ? batch.map((question, index) => ({ id: `${action.id}:${index}`, question: question.question, options: question.options.map(label => ({ label })) })) : [{ id: action.id, question: String(action.arguments.question), options: (action.arguments.options as string[]).map(label => ({ label })) }];
       recordCodexQuestions(run, action.id, questions);
-      const question = canvasAgentQuestion(action, run.input.userText);
       const generationIDs = question.purpose === "workflow_review" ? run.input.getWorkflowReviewNodeIDs?.() || []
         : question.purpose === "media_generation" ? canvasAgentManualMediaNodeIDs(run.protocolMessages, run.input.getContext(run.state).nodes.map(node => ({ id: node.id, generation_status: node.status }))) : [];
       const generationNodeIDs = generationIDs.length ? generationIDs : undefined;
@@ -112,7 +116,7 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
         if (!run.input.onWorkflowReviewAnswer) return { ok: false, code: "workflow_review_unavailable", message: "当前工作流审核不可用" };
         run.state = await run.input.onWorkflowReviewAnswer(response.accepted ? response.answers?.[action.id] || "" : "", response.reviewedNodes || []);
       }
-      const choice = response.accepted ? canvasAgentQuestionMediaChoice(canvasAgentQuestion(action, run.input.userText), response.answers?.[action.id] || "") : undefined;
+      const choice = response.accepted ? canvasAgentQuestionMediaChoice(question, response.answers?.[action.id] || "") : undefined;
       if (choice) {
         run.state = { ...run.state, mediaGenerationDeferred: choice === "defer" };
         run.input.onMediaGenerationChoice?.(choice);
@@ -338,9 +342,9 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
         if (runSignal.aborted || activeRef.current !== run) return;
         run.input.onEvent?.({ status: "thinking", label: "正在根据你的回答继续" });
         if (questions) {
-          if (response.accepted) {
-            const choices = questions.map((question) => canvasAgentQuestionMediaChoice({ ...question, reason: "", options: [], kind: "confirmation", request: "" }, response.answers?.[question.id] || ""));
-            const choice = choices.includes("defer") ? "defer" : choices.includes("generate") ? "generate" : undefined;
+          if (response.accepted && questions.length === 1) {
+            const [question] = questions;
+            const choice = canvasAgentQuestionMediaChoice({ ...question, reason: "", options: [], kind: "confirmation", request: "" }, response.answers?.[question.id] || "");
             if (choice) {
               run.state = { ...run.state, mediaGenerationDeferred: choice === "defer" };
               run.input.onMediaGenerationChoice?.(choice);
@@ -387,7 +391,7 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
       const savedEffort = selected?.model === settingsRef.current.savedModel ? settingsRef.current.savedEffort : undefined;
       setModels(available);
       setModel(selected?.model || "");
-      setEffort(savedEffort && selected?.supportedReasoningEfforts.some((item) => item.reasoningEffort === savedEffort) ? savedEffort : selected?.defaultReasoningEffort || "");
+      setEffort(codexEffort(selected, settingsRef.current.preference, savedEffort));
       setSessionId(link.sessionId); setConnected(true);
     } catch (reason) { if (!controller.signal.aborted) { disconnect(); setError(reason instanceof Error ? reason.message : "Codex 连接失败"); } }
     finally { if (connectionRef.current === controller) setConnecting(false); }
@@ -445,7 +449,7 @@ export function useCanvasCodexAgent(input: { canvasId: string; savedModel?: stri
       }).catch((reason) => { if (activeRef.current === active) { activeRef.current = null; active.cleanup(); reject(reason); } });
     });
   }
-  return { connected, connecting, error, models, model, effort, sessionId, connect, disconnect: () => disconnect(), run, setModel: (name: string) => { const nextEffort = models.find((item) => item.model === name)?.defaultReasoningEffort || ""; setModel(name); setEffort(nextEffort); input.onSettingsChange({ codexModel: name, codexEffort: nextEffort }); }, setEffort: (value: string) => { setEffort(value); input.onSettingsChange({ codexModel: model, codexEffort: value }); } };
+  return { connected, connecting, error, models, model, effort, sessionId, connect, disconnect: () => disconnect(), run, setModel: (name: string) => { const nextEffort = codexEffort(models.find((item) => item.model === name), input.preference); setModel(name); setEffort(nextEffort); input.onSettingsChange({ codexModel: name, codexEffort: undefined }); }, setEffort: (value: string) => { setEffort(value); input.onSettingsChange({ codexModel: model, codexEffort: value }); } };
 }
 
 function waitForAction<T>(pending: Promise<T>, signal: AbortSignal): Promise<T> {

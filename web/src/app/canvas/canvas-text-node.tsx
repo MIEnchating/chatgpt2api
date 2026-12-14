@@ -52,7 +52,7 @@ export function CanvasTextNode({ node, onRetry, onActivate }: { node: CanvasNode
   </>;
 }
 
-export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSelect, model, models, running, cancelling, canGenerate, optimization, onPromptChange, onModelChange, onGenerate, onStop }: {
+export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSelect, model, models, reasoningPicker, running, cancelling, canGenerate, optimization, onPromptChange, onModelChange, onGenerate, onStop }: {
   node: CanvasNode;
   mentionReferences: readonly CanvasResourceReference[];
   onReferenceSelect: (reference: CanvasResourceReference) => void;
@@ -63,6 +63,7 @@ export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSele
   canGenerate: boolean;
   optimization: CanvasPromptOptimizationAction;
   onPromptChange: (value: string, commit?: boolean) => void;
+  reasoningPicker: React.ReactNode;
   onModelChange: (value: string) => void;
   onGenerate: () => void;
   onStop: () => void;
@@ -71,6 +72,7 @@ export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSele
 
   return (
     <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar action={<CanvasGenerationFooter running={running} stopping={cancelling} disabled={running ? cancelling : !canGenerate} optimization={optimization} onGenerate={onGenerate} onStop={onStop} />}>
+        {reasoningPicker}
         <CanvasInlineModelSelect value={model} models={models} label="文本模型" onChange={onModelChange} />
         <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} />
       </CanvasNodeInputToolbar>}>

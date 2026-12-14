@@ -2,9 +2,9 @@
 
 import { copyClipboardText } from "@/lib/clipboard-text";
 
-import { Item , ItemMedia } from "@/components/ui/item";
+import { Item } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
-import { Card } from "@/components/ui/card";
+import { Card, CardFooter } from "@/components/ui/card";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { TableCell, TableRow } from "@/components/ui/table";
 
@@ -29,6 +29,7 @@ import { toast } from "sonner";
 
 import { assetModel, assetPrompt, formatAssetCreatedTime } from "@/app/assets/asset-library";
 import { assetMediaSummary } from "@/app/assets/asset-media";
+import { ImageLightbox } from "@/components/image-lightbox";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { LabeledField } from "@/components/labeled-field";
 import { MediaVideoPlayer } from "@/components/media-video-player";
@@ -50,26 +51,23 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
   const previewCoverURL = asset.kind === "video" && (coverURL === mediaURL || coverURL === asset.url) ? "" : coverURL;
   const model = assetModel(asset);
   const source = asset.ownerName && !asset.owned ? asset.ownerName : asset.source;
-  // Share media, title, badges, details, metadata, and action tracks across each grid row.
+  const title = asset.title || "未命名资产";
   return (
     <Card
       data-asset-card
       data-item-surface
       data-selected={selected}
-      className="group relative row-span-6 grid min-w-0 grid-rows-subgrid gap-0 overflow-hidden p-0"
+      className="group min-w-0 gap-0 py-0"
     >
-      {onSelectedChange ? (
-        <Label className="absolute top-2 left-2 z-10 size-9 justify-center">
-          <Checkbox
-            checked={selected}
-            onCheckedChange={(checked) => onSelectedChange(checked === true)}
-
-            aria-label={`选择资产 ${asset.title}`}
-          />
-        </Label>
-      ) : null}
-      <Button data-item-action variant="ghost" type="button" className="block h-auto justify-start whitespace-normal p-0 w-full overflow-hidden text-left" onClick={onOpen} aria-label={`查看资产 ${asset.title}`}>
-        <div className="flex aspect-[16/10] items-center justify-center overflow-hidden bg-muted/35">
+      <Button
+        data-item-action
+        variant="ghost"
+        type="button"
+        className="block h-auto w-full overflow-hidden p-0 text-left whitespace-normal"
+        onClick={onOpen}
+        aria-label={`查看资产 ${title}`}
+      >
+        <div className="flex aspect-video items-center justify-center overflow-hidden bg-muted/35">
           {previewCoverURL ? (
             <AuthenticatedImage src={previewCoverURL} alt={asset.title} loading={eager ? "eager" : "lazy"} className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.025]" />
           ) : asset.kind === "image" && mediaURL ? (
@@ -78,56 +76,68 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
             <AssetVideoThumbnail key={mediaURL} src={mediaURL} eager={eager} />
           ) : asset.kind === "audio" ? (
             <div className="flex flex-col items-center gap-2 text-primary">
-              <ItemMedia variant="icon" className="flex size-14 items-center justify-center"><AudioLines  /></ItemMedia>
+              <AudioLines className="size-8" />
               <span className="text-xs font-medium">音频资产</span>
             </div>
           ) : (
-            <div className="flex w-full flex-col items-center gap-3 px-6 text-center">
-              <ItemMedia variant="icon" className="flex size-12 items-center justify-center"><Icon  /></ItemMedia>
-              <p className="line-clamp-3 text-sm leading-6 text-muted-foreground">{asset.content || "文本资产"}</p>
+            <div className="flex min-w-0 flex-col gap-2 px-5 text-left">
+              <Icon className="size-5" />
+              <p className="line-clamp-4 text-sm leading-5 text-muted-foreground [overflow-wrap:anywhere]">{asset.content || "文本资产"}</p>
             </div>
           )}
         </div>
       </Button>
-      <div data-asset-card-content className="row-span-4 grid min-h-0 min-w-0 grid-rows-subgrid items-start gap-2 p-3">
-        <div className="min-w-0">
-          <h2 className="line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5 text-foreground">{asset.title || "未命名资产"}</h2>
+      <div data-asset-card-content className="grid min-w-0 gap-2 p-3">
+        <div className="flex min-w-0 items-start gap-2">
+          <h2 className="min-w-0 flex-1 line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5" title={title}>
+            {title}
+          </h2>
+          {onSelectedChange ? (
+            <Label className="flex h-5 shrink-0 cursor-pointer items-center justify-center">
+              <Checkbox
+                checked={selected}
+                onCheckedChange={(checked) => onSelectedChange(checked === true)}
+                aria-label={`选择资产 ${title}`}
+              />
+            </Label>
+          ) : null}
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <Badge variant="outline">
-            <Icon className="size-3" />
+        <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          <Badge variant="secondary">
+            <Icon />
             {assetKindLabel(asset.kind)}
           </Badge>
-          <Badge variant={asset.visibility === "public" ? "default" : "secondary"}>
-            {asset.visibility === "public" ? <Globe2 className="size-3" /> : <LockKeyhole className="size-3" />}
-            {asset.visibility === "public" ? "公开" : "个人"}
-          </Badge>
-        </div>
-        <div className="min-w-0 space-y-2">
           {model ? (
-            <p data-asset-model className="flex min-w-0 items-start gap-1.5 text-xs leading-5 text-muted-foreground">
-              <Cpu className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <span className="min-w-0 [overflow-wrap:anywhere]">{model}</span>
+            <p data-asset-model className="flex min-w-0 items-center gap-1" title={model}>
+              <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
+              <span className="truncate">{model}</span>
             </p>
           ) : null}
-          {asset.kind === "text" ? <p className="line-clamp-2 break-words text-xs leading-5 text-muted-foreground">{asset.content || "暂无文本内容"}</p> : null}
+          <span className="ml-auto flex shrink-0 items-center gap-1">
+            {asset.visibility === "public" ? <Globe2 className="size-3.5" /> : <LockKeyhole className="size-3.5" />}
+            {asset.visibility === "public" ? "公开" : "个人"}
+          </span>
         </div>
-        <div data-asset-card-metadata className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-3 text-[11px] leading-5 text-muted-foreground">
-          <span className="min-w-0 truncate" title={source}>{source}</span>
-          <p className="flex shrink-0 items-center gap-1.5 tabular-nums">
-            <Clock3 className="size-3.5 shrink-0" />
-            <span>{formatAssetCreatedTime(asset.createdAt)}</span>
-          </p>
+        <div data-asset-card-metadata className="flex min-w-0 items-center justify-between gap-2 text-xs leading-5 text-muted-foreground">
+          <span className="truncate" title={source}>{source}</span>
+          <time className="flex shrink-0 items-center gap-1 tabular-nums" dateTime={asset.createdAt}>
+            <Clock3 className="size-3.5" />
+            {formatAssetCreatedTime(asset.createdAt)}
+          </time>
         </div>
       </div>
-      <div data-asset-card-actions className="flex min-h-10 items-center gap-1 border-t border-border px-3 py-1.5">
-        <Button type="button" variant="ghost" size="sm" className="px-0" onClick={onOpen}><Eye />查看</Button>
-        <div className="ml-auto flex shrink-0 items-center gap-1">
+      <CardFooter data-asset-card-actions className="justify-between gap-1 px-3 py-2">
+        <Button type="button" variant="ghost" size="sm" onClick={onOpen}><Eye />查看</Button>
+        <div className="flex shrink-0 items-center gap-1">
           {onEdit ? <TooltipHint content="编辑资产"><Button type="button" variant="ghost" size="icon-sm" onClick={onEdit} aria-label="编辑资产"><Pencil /></Button></TooltipHint> : null}
-          {asset.kind === "text" ? <CodeBlockCopyButton size="sm" value={asset.content || ""} aria-label="复制文本">复制</CodeBlockCopyButton> : <Button type="button" variant="ghost" size="sm" onClick={onDownload} aria-label="下载资产"><Download />下载</Button>}
-          {onDelete ? <Button type="button" variant="ghost" size="sm" onClick={onDelete} aria-label="删除资产"><Trash2 />删除</Button> : null}
+          {asset.kind === "text" ? (
+            <CodeBlockCopyButton size="sm" value={asset.content || ""} aria-label="复制文本">复制</CodeBlockCopyButton>
+          ) : (
+            <TooltipHint content="下载资产"><Button type="button" variant="ghost" size="icon-sm" onClick={onDownload} aria-label="下载资产"><Download /></Button></TooltipHint>
+          )}
+          {onDelete ? <TooltipHint content="删除资产"><Button type="button" variant="ghost" size="icon-sm" onClick={onDelete} aria-label="删除资产"><Trash2 /></Button></TooltipHint> : null}
         </div>
-      </div>
+      </CardFooter>
     </Card>
   );
 }
@@ -221,6 +231,10 @@ export function AssetListRow({
 export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | null; onClose: () => void; onDownload: () => void }) {
   const { coverURL, mediaURL } = useResolvedAssetURLs(asset);
   const prompt = assetPrompt(asset);
+  const model = assetModel(asset);
+  const title = asset?.title.trim();
+  const showTitle = title && (asset?.kind === "text" || title !== prompt);
+  const [zoomTrigger, setZoomTrigger] = useState<HTMLButtonElement | null>(null);
   const promptRef = useRef<HTMLTextAreaElement | null>(null);
   const videoAspectRatio = asset?.width && asset.height ? asset.width / asset.height : 16 / 9;
 
@@ -243,12 +257,31 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
 
   return (
     <Dialog open={Boolean(asset)} onOpenChange={(value) => !value && onClose()}>
-      <DialogContent className="flex h-[min(85dvh,680px)] w-[min(94vw,1120px)] max-w-none flex-col overflow-hidden sm:max-w-none">
-        <DialogHeader ><DialogTitle className="overflow-hidden whitespace-nowrap"><OverflowMarqueeText text={asset?.title || "资产详情"} play="always" delayMs={1500} /></DialogTitle><DialogDescription className="sr-only">资产详情</DialogDescription></DialogHeader>
-        <div data-asset-preview-layout className="-mx-4 grid min-h-0 min-w-0 flex-1 grid-rows-[auto_minmax(0,1fr)] gap-4 md:grid-cols-[minmax(0,1.4fr)_minmax(280px,1fr)] md:grid-rows-1">
-          <div data-asset-preview-media className="flex h-[min(32dvh,240px)] min-h-0 min-w-0 items-center justify-center px-4 md:h-full md:pr-0">
+      <DialogContent className="h-[min(90dvh,720px)] w-[min(96vw,1240px)] max-w-none gap-0 sm:max-w-none">
+        <DialogHeader className="min-w-0 pb-3">
+          <DialogTitle className="flex min-w-0 items-center gap-2 leading-5">
+            {asset ? <Badge variant="secondary">
+              {asset.kind === "image" ? <ImageIcon /> : asset.kind === "video" ? <Video /> : asset.kind === "audio" ? <AudioLines /> : <FileText />}
+              {assetKindLabel(asset.kind)}
+            </Badge> : null}
+            {showTitle ? <OverflowMarqueeText text={title} play="always" delayMs={1500} /> : "资产详情"}
+          </DialogTitle>
+          <DialogDescription className="sr-only">资产预览与详细信息</DialogDescription>
+        </DialogHeader>
+        <div
+          data-asset-preview-layout
+          className="-mx-4 grid min-h-0 min-w-0 flex-1 grid-rows-[min(32dvh,16rem)_minmax(0,1fr)] border-t md:grid-cols-[minmax(0,1fr)_clamp(20rem,34vw,26rem)] md:grid-rows-1"
+        >
+          <div data-asset-preview-media className="flex min-h-0 min-w-0 items-center justify-center overflow-hidden border-b md:border-r md:border-b-0">
             {asset?.kind === "image" ? (
-              <AuthenticatedImage data-asset-preview-image src={mediaURL} alt={asset.title} className="size-full object-contain" />
+              <Button
+                variant="ghost"
+                className="size-full cursor-zoom-in p-0"
+                aria-label="放大查看图片"
+                onClick={(event) => setZoomTrigger(event.currentTarget)}
+              >
+                <AuthenticatedImage data-asset-preview-image src={mediaURL} alt={asset.title} className="size-full object-contain" />
+              </Button>
             ) : asset?.kind === "video" ? (
               <div className="flex size-full items-center justify-center [container-type:size]">
                 <div style={{ width: `min(100cqw, calc(100cqh * ${videoAspectRatio}))` }}>
@@ -256,34 +289,90 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
                 </div>
               </div>
             ) : asset?.kind === "audio" ? (
-              <div className="flex size-full min-h-0 flex-col items-center justify-center gap-4">
-                {coverURL ? <AuthenticatedImage src={coverURL} alt={asset.title} className="min-h-0 max-w-full flex-1 object-contain" /> : <AudioLines className="size-16 shrink-0" aria-hidden="true" />}
+              <div className="flex size-full min-h-0 flex-col items-center justify-center gap-2 px-4 py-2">
+                {coverURL ? <AuthenticatedImage src={coverURL} alt={asset.title} className="min-h-0 max-w-full flex-1 object-contain" /> : <AudioLines className="min-h-0 size-16" aria-hidden="true" />}
                 <audio src={mediaURL} controls aria-label={asset.title || "资产音频"} className="w-full shrink-0" />
               </div>
             ) : asset?.kind === "text" ? (
-              <ScrollArea className="h-full w-full" contentClassName="space-y-4 p-1" onWheel={(event) => event.stopPropagation()}>
+              <ScrollArea className="h-full w-full" contentClassName="space-y-4 py-4 pr-1 pl-4" onWheel={(event) => event.stopPropagation()}>
                 {coverURL ? <AuthenticatedImage src={coverURL} alt={asset.title} className="max-h-60 w-full object-contain" /> : null}
                 <Item variant="muted" className="whitespace-pre-wrap p-4 [overflow-wrap:anywhere]">{asset.content}</Item>
               </ScrollArea>
             ) : null}
           </div>
-        <ScrollAreaRoot data-asset-preview-scroll data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain" tabIndex={0} aria-label="资产详情内容"><div className="@container/details min-w-0 px-4 py-1 md:pl-1">
-          <div className="space-y-4">
-            {asset && asset.kind !== "text" && prompt ? <LabeledField label="提示词">{(id) => <Textarea id={id} key={asset.id} ref={promptRef} value={prompt} readOnly rows={6} className="resize-none" />}</LabeledField> : null}
-            {asset ? <div className="grid gap-2 text-sm @min-[22rem]/details:grid-cols-2">
-              {asset.kind !== "text" ? <Info label="媒体信息" value={assetMediaSummary(asset)} /> : null}
-              {assetModel(asset) ? <Info label="生成模型" value={assetModel(asset)} /> : null}
-              {asset.tags.length ? <Info label="标签" value={asset.tags.join("、")} className="col-span-full" /> : null}
-              <Info label="来源" value={asset.source || "未标注"} />
-              <Info label="创建时间" value={formatAssetCreatedTime(asset.createdAt)} />
-              <Info label="可见范围" value={asset.visibility === "public" ? "公开" : "个人"} />
-              <Info label="所有者" value={asset.ownerName || (asset.owned !== false ? "我" : "未知")} />
-              {asset.note ? <Info label="备注" value={asset.note} className="col-span-full" /> : null}
-            </div> : null}
-          </div>
-        </div></ScrollAreaViewport><ScrollBar /></ScrollAreaRoot>
+          <ScrollAreaRoot data-asset-preview-scroll data-slot="scroll-area" className="relative min-h-0 min-w-0 overflow-hidden" onWheel={(event) => event.stopPropagation()}>
+            <ScrollAreaViewport
+              data-slot="scroll-area-viewport"
+              className="size-full overscroll-contain [&>div]:block!"
+              tabIndex={0}
+              aria-label="资产详情内容"
+            >
+              <div className="min-w-0 space-y-4 py-4 pr-1 pl-4">
+                {asset && asset.kind !== "text" && prompt ? (
+                  <LabeledField
+                    label="提示词"
+                    meta={
+                      <Button type="button" variant="ghost" size="sm" onClick={() => void copyPrompt()}>
+                        <Copy />复制提示词
+                      </Button>
+                    }
+                  >
+                    {(id) => (
+                      <Textarea
+                        id={id}
+                        key={asset.id}
+                        ref={promptRef}
+                        value={prompt}
+                        readOnly
+                        rows={6}
+                        className="max-h-[min(32dvh,17rem)] resize-none text-sm leading-6"
+                      />
+                    )}
+                  </LabeledField>
+                ) : null}
+                {asset ? (
+                  <section className="space-y-3 not-first:border-t not-first:pt-4">
+                    <h3 className="text-sm font-medium">基本信息</h3>
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-5 gap-y-2 text-sm leading-5">
+                      {model ? <Info label="生成模型" value={model} /> : null}
+                      <Info label="来源" value={asset.source || "未标注"} />
+                      <Info label="创建时间" value={formatAssetCreatedTime(asset.createdAt)} />
+                      <Info label="可见范围" value={asset.visibility === "public" ? "公开" : "个人"} />
+                      <Info label="所有者" value={asset.ownerName || (asset.owned !== false ? "我" : "未知")} />
+                      {asset.tags.length ? <Info label="标签" value={asset.tags.join("、")} /> : null}
+                      {asset.note ? <Info label="备注" value={asset.note} /> : null}
+                    </dl>
+                  </section>
+                ) : null}
+              </div>
+            </ScrollAreaViewport>
+            <ScrollBar />
+          </ScrollAreaRoot>
         </div>
-        <DialogFooter className="flex-row flex-wrap justify-end">{asset?.kind === "text" ? <CodeBlockCopyButton variant="outline" size="default" value={asset.content || ""}>复制文本</CodeBlockCopyButton> : null}{asset && asset.kind !== "text" && prompt ? <Button type="button" variant="outline" onClick={() => void copyPrompt()}><Copy />复制提示词</Button> : null}{asset && asset.kind !== "text" ? <Button type="button" variant="outline" onClick={onDownload}><Download />下载{assetKindLabel(asset.kind)}</Button> : null}<Button type="button" onClick={onClose}>关闭</Button></DialogFooter>
+        <DialogFooter className="flex-row flex-wrap items-center justify-end py-3">
+          {asset && asset.kind !== "text" ? (
+            <span className="mr-auto min-w-0 basis-full text-xs text-muted-foreground tabular-nums [overflow-wrap:anywhere] sm:flex-1">
+              {assetMediaSummary(asset)}
+            </span>
+          ) : null}
+          {asset?.kind === "text" ? (
+            <CodeBlockCopyButton variant="outline" size="default" value={asset.content || ""}>复制文本</CodeBlockCopyButton>
+          ) : null}
+          {asset && asset.kind !== "text" ? (
+            <Button type="button" onClick={onDownload}><Download />下载{assetKindLabel(asset.kind)}</Button>
+          ) : null}
+          <Button type="button" variant="outline" onClick={onClose}>关闭</Button>
+        </DialogFooter>
+        {zoomTrigger && asset?.kind === "image" ? (
+          <ImageLightbox
+            open
+            returnFocus={zoomTrigger}
+            images={[{ id: asset.id, src: mediaURL, outputFormat: asset.mimeType }]}
+            currentIndex={0}
+            onIndexChange={() => undefined}
+            onOpenChange={(open) => { if (!open) setZoomTrigger(null); }}
+          />
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -315,8 +404,13 @@ function AssetVideoThumbnail({ src, eager }: { src: string; eager: boolean }) {
   return <video ref={videoRef} data-asset-video-thumbnail src={shouldLoad ? `${src}#t=0.1` : undefined} muted playsInline disablePictureInPicture preload={shouldLoad ? "metadata" : "none"} className="size-full object-cover transition-transform duration-300 ease-out group-hover:scale-[1.025]" />;
 }
 
-function Info({ label, value, className = "" }: { label: string; value: string; className?: string }) {
-  return <Card className={`min-w-0 gap-1 px-3 py-2.5 ${className}`}><p className="text-[11px] text-muted-foreground">{label}</p><p className="text-xs leading-5 [overflow-wrap:anywhere]">{value || "无"}</p></Card>;
+function Info({ label, value }: { label: string; value: string }) {
+  return (
+    <>
+      <dt className="text-muted-foreground">{label}</dt>
+      <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{value || "无"}</dd>
+    </>
+  );
 }
 
 function assetKindLabel(kind: MyAssetKind) {

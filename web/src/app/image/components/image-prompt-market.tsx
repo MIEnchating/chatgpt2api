@@ -8,11 +8,11 @@ import { Spinner } from "@/components/ui/spinner";
 import { Alert } from "@/components/ui/alert";
 
 import { Card } from "@/components/ui/card";
-import { ManagementHeader, ManagementPanel } from "@/components/management-page";
+import { ManagementPanel } from "@/components/management-page";
 import { Badge } from "@/components/ui/badge";
 
 import { Toggle } from "@/components/ui/toggle";
-
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
@@ -60,7 +60,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { cn } from "@/lib/utils";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
 import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
-import { TooltipHint } from "@/components/ui/tooltip";
+import { TooltipButton, TooltipHint } from "@/components/ui/tooltip";
 
 type PromptMarketSourceFilter = "all" | PromptMarketSourceId;
 type PromptMarketFavoriteFilter = "all" | "favorites";
@@ -269,6 +269,7 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
   }, [favoriteItems]);
 
   const promptPool = favoriteFilter === "favorites" ? favoritePrompts : marketPrompts;
+  const loadingPool = favoriteFilter === "favorites" ? isLoadingFavorites : isLoading;
 
   const sourceFilteredPrompts = useMemo(() => {
     if (source === "all") return promptPool;
@@ -307,7 +308,7 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
     if (!grid) return;
     const observer = new ResizeObserver(([entry]) => {
       const width = entry.contentRect.width;
-      setColumnCount(width >= 1120 ? 4 : width >= 832 ? 3 : width >= 544 ? 2 : 1);
+      setColumnCount(width < 320 ? 1 : Math.max(2, Math.min(6, Math.floor(width / 256))));
     });
     observer.observe(grid);
     return () => observer.disconnect();
@@ -408,28 +409,6 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
     }
   };
 
-  const renderFavoriteTabs = (className?: string) => (
-    <div className={cn("flex h-10 p-1", className)} role="group" aria-label="提示词收藏筛选">
-      <Toggle
-        type="button"
-        className="inline-flex min-w-0 flex-1 items-center justify-center"
-        onClick={() => setFavoriteFilter("all")}
-        pressed={favoriteFilter === "all"}
-      >
-        全部
-      </Toggle>
-      <Toggle
-        type="button"
-        className="inline-flex min-w-0 flex-1 items-center justify-center"
-        onClick={() => setFavoriteFilter("favorites")}
-        pressed={favoriteFilter === "favorites"}
-      >
-        <Star className="size-3.5" />
-        {favoritePrompts.length > 0 ? `收藏 ${favoritePrompts.length}` : "收藏"}
-      </Toggle>
-    </div>
-  );
-
   const renderCategoryFilters = () => (
     <Combobox
       items={categoryOptions}
@@ -446,7 +425,7 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
       >
         <span className="min-w-0 truncate">分类：{selectedCategory.label}</span>
       </ComboboxTrigger>
-      <ComboboxContent>
+      <ComboboxContent className="min-w-60">
         <ComboboxInput placeholder="搜索分类" aria-label="搜索分类" showTrigger={false} />
         <ComboboxEmpty>没有匹配的分类</ComboboxEmpty>
         <ComboboxList>
@@ -464,83 +443,94 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
 
   const content = (
     <>
-        {presentation === "dialog" ? <DialogHeader className="block">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <h1 className="text-2xl font-bold">素材库</h1>
-              <p className="mt-2 hidden text-sm leading-6 text-muted-foreground sm:block [@media(max-height:540px)]:hidden">
-                搜索、筛选并收藏提示词，也可以保存为文本资产或套用。
-              </p>
-            </div>
-            <div className="flex shrink-0 items-center gap-2 pt-0.5 text-xs text-muted-foreground">
-              <Badge variant="secondary">
-                {favoriteFilter === "favorites"
-                  ? isLoadingFavorites
-                    ? "读取收藏"
-                    : `已收藏 ${filteredPrompts.length}`
-                  : prompts.length > 0
-                    ? `${filteredPrompts.length} / ${sourceFilteredPrompts.length}`
-                    : "远程市场"}
+        <div className={cn("shrink-0 space-y-3 border-b border-border pb-3 [@media(max-height:540px)]:space-y-2 [@media(max-height:540px)]:pb-2", presentation === "page" && "px-page pt-page [@media(max-height:540px)]:pt-2")}>
+          <div data-prompt-library-toolbar className={cn("grid min-w-0 grid-cols-[minmax(0,1fr)_minmax(7.25rem,0.65fr)] items-center gap-2 md:flex md:justify-between md:gap-4", presentation === "dialog" && "md:pr-8")}>
+            <div className="flex shrink-0 items-center gap-2">
+              {presentation === "dialog" ? <DialogHeader className="block pr-0">
+                <DialogTitle>素材库</DialogTitle>
+                <DialogDescription className="sr-only">搜索、筛选、收藏并套用提示词。</DialogDescription>
+              </DialogHeader> : <h1 className="text-xl font-bold md:text-2xl">素材库</h1>}
+              <Badge data-prompt-library-count variant="secondary" role="status" className="tabular-nums">
+                {loadingPool
+                  ? "加载中"
+                  : <>{filteredPrompts.length}<span className="max-sm:sr-only">条提示词</span></>}
               </Badge>
             </div>
-          </div>
-        </DialogHeader> : null}
-
-        <div className={cn("border-b border-border [@media(max-height:540px)]:py-1", presentation === "page" ? "px-page py-3" : "pb-3")}>
-          <div data-prompt-library-toolbar className="grid min-w-0 gap-2 md:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_auto]">
+            <div className="contents min-w-0 md:grid md:w-full md:max-w-3xl md:grid-cols-[minmax(0,1fr)_minmax(0,0.8fr)_auto] md:items-center md:gap-2 lg:grid-cols-[minmax(0,1fr)_14rem_auto]">
               <SearchInput
                 value={keyword}
                 onValueChange={setKeyword}
-                placeholder="搜索标题或提示词"
+                aria-label="搜索标题或提示词"
+                placeholder="搜索提示词"
               />
-            {renderCategoryFilters()}
-            <div className="flex min-w-0 items-center gap-3">
-              {renderFavoriteTabs("min-w-0 flex-1 md:w-[150px] md:flex-none")}
-              {presentation === "page" ? (
-                <span data-prompt-library-count className="shrink-0 text-xs tabular-nums text-muted-foreground" role="status">
-                  {isLoading || (favoriteFilter === "favorites" && isLoadingFavorites) ? "正在加载" : `${filteredPrompts.length} 条提示词`}
-                </span>
-              ) : null}
+              {renderCategoryFilters()}
+              <ToggleGroup
+                type="single"
+                variant="outline"
+                spacing={0}
+                value={favoriteFilter}
+                onValueChange={(value) => { if (value === "all" || value === "favorites") setFavoriteFilter(value); }}
+                aria-label="提示词收藏筛选"
+                className={cn("justify-self-end max-md:col-start-2 max-md:row-start-1", presentation === "dialog" && "max-md:mr-8")}
+              >
+                <ToggleGroupItem value="all">全部</ToggleGroupItem>
+                <ToggleGroupItem value="favorites">
+                  <Star />
+                  收藏
+                  {favoritePrompts.length > 0 ? <span className="hidden tabular-nums sm:inline">{favoritePrompts.length}</span> : null}
+                </ToggleGroupItem>
+              </ToggleGroup>
             </div>
           </div>
-          {tags.length > 0 ? (
-            <div className="mt-2 grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-2">
-              <span className="pt-1.5 text-xs font-medium text-muted-foreground">标签</span>
-              <div className="flex min-w-0 items-start gap-2">
-                <ScrollAreaRoot data-slot="scroll-area" className={cn("group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden", cn("min-w-0 flex-1", tagsExpanded ? "max-h-40" : "max-h-8 [&>div[aria-hidden]]:hidden"))} onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className={cn("scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain", tagsExpanded ? undefined : "!overflow-hidden")}><div className="min-w-0 flex flex-wrap items-center gap-1.5 pb-0.5">
-                  <Toggle
-                    type="button"
-                    onPressedChange={() => setTagFilters([])}
-
-                    className="max-w-44 shrink-0 truncate"
-                   pressed={tagFilters.length === 0}>
-                    全部
-                  </Toggle>
-                  {tags.map((tag) => (
-                    <TooltipHint key={tag} content={tag}><span className="inline-flex shrink-0"><Toggle
+          {loadingPool && !promptPool.length ? (
+            <Skeleton aria-hidden="true" className="h-7 w-full motion-reduce:animate-none" />
+          ) : tags.length > 0 ? (
+            <div className="flex min-w-0 items-start gap-2">
+              <span className="hidden shrink-0 pt-1.5 text-xs text-muted-foreground sm:block">标签</span>
+              <ScrollAreaRoot data-slot="scroll-area" className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", tagsExpanded ? "max-h-[min(10.25rem,25dvh)]" : "h-7 mask-r-from-[calc(100%-1rem)]")}>
+                <ScrollAreaViewport data-slot="scroll-area-viewport" className="min-h-0 w-full flex-1 [&>div]:block!">
+                  <div className={cn("flex items-center gap-1.5", tagsExpanded && "flex-wrap")}>
+                    <Toggle
                       type="button"
-                      onPressedChange={() => setTagFilters((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])}
-                      className="max-w-44 shrink-0 truncate"
-
-
-                     pressed={tagFilters.includes(tag)}>
-                      {tag}
-                    </Toggle></span></TooltipHint>
-                  ))}
-                </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="shrink-0"
-                  onClick={() => setTagsExpanded((current) => !current)}
-                  aria-expanded={tagsExpanded}
-                >
-                  {tagsExpanded ? <ChevronUp  /> : <ChevronDown  />}
-                  {!tagsExpanded && tagFilters.length ? <span>已选 {tagFilters.length}</span> : null}
-                  {tagsExpanded ? "收起" : "展开"}
-                </Button>
-              </div>
+                      size="sm"
+                      variant="outline"
+                      className="shrink-0"
+                      onPressedChange={() => setTagFilters([])}
+                      pressed={tagFilters.length === 0}
+                    >
+                      全部
+                    </Toggle>
+                    {tags.map((tag) => (
+                      <TooltipHint key={tag} content={tag}>
+                        <span className="inline-flex max-w-[min(11rem,100%)] shrink-0">
+                          <Toggle
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="min-w-0 max-w-full"
+                            onPressedChange={() => setTagFilters((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])}
+                            pressed={tagFilters.includes(tag)}
+                          >
+                            <span className="truncate">{tag}</span>
+                          </Toggle>
+                        </span>
+                      </TooltipHint>
+                    ))}
+                  </div>
+                </ScrollAreaViewport>
+                <ScrollBar orientation={tagsExpanded ? "vertical" : "horizontal"} className={tagsExpanded ? undefined : "data-horizontal:h-1"} />
+              </ScrollAreaRoot>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => setTagsExpanded((current) => !current)}
+                aria-expanded={tagsExpanded}
+              >
+                {!tagsExpanded && tagFilters.length ? <span>已选 {tagFilters.length}</span> : null}
+                {tagsExpanded ? "收起" : "展开"}
+                {tagsExpanded ? <ChevronUp /> : <ChevronDown />}
+              </Button>
             </div>
           ) : null}
           {favoriteError ? (
@@ -553,7 +543,7 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
           ) : null}
         </div>
 
-        <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className={cn("scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto", presentation === "page" ? "overscroll-x-contain" : "overscroll-contain")} ref={scrollAreaRef}><div className={cn("min-w-0", presentation === "page" ? "p-page pr-page-end" : "py-1")}>
+        <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className={cn("scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto", presentation === "page" ? "overscroll-x-contain" : "overscroll-contain")} ref={scrollAreaRef}><div className={cn("min-w-0", presentation === "page" ? "px-page pt-section pb-page pr-page-end" : "py-1")}>
           {favoriteFilter !== "favorites" ? <PromptMarketSourceAlert sources={failedSources} loading={isLoading} onRetry={loadPromptData} /> : null}
           {favoriteFilter !== "favorites" && isLoading && !prompts.length ? (
             <PromptMarketSkeleton />
@@ -583,11 +573,11 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
               <div
                 data-prompt-library-grid
                 ref={observeGrid}
-                className="grid w-full min-w-0 gap-section"
+                className="grid w-full min-w-0 gap-2.5 sm:gap-section"
                 style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
               >
                 {promptColumns.map((column, columnIndex) => (
-                  <div key={columnIndex} className="flex min-w-0 flex-col gap-section">
+                  <div key={columnIndex} className="flex min-w-0 flex-col gap-2.5 sm:gap-section">
                     {column.map((entry) => {
                       const { original: prompt, localized: localizedPrompt } = entry;
                       const favoriteKey = promptFavoriteKey(prompt);
@@ -595,42 +585,44 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
                       const isFavoriteBusy = favoriteBusyIds.has(favoriteKey);
 
                       return (
-                        <Card key={favoriteKey} className="relative flex w-full min-w-0 max-w-full flex-col overflow-hidden gap-0 p-0">
+                        <Card key={favoriteKey} data-item-surface className="@container/prompt min-w-0 gap-0 p-0">
                           <Button
+                            data-item-action
                             variant="ghost"
                             type="button"
-                            className="relative block h-auto w-full overflow-hidden p-0 text-left"
+                            className="block h-auto w-full overflow-hidden p-0 text-left"
                             onClick={() => setSelectedEntry(entry)}
                             aria-label={`查看提示词：${localizedPrompt.title}`}
                           >
                             <PromptPreviewImage key={localizedPrompt.preview} prompt={localizedPrompt} className="block h-auto w-full object-cover" />
+                            <span className="block truncate px-2 pt-2 @[220px]/prompt:px-3 @[220px]/prompt:pt-3" title={localizedPrompt.title}>
+                              {localizedPrompt.title}
+                            </span>
                           </Button>
-                          <div className="flex flex-wrap items-center justify-end gap-1 p-2">
-                            <Button
+                          <div className="flex items-center px-1.5 pt-1 pb-1.5 @[220px]/prompt:gap-1 @[220px]/prompt:p-2">
+                            <TooltipButton
                               type="button"
-                              size="sm"
-                              variant="outline"
+                              tooltip={isFavorite ? "取消收藏" : "收藏"}
+                              aria-pressed={isFavorite}
                               onClick={() => void toggleFavorite(prompt)}
                               disabled={isFavoriteBusy}
-                              aria-label={isFavorite ? "取消收藏" : "收藏"}
                             >
-                              {isFavoriteBusy ? <Spinner /> : <Star className="size-3.5" />}
-                              {isFavorite ? "取消收藏" : "收藏"}
-                            </Button>
+                              {isFavoriteBusy ? <Spinner /> : <Star />}
+                            </TooltipButton>
                             {onSavePrompt ? (
-                              <Button
+                              <TooltipButton
                                 type="button"
-                                size="sm"
-                                variant="outline"
-                                aria-label="加入资产"
+                                tooltip="加入资产"
                                 disabled={saveBusyIds.has(localizedPrompt.id)}
                                 onClick={() => void savePrompt(localizedPrompt)}
                               >
-                                {saveBusyIds.has(localizedPrompt.id) ? <><Spinner />添加中</> : <><FolderPlus />加入资产</>}
-                              </Button>
+                                {saveBusyIds.has(localizedPrompt.id) ? <Spinner /> : <FolderPlus />}
+                              </TooltipButton>
                             ) : null}
-                            <CodeBlockCopyButton size="sm" variant="outline" value={localizedPrompt.prompt}>复制</CodeBlockCopyButton>
-                            <Button type="button" size="sm" onClick={() => void onApplyPrompt(localizedPrompt)}>
+                            <TooltipHint content="复制提示词">
+                              <CodeBlockCopyButton size="icon-sm" value={localizedPrompt.prompt} />
+                            </TooltipHint>
+                            <Button type="button" size="sm" className="ml-auto" onClick={() => void onApplyPrompt(localizedPrompt)}>
                               套用
                             </Button>
                           </div>
@@ -685,7 +677,6 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
     return (
       <section data-prompt-library-layout aria-label="素材库" className="flex h-full min-h-0 min-w-0 flex-col">
         <ManagementPanel className="flex-1">
-          <ManagementHeader title="素材库" description="搜索、筛选并收藏提示词，保存为资产或直接套用。" />
           {content}
         </ManagementPanel>
       </section>
@@ -695,8 +686,6 @@ export function ImagePromptMarket({ open, onOpenChange, onApplyPrompt, onSavePro
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className={cn("sm:max-w-none", cn("h-[min(94dvh,860px)] sm:h-[min(90dvh,860px)]", "flex w-[min(96vw,1180px)] max-w-none flex-col overflow-hidden"))}>
-        <DialogTitle className="sr-only">素材库</DialogTitle>
-        <DialogDescription className="sr-only">搜索、筛选、收藏并套用提示词。</DialogDescription>
         {content}
       </DialogContent>
     </Dialog>

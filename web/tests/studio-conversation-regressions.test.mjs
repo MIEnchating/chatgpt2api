@@ -89,7 +89,7 @@ function submissionFixture(conversation) {
     videoReferenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
     composerMode: "image", imagePrompt: snapshot.imagePrompt, imageModel: "new-model",
     imageOptions: {},
-    smartContextEnabled: false, contextTextModel: "vision-text", contextTextModels: ["vision-text"],
+    agentChoice: { value: "high" }, smartContextEnabled: false, contextTextModel: "vision-text", contextTextModels: ["vision-text"],
     imageCreationModelOptions: [{ value: "new-model" }], defaultImageModel: "new-model", requireRelayToken: () => true,
     referenceImages: [], videoFirstFrameURL: "", videoLastFrameURL: "", videoReferenceImageURLs: [], videoReferenceVideoURLs: [], videoReferenceAudioURLs: [], videoSeconds: "4",
     absoluteReferenceURL: value => value, cleanReferenceURLs: value => value,
@@ -157,7 +157,7 @@ test("smart generation saves its model and execution ID before queueing", async 
   const turn = fixture.context.conversationsRef.current[0].turns.at(-1);
   assert.deepEqual(kinds, ["image", "text"]);
   assert.equal(turn.prompt, "next request");
-  assert.deepEqual(turn.studioAgent, { model: "vision-text", tokenName: "key-vision-text", runId: `${turn.id}-agent` });
+  assert.deepEqual(turn.studioAgent, { model: "vision-text", reasoningEffort: "high", tokenName: "key-vision-text", runId: `${turn.id}-agent` });
   assert.equal(fixture.queued.length, 1);
 });
 

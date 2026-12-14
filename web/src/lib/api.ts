@@ -295,6 +295,8 @@ export type ModelConfig = {
   video_models: string[];
   default_video_model: string;
   text_models: string[];
+  agent_reasoning_efforts: import("./reasoning-effort").ModelReasoningEfforts;
+  canvas_reasoning_efforts: import("./reasoning-effort").ModelReasoningEfforts;
   text_reasoning_efforts: import("./reasoning-effort").ModelReasoningEfforts;
   default_text_model: string;
   audio_models: string[];
@@ -453,6 +455,7 @@ export type ImageGenerationPreferences = {
   video_system_prompt: string;
   audio_instructions: string;
   default_text_model: string;
+  default_text_reasoning_effort: import("./reasoning-effort").ReasoningEffort;
   default_image_model: string;
   default_video_model: string;
   default_audio_model: string;
@@ -642,6 +645,7 @@ export type ImageQualityCheck = {
 
 export type CreationTaskData = {
   motion_draft?: Record<string, string>;
+  motion_revisions?: import("./motion").MotionRevision[];
   motion_artifact?: import("./motion").MotionArtifact;
   motion_activity?: string;
   motion_frames?: import("./motion").MotionSnapshot[];
@@ -680,6 +684,7 @@ export type CreationTask = {
   revision?: number | string;
   status: GenerationTaskStatus;
   /** Normalized status returned by the configured upstream video contract. */
+  motion_shot?: number;
   upstream_status?: "unknown" | "queued" | "in_progress" | "completed" | "failed" | string;
   /** Reported media generation progress, clamped to 0-100. */
   progress?: number;
@@ -1193,6 +1198,7 @@ export type CreateChatGenerationTaskInput = {
   model?: string;
   apiMode?: "chat" | "responses";
   reasoningEnabled?: boolean;
+  reasoningEffort?: import("./reasoning-effort").ReasoningEffort;
   stream?: boolean;
   maxOutputTokens?: number;
   messages?: CreationTaskMessage[];
@@ -1220,6 +1226,7 @@ export async function createChatGenerationTask(
       ...(input.toolChoice !== undefined ? { tool_choice: input.toolChoice } : {}),
       ...(input.apiMode !== undefined ? { api_mode: input.apiMode } : {}),
       ...(input.stream !== undefined ? { stream: input.stream } : {}),
+      ...(input.reasoningEffort && input.reasoningEffort !== "auto" ? { reasoning_effort: input.reasoningEffort } : {}),
       ...(input.reasoningEnabled !== undefined ? { reasoning_enabled: input.reasoningEnabled } : {}),
       ...(input.maxOutputTokens !== undefined ? { max_output_tokens: input.maxOutputTokens } : {}),
       ...(input.model ? { model: input.model } : {}),
@@ -1598,6 +1605,7 @@ export async function fetchAdminVideoModelContracts(options: { signal?: AbortSig
 }
 
 export async function importVideoModelContract(input: {
+  reasoningEffort?: import("./reasoning-effort").ReasoningEffort;
   runID?: string;
   sourceType: "file" | "url";
   generatePlugin: boolean;
@@ -1610,6 +1618,7 @@ export async function importVideoModelContract(input: {
 }) {
   const formData = new FormData();
   formData.append("source_type", input.sourceType);
+  if (input.reasoningEffort && input.reasoningEffort !== "auto") formData.append("reasoning_effort", input.reasoningEffort);
   formData.append("generate_plugin", String(input.generatePlugin));
   if (input.file) formData.append("file", input.file);
   for (const url of input.urls || []) {

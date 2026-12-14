@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +36,25 @@ func (a *App) runLoggedChatTaskWithContext(ctx context.Context, identity service
 	return a.runLoggedChatTaskCaptured(ctx, identity, payload, endpoint, summary, payloadAuditCapture(payload))
 }
 
+// Resolve preferences only after applying the actual transport binding.
+func (a *App) applyTextReasoningPreference(identity service.Identity, payload map[string]any) error {
+	if _, explicit := payload["reasoning_effort"]; explicit || payload["reasoning_enabled"] != nil {
+		return nil
+	}
+	levels := protocol.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))
+	if len(levels) == 0 {
+		return nil
+	}
+	preferences, err := a.imagePreferences.Preferences(identityScope(identity))
+	if err != nil {
+		return err
+	}
+	if slices.Contains(levels, preferences.DefaultTextReasoningEffort) {
+		payload["reasoning_effort"] = preferences.DefaultTextReasoningEffort
+	}
+	return nil
+}
+
 // runLoggedChatTaskCaptured lets sensitive agent inputs use a metadata-only audit record.
 func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Identity, payload map[string]any, endpoint, summary string, requestCapture auditRequestCapture) (map[string]any, error) {
 	defaultMode := "chat"
@@ -54,9 +74,14 @@ func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Id
 		a.logCall(ctx, identity, summary, http.MethodPost, endpoint, model, start, "failed", protocolErrorHTTPStatus(err), err.Error(), nil, requestCapture)
 		return nil, err
 	}
-	resolved, _, resolveErr := a.resolveTextCallMethod(payload)
-	if resolveErr == nil {
+	resolved, _, err := a.resolveTextCallMethod(payload)
+	if err == nil {
 		payload = resolved
+		err = a.applyTextReasoningPreference(identity, payload)
+	}
+	if err != nil {
+		a.logCall(ctx, identity, summary, http.MethodPost, endpoint, model, start, "failed", protocolErrorHTTPStatus(err), err.Error(), nil, requestCapture)
+		return nil, err
 	}
 	agentCall := endpoint == "/api/agent-model" || payload["prompt_cache_key"] != nil
 	if agentCall && payload["stream"] == true && (payload["api_mode"] == "chat" || util.Clean(payload["api_mode"]) == "") {

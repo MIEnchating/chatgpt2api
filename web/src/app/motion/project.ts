@@ -1,17 +1,25 @@
 import { motionTimeline } from "../../../../motion/animation.js";
 import type { PlanStep } from "@/components/ai-elements/plan";
-import { validMotionBrief, type MotionPlan, type MotionBrief, type MotionArtifact } from "@/lib/motion";
+import { validMotionBrief, type MotionPlan, type MotionBrief, type MotionArtifact, type MotionRevision, type MotionRenderer } from "@/lib/motion";
 import type { VideoGenerationTaskRequestInput } from "@/lib/video-request-normalizer";
 
 type Stage = "planning" | "question" | "review" | "rendering" | "complete" | "failed" | "cancelled";
 type Video = { kind: "video"; title: string; url: string; storageKey?: string; mimeType: "video/mp4" };
-type Turn = { id: string; role: "user" | "assistant"; content: string; video?: Video };
+type Turn = { id: string; role: "user" | "assistant"; content: string; video?: Video; images?: TurnImage[] };
 export type ProjectImage = { id: string; name: string };
+export type TurnImage = ProjectImage & { number: number };
+
+export function addedImages(saved: ProjectImage[] = [], images: ProjectImage[]): TurnImage[] {
+  const existing = new Set(saved.map(image => image.id));
+  return images.flatMap((image, i) => existing.has(image.id) ? [] : [{ ...image, number: i + 1 }]);
+}
+
 export type ProjectSummary = { id: string; title: string; updatedAt: string };
 export type Project = ProjectSummary & {
   createdAt: string;
   revision: number;
   model: string;
+  renderer?: MotionRenderer;
   reasoningEffort?: import("@/lib/reasoning-effort").ReasoningEffort;
   tokenName: string;
   turns: Turn[];
@@ -20,10 +28,12 @@ export type Project = ProjectSummary & {
   taskId: string;
   prompt: string;
   choices?: string[];
+  questions?: { question: string; options: string[] }[];
   brief?: MotionBrief;
   artifact?: MotionArtifact;
   previousFiles?: Record<string, string>;
   draftFiles?: Record<string, string>;
+  draftRevisions?: MotionRevision[];
   plan?: MotionPlan;
   descriptions?: string[];
   summary?: string;
@@ -39,12 +49,25 @@ export type Project = ProjectSummary & {
 export function directorReply(project: Project, text: string): Project {
   const raw = JSON.parse(text);
   const reply = (content: string): Turn => ({ id: project.taskId, role: "assistant", content });
+  if (raw?.questions !== undefined) {
+    if (!Array.isArray(raw.questions) || raw.questions.length < 2 || raw.questions.length > 4) throw new Error("导演应一次提出 2 至 4 个问题");
+    const questions: NonNullable<Project["questions"]> = raw.questions.map((item: { question?: unknown; options?: unknown }) => {
+      if (typeof item?.question !== "string" || !item.question.trim() || item.question.length > 500 ||
+        !Array.isArray(item.options) || item.options.length > 4 ||
+        !item.options.every(option => typeof option === "string" && option.trim() && option.length <= 120)) {
+        throw new Error("导演的问题或选项无效，请重试");
+      }
+      return { question: item.question.trim(), options: item.options.map((option: string) => option.trim()) };
+    });
+    const content = questions.map((item, i) => `${i + 1}. ${item.question}`).join("\n");
+    return { ...project, stage: "question", questions, choices: undefined, turns: [...project.turns, reply(content)] };
+  }
   if (typeof raw?.question === "string" && raw.question.trim()) {
     const question = raw.question.trim();
     if (question.length > 1000) throw new Error("导演的问题过长，请重试");
     const choices = Array.isArray(raw.choices) ? raw.choices.filter((s: unknown) =>
       typeof s === "string" && s.trim() && s.length <= 100).slice(0, 3) : [];
-    return { ...project, stage: "question", choices, turns: [...project.turns, reply(question)] };
+    return { ...project, stage: "question", choices, questions: undefined, turns: [...project.turns, reply(question)] };
   }
   if (!validMotionBrief(raw)) throw new Error("计划的时间、分镜或输出规格无效，请重新规划");
   const { title, concept, summary, direction, seconds, fps, size, resolution, audio, shots } = raw as MotionBrief;
@@ -52,18 +75,46 @@ export function directorReply(project: Project, text: string): Project {
     shots: shots.map(({ chapter, start, description }) => ({ chapter, start, description })) };
   return {
     ...project, stage: "review", title, brief, plan: undefined, video: undefined,
-    choices: undefined, turns: [...project.turns, reply(summary)],
+    choices: undefined, questions: undefined, turns: [...project.turns, reply(summary)],
   };
 }
 
-export function projectMessages(project: Project) {
+export function projectMessages(project: Project, selection?: { task: string; version: number }) {
   const pending = project.stage === "question" ? project.turns.at(-1) : undefined;
-  return { pending, records: pending ? project.turns.slice(0, -1) : project.turns };
+  const records: Turn[] = [];
+  const history: Video[] = [];
+  const summary = project.brief?.summary ?? project.summary;
+  const planIndex = summary && !pending && project.stage !== "planning"
+    ? project.turns.findLastIndex(turn => turn.role === "assistant" && !turn.video && turn.content === summary)
+    : -1;
+  for (const [index, turn] of project.turns.entries()) {
+    if (turn === pending || index === planIndex) continue;
+    if (!turn.video) {
+      records.push(turn);
+      continue;
+    }
+    const current = project.stage === "complete" && project.video?.url && turn.id === project.taskId;
+    const version = history.length + 1;
+    if (!current) history.push(turn.video);
+    records.push({ ...turn, content: current && version === 1 ? "成片已生成。" : `第 ${version} 版成片已生成。` });
+  }
+  const video = selection?.task === project.taskId && history[selection.version - 1];
+  const preview = video ? { version: selection.version, video } : undefined;
+  return { pending, records, history, preview };
+}
+
+export function reviewHistory(project: Project, revisions?: MotionRevision[]) {
+  return [...(project.draftRevisions ?? []), ...(revisions ?? [])];
+}
+
+export function revisionFiles(project: Project | undefined, renderer: MotionRenderer) {
+  if (!project || (project.renderer ?? "hyperframes") !== renderer) return undefined;
+  return project.artifact?.files ?? project.previousFiles;
 }
 
 export function projectRequest(project: Project): VideoGenerationTaskRequestInput {
-  const request = {
-    renderer: "hyperframes" as const, projectId: project.id, imageIds: project.images?.map(image => image.id), clientTaskId: project.taskId, model: project.model,
+  const request: VideoGenerationTaskRequestInput = {
+    renderer: project.renderer ?? "hyperframes", projectId: project.id, imageIds: project.images?.map(image => image.id), clientTaskId: project.taskId, model: project.model,
     relayTokenName: project.tokenName, prompt: project.prompt,
   };
   if (project.stage === "rendering" && project.brief) {
@@ -126,7 +177,7 @@ export function recordProduction(events: ProductionEvent[], phase: string, detai
   return [...events.slice(0, -1), { phase, detail }];
 }
 
-export function projectFlow(project: Project, phase: string, frameCount: number, progress: number, queued: boolean, stopping: boolean) {
+export function projectFlow(project: Project, phase: string, frameCount: number, progress: number, queued: boolean, stopping: boolean, shot?: number) {
   const { stage, brief } = project;
   const producing = stage === "rendering";
   const completed = stage === "complete" && !!project.video?.url;
@@ -135,10 +186,12 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
     (producing && !queued && ["reviewing", "rendering", "saving"].includes(phase)));
   const hasProcess = hasPlan && !!brief && (producing || project.failedStage === "rendering" || completed);
   const hasVideo = hasPlan && (completed || hasFrames || !brief);
-  const tab: BoardTab = hasVideo && (completed || producing) ? "video" : hasProcess ? "process" : "plan";
+  const tab: BoardTab = hasProcess && !completed ? "process" : hasVideo && (completed || producing) ? "video" : "plan";
+  const rendering = producing && phase === "rendering" && !queued && !stopping;
+  const workingShot = producing && !queued && !stopping && (phase === "checking" || rendering) &&
+    brief && shot && Number.isInteger(shot) && shot > 0 && shot <= brief.shots.length ? shot - 1 : undefined;
   const steps = projectSteps(project, phase);
   const current = steps.findIndex(s => s.status === "in_progress" || s.status === "deferred");
-  const rendering = producing && phase === "rendering" && !queued && !stopping;
   const labels = {
     question: "等待补充", planning: "正在设计分镜", review: "等待确认计划",
     rendering: productionPhases[phase] || "正在准备制作", complete: "已完成",
@@ -157,7 +210,7 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
     if (hasVideo) return "video";
     return hasProcess ? "process" : undefined;
   });
-  return { title, status, rendering, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
+  return { title, status, rendering, workingShot, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
 }
 
 export type ProjectFlow = ReturnType<typeof projectFlow>;

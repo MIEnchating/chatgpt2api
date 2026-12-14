@@ -77,6 +77,7 @@ import { LoadingState } from "@/components/ui/loading-state";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { filterModelsByCapability } from "@/lib/model-capabilities";
 import { configuredModelNames, resolveConfiguredModel } from "@/lib/model-config-selection";
+import { reasoningEffortLabels, type ReasoningEffort } from "@/lib/reasoning-effort";
 import type { StoredAuthSession } from "@/lib/auth-session";
 import {
   AUDIO_FORMAT_OPTIONS,
@@ -152,7 +153,7 @@ type InfoRowProps = {
 
 function AccountInfoField({ label, value, code = false }: InfoRowProps) {
   return (
-    <div className="grid min-w-0 gap-1.5 py-3 @[32rem]/settings:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] @[32rem]/settings:items-baseline @[32rem]/settings:gap-4 @[32rem]/settings:py-2.5">
+    <div className="grid min-w-0 grid-cols-[5rem_minmax(0,1fr)] items-baseline gap-3 py-3 first:pt-0 last:pb-0 @[32rem]/settings:grid-cols-[10rem_minmax(0,1fr)]">
       <dt className="text-sm text-muted-foreground">{label}</dt>
       <dd className="text-sm font-medium wrap-anywhere">
         {code ? <code className="font-mono">{value || "-"}</code> : value || "-"}
@@ -410,6 +411,7 @@ const DEFAULT_IMAGE_GENERATION_PREFERENCES: ImageGenerationPreferences = {
   video_system_prompt: "",
   audio_instructions: "",
   default_text_model: "",
+  default_text_reasoning_effort: "auto",
   default_image_model: "",
   default_video_model: "",
   default_audio_model: "",
@@ -697,10 +699,10 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
     <SettingsPanel
       data-profile-preferences-card
       title="创作偏好"
-      description="设置个人默认模型与生成参数，创作时仍可临时调整。"
+      description="设置创作时使用的默认值，单次调整不会覆盖这里的偏好。"
       contentScrollable={false}
       action={<Button type="button" onClick={() => void save()} disabled={isLoading || Boolean(loadError) || isSaving}>
-        {isSaving ? <Spinner /> : null}
+        {isSaving ? <Spinner /> : <Save />}
         保存设置
       </Button>}
     >
@@ -708,7 +710,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
         <EmptyState role="alert" title="无法读取创作偏好" description={loadError}
           action={<Button type="button" variant="outline" onClick={() => setLoadAttempt((attempt) => attempt + 1)}><RefreshCw />重试</Button>} />
       ) : <Tabs defaultValue="models" className="min-h-0 min-w-0 flex-1 gap-4">
-        <TabsList aria-label="创作偏好分类" className="w-full shrink-0">
+        <TabsList aria-label="创作偏好分类" variant="line" className="w-full shrink-0 justify-start border-b @[32rem]/settings:[&>button]:max-w-24">
           <TabsTrigger value="models">模型</TabsTrigger>
           <TabsTrigger value="canvas">画布</TabsTrigger>
           <TabsTrigger value="api">接口</TabsTrigger>
@@ -716,7 +718,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
         </TabsList>
         <TabsContent value="models" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="min-w-0 py-1 pl-1">
-            <SettingsSection title="默认模型" description="从管理员开放的模型中选择个人默认值，创作时仍可临时切换。">
+            <SettingsSection title="默认模型" description="可用模型由管理员配置，也可以用当前 Key 刷新列表。">
               <div className="grid gap-4 @[36rem]/settings:grid-cols-2">
                 {([
                   ["text", "文本模型", "default_text_model", TextCursorInput],
@@ -743,6 +745,18 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
                     </span></>}</LabeledField>;
                 })}
               </div>
+              <LabeledField className="grid min-w-0 gap-2 border-t pt-4 text-sm font-medium @[32rem]/settings:grid-cols-[minmax(0,1fr)_12rem] @[32rem]/settings:items-center" label="默认文本思考等级">
+                {(fieldId) => <>
+                  <Select value={preferences.default_text_reasoning_effort} disabled={isLoading || isSaving}
+                    onValueChange={(value) => setPreferences((current) => ({ ...current, default_text_reasoning_effort: value as ReasoningEffort }))}>
+                    <SelectTrigger id={fieldId}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {Object.entries(reasoningEffortLabels).map(([level, label]) => <SelectItem key={level} value={level}>{label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <span className="col-span-full text-xs leading-5 font-normal text-muted-foreground">适用于文本生成和 Agent。手动选择优先，模型不支持偏好等级时使用自动。</span>
+                </>}
+              </LabeledField>
             </SettingsSection>
           </ScrollArea>
         </TabsContent>
@@ -839,52 +853,49 @@ function AccountOverviewCard({ balance, error, isLoading, onRefresh, session }: 
       { label: "每分钟请求限制", value: creationRpmLimitLabel(session) },
     ];
   return (
-    <SettingsPanel className="max-w-4xl" title="账户信息" showHeader={false}>
-      <div className="grid min-w-0 gap-page pb-4">
-        <header data-account-identity className="flex min-w-0 flex-col items-center gap-3 pt-2 text-center @[36rem]/settings:pt-6">
-          <Avatar className="size-20 @[36rem]/settings:size-24"><AvatarFallback className="text-3xl">{initial}</AvatarFallback></Avatar>
-          <div className="grid min-w-0 max-w-full gap-1.5">
-            <h2 className="text-2xl font-semibold wrap-anywhere">{name}</h2>
-            <p className="text-sm text-muted-foreground wrap-anywhere">@{subjectId}</p>
-          </div>
-          <Badge variant="secondary">{sessionRoleLabel(session)}</Badge>
-        </header>
-
-        <Card data-account-metrics className="@container/metrics gap-0 py-0">
-          <CardContent className="px-0">
-            <dl className={`grid min-w-0 grid-cols-1 @[24rem]/metrics:grid-cols-2 ${metrics.length === 4 ? "@[42rem]/metrics:grid-cols-4" : "@[32rem]/metrics:grid-cols-3 @[24rem]/metrics:@max-[32rem]/metrics:[&>*:last-child]:col-span-2"}`}>
-              {metrics.map((metric) => <div key={metric.label} className="flex min-w-0 items-center justify-between gap-3 px-4 py-3 @[24rem]/metrics:flex-col-reverse @[24rem]/metrics:justify-center @[24rem]/metrics:gap-1 @[24rem]/metrics:py-4 @[24rem]/metrics:text-center">
+    <SettingsPanel
+      title="账户信息"
+      action={showBalance ? <Button type="button" variant="outline" onClick={onRefresh} disabled={isLoading} aria-label="刷新账户概览">
+        {isLoading ? <Spinner /> : <RefreshCw />}刷新
+      </Button> : null}
+    >
+      <div className="grid min-w-0 gap-section">
+        <Card className="min-w-0 gap-0 py-0">
+          <header data-account-identity className="flex min-w-0 items-center gap-4 p-4 @[32rem]/settings:p-5">
+            <Avatar className="size-14 @[32rem]/settings:size-16"><AvatarFallback className="text-xl">{initial}</AvatarFallback></Avatar>
+            <div className="grid min-w-0 gap-1">
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <h2 className="min-w-0 text-lg font-semibold wrap-anywhere">{name}</h2>
+                <Badge variant="secondary">{sessionRoleLabel(session)}</Badge>
+              </div>
+              <p className="text-sm text-muted-foreground wrap-anywhere">@{subjectId}</p>
+            </div>
+          </header>
+          <CardContent data-account-metrics className="border-t p-4 @[32rem]/settings:p-5">
+            <dl className={`grid min-w-0 grid-cols-2 gap-x-4 gap-y-5 ${metrics.length === 4 ? "@[40rem]/settings:grid-cols-4" : "@[32rem]/settings:grid-cols-3 @max-[32rem]/settings:[&>*:last-child]:col-span-full"}`}>
+              {metrics.map((metric) => <div key={metric.label} className="grid min-w-0 content-start gap-1.5">
                 <dt className="text-xs text-muted-foreground">{metric.label}</dt>
-                <dd className="min-w-0 text-lg font-semibold tabular-nums wrap-anywhere">{metric.value}</dd>
+                <dd className="text-lg font-semibold tabular-nums wrap-anywhere @[40rem]/settings:text-xl">{metric.value}</dd>
               </div>)}
             </dl>
           </CardContent>
         </Card>
-
-        <section aria-labelledby="account-details-heading" className="grid min-w-0 gap-4">
-          <div className="flex min-h-8 items-center justify-between gap-3">
-            <h2 id="account-details-heading" className="text-base font-semibold">账号详情</h2>
-            {showBalance ? <Button type="button" variant="ghost" size="sm" onClick={onRefresh} disabled={isLoading} aria-label="刷新账户概览">{isLoading ? <Spinner /> : <RefreshCw />}刷新</Button> : null}
-          </div>
-          <Card className="gap-0 py-1">
-            <CardContent>
-              <dl className="min-w-0 divide-y">
-                <AccountInfoField label="用户 ID" value={subjectId} code />
-                <AccountInfoField label="登录来源" value={providerLabel(session.provider)} />
-                <AccountInfoField label="账户角色" value={sessionRoleLabel(session)} />
-                {showBalance && balance?.has_balance ? <AccountInfoField label="邮箱" value={balance.email || "-"} /> : null}
-              </dl>
-            </CardContent>
-          </Card>
-          {showBalance && error ? <Alert variant="destructive" role="alert">
-            <AlertTitle>账户余额读取失败</AlertTitle>
-            <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
-          </Alert> : null}
-          {showBalance && isLoading && !balance ? <LoadingState label="正在读取账户概览" /> : null}
-          {showBalance && !isLoading && !error && balance && !balance.has_balance ? (
-            <p className="text-sm leading-6 text-muted-foreground">{balance.database_configured === false || /数据库连接/.test(balance.message || "") ? session.role === "admin" ? "请先配置数据库连接" : "数据库连接未配置，请联系管理员" : balance.message || "暂无账户余额数据"}</p>
-          ) : null}
-        </section>
+        {showBalance && error ? <Alert variant="destructive" role="alert">
+          <AlertTitle>账户余额读取失败</AlertTitle>
+          <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
+        </Alert> : null}
+        {showBalance && isLoading && !balance ? <LoadingState label="正在读取账户概览" /> : null}
+        {showBalance && !isLoading && !error && balance && !balance.has_balance ? (
+          <p className="text-sm leading-6 text-muted-foreground">{balance.database_configured === false || /数据库连接/.test(balance.message || "") ? session.role === "admin" ? "请先配置数据库连接" : "数据库连接未配置，请联系管理员" : balance.message || "暂无账户余额数据"}</p>
+        ) : null}
+        <SettingsSection title="账号详情">
+          <dl className="min-w-0 divide-y">
+            <AccountInfoField label="用户 ID" value={subjectId} code />
+            <AccountInfoField label="登录来源" value={providerLabel(session.provider)} />
+            <AccountInfoField label="账户角色" value={sessionRoleLabel(session)} />
+            {showBalance && balance?.has_balance ? <AccountInfoField label="邮箱" value={balance.email || "-"} /> : null}
+          </dl>
+        </SettingsSection>
       </div>
     </SettingsPanel>
   );

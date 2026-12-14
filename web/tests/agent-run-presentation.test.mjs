@@ -176,6 +176,19 @@ test("confirmation displays its reason without selecting or submitting an answer
  const html = render(CanvasAgentQuestionCard, { active: true, busy: false, onAnswer: () => { answers++; return true; }, question: { id: "approval", kind: "confirmation", question: "删除选中节点？", reason: "删除后相关连线会清理", options: ["确认删除", "取消"], request: "删除节点" } });
  assert.match(html, /需要确认/); assert.match(html, /删除后相关连线会清理/); assert.match(html, /Agent 等待确认/); assert.equal(answers, 0);
 });
+test("canvas and studio present one editable question at a time with a shared progress header", () => {
+ const questions = [{ question: "这组图的风格？", options: ["电影感", "极简"] }, { question: "品牌名称？", options: [] }];
+ const canvas = render(CanvasAgentQuestionCard, { active: true, busy: false, onAnswer: () => true, question: { id: "q", questions, options: [], question: "需求", kind: "clarification" } });
+ const studio = renderStudioImage({ studioAgent: { runId: "run", model: "planner" } }, { id: "run", status: "waiting", events: [], result: { tasks: [], question: { callId: "q", text: "需求", questions } } });
+ for (const html of [canvas, studio]) {
+   assert.match(html, /第 1 题，共 2 题/);
+   assert.match(html, /这组图的风格？/);
+   assert.doesNotMatch(html, /品牌名称？/);
+   assert.match(html, /跳过/);
+   assert.equal((html.match(/data-slot="questionnaire-choice"/g) || []).length, 2);
+ }
+});
+
 test("stopping feedback stays distinct from a completed cancellation", () => {
  const html = render(RunStatus, { status: "running", stopping: true });
  assert.match(html, /正在停止/); assert.match(html, /aria-busy="true"/); assert.doesNotMatch(html, /执行完成/);

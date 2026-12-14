@@ -56,12 +56,12 @@ export function SiteIconSettings() {
   const previewUrl = pendingPreviewUrl || resolveSiteIconSrc(currentIconUrl) || DEFAULT_SITE_ICON;
 
   return (
-    <div className="min-w-0 border-t border-border/70 pt-5 @min-[36rem]/settings:border-t-0 @min-[36rem]/settings:border-l @min-[36rem]/settings:pt-0 @min-[36rem]/settings:pl-5">
+    <div className="grid min-w-0 gap-x-6 gap-y-3 border-t pt-5 @[36rem]/settings:grid-cols-[12rem_minmax(0,1fr)] @[36rem]/settings:items-center">
       <div>
         <p className="text-sm leading-6 font-medium text-foreground">网站图标</p>
-        <p className="text-xs leading-5 text-muted-foreground">PNG、JPEG、WebP 或 GIF，最大 2MB</p>
+        <p className="text-xs leading-5 text-muted-foreground">支持 PNG、JPEG、WebP 和 GIF，最大 2 MB。</p>
       </div>
-      <div className="mt-3 flex min-w-0 items-center gap-4">
+      <div className="flex min-w-0 items-center gap-4">
         <Card className="flex size-[72px] shrink-0 items-center justify-center p-2 gap-0 flex-row">
           <img src={previewUrl} alt="网站图标预览" className="size-full rounded-md object-contain" />
         </Card>
@@ -131,7 +131,7 @@ export function SiteIconSettings() {
               }}
             >
               <RotateCcw className="size-4" />
-              默认
+              恢复默认
             </Button>
           </div>
           <TooltipHint content={pendingFile?.name || (currentIconUrl ? "当前为自定义图标" : "当前为默认图标")}><p className="mt-2 max-w-full truncate text-xs leading-5 text-muted-foreground">

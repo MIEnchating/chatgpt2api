@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -18,6 +19,7 @@ import (
 type motionInspection struct {
 	Soundtrack string           `json:"soundtrack,omitempty"`
 	Feedback   string           `json:"feedback"`
+	Cuts       string           `json:"cuts"`
 	Frames     []MotionSnapshot `json:"frames"`
 	Index      string           `json:"index"`
 }
@@ -25,10 +27,15 @@ type motionInspection struct {
 func ProduceMotion(taskCtx context.Context, p MotionProduction, ask MotionModel, report MotionReport, store func(*os.File) error) (MotionArtifact, error) {
 	prepareCtx, cancel := MotionPreparationContext(taskCtx)
 	defer cancel()
+	if p.Renderer == Remotion {
+		if _, err := os.Stat("motion/node_modules/.motion-host/index.html"); err != nil {
+			return MotionArtifact{}, errors.New("请先运行 npm run build --prefix motion 构建 Remotion 引擎")
+		}
+	}
 	if err := checkMotionRuntime(prepareCtx); err != nil {
 		return MotionArtifact{}, err
 	}
-	artifact, err := p.produce(prepareCtx, ask, report, func(ctx context.Context, p MotionProduction, render bool, progress func(int)) (motionInspection, error) {
+	artifact, err := p.produce(prepareCtx, ask, report, func(ctx context.Context, p MotionProduction, render bool, progress func(MotionProgress)) (motionInspection, error) {
 		release, err := acquireMotionSlot(ctx)
 		if err != nil {
 			return motionInspection{}, err
@@ -48,7 +55,7 @@ func ProduceMotion(taskCtx context.Context, p MotionProduction, ask MotionModel,
 func checkMotionRuntime(ctx context.Context) error {
 	for _, name := range []string{"bwrap", "prlimit", "node", "ffmpeg", "ffprobe", firstNonEmpty(os.Getenv("PRODUCER_HEADLESS_SHELL_PATH"), "google-chrome")} {
 		if _, err := exec.LookPath(name); err != nil {
-			return fmt.Errorf("动画工程缺少运行依赖 %s，请检查视频工作室部署", filepath.Base(name))
+			return fmt.Errorf("动画工程缺少运行依赖 %s，请检查代码动画部署", filepath.Base(name))
 		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -62,13 +69,26 @@ func checkMotionRuntime(ctx context.Context) error {
 
 // Each run has a private network, PID namespace, temporary filesystem and output directory.
 // The model only writes browser sources. No host shell, model credentials or application data enter this namespace.
-func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, progress func(int), store func(*os.File) error) (motionInspection, error) {
+// Parallel workers report frame counts, not an ordered playback cursor.
+func (b MotionBrief) capturePosition(captured int) int {
+	if captured <= 0 || captured >= b.Seconds*b.FPS {
+		return 0
+	}
+	for i := len(b.Shots) - 1; i >= 0; i-- {
+		if b.Shots[i].Start <= float64(captured-1)/float64(b.FPS) {
+			return i + 1
+		}
+	}
+	return 0
+}
+
+func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, progress func(MotionProgress), store func(*os.File) error) (motionInspection, error) {
 	var result motionInspection
 	width, height, err := motionDimensions(p.Brief.Size, p.Brief.Resolution, p.Brief.Seconds, p.Brief.FPS)
 	if err != nil {
 		return result, err
 	}
-	if err := validateMotionFiles(p.Files); err != nil {
+	if err := p.validateFiles(p.Files); err != nil {
 		return result, err
 	}
 	root, err := filepath.Abs("motion")
@@ -92,9 +112,20 @@ func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, prog
 	var cancel context.CancelFunc
 	var observe func(string)
 	if render {
-		ctx, cancel, observe = monitorMotionRender(ctx, p.Brief.Seconds*p.Brief.FPS, progress)
+		ctx, cancel, observe = monitorMotionRender(ctx, p.Brief.Seconds*p.Brief.FPS, func(percent, captured int) {
+			progress(MotionProgress{Percent: percent, Shot: p.Brief.capturePosition(captured)})
+		})
 	} else {
 		ctx, cancel = context.WithTimeout(ctx, checkLimit)
+		observe = func(line string) {
+			value, ok := strings.CutPrefix(line, "shot=")
+			if !ok || progress == nil {
+				return
+			}
+			if shot, err := strconv.Atoi(value); err == nil && shot >= 0 && shot <= len(p.Brief.Shots) {
+				progress(MotionProgress{Shot: shot})
+			}
+		}
 	}
 	defer cancel()
 	args := []string{
@@ -106,8 +137,12 @@ func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, prog
 		"--bind", out, "/out", "--chdir", "/tmp", "--clearenv", "--setenv", "HOME", "/tmp", "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin",
 		"--setenv", "LANG", "C.UTF-8", "--setenv", "PRODUCER_HEADLESS_SHELL_PATH", browser,
 	}
-	for _, name := range []string{"node_modules", "studio.mjs", "progress.mjs", "fonts", "fonts.css"} {
+	for _, name := range []string{"node_modules", "studio.mjs", "remotion.mjs", "review.mjs", "progress.mjs", "fonts", "fonts.css"} {
 		args = append(args, "--ro-bind", filepath.Join(root, name), "/motion/"+name)
+	}
+	if p.Renderer == Remotion {
+		// Resolve only the in-namespace media server, without exposing host DNS or network.
+		args = append(args, "--ro-bind", filepath.Join(root, "hosts"), "/etc/hosts")
 	}
 	if len(p.Images) > 0 {
 		args = append(args, "--ro-bind", p.ImageDir, "/originals")
@@ -122,7 +157,7 @@ func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, prog
 	cmd := exec.CommandContext(ctx, "bwrap", args...)
 	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin"}
 	cmd.WaitDelay = 2 * time.Second
-	input, err := json.Marshal(map[string]any{"brief": p.Brief, "files": p.Files, "images": p.Images, "width": width, "height": height, "render": render})
+	input, err := json.Marshal(map[string]any{"renderer": p.Renderer, "brief": p.Brief, "files": p.Files, "images": p.Images, "width": width, "height": height, "render": render})
 	if err != nil {
 		return result, err
 	}
@@ -139,9 +174,7 @@ func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, prog
 	scanner := bufio.NewScanner(pipe)
 	scanner.Buffer(make([]byte, 64<<10), 5<<20)
 	for scanner.Scan() {
-		if render {
-			observe(scanner.Text())
-		}
+		observe(scanner.Text())
 	}
 	if scanner.Err() != nil {
 		cancel()
@@ -181,10 +214,13 @@ func runMotionSandbox(ctx context.Context, p MotionProduction, render bool, prog
 	if render {
 		return result, store(f)
 	}
-	if err := json.NewDecoder(io.LimitReader(f, 5<<20)).Decode(&result); err != nil {
+	if err := json.NewDecoder(io.LimitReader(f, 12<<20)).Decode(&result); err != nil {
 		return result, errors.New("工程检查报告无效")
 	}
 	if len(result.Frames) > 0 {
+		if !strings.HasPrefix(result.Cuts, "data:image/jpeg;base64,") || len(result.Cuts) > 2<<20 {
+			return result, errors.New("分镜首尾帧对照图无效")
+		}
 		if len(result.Frames) != 2*len(p.Brief.Shots) {
 			return result, errors.New("分镜抽帧数量错误")
 		}

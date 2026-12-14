@@ -97,7 +97,13 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
     case "ask_user_question": {
       const options = stringArray(input.options);
       if (options.length !== (input.options as string[]).length) throw new Error("提问选项不得重复或为空");
-      normalized = { ...(input.questions ? { questions: input.questions } : {}), question: requiredString(input.question, "question"), reason: requiredString(input.reason, "reason"), options, kind: input.kind, ...(input.purpose === "media_generation" || input.purpose === "workflow_review" ? { purpose: input.purpose } : {}) };
+      if (input.questions && input.purpose) throw new Error("授权审核必须单独提问，请移除 questions");
+      const questions = (input.questions as { question: string; options: string[] }[] | undefined)?.map(item => {
+        const choices = stringArray(item.options);
+        if (choices.length !== item.options.length) throw new Error("提问选项不得重复或为空");
+        return { question: requiredString(item.question, "question"), options: choices };
+      });
+      normalized = { ...(questions ? { questions } : {}), question: requiredString(input.question, "question"), reason: requiredString(input.reason, "reason"), options, kind: input.kind, ...(input.purpose === "media_generation" || input.purpose === "workflow_review" ? { purpose: input.purpose } : {}) };
       break;
     }
     case "update_plan": {

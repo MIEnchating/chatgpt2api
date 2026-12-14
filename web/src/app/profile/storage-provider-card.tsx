@@ -121,7 +121,7 @@ export function StorageProviderCard() {
     >
       <SettingsSection title="存储配置">
       <Tabs value={activeType} onValueChange={(value) => setActiveType(value as "s3" | "webdav")} className="grid min-w-0 gap-4">
-        <TabsList aria-label="资产存储设置" className="h-auto">
+        <TabsList aria-label="资产存储设置" className="w-full @[32rem]/settings:w-fit">
           <TabsTrigger value="s3" ><Database className="size-4" />S3 / R2</TabsTrigger>
           <TabsTrigger value="webdav" ><Cloud className="size-4" />WebDAV</TabsTrigger>
         </TabsList>
@@ -130,7 +130,7 @@ export function StorageProviderCard() {
           <Switch aria-label="启用当前外部存储" checked={provider.enabled} onCheckedChange={setProviderEnabled} />
         </div>
         {activeType === "s3" ? (
-          <TabsContent value="s3" className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+          <TabsContent value="s3" className="grid grid-cols-1 gap-x-6 gap-y-5 @[36rem]/settings:grid-cols-2">
             <StorageField label="配置名称">{(fieldId) => <Input id={fieldId} value={s3.name} onChange={(event) => setS3((value) => ({ ...value, name: event.target.value }))} placeholder="我的对象存储" />}</StorageField>
             <StorageField label="S3 / R2 服务地址">{(fieldId) => <Input id={fieldId} value={s3.endpoint} onChange={(event) => setS3((value) => ({ ...value, endpoint: event.target.value }))} placeholder="https://account.r2.cloudflarestorage.com" />}</StorageField>
             <StorageField label="存储桶名称">{(fieldId) => <Input id={fieldId} value={s3.bucket} onChange={(event) => setS3((value) => ({ ...value, bucket: event.target.value }))} placeholder="media-assets" />}</StorageField>
@@ -139,13 +139,13 @@ export function StorageProviderCard() {
             <StorageField label="Secret Access Key" hint="编辑已有配置时留空表示保持原密钥">{(fieldId) => <PasswordInput id={fieldId} type="password" value={s3.secretAccessKey} onChange={(event) => setS3((value) => ({ ...value, secretAccessKey: event.target.value }))} placeholder="访问密钥" autoComplete="new-password" />}</StorageField>
             <StorageField label="资产目录前缀">{(fieldId) => <Input id={fieldId} value={s3.pathPrefix} onChange={(event) => setS3((value) => ({ ...value, pathPrefix: event.target.value }))} placeholder="assets" />}</StorageField>
             <StorageField label="公开访问地址（可选）" hint="仅填写可匿名访问的桶域名或 CDN；私有桶请留空，由本站鉴权代理读取。">{(fieldId) => <Input id={fieldId} value={s3.publicBaseUrl} onChange={(event) => setS3((value) => ({ ...value, publicBaseUrl: event.target.value }))} placeholder="https://cdn.example.com" />}</StorageField>
-            <Label className="flex min-w-0 items-center justify-between gap-4 md:col-span-2">
+            <Label className="flex min-w-0 items-center justify-between gap-4 @[36rem]/settings:col-span-2">
               <span className="min-w-0"><span className="block text-sm font-medium">Bucket 使用子域名</span><span className="mt-1 block text-xs leading-5 text-muted-foreground">COS / OSS 通常启用，服务地址不含 Bucket；关闭时使用路径模式。</span></span>
               <Switch checked={s3.bucketInHost} onCheckedChange={(bucketInHost) => setS3((value) => ({ ...value, bucketInHost }))} />
             </Label>
           </TabsContent>
         ) : (
-          <TabsContent value="webdav" className="grid grid-cols-1 gap-x-6 gap-y-5 md:grid-cols-2">
+          <TabsContent value="webdav" className="grid grid-cols-1 gap-x-6 gap-y-5 @[36rem]/settings:grid-cols-2">
             <StorageField label="配置名称">{(fieldId) => <Input id={fieldId} value={webdav.name} onChange={(event) => setWebDAV((value) => ({ ...value, name: event.target.value }))} placeholder="我的 WebDAV" />}</StorageField>
             <StorageField label="WebDAV 服务器地址">{(fieldId) => <Input id={fieldId} value={webdav.endpoint} onChange={(event) => setWebDAV((value) => ({ ...value, endpoint: event.target.value }))} placeholder="https://dav.example.com" />}</StorageField>
             <StorageField label="用户名">{(fieldId) => <Input id={fieldId} value={webdav.username} onChange={(event) => setWebDAV((value) => ({ ...value, username: event.target.value }))} placeholder="WebDAV 用户名" autoComplete="off" />}</StorageField>

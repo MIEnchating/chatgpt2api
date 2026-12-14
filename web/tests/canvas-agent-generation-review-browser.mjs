@@ -7,7 +7,7 @@ const stamp = "2026-12-02T00:00:00Z";
 const screenshotDir = process.env.CANVAS_REVIEW_SCREENSHOTS;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 
-async function fixture({ library = false, running = false, manual = false, reconnect = false, mobile = false, idle = false, config = {}, contextUsage, replyText, usageHistory = false, compactUsage = false, historyOrdering = false, workflowProgress = false, blankSession = false, longHistory = false, titleFailure = false, panelWidth = 420, viewport = { width: 1440, height: 960 } } = {}) {
+async function fixture({ questions, library = false, running = false, manual = false, reconnect = false, mobile = false, idle = false, config = {}, contextUsage, replyText, usageHistory = false, compactUsage = false, historyOrdering = false, workflowProgress = false, blankSession = false, longHistory = false, titleFailure = false, panelWidth = 420, viewport = { width: 1440, height: 960 } } = {}) {
   const context = await browser.newContext({ viewport, colorScheme: "dark", isMobile: mobile, hasTouch: mobile });
   // Keep Vite assets real while isolating module loads from host Docker network changes.
   await context.route(url => url.origin === new URL(baseURL).origin && !/^\/(api|auth)\//.test(url.pathname), async route => {
@@ -22,6 +22,11 @@ async function fixture({ library = false, running = false, manual = false, recon
   const question = { id: "review", kind: "confirmation", purpose: "workflow_review", question: "确认这些提示词后生成？", reason: "系列提示词已准备好", options: ["确认审核并生成（推荐）", "暂不生成，保留提示词"], nodeIds: [node.id], request: "创建海报" };
   const state = { phase: "intake", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [], ...(!running && !manual && !idle ? { pendingQuestion: question } : {}) };
   const session = { id: "session", title: "生成确认", createdAt: stamp, updatedAt: stamp, engine: "native", agentState: state, ...(contextUsage ? { contextUsage } : {}), messages: [{ id: "user", role: "user", text: "创建海报", status: "success" }, { id: "assistant", role: "assistant", text: running ? "正在准备" : "请核对生成内容", status: running ? "running" : "waiting", replyToMessageID: "user" }], protocolMessages: [{ role: "user", content: "创建海报", id: "user" }, ...(manual ? [{ role: "assistant", content: "", toolCalls: [{ id: "create", name: "generate_image", arguments: {} }] }, { role: "tool", name: "generate_image", toolCallId: "create", content: JSON.stringify({ ok: true, nodeId: "poster", status: "idle", submitted: false }) }] : [])] };
+  if (questions) {
+    const args = { kind: "clarification", question: "确认海报需求", reason: "这些选择会影响海报的构图与配色。", options: [], questions };
+    session.agentState.pendingQuestion = { ...args, id: "brief", request: "创建海报" };
+    session.protocolMessages.push({ role: "assistant", content: "", toolCalls: [{ id: "brief", name: "ask_user_question", arguments: args }] });
+  }
   let doc = { id: "canvas-review-fixture", version: 1, revision: 1, title: "生成审核验收", updated_at: stamp, viewport: { zoom: 1, x: 0, y: 0 }, nodes: [node], connections: [], agent_sessions: [session], active_agent_session_id: session.id, agent_panel: { open: true, width: panelWidth, mode: "docked" }, agent_config: { textModel: "text-model" }, ...(running ? { agent_run: { id: "running-fixture", sessionId: session.id, assistantId: "assistant", engine: "langgraph", status: "running", updatedAt: stamp } } : {}) };
   if (usageHistory) {
     session.messages = Array.from({ length: 50 }, (_, index) => [
@@ -195,6 +200,41 @@ async function fixture({ library = false, running = false, manual = false, recon
   return { context, page, errors, consoleErrors, requests, png, savedAssets, pauseTitles: () => { let release; const promise = new Promise(resolve => { release = resolve; }); titleGate = { promise }; return () => { titleGate = undefined; release(); }; }, failUploadAt: names => { failedUploads = new Set(names); }, pauseUploads: () => { let release; const promise = new Promise(resolve => { release = resolve; }); uploadGate = { promise }; return () => { uploadGate = undefined; release(); }; }, pauseRuns: () => { let release; const promise = new Promise(resolve => { release = resolve; }); runGate = { promise }; return () => { runGate = undefined; release(); }; }, pauseSaves: () => { let release; const promise = new Promise(resolve => { release = resolve; }); saveGate = { promise }; return () => { saveGate = undefined; release(); }; }, setSaveFailure: value => { saveFailure = value; }, setAssetFailure: value => { assetFailure = value; } };
 }
 
+async function verifyQuestionBatch() {
+  const questions = [
+    { question: "生成图片的使用场景", options: ["线下展览", "社交媒体"] },
+    { question: "画面中需要出现的元素", options: [] },
+    { question: "你更喜欢哪种视觉风格", options: ["极简留白", "复古胶片", "自然光摄影", "手绘插画"] },
+  ];
+  const { page, context, requests, errors } = await fixture({ questions, panelWidth: 460 });
+  try {
+    const form = page.locator("[data-agent-answer-input]");
+    const answer = form.getByRole("textbox");
+    await form.getByRole("radio").first().click();
+    await page.keyboard.press("2");
+    assert.equal(await answer.inputValue(), "社交媒体");
+    await form.getByRole("button", { name: "下一题" }).click();
+    await form.getByRole("button", { name: "跳过" }).click();
+    await answer.fill("自然光摄影，保留一些留白");
+    await page.getByRole("button", { name: "上一题", exact: true }).click();
+    await form.getByRole("button", { name: "撤销跳过" }).waitFor();
+    await form.getByRole("button", { name: "下一题" }).click();
+    assert.equal(await answer.inputValue(), "自然光摄影，保留一些留白");
+    assert.equal(requests.filter(item => item.kind === "run").length, 0);
+    await answer.focus();
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/questions-canvas.png`, clip: { x: 960, y: 0, width: 480, height: 960 } });
+    const submitted = page.waitForResponse(response => new URL(response.url()).pathname === "/api/canvas/agent-runs" && response.request().method() === "POST");
+    await form.getByRole("button", { name: "发送" }).click();
+    await submitted;
+    await form.waitFor({ state: "hidden" });
+    const runs = requests.filter(item => item.kind === "run");
+    assert.equal(runs.length, 1);
+    assert.equal(runs[0].body.userText, "生成图片的使用场景\n社交媒体\n\n画面中需要出现的元素\n已跳过\n\n你更喜欢哪种视觉风格\n自然光摄影，保留一些留白");
+    assert.equal(runs[0].body.mediaGenerationChoice, undefined);
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+}
+
 async function verifySubmissionAndCumulativeUsage() {
   const f = await fixture({idle:true});
   try {
@@ -360,6 +400,7 @@ async function verifyModelSettings() {
 }
 
 try {
+  if (process.argv.includes("--questions-only")) { await verifyQuestionBatch(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--navigation-goal-only")) { await verifyNavigationAndGoal(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--title-and-history-only")) { await verifyTitleAndHistory(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--mode-menu-only")) { await verifyModeMenu(); await browser.close(); process.exit(0); }
@@ -382,6 +423,7 @@ try {
     await verifyModelSettings();
     if (process.argv.includes("--settings-only")) { await browser.close(); process.exit(0); }
   }
+  await verifyQuestionBatch();
   const modes = await fixture({ idle: true });
   try {
     const { page, requests } = modes;

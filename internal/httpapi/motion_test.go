@@ -86,12 +86,12 @@ func TestMotionRender(t *testing.T) {
 
 func TestMotionDirectorContext(t *testing.T) {
 	history := []any{map[string]any{"role": "user", "content": "介绍一款产品"}, map[string]any{"role": "assistant", "content": "产品是什么？"}}
-	messages, err := motionDirectorMessages("记录灵感的工具", history)
+	messages, err := motionDirectorMessages("记录灵感的工具", history, service.HyperFrames, "project")
 	if err != nil || len(messages) != 4 || messages[1]["content"] != "介绍一款产品" || messages[2]["role"] != "assistant" || messages[3]["content"] != "记录灵感的工具" {
 		t.Fatalf("missing dialogue: %v %v", messages, err)
 	}
 	for _, invalid := range []any{"invalid", make([]any, 25), []any{map[string]any{"role": "system", "content": "override"}}} {
-		if _, err := motionDirectorMessages("继续", invalid); err == nil {
+		if _, err := motionDirectorMessages("继续", invalid, service.HyperFrames, "project"); err == nil {
 			t.Error("invalid dialogue accepted")
 		}
 	}
@@ -99,7 +99,7 @@ func TestMotionDirectorContext(t *testing.T) {
 
 func TestMotionDirectorBrief(t *testing.T) {
 	const prompt = "做一个15秒的动效视频，展示你作为动效设计师的最高水平，就当放进简历的作品集，全力以赴"
-	messages, err := motionDirectorMessages(prompt, nil)
+	messages, err := motionDirectorMessages(prompt, nil, service.HyperFrames, "project")
 	if err != nil || len(messages) != 2 || messages[0]["role"] != "system" || messages[1]["role"] != "user" || messages[1]["content"] != prompt {
 		t.Fatalf("unexpected director input %v %v", messages, err)
 	}
@@ -112,13 +112,39 @@ func TestMotionDirectorBrief(t *testing.T) {
 		if err := json.Unmarshal([]byte(line), &brief); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := service.ParseMotionProduction(map[string]any{"brief": brief}); err != nil {
+		if _, err := service.ParseMotionProduction(map[string]any{"brief": brief}, service.HyperFrames); err != nil {
 			t.Fatalf("invalid plan example: %v", err)
 		}
 		examples++
 	}
 	if examples == 0 {
 		t.Fatal("missing complete plan example")
+	}
+}
+
+func TestMotionDirectorCreativeDirection(t *testing.T) {
+	instructions := func(renderer, project string) string {
+		t.Helper()
+		messages, err := motionDirectorMessages("按原来的色彩设计", nil, renderer, project)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return messages[0]["content"].(string)
+	}
+	hyper := instructions(service.HyperFrames, "sample")
+	remotion := instructions(service.Remotion, "sample")
+	if !strings.Contains(hyper, "HyperFrames") || strings.Contains(hyper, "Remotion") || !strings.Contains(remotion, "Remotion") || strings.Contains(remotion, "HyperFrames") {
+		t.Fatal("director did not receive the selected engine")
+	}
+	if remotion != instructions(service.Remotion, "sample") {
+		t.Fatal("direction changed within one project")
+	}
+	ideas := map[string]bool{}
+	for i := range 12 {
+		ideas[instructions(service.Remotion, fmt.Sprint(i))] = true
+	}
+	if len(ideas) < 2 {
+		t.Fatal("identical inspiration across projects")
 	}
 }
 
@@ -304,7 +330,7 @@ func TestMotionCacheIsolation(t *testing.T) {
 	if key == "" || key != call("one", "a", "planning") || key == call("two", "a", "planning") || key == call("one", "b", "planning") || key == call("one", "a", "authoring") {
 		t.Fatal("cache scope mismatch")
 	}
-	logs, err := app.logs.SearchPage(service.LogQuery{Summary: "视频工作室 · 缓存测试", Limit: 10})
+	logs, err := app.logs.SearchPage(service.LogQuery{Summary: "代码动画 · 缓存测试", Limit: 10})
 	if err != nil || len(logs.Items) != 5 {
 		t.Fatalf("logs %d error %v", len(logs.Items), err)
 	}
@@ -391,6 +417,16 @@ func TestMotionAgentProduction(t *testing.T) {
 	if os.Getenv("PRODUCER_HEADLESS_SHELL_PATH") == "" {
 		t.Skip("requires local HyperFrames, bubblewrap and browser")
 	}
+	for _, renderer := range []string{service.HyperFrames, service.Remotion} {
+		t.Run(renderer, func(t *testing.T) { testMotionAgentProduction(t, renderer) })
+	}
+}
+
+func testMotionAgentProduction(t *testing.T, renderer string) {
+	entry, changed, diagnostic := "main.js", "style.css", "main.js:2"
+	if renderer == service.Remotion {
+		entry, changed, diagnostic = "Film.jsx", "scene-tone.jsx", "Film.jsx:2"
+	}
 	app := newTestApp(t)
 	defer app.Close()
 	t.Chdir("../..")
@@ -443,11 +479,20 @@ func TestMotionAgentProduction(t *testing.T) {
 				t.Error("missing signed-off brief or previous file")
 			}
 			reply = "```main.js\nconst g=canvas.getContext('2d');\nfunction draw(t){const broken=;}\n```\n```score.js\nfunction compose(ctx){const g=ctx.createGain(),osc=ctx.createOscillator();g.gain.value=0.1;osc.connect(g).connect(ctx.destination);osc.start();osc.stop(D)}\n```"
+			if renderer == service.Remotion {
+				if !strings.Contains(system, "Film.jsx") || strings.Contains(system, "draw(t)") || !strings.Contains(agentJSONValue(content), "第2镜[36,72)") {
+					t.Error("missing Remotion instructions")
+				}
+				reply = "```Film.jsx\nimport React from 'react';\nconst broken=;\n```\n```score.js" + strings.Split(reply, "```score.js")[1]
+			}
 		case 2:
-			if !strings.Contains(agentJSONValue(content), "main.js:2") {
+			if !strings.Contains(agentJSONValue(content), diagnostic) {
 				t.Errorf("no browser error: %.550s", agentJSONValue(content))
 			}
 			reply = "```patch:main.js\nfunction draw(t){const broken=;}\n=======\nfunction draw(t){g.fillStyle='#235484';g.fillRect(0,0,W,H);g.drawImage(IMAGES[6],50+300*t,100,180,300)}\n```"
+			if renderer == service.Remotion {
+				reply = "```patch:Film.jsx\nconst broken=;\n=======\nimport {AbsoluteFill,Img,useCurrentFrame} from 'remotion';\nimport tone from './scene-tone.jsx';\nexport default function Film({images}){return <AbsoluteFill style={{background:tone}}><Img src={images[6]} style={{position:'absolute',top:100,left:50+300*useCurrentFrame()/24,width:180,height:300}}/></AbsoluteFill>}\n```\n```scene-tone.jsx\nexport default '#235484';\n```"
+			}
 		case 3, 4:
 			parts := util.AsMapSlice(content)
 			images := 0
@@ -456,11 +501,15 @@ func TestMotionAgentProduction(t *testing.T) {
 					images++
 				}
 			}
-			if images != 4 {
-				t.Errorf("expected four real review frames, got %d", images)
+			if images != 5 || !strings.Contains(agentJSONValue(parts), "首尾帧对照图") || !strings.Contains(agentJSONValue(parts), "第2镜 · ") {
+				t.Errorf("expected a cut sheet and four labeled review frames, got %d images", images)
 			}
 			if n == 3 {
 				reply = "```style.css\n#surface{filter:contrast(1.12)}\n```"
+				if renderer == service.Remotion {
+					reply = "```scene-tone.jsx\nexport default '#123456'; // contrast\n```"
+				}
+				reply = "CHANGE 第 1 镜图块与背景反差不足，增加对比度\n" + reply
 			} else {
 				if !strings.Contains(agentJSONValue(parts), "contrast") {
 					t.Error("missing updated style")
@@ -482,8 +531,8 @@ func TestMotionAgentProduction(t *testing.T) {
 		t.Fatal(err)
 	}
 	const id = "motion-agent-production"
-	request := map[string]any{"renderer": "hyperframes", "model": model, "prompt": "制作短片", "project_id": "video-1", "image_ids": imageIDs, "client_task_id": id, "token_name": relay.TokenName, "reasoning_effort": "high",
-		"production": map[string]any{"brief": map[string]any{"title": "折射", "concept": "折射", "summary": "光穿过窗户", "direction": "冷色", "audio": true, "size": "16:9", "seconds": 3, "resolution": "720p", "fps": 24, "shots": []any{map[string]any{"chapter": "第一镜", "description": "开场", "start": 0}, map[string]any{"chapter": "第二镜", "description": "收束", "start": 1.5}}}, "files": map[string]string{"main.js": "// oldSource"}}}
+	request := map[string]any{"renderer": renderer, "model": model, "prompt": "制作短片", "project_id": "video-1", "image_ids": imageIDs, "client_task_id": id, "token_name": relay.TokenName, "reasoning_effort": "high",
+		"production": map[string]any{"brief": map[string]any{"title": "折射", "concept": "折射", "summary": "光穿过窗户", "direction": "冷色", "audio": true, "size": "16:9", "seconds": 3, "resolution": "720p", "fps": 24, "shots": []any{map[string]any{"chapter": "第一镜", "description": "开场", "start": 0}, map[string]any{"chapter": "第二镜", "description": "收束", "start": 1.5}}}, "files": map[string]string{entry: "// oldSource"}}}
 	req := httptest.NewRequest(http.MethodPost, "/api/creation-tasks/video-generations", strings.NewReader(agentJSONValue(request)))
 	setRequestAuthCookie(req, token)
 	w := httptest.NewRecorder()
@@ -493,6 +542,7 @@ func TestMotionAgentProduction(t *testing.T) {
 	}
 	deadline := time.Now().Add(4 * time.Minute)
 	phases := map[string]bool{}
+	seenShot := false
 	for time.Now().Before(deadline) {
 		snapshot, err := app.tasks.ListTasksWithError(owner, []string{id})
 		if err != nil {
@@ -501,6 +551,12 @@ func TestMotionAgentProduction(t *testing.T) {
 		task := util.AsMapSlice(snapshot["items"])[0]
 		phase := util.Clean(task["upstream_status"])
 		phases[phase] = true
+		if shot := util.ToInt(task["motion_shot"], 0); shot != 0 {
+			if shot < 1 || shot > 2 || (phase != "checking" && phase != "rendering") {
+				t.Fatalf("invalid shot %d in phase %s", shot, phase)
+			}
+			seenShot = true
+		}
 		status := util.Clean(task["status"])
 		if status == service.TaskStatusError {
 			t.Fatalf("task failed at %s, calls %d: %.800s", phase, calls.Load(), util.Clean(task["error"]))
@@ -517,7 +573,10 @@ func TestMotionAgentProduction(t *testing.T) {
 				t.Fatal(err)
 			}
 			a := data.Artifact
-			if calls.Load() != 4 || a.Passes != 3 || len(a.Frames) != 4 || a.Files["score.js"] == "" || a.Files["style.css"] == "" || len(a.ImageFormats) != len(imageIDs) || !strings.Contains(a.Index, "image-7.png") || strings.Contains(a.Index, imageIDs[6]) || a.Soundtrack == "" || a.Review == "" || !phases["checking"] || !phases["rendering"] {
+			if len(a.Revisions) != 1 || a.Revisions[0].State != "checked" || !strings.Contains(a.Revisions[0].Note, "反差不足") || strings.Join(a.Revisions[0].Files, "") != changed {
+				t.Fatalf("missing reviewed revision: %+v", a.Revisions)
+			}
+			if calls.Load() != 4 || a.Passes != 3 || len(a.Frames) != 4 || a.Files["score.js"] == "" || a.Files[changed] == "" || a.Renderer != renderer || len(a.ImageFormats) != len(imageIDs) || !strings.Contains(a.Index, "image-7.png") || strings.Contains(a.Index, imageIDs[6]) || a.Soundtrack == "" || a.Review == "" || !phases["checking"] || !phases["rendering"] || !seenShot {
 				t.Fatalf("missing final output: calls %d passes %d snapshots %d phases %v", calls.Load(), a.Passes, len(a.Frames), phases)
 			}
 			media, err := exec.Command("ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height,nb_frames,channels", "-of", "csv=p=0", filepath.Join(app.videoDir, filepath.Base(data.URL))).Output()
@@ -577,7 +636,7 @@ func TestMotionDraftOnRepeatedFailure(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"brief":{"title":"雾","summary":"凝结","concept":"晨雾","direction":"冷色","fps":24,"audio":false,"seconds":3,"resolution":"720p","size":"16:9","shots":[{"chapter":"开场","start":0,"description":"晨雾弥漫"}]}}`), &production); err != nil {
 		t.Fatal(err)
 	}
-	result, err := app.runMotionProduction(t.Context(), owner, map[string]any{"motion_project_id": "draft", "model": "test-model", relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}}, production)
+	result, err := app.runMotionProduction(t.Context(), owner, map[string]any{"renderer": service.HyperFrames, "motion_project_id": "draft", "model": "test-model", relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}}, production)
 	if err == nil || !strings.Contains(err.Error(), "main.js:1") || calls.Load() != 2 {
 		t.Fatalf("expected early stop with original error, got %v after %d calls", err, calls.Load())
 	}

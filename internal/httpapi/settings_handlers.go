@@ -172,7 +172,9 @@ func (a *App) handleModelConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	config := a.modelConfig()
+	config["agent_reasoning_efforts"] = config["text_reasoning_efforts"]
 	if identity.Role != service.AuthRoleAdmin {
+		config["agent_reasoning_efforts"] = config["canvas_reasoning_efforts"]
 		delete(config, "model_call_methods")
 	}
 	config["custom_relay_configurable"] = identity.Role == service.AuthRoleAdmin || a.config.AllowUserCustomRelayConfig()
@@ -196,27 +198,32 @@ func (a *App) modelConfig() map[string]any {
 	audioModels := append([]string(nil), a.config.AudioModels()...)
 	methods, groups := a.config.ModelCallMethods(), a.config.ModelGroups()
 	efforts := make(map[string][]string)
+	canvasEfforts := make(map[string][]string)
 	for _, model := range textModels {
-		if levels := textReasoningEfforts(model, methods, groups); len(levels) > 0 {
+		if levels := textReasoningEfforts(model, "responses", methods, groups); len(levels) > 0 {
+			canvasEfforts[model] = levels
+		}
+		if levels := textReasoningEfforts(model, "chat", methods, groups); len(levels) > 0 {
 			efforts[model] = levels
 		}
 	}
 	return map[string]any{
-		"image_models":            imageModels,
-		"image_model_definitions": a.config.EffectiveImageModelDefinitions(),
-		"model_call_methods":      methods,
-		"model_capabilities":      a.config.ModelCapabilities(),
-		"model_groups":            groups,
-		"default_image_model":     defaultConfiguredImageModel(imageModels),
-		"video_models":            videoModels,
-		"default_video_model":     defaultConfiguredVideoModel(videoModels, videoContracts),
-		"video_model_contracts":   videoContracts,
-		"text_models":             textModels,
-		"text_reasoning_efforts":  efforts,
-		"default_text_model":      firstString(textModels, ""),
-		"audio_models":            audioModels,
-		"default_audio_model":     firstString(audioModels, ""),
-		"relay_base_url":          a.relayBaseURL(),
+		"image_models":             imageModels,
+		"image_model_definitions":  a.config.EffectiveImageModelDefinitions(),
+		"model_call_methods":       methods,
+		"model_capabilities":       a.config.ModelCapabilities(),
+		"model_groups":             groups,
+		"default_image_model":      defaultConfiguredImageModel(imageModels),
+		"video_models":             videoModels,
+		"default_video_model":      defaultConfiguredVideoModel(videoModels, videoContracts),
+		"video_model_contracts":    videoContracts,
+		"text_models":              textModels,
+		"text_reasoning_efforts":   efforts,
+		"canvas_reasoning_efforts": canvasEfforts,
+		"default_text_model":       firstString(textModels, ""),
+		"audio_models":             audioModels,
+		"default_audio_model":      firstString(audioModels, ""),
+		"relay_base_url":           a.relayBaseURL(),
 	}
 }
 

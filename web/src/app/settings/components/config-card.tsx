@@ -8,7 +8,6 @@ import { Card } from "@/components/ui/card";
 
 import { PasswordInput } from "@/components/password-input";
 
-import type { ReactNode } from "react";
 import { PlugsConnectedIcon as PlugZap } from "@phosphor-icons/react/dist/csr/PlugsConnected";
 import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
 import { useState } from "react";
@@ -25,7 +24,8 @@ import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import { testProxy, type ProxyTestResult } from "@/lib/api";
-import { cn } from "@/lib/utils";
+import { TooltipButton } from "@/components/ui/tooltip";
+import { QuestionIcon } from "@phosphor-icons/react/dist/csr/Question";
 
 import { useSettingsStore } from "../store";
 import { RelayCreationGroups } from "./relay-creation-groups";
@@ -33,19 +33,21 @@ import { SiteIconSettings } from "./site-icon-card";
 import { SettingsPanel, SettingsSection } from "@/components/settings-panel";
 
 const configFieldClassName = "min-w-0 gap-1.5";
-const configGridClassName = "grid gap-x-4 gap-y-3 @min-[32rem]/settings:grid-cols-2";
+const configGridClassName = "grid min-w-0 gap-4 @[36rem]/settings:grid-cols-2 @[36rem]/settings:gap-x-6";
 
 function ConfigFieldLabel({
   children,
   htmlFor,
+  tip,
 }: {
-  children: ReactNode;
+  children: string;
   htmlFor: string;
-  tip?: string;
+  tip: string;
 }) {
   return (
-    <div className="flex items-center gap-1.5">
-      <FieldLabel htmlFor={htmlFor} >{children}</FieldLabel>
+    <div className="flex min-h-6 items-center gap-1">
+      <FieldLabel htmlFor={htmlFor}>{children}</FieldLabel>
+      <TooltipButton type="button" size="icon-xs" tooltip={tip} aria-label={`查看${children}说明`}><QuestionIcon /></TooltipButton>
     </div>
   );
 }
@@ -149,7 +151,7 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
     return (
       <SettingsPanel
         title="站点与运行"
-        description="配置站点接入、异步创作任务和媒体治理参数。"
+        description="管理站点品牌、运行限制和服务连接。"
       >
         <LoadingState className="h-auto" label="正在加载站点设置" />
       </SettingsPanel>
@@ -159,17 +161,17 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
   return (
     <SettingsPanel
       title="站点与运行"
-      description="分组管理站点信息、运行限制、数据库和网络连接。"
+      description="管理站点品牌、运行限制和服务连接。"
       contentScrollable={false}
       action={
-        <Button type="button" size="sm" onClick={() => void saveConfig()} disabled={isSavingConfig}>
+        <Button type="button" onClick={() => void saveConfig()} disabled={isSavingConfig}>
           {isSavingConfig ? <Spinner /> : <Save  />}
-          保存参数配置
+          保存设置
         </Button>
       }
     >
       <Tabs defaultValue="site" className="min-h-0 min-w-0 flex-1 gap-4">
-        <TabsList aria-label="站点设置分类" className="w-full shrink-0">
+        <TabsList aria-label="站点设置分类" variant="line" className="w-full shrink-0 justify-start border-b @[32rem]/settings:[&>button]:max-w-24">
           <TabsTrigger value="site">站点</TabsTrigger>
           <TabsTrigger value="runtime">运行</TabsTrigger>
           <TabsTrigger value="users">用户</TabsTrigger>
@@ -177,30 +179,24 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
         </TabsList>
         <TabsContent value="site" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="grid min-w-0 gap-page py-1 pl-1">
-            <SettingsSection title="品牌信息" description="网站名称和图标会用于浏览器标题、导航栏和登录页面。" >
-              <div className={cn("grid min-w-0 gap-4", isAdmin && "@min-[36rem]/settings:grid-cols-2")}>
-                <Field className="min-w-0 content-start">
-                  <ConfigFieldLabel htmlFor="settings-app-title" tip="修改后会同步更新网站标题和项目名称。">
-                    网站名称
-                  </ConfigFieldLabel>
-                  <Input
-                    id="settings-app-title"
-                    value={String(config?.app_title || "")}
-                    onChange={(event) => setAppTitle(event.target.value)}
-                    placeholder="云棉"
-
-                  />
-                  <p className="text-xs leading-5 text-muted-foreground">保存参数配置后更新浏览器标题和站内名称</p>
-                </Field>
-                {isAdmin ? <SiteIconSettings /> : null}
-              </div>
+            <SettingsSection title="品牌信息" description="用于浏览器标题、导航栏和登录页面。">
+              <Field className="min-w-0 gap-x-6 @[36rem]/settings:grid @[36rem]/settings:grid-cols-[12rem_minmax(0,1fr)] @[36rem]/settings:items-center">
+                <FieldLabel htmlFor="settings-app-title">网站名称</FieldLabel>
+                <Input
+                  id="settings-app-title"
+                  value={String(config?.app_title || "")}
+                  onChange={(event) => setAppTitle(event.target.value)}
+                  placeholder="云棉"
+                />
+              </Field>
+              {isAdmin ? <SiteIconSettings /> : null}
             </SettingsSection>
           </ScrollArea>
         </TabsContent>
         <TabsContent value="runtime" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="grid min-w-0 gap-page py-1 pl-1">
-            <SettingsSection title="运行与存储" description="配置创作任务超时、生成图库图片保留策略和对外访问地址。" >
-              <div className={configGridClassName}>
+            <SettingsSection title="任务与图库" description="设置创作任务超时和生成图库的保留策略。">
+              <div className="grid min-w-0 gap-4 @[44rem]/settings:grid-cols-3">
                 <Field className={configFieldClassName}>
                   <ConfigFieldLabel htmlFor="settings-image-retention-days" tip="超过该天数的生成图库图片可由治理任务自动清理。">
                     生成图库自动清理
@@ -242,6 +238,10 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
                     unit="秒"
                   />
                 </Field>
+              </div>
+            </SettingsSection>
+            <SettingsSection title="服务地址" description="设置本机文件的公开地址和上游 API 入口。">
+              <div className={configGridClassName}>
                 <Field className={configFieldClassName}>
                   <ConfigFieldLabel htmlFor="settings-base-url" tip="覆盖本机图片、缩略图和参考文件的公开地址；留空时浏览器使用相对地址。URL-only 视频模型引用本机资产时，必须填写上游可访问的公网地址。外部存储使用各 Provider 自己的公开访问地址。">
                     本机文件访问地址（可选）
@@ -267,10 +267,12 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
 
                   />
                 </Field>
-                {isAdmin ? <RelayCreationGroups /> : null}
-                {isAdmin ? <div className="col-span-full"><ChannelParameterEditor value={config?.relay_parameter_translation || ""} onChange={setRelayParameterTranslation} baseURL={String(config?.relay_base_url || "")} models={[...configuredModelNames(config?.image_models), ...configuredModelNames(config?.video_models), ...configuredModelNames(config?.audio_models)]} disabled={isLoadingConfig || isSavingConfig} /></div> : null}
               </div>
             </SettingsSection>
+            {isAdmin ? <SettingsSection title="渠道与密钥">
+              <RelayCreationGroups />
+              <ChannelParameterEditor value={config?.relay_parameter_translation || ""} onChange={setRelayParameterTranslation} baseURL={String(config?.relay_base_url || "")} models={[...configuredModelNames(config?.image_models), ...configuredModelNames(config?.video_models), ...configuredModelNames(config?.audio_models)]} disabled={isLoadingConfig || isSavingConfig} />
+            </SettingsSection> : null}
           </ScrollArea>
         </TabsContent>
         <TabsContent value="users" forceMount className="min-h-0 min-w-0 data-[state=inactive]:hidden">
@@ -393,7 +395,7 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
                     </SelectContent>
                   </Select>
                 </Field>
-                {databaseDriver === "sqlite" ? <Field className="@min-[32rem]/settings:col-span-2">
+                {databaseDriver === "sqlite" ? <Field className="col-span-full">
                   <ConfigFieldLabel htmlFor="settings-relay-database-name" tip="填写服务器上的 SQLite 数据库文件绝对路径。">数据库文件</ConfigFieldLabel>
                   <Input id="settings-relay-database-name" value={String(config?.relay_database_name || "")} onChange={(event) => setRelayDatabaseField("name", event.target.value)} placeholder="/app/data/newapi.db"  />
                 </Field> : <>
@@ -413,7 +415,7 @@ export function ConfigCard({ isAdmin }: { isAdmin: boolean }) {
                     <ConfigFieldLabel htmlFor="settings-relay-database-password" tip="密码仅用于写入服务端，设置接口不会返回密码；留空表示保持现有密码。">密码</ConfigFieldLabel>
                     <PasswordInput id="settings-relay-database-password" type="password" value={String(config?.relay_database_password || "")} onChange={(event) => setRelayDatabaseField("password", event.target.value)} placeholder={config?.relay_database_password_configured ? "已配置，留空表示不修改" : "请输入数据库密码"} autoComplete="new-password"  />
                   </Field>
-                  <Field className="@min-[32rem]/settings:col-span-2">
+                  <Field className="col-span-full">
                     <ConfigFieldLabel htmlFor="settings-relay-database-name" tip="NewAPI 或 Sub2API 使用的数据库名称。">数据库</ConfigFieldLabel>
                     <Input id="settings-relay-database-name" value={String(config?.relay_database_name || "")} onChange={(event) => setRelayDatabaseField("name", event.target.value)} placeholder="newapi"  />
                   </Field>

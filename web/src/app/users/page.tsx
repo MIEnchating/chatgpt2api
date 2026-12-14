@@ -3,7 +3,6 @@
 import { Label } from "@/components/ui/label";
 import { LabeledField } from "@/components/labeled-field";
 import { Spinner } from "@/components/ui/spinner";
-import { Card } from "@/components/ui/card";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 import { PasswordInput } from "@/components/password-input";
@@ -256,7 +255,7 @@ const UsageSparkline = memo(function UsageSparkline({ points }: { points?: Manag
   if (safePoints.length === 0) {
     return (
       <EmptyState compact title="暂无调用"
-        className="h-16 min-h-0 w-[230px] p-2"
+        className="h-12 min-h-0 min-w-0 max-w-44 flex-1 p-1"
         aria-label="调用曲线暂无数据"
       />
     );
@@ -297,8 +296,8 @@ const UsageSparkline = memo(function UsageSparkline({ points }: { points?: Manag
   const label = `近 ${safePoints.length} 日调用曲线，今日 ${latestPoint.calls} 次，峰值 ${peakPoint.calls} 次`;
 
   return (
-    <div className="w-[180px] space-y-1.5" aria-label={label}>
-      <Card className="h-16 overflow-hidden gap-0 p-0">
+    <div className="min-w-0 max-w-44 flex-1 space-y-0.5" aria-label={label}>
+      <div className="h-10">
         <svg viewBox={`0 0 ${width} ${height}`} role="img" className="h-full w-full">
           <title>{label}</title>
           <line x1={paddingX} x2={width - paddingX} y1={paddingTop} y2={paddingTop} className="stroke-border/70" strokeDasharray="3 5" />
@@ -313,7 +312,7 @@ const UsageSparkline = memo(function UsageSparkline({ points }: { points?: Manag
                 cx={x}
                 cy={y}
                 r={isLatest ? 3.4 : 2.4}
-                className={isLatest ? "fill-[#1456f0] dark:fill-sky-300" : "fill-background stroke-[#1456f0] dark:stroke-sky-300"}
+                className={isLatest ? "fill-primary" : "fill-background stroke-primary"}
                 strokeWidth={isLatest ? 0 : 1.6}
               >
                 <title>{`${point.date} 调用 ${point.calls} 次，成功 ${point.success} 次，失败 ${point.failure} 次`}</title>
@@ -321,9 +320,9 @@ const UsageSparkline = memo(function UsageSparkline({ points }: { points?: Manag
             );
           })}
         </svg>
-      </Card>
-      <div className="flex items-center justify-between gap-2 text-[11px] leading-4 text-muted-foreground">
-        <span>{formatUsageDate(safePoints[0].date)}-{formatUsageDate(latestPoint.date)}</span>
+      </div>
+      <div className="flex items-center justify-between gap-1 text-[11px] leading-4 text-muted-foreground tabular-nums">
+        <span className="truncate">{formatUsageDate(safePoints[0].date)}-{formatUsageDate(latestPoint.date)}</span>
         <span>峰值 {formatCompactNumber(peakPoint.calls)}</span>
       </div>
     </div>
@@ -345,46 +344,19 @@ function ManagedUserActions({ user, isPending, onRole, onToggle, onDelete }: {
   onDelete: (user: ManagedUser) => void;
 }) {
   return (
-    <div className="flex flex-wrap gap-2">
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-w-[74px]"
-        onClick={() => onRole(user)}
-        disabled={isPending}
-      >
-        <ShieldCheck  />
-        角色
+    <div className="flex shrink-0 items-center justify-end gap-1">
+      <Button type="button" variant="outline" size="sm" onClick={() => onRole(user)} disabled={isPending}>
+        <ShieldCheck />角色
       </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-w-[74px]"
-        onClick={() => onToggle(user)}
-        disabled={isPending}
-      >
-        {isPending ? (
-          <Spinner />
-        ) : user.enabled ? (
-          <Ban  />
-        ) : (
-          <CheckCircle2  />
-        )}
+      <Button type="button" variant="ghost" size="sm" onClick={() => onToggle(user)} disabled={isPending}>
+        {isPending ? <Spinner /> : user.enabled ? <Ban /> : <CheckCircle2 />}
         {user.enabled ? "禁用" : "启用"}
       </Button>
-      <Button
-        type="button"
-        variant="outline"
-        size="sm"
-        className="min-w-[74px]"
-        onClick={() => onDelete(user)}
-        disabled={isPending}
-      >
-        <Trash2  />
-        删除
-      </Button>
+      <TooltipHint content="删除用户">
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={`删除用户 ${user.name || user.username || user.id}`} onClick={() => onDelete(user)} disabled={isPending}>
+          <Trash2 />
+        </Button>
+      </TooltipHint>
     </div>
   );
 }
@@ -765,12 +737,12 @@ function UsersContent() {
 
   return (
     <ManagementPage data-users-layout aria-label="用户管理">
-      <ManagementHeader title="用户管理" description="查看账号、访问权限与创作额度。" action={
+      <ManagementHeader title="用户管理" className="pt-4" action={
         <Button onClick={openCreateDialog}><Plus />创建用户</Button>
       } />
       <ManagementPanel className="flex-1">
           <ManagementToolbar>
-            <Collapsible data-user-toolbar className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2">
+            <Collapsible data-user-toolbar className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] items-center gap-2 lg:grid-cols-[minmax(0,26rem)_1fr_auto_auto]">
               <SearchInput
                 value={searchInput}
                 onValueChange={setSearchInput}
@@ -780,10 +752,10 @@ function UsersContent() {
                     setPage(1);
                   }
                 }}
-                placeholder="搜索用户名、用户 ID、owner 或会话"
+                placeholder="搜索用户名、ID、所有者或会话"
               />
               <CollapsibleTrigger asChild>
-                <Button variant="outline" className="lg:hidden" aria-label={filterCount ? `筛选，已选 ${filterCount} 项` : "筛选"}>
+                <Button variant="outline" className="max-sm:px-2 lg:hidden" aria-label={filterCount ? `筛选，已选 ${filterCount} 项` : "筛选"}>
                   <FunnelIcon /><span className="hidden sm:inline">筛选</span>
                   {filterCount ? <Badge variant="secondary">{filterCount}</Badge> : null}
                 </Button>
@@ -808,7 +780,7 @@ function UsersContent() {
               <Button variant="outline" size="icon" title="刷新" aria-label="刷新" onClick={() => void loadUsers()} disabled={isLoading}>
                 {isLoading ? <Spinner /> : <RefreshCw />}
               </Button>
-              <CollapsibleContent forceMount className="col-span-full grid grid-cols-2 gap-2 data-[state=closed]:hidden lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:grid-cols-[140px_140px] lg:data-[state=closed]:grid">
+              <CollapsibleContent forceMount className="col-span-full grid grid-cols-2 gap-2 data-[state=closed]:hidden lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:grid-cols-[8rem_8rem] lg:data-[state=closed]:grid">
                 <Select
                   value={providerFilter}
                   onValueChange={(value) => {
@@ -843,9 +815,9 @@ function UsersContent() {
               </CollapsibleContent>
             </Collapsible>
           </ManagementToolbar>
-          <ScrollArea className="flex-1" contentClassName="@container/users">
+          <ScrollArea className="flex-1" contentClassName="@container/users [&_[data-slot=table-container]]:overflow-visible">
             {loadError ? <EmptyState role="alert" icon={TriangleAlert} title="无法加载用户" description={loadError} action={<Button variant="outline" onClick={() => void loadUsers()}>重试</Button>} /> : null}
-            <div className="@[1320px]/users:hidden">
+            <div className="@[1060px]/users:hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b py-2 pl-page pr-page-end">
                 <Label className="flex items-center gap-2 text-xs">
                   <Checkbox checked={allPageSelected || (somePageSelected ? "indeterminate" : false)} onCheckedChange={(checked) => togglePageSelection(checked === true)} aria-label="选择当前页用户" />
@@ -869,22 +841,24 @@ function UsersContent() {
                 {items.map((user, index) => (
                   <Fragment key={user.id}>
                     {index > 0 ? <ItemSeparator className="my-0" /> : null}
-                    <Item data-item-surface data-selected={selectedUserIds.has(user.id)} className="grid min-w-0 grid-cols-1 items-center gap-2 px-0 py-3 @[40rem]/users:grid-cols-[minmax(0,1fr)_auto]">
-                      <div className="flex min-w-0 items-start gap-3">
+                    <Item data-item-surface data-selected={selectedUserIds.has(user.id)} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-1 gap-y-2 px-0 py-3">
+                      <div className="col-span-full flex min-w-0 items-start gap-3 @[40rem]/users:col-span-1">
                         <Checkbox className="mt-1" checked={selectedUserIds.has(user.id)} onCheckedChange={(checked) => toggleSelectedUser(user.id, checked === true)} aria-label={`选择 ${user.name || user.username || user.id}`} />
                         <div className="min-w-0 flex-1 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="min-w-0 break-words font-semibold">{user.name || "普通用户"}</span>
+                            <span className="min-w-0 font-semibold [overflow-wrap:anywhere]">{user.name || "普通用户"}</span>
                             <Badge variant={user.enabled ? "secondary" : "destructive"}>{user.enabled ? "启用" : "禁用"}</Badge>
                           </div>
                           <p className="break-all text-xs text-muted-foreground">{user.username || user.id}</p>
                           <div className="flex flex-wrap gap-1.5"><Badge variant="outline" className="max-w-full"><span className="truncate">{roleLabel(user, roles)}</span></Badge><Badge variant="outline">{userSourceLabel(user)}</Badge></div>
                         </div>
                       </div>
-                      <ManagedUserActions user={user} isPending={pendingIds.has(user.id)} onRole={openRoleDialog} onToggle={handleToggle} onDelete={setDeletingUser} />
-                      <Collapsible className="col-span-full">
-                        <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group/details">账号详情与用量<CaretDownIcon className="transition-transform group-aria-expanded/details:rotate-180" /></Button></CollapsibleTrigger>
-                        <CollapsibleContent className="pt-2">
+                      <div className="col-start-2 row-start-2 @[40rem]/users:row-start-1 @[40rem]/users:row-span-2">
+                        <ManagedUserActions user={user} isPending={pendingIds.has(user.id)} onRole={openRoleDialog} onToggle={handleToggle} onDelete={setDeletingUser} />
+                      </div>
+                      <Collapsible className="contents">
+                        <CollapsibleTrigger asChild><Button variant="ghost" size="sm" className="group/details col-start-1 row-start-2 w-fit px-1"><span className="hidden @[28rem]/users:inline">账号</span>详情与用量<CaretDownIcon className="transition-transform group-aria-expanded/details:rotate-180" /></Button></CollapsibleTrigger>
+                        <CollapsibleContent className="col-span-full row-start-3 pt-1">
                           <dl className="grid gap-2 text-xs text-muted-foreground @[40rem]/users:grid-cols-2 @[60rem]/users:grid-cols-4">
                             <div><dt>用户 ID</dt><dd className="break-all font-mono">{user.id}</dd></div>
                             <div><dt>创建时间</dt><dd>{formatDateTime(user.created_at)}</dd></div>
@@ -898,23 +872,23 @@ function UsersContent() {
                 ))}
               </ItemGroup>
             </div>
-            <div className="hidden @[1320px]/users:block">
+            <div className="hidden @[1060px]/users:block">
             <Table aria-label="用户列表" aria-busy={isLoading} className="table-fixed">
               <TableHeader className="sticky top-0 z-10 bg-muted">
                 <TableRow>
-                  <TableHead className="w-12">
+                  <TableHead className="w-14 pl-page">
                     <Checkbox
                       checked={allPageSelected || (somePageSelected ? "indeterminate" : false)}
                       onCheckedChange={(checked) => togglePageSelection(checked === true)}
                       aria-label="选择当前页用户"
                     />
                   </TableHead>
-                  {sortableHead("name", "用户", "w-[190px]")}
-                  {sortableHead("id", "用户 ID", "w-[190px]")}
-                  {sortableHead("role_name", "角色", "w-[164px]")}
-                  {sortableHead("call_count", "近 14 日调用", "w-[280px]")}
-                  {sortableHead("last_used_at", "时间", "w-[160px]")}
-                  <TableHead className="w-[260px] text-right">操作</TableHead>
+                  {sortableHead("name", "用户", "w-[18%]")}
+                  {sortableHead("id", "用户 ID", "w-[14%]")}
+                  {sortableHead("role_name", "角色", "w-[12%]")}
+                  {sortableHead("call_count", "近 14 日调用", "")}
+                  {sortableHead("last_used_at", "最近使用", "w-44")}
+                  <TableHead className="w-48 pr-page-end text-right">操作</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -922,7 +896,7 @@ function UsersContent() {
                   const isPending = pendingIds.has(user.id);
                   return (
                     <TableRow key={user.id} data-item-surface data-state={selectedUserIds.has(user.id) ? "selected" : undefined}>
-                      <TableCell>
+                      <TableCell className="pl-page">
                         <Checkbox
                           checked={selectedUserIds.has(user.id)}
                           onCheckedChange={(checked) => toggleSelectedUser(user.id, checked === true)}
@@ -937,16 +911,11 @@ function UsersContent() {
                               {user.enabled ? "启用" : "禁用"}
                             </Badge>
                           </div>
-                          <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                          <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             {user.username ? (
-                              <>
-                                <UserRound className="size-3.5" />
-                                <span className="truncate">{user.username}</span>
-                              </>
+                              <span className="truncate" title={user.username}>{user.username}</span>
                             ) : null}
-                            <Badge variant="secondary" >
-                              {userSourceLabel(user)}
-                            </Badge>
+                            <span className="shrink-0">{userSourceLabel(user)}</span>
                           </div>
                         </div>
                       </TableCell>
@@ -969,7 +938,7 @@ function UsersContent() {
                         {usageStatsAvailable ? (
                           <div className="flex items-center gap-3">
                             <UsageSparkline points={user.usage_curve} />
-                            <div className="min-w-[70px] space-y-1 text-xs text-muted-foreground">
+                            <div className="shrink-0 space-y-0.5 text-xs text-muted-foreground tabular-nums">
                               <div>总计 {formatCompactNumber(user.call_count)}</div>
                               <div>今日 {formatCompactNumber(todayCallCount(user))}</div>
                               <div>失败 {formatCompactNumber(user.failure_count)}</div>
@@ -977,7 +946,7 @@ function UsersContent() {
                           </div>
                         ) : (
                           <Alert variant="destructive"
-                            className="h-16 w-[230px] px-3"
+                            className="min-w-0 px-3 whitespace-normal"
                             role="status"
                           >
                             <TriangleAlert aria-hidden="true" />
@@ -987,12 +956,12 @@ function UsersContent() {
                         )}
                       </TableCell>
                       <TableCell>
-                        <div className="space-y-1 text-xs leading-5">
-                          <div>创建 {formatDateTime(user.created_at)}</div>
-                          <div>使用 {formatDateTime(user.last_used_at)}</div>
+                        <div className="space-y-1 text-xs leading-5 tabular-nums">
+                          <div>{formatDateTime(user.last_used_at)}</div>
+                          <div className="text-muted-foreground">创建 {formatDateTime(user.created_at)}</div>
                         </div>
                       </TableCell>
-                      <TableCell className="min-w-[260px] text-right">
+                      <TableCell className="pr-page-end text-right">
                         <ManagedUserActions user={user} isPending={isPending} onRole={openRoleDialog} onToggle={handleToggle} onDelete={setDeletingUser} />
                       </TableCell>
                     </TableRow>

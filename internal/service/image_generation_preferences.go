@@ -1,7 +1,6 @@
 package service
 
 import (
-	"chatgpt2api/internal/model"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/storage"
 	"chatgpt2api/internal/util"
 )
@@ -32,31 +32,32 @@ func (e *ImageGenerationPreferenceStorageError) Unwrap() error {
 }
 
 type ImageGenerationPreferences struct {
-	WorkbenchGenerateAudio  *bool                             `json:"-"`
-	NodeRegenerateBehavior  string                            `json:"node_regenerate_behavior"`
-	APIMode                 string                            `json:"api_mode"`
-	Stream                  bool                              `json:"stream"`
-	PartialImages           int                               `json:"partial_images"`
-	ResponseFormatB64JSON   bool                              `json:"response_format_b64_json"`
-	CodexCLICompatibility   bool                              `json:"codex_cli_compatibility"`
-	SystemPrompt            string                            `json:"system_prompt"`
-	VideoSystemPrompt       string                            `json:"video_system_prompt"`
-	AudioInstructions       string                            `json:"audio_instructions"`
-	DefaultTextModel        string                            `json:"default_text_model"`
-	DefaultImageModel       string                            `json:"default_image_model"`
-	DefaultVideoModel       string                            `json:"default_video_model"`
-	DefaultAudioModel       string                            `json:"default_audio_model"`
-	CanvasDefaultImageCount int                               `json:"canvas_default_image_count"`
-	DefaultAudioVoice       string                            `json:"default_audio_voice"`
-	DefaultAudioFormat      string                            `json:"default_audio_format"`
-	DefaultAudioSpeed       float64                           `json:"default_audio_speed"`
-	DefaultTextRelayTokens  []string                          `json:"default_text_relay_token_names"`
-	DefaultImageRelayTokens []string                          `json:"default_image_relay_token_names"`
-	DefaultVideoRelayTokens []string                          `json:"default_video_relay_token_names"`
-	DefaultAudioRelayTokens []string                          `json:"default_audio_relay_token_names"`
-	Workbench               CreationWorkbenchPreferences      `json:"workbench"`
-	ImageModelSettings      map[string]ImageWorkbenchSettings `json:"image_model_settings"`
-	VideoModelSettings      map[string]VideoWorkbenchSettings `json:"video_model_settings"`
+	WorkbenchGenerateAudio     *bool                             `json:"-"`
+	NodeRegenerateBehavior     string                            `json:"node_regenerate_behavior"`
+	APIMode                    string                            `json:"api_mode"`
+	Stream                     bool                              `json:"stream"`
+	PartialImages              int                               `json:"partial_images"`
+	ResponseFormatB64JSON      bool                              `json:"response_format_b64_json"`
+	CodexCLICompatibility      bool                              `json:"codex_cli_compatibility"`
+	SystemPrompt               string                            `json:"system_prompt"`
+	VideoSystemPrompt          string                            `json:"video_system_prompt"`
+	AudioInstructions          string                            `json:"audio_instructions"`
+	DefaultTextModel           string                            `json:"default_text_model"`
+	DefaultTextReasoningEffort string                            `json:"default_text_reasoning_effort"`
+	DefaultImageModel          string                            `json:"default_image_model"`
+	DefaultVideoModel          string                            `json:"default_video_model"`
+	DefaultAudioModel          string                            `json:"default_audio_model"`
+	CanvasDefaultImageCount    int                               `json:"canvas_default_image_count"`
+	DefaultAudioVoice          string                            `json:"default_audio_voice"`
+	DefaultAudioFormat         string                            `json:"default_audio_format"`
+	DefaultAudioSpeed          float64                           `json:"default_audio_speed"`
+	DefaultTextRelayTokens     []string                          `json:"default_text_relay_token_names"`
+	DefaultImageRelayTokens    []string                          `json:"default_image_relay_token_names"`
+	DefaultVideoRelayTokens    []string                          `json:"default_video_relay_token_names"`
+	DefaultAudioRelayTokens    []string                          `json:"default_audio_relay_token_names"`
+	Workbench                  CreationWorkbenchPreferences      `json:"workbench"`
+	ImageModelSettings         map[string]ImageWorkbenchSettings `json:"image_model_settings"`
+	VideoModelSettings         map[string]VideoWorkbenchSettings `json:"video_model_settings"`
 }
 
 type CreationWorkbenchPreferences struct {
@@ -146,7 +147,7 @@ func NewImageGenerationPreferenceService(backend storage.Backend) *ImageGenerati
 }
 
 func defaultImageGenerationPreferences() ImageGenerationPreferences {
-	return ImageGenerationPreferences{NodeRegenerateBehavior: "new-node", APIMode: "images", PartialImages: 1, CanvasDefaultImageCount: 1, DefaultAudioSpeed: 1, Workbench: defaultCreationWorkbenchPreferences()}
+	return ImageGenerationPreferences{NodeRegenerateBehavior: "new-node", APIMode: "images", PartialImages: 1, CanvasDefaultImageCount: 1, DefaultAudioSpeed: 1, DefaultTextReasoningEffort: "auto", Workbench: defaultCreationWorkbenchPreferences()}
 }
 
 func defaultCreationWorkbenchPreferences() CreationWorkbenchPreferences {
@@ -215,6 +216,9 @@ func (s *ImageGenerationPreferenceService) UpdateProfile(ownerID string, input I
 			return ImageGenerationPreferences{}, imageGenerationPreferenceStorageError(loadErr)
 		}
 		candidate := normalized
+		if candidate.DefaultTextReasoningEffort == "" {
+			candidate.DefaultTextReasoningEffort = current.DefaultTextReasoningEffort
+		}
 		candidate.ImageModelSettings = current.ImageModelSettings
 		candidate.VideoModelSettings = current.VideoModelSettings
 		if workbench == nil {
@@ -256,6 +260,9 @@ func normalizeImageGenerationPreferences(input ImageGenerationPreferences) (Imag
 	}
 	if input.CanvasDefaultImageCount < 1 || input.CanvasDefaultImageCount > 15 {
 		return ImageGenerationPreferences{}, fmt.Errorf("canvas_default_image_count must be an integer between 1 and 15")
+	}
+	if input.DefaultTextReasoningEffort != "" && input.DefaultTextReasoningEffort != "auto" && !validReasoningEffort(input.DefaultTextReasoningEffort) {
+		return ImageGenerationPreferences{}, fmt.Errorf("default_text_reasoning_effort is not supported")
 	}
 	if !validPreferenceAudioFormat(input.DefaultAudioFormat) {
 		return ImageGenerationPreferences{}, fmt.Errorf("default_audio_format is not supported")
@@ -412,6 +419,10 @@ func (s *ImageGenerationPreferenceService) loadLocked(ownerID string) (ImageGene
 	preferences.VideoSystemPrompt = normalizePreferenceText(util.Clean(value["video_system_prompt"]))
 	preferences.AudioInstructions = normalizePreferenceText(util.Clean(value["audio_instructions"]))
 	preferences.DefaultTextModel = strings.TrimSpace(util.Clean(value["default_text_model"]))
+	preferences.DefaultTextReasoningEffort = util.Clean(value["default_text_reasoning_effort"])
+	if !validReasoningEffort(preferences.DefaultTextReasoningEffort) {
+		preferences.DefaultTextReasoningEffort = "auto"
+	}
 	preferences.DefaultImageModel = strings.TrimSpace(util.Clean(value["default_image_model"]))
 	preferences.DefaultVideoModel = strings.TrimSpace(util.Clean(value["default_video_model"]))
 	preferences.DefaultAudioModel = strings.TrimSpace(util.Clean(value["default_audio_model"]))

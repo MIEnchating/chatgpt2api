@@ -44,7 +44,7 @@ export function RelayCreationGroups() {
   const hasSelection = kinds.some((kind) => (config?.[`relay_${kind}_group`]?.length || 0) > 0);
 
   return (
-    <div className="col-span-full grid min-w-0 gap-4 border-t pt-4">
+    <div className="grid min-w-0 gap-4">
       <div className="grid gap-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1">
@@ -59,7 +59,7 @@ export function RelayCreationGroups() {
         <p className="text-xs text-muted-foreground">按分组补建缺失的 Key，仅为尚未设置的用户初始化默认选择。修改后需保存。</p>
         {error ? <FieldError>{error}</FieldError> : !loading && groups.length === 0 ? <FieldDescription>暂无分组，请在上游添加后刷新。</FieldDescription> : null}
       </div>
-      <div className="grid min-w-0 gap-4 sm:grid-cols-2">
+      <div className="grid min-w-0 gap-4 @[36rem]/settings:grid-cols-2">
       {kinds.map((kind) => {
         const value = config?.[`relay_${kind}_group`] || [];
         const options = [...new Set([...groups, ...value])].map((group) => ({ value: group, label: groups.includes(group) ? group : `${group}（当前不可用）` }));

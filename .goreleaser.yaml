@@ -32,6 +32,8 @@ archives:
       - motion/package*.json
       - motion/*.js
       - motion/*.mjs
+      - motion/*.jsx
+      - motion/hosts
       - motion/fonts.css
       - motion/fonts/*
       - src: agent-runtime/worker.mjs
@@ -72,6 +74,11 @@ dockers_v2:
       - motion/render.mjs
       - motion/progress.mjs
       - motion/studio.mjs
+      - motion/review.mjs
+      - motion/remotion.mjs
+      - motion/build-remotion.mjs
+      - motion/remotion-root.jsx
+      - motion/hosts
       - motion/score.mjs
       - motion/fonts.css
       - motion/fonts

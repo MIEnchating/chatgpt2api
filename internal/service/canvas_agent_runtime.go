@@ -501,6 +501,37 @@ func (w *canvasAgentWorker) tools() []map[string]any {
 	}
 	return out
 }
+
+// AgentQuestionBatchSchema is shared by the canvas and studio question tools.
+func AgentQuestionBatchSchema() map[string]any {
+	for _, tool := range agentTools {
+		fn := agentMap(tool["function"])
+		if fn["name"] == "ask_user_question" {
+			props := agentMap(agentMap(fn["parameters"])["properties"])
+			return agentMap(props["questions"])
+		}
+	}
+	panic("missing ask_user_question tool")
+}
+
+func ParseAgentQuestionBatch(value any) ([]map[string]any, error) {
+	if err := validateAgentValue(value, AgentQuestionBatchSchema(), "questions"); err != nil {
+		return nil, err
+	}
+	questions := util.AsMapSlice(value)
+	for _, q := range questions {
+		seen := map[string]bool{}
+		for _, option := range q["options"].([]any) {
+			label := strings.TrimSpace(option.(string))
+			if label == "" || seen[label] {
+				return nil, errors.New("提问选项不得重复或为空")
+			}
+			seen[label] = true
+		}
+	}
+	return questions, nil
+}
+
 func agentCalls(raw any) ([]map[string]any, error) {
 	calls := util.AsMapSlice(raw)
 	if raw != nil {
@@ -539,6 +570,14 @@ func agentCalls(raw any) ([]map[string]any, error) {
 		}
 		if err := validateAgentValue(args, schema, name); err != nil {
 			return nil, err
+		}
+		if name == "ask_user_question" && args["questions"] != nil {
+			if args["purpose"] != nil {
+				return nil, errors.New("授权审核必须单独提问，请移除 questions")
+			}
+			if _, err := ParseAgentQuestionBatch(args["questions"]); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, map[string]any{"id": id, "name": name, "arguments": args})
 	}

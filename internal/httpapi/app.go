@@ -470,7 +470,7 @@ func (a *App) startVideoModelContractRefresher(ctx context.Context, interval tim
 }
 
 func (a *App) runLoggedVideoTask(ctx context.Context, identity service.Identity, payload map[string]any) (map[string]any, error) {
-	if payload["renderer"] == "hyperframes" {
+	if service.IsMotionRenderer(payload["renderer"]) {
 		return a.runMotionTask(ctx, identity, payload)
 	}
 	start := time.Now()

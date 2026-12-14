@@ -69,6 +69,7 @@ export function CanvasScriptPromptPanel({
   node,
   models,
   defaultModel,
+  reasoningPicker,
   references,
   running,
   onChange,
@@ -80,6 +81,7 @@ export function CanvasScriptPromptPanel({
   node: CanvasNode;
   models: string[];
   defaultModel: string;
+  reasoningPicker: React.ReactNode;
   references: readonly CanvasResourceReference[];
   running: boolean;
   onChange: (patch: Partial<CanvasNode>) => void;
@@ -122,6 +124,7 @@ export function CanvasScriptPromptPanel({
           />
         }
       >
+        {reasoningPicker}
         <CanvasInlineModelSelect
           label="脚本文本模型"
           value={node.generation_text_model || defaultModel}

@@ -43,7 +43,7 @@ test("asset filters and cards use the full content width", () => {
   assert.match(assetDisplaySource, /<ScrollAreaRoot data-asset-preview-scroll[\s\S]*?aria-label="资产详情内容"/);
   assert.doesNotMatch(assetDisplaySource, /data-asset-preview-scroll[^>]+hide-scrollbar/);
   assert.doesNotMatch(assetDisplaySource, /\$\{assetKindLabel\(asset\.kind\)\} · \$\{asset\.source/);
-  assert.match(assetDisplaySource, />复制提示词</);
+  assert.match(assetDisplaySource, />复制提示词\s*<\/Button>/);
   assert.match(assetDisplaySource, /Clock3/);
   assert.match(assetDisplaySource, /label="创建时间"/);
   assert.match(assetDisplaySource, /data-asset-video-thumbnail/);
@@ -85,7 +85,6 @@ test("prompt and workflow libraries keep dense wide-screen layouts", () => {
   assert.doesNotMatch(workflowsSource, />新建多图</);
   assert.doesNotMatch(workflowsSource, />工作流模板</);
   assert.match(workflowsSource, /aria-label="工作流列表"/);
-  assert.match(workflowsSource, /variant=\{isSeries \? "secondary" : "secondary"\}/);
   assert.match(workflowsSource, /isSeries \? "多图生成" : "单图生成"/);
   assert.doesNotMatch(workflowsSource, /文本渠道|Token 名|agentChannelID/);
   assert.match(workflowsSource, /channelID: tokenNameForModel\("text", model\)/);

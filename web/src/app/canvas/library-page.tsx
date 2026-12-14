@@ -8,7 +8,8 @@ import { ManagementHeader, ManagementPanel, ManagementToolbar } from "@/componen
 import { TooltipHint } from "@/components/ui/tooltip";
 import { CanvasAgentAssetMenu } from "./canvas-agent-composer";
 import { CanvasAgentMediaModelPicker } from "./canvas-agent-media-model-picker";
-import { CanvasAgentModelPicker } from "./canvas-agent-model-picker";
+import type { ModelReasoningEfforts, ReasoningEffort } from "@/lib/reasoning-effort";
+import { CanvasAgentReasoningPicker } from "./canvas-agent-reasoning-picker";
 import { CanvasAgentPromptChipInput } from "./canvas-agent-prompt-chip-input";
 import { CanvasAgentSkillPicker } from "@/app/canvas/canvas-agent-skill-picker";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
@@ -88,6 +89,8 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
   const [projectDialog, setProjectDialog] = useState<{ mode: CanvasProjectDialogMode; project?: CanvasProjectSummary; count?: number } | null>(null);
   const importInputRef = useRef<HTMLInputElement | null>(null);
   const agentUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const [canvasEfforts, setCanvasEfforts] = useState<ModelReasoningEfforts>({});
+  const [preference, setPreference] = useState<ReasoningEffort>("auto");
   const [agentModels, setAgentModels] = useState<Record<"text" | "image" | "video", string[]>>(emptyAgentModels);
   const [agentModelLoading, setAgentModelLoading] = useState(false);
   const [agentModelError, setAgentModelError] = useState("");
@@ -158,6 +161,8 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
           video: configuredModelNames(config.video_models),
         };
         if (!models.text.length) setAgentModelError("暂无可用的文本模型");
+        setCanvasEfforts(config.canvas_reasoning_efforts);
+        setPreference(preferences.default_text_reasoning_effort);
         setAgentModels(models);
         setAgentConfig((current) => ({
           ...current,
@@ -513,7 +518,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
             <PromptInputFooter>
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
                 <CanvasAgentAssetMenu uploading={uploadingAsset} disabled={busy} onUpload={() => agentUploadInputRef.current?.click()} onOpenAssets={() => setAssetPickerOpen(true)} />
-                <CanvasAgentModelPicker model={agentTextModel} models={agentModels.text.map((value) => ({ value, label: value }))} codex={false} disabled={busy} onChange={(textModel) => setAgentConfig((current) => ({ ...current, textModel }))} />
+                <CanvasAgentReasoningPicker config={agentConfig} preference={preference} canvasEfforts={canvasEfforts} model={agentTextModel} models={agentModels.text.map((value) => ({ value, label: value }))} disabled={busy} onChange={(patch) => setAgentConfig(current => ({ ...current, ...patch }))} onModelChange={(textModel) => setAgentConfig((current) => ({ ...current, textModel }))} />
                 <CanvasAgentMediaModelPicker disabled={busy || agentModelLoading} models={{
                   image: { value: agentConfig.imageModel || "", options: agentModels.image, onChange: (imageModel) => setAgentConfig((current) => ({ ...current, imageModel })) },
                   video: { value: agentConfig.videoModel || "", options: agentModels.video, onChange: (videoModel) => setAgentConfig((current) => ({ ...current, videoModel })) },

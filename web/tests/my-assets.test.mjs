@@ -56,7 +56,7 @@ test("my asset clients persist item mutations without delayed full-table snapsho
   const api = readFileSync(new URL("../src/lib/my-assets.ts", import.meta.url), "utf8");
   const hook = readFileSync(new URL("../src/lib/use-my-assets.ts", import.meta.url), "utf8");
   const prompts = readFileSync(new URL("../src/app/prompt-library/page.tsx", import.meta.url), "utf8");
-  const canvas = readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8");
+  const canvas = readFileSync(new URL("../src/app/canvas/canvas-node-asset.ts", import.meta.url), "utf8");
 
   assert.doesNotMatch(api, /method:\s*"PUT"/);
   assert.match(api, /method:\s*"POST"/);
@@ -65,5 +65,5 @@ test("my asset clients persist item mutations without delayed full-table snapsho
   assert.match(hook, /upsertMyAsset\(asset, signal\)/);
   assert.match(hook, /deleteMyAsset\(id, signal\)/);
   assert.match(prompts, /await upsertMyAsset\(asset, signal\)/);
-  assert.match(canvas, /await upsertMyAsset\(asset\)/);
+  assert.match(canvas, /await upsertMyAsset\(createMyAsset\(/);
 });

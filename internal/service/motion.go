@@ -290,7 +290,7 @@ func acquireMotionSlot(ctx context.Context) (func(), error) {
 
 // HyperFrames can capture many frames without changing its rounded percentage.
 // Only forward progress counts, never repeated status lines or browser logs.
-func monitorMotionRender(parent context.Context, frames int, progress func(int)) (context.Context, context.CancelFunc, func(string)) {
+func monitorMotionRender(parent context.Context, frames int, progress func(percent, captured int)) (context.Context, context.CancelFunc, func(string)) {
 	ctx, cancel := context.WithCancelCause(parent)
 	timer := time.AfterFunc(motionRenderIdle, func() { cancel(errMotionRenderStalled) })
 	stop := func() {
@@ -315,7 +315,7 @@ func monitorMotionRender(parent context.Context, frames int, progress func(int))
 		last[phase] = n
 		timer.Reset(motionRenderIdle)
 		if phase == "progress" {
-			progress(n)
+			progress(n, last["capture"])
 		}
 	}
 	return ctx, stop, observe
@@ -329,7 +329,7 @@ func RenderMotion(ctx context.Context, film MotionFilm, progress func(int), stor
 		return err
 	}
 	defer release()
-	ctx, cancel, observe := monitorMotionRender(ctx, film.Seconds*film.FPS, func(n int) { progress(15 + n*80/100) })
+	ctx, cancel, observe := monitorMotionRender(ctx, film.Seconds*film.FPS, func(n, _ int) { progress(15 + n*80/100) })
 	defer cancel()
 	dir, err := os.MkdirTemp("", "motion-*")
 	if err != nil {

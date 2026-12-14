@@ -70,6 +70,7 @@ type Props = {
   project: CanvasScriptProject;
   models: string[];
   defaultModel: string;
+  reasoningPicker: React.ReactNode;
   running: boolean;
   onClose: () => void;
   onChange: (project: CanvasScriptProject) => void;
@@ -745,6 +746,7 @@ export function CanvasScriptWorkspace(props: Props) {
             </ScrollArea>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
               <Label className="flex items-center gap-2"><Checkbox checked={selectedShotIDs.length && selectedShotIDs.length === eligibleShots.length ? true : selectedShotIDs.length ? "indeterminate" : false} disabled={running || !eligibleShots.length} onCheckedChange={(checked) => setSelectedShots(checked ? eligibleShots.map((shot) => shot.id) : [])} />全选镜头 已选 {selectedShotIDs.length}/{eligibleShots.length}</Label>
+              {smart && props.reasoningPicker}
               {smart ? <CanvasInlineModelSelect label="提示词合成模型" models={props.models} value={node.generation_text_model || props.defaultModel} onChange={props.onModelChange} className="max-w-64" /> : null}
               <RadioGroup value={smart ? "smart" : "automatic"} onValueChange={(value) => setSmart(value === "smart")} aria-label="批量提示词合成方式" className="flex w-auto flex-wrap">
                 <Label className="flex items-center gap-1.5"><RadioGroupItem value="smart" />智能合成</Label>
@@ -791,6 +793,7 @@ export function CanvasScriptWorkspace(props: Props) {
                     /></PromptInput>}</LabeledField>
                 </ScrollArea>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
+                  {smart && props.reasoningPicker}
                   <CanvasInlineModelSelect
                     label="提示词合成模型"
                     models={props.models}

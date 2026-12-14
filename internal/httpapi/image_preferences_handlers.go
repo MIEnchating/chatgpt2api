@@ -105,25 +105,31 @@ func (a *App) handleImageGenerationPreferences(w http.ResponseWriter, r *http.Re
 			}
 			workbenchGenerateAudio = &enabled
 		}
+		effort, isString := body["default_text_reasoning_effort"].(string)
+		if _, present := body["default_text_reasoning_effort"]; present && (!isString || effort == "") {
+			util.WriteError(w, http.StatusBadRequest, "默认思考等级无效")
+			return
+		}
 		preferences, err := a.imagePreferences.UpdateProfile(ownerID, service.ImageGenerationPreferences{
-			WorkbenchGenerateAudio:  workbenchGenerateAudio,
-			APIMode:                 util.Clean(body["api_mode"]),
-			Stream:                  util.ToBool(body["stream"]),
-			PartialImages:           partialImages,
-			ResponseFormatB64JSON:   util.ToBool(body["response_format_b64_json"]),
-			CodexCLICompatibility:   util.ToBool(body["codex_cli_compatibility"]),
-			SystemPrompt:            util.Clean(body["system_prompt"]),
-			VideoSystemPrompt:       util.Clean(body["video_system_prompt"]),
-			AudioInstructions:       util.Clean(body["audio_instructions"]),
-			DefaultTextModel:        strings.TrimSpace(requestedModels[0].model),
-			DefaultImageModel:       strings.TrimSpace(requestedModels[1].model),
-			DefaultVideoModel:       strings.TrimSpace(requestedModels[2].model),
-			DefaultAudioModel:       strings.TrimSpace(requestedModels[3].model),
-			CanvasDefaultImageCount: canvasDefaultImageCount,
-			NodeRegenerateBehavior:  util.Clean(body["node_regenerate_behavior"]),
-			DefaultAudioVoice:       strings.TrimSpace(util.Clean(body["default_audio_voice"])),
-			DefaultAudioFormat:      defaultAudioFormat,
-			DefaultAudioSpeed:       defaultAudioSpeed,
+			WorkbenchGenerateAudio:     workbenchGenerateAudio,
+			APIMode:                    util.Clean(body["api_mode"]),
+			Stream:                     util.ToBool(body["stream"]),
+			PartialImages:              partialImages,
+			ResponseFormatB64JSON:      util.ToBool(body["response_format_b64_json"]),
+			CodexCLICompatibility:      util.ToBool(body["codex_cli_compatibility"]),
+			SystemPrompt:               util.Clean(body["system_prompt"]),
+			VideoSystemPrompt:          util.Clean(body["video_system_prompt"]),
+			AudioInstructions:          util.Clean(body["audio_instructions"]),
+			DefaultTextModel:           strings.TrimSpace(requestedModels[0].model),
+			DefaultTextReasoningEffort: effort,
+			DefaultImageModel:          strings.TrimSpace(requestedModels[1].model),
+			DefaultVideoModel:          strings.TrimSpace(requestedModels[2].model),
+			DefaultAudioModel:          strings.TrimSpace(requestedModels[3].model),
+			CanvasDefaultImageCount:    canvasDefaultImageCount,
+			NodeRegenerateBehavior:     util.Clean(body["node_regenerate_behavior"]),
+			DefaultAudioVoice:          strings.TrimSpace(util.Clean(body["default_audio_voice"])),
+			DefaultAudioFormat:         defaultAudioFormat,
+			DefaultAudioSpeed:          defaultAudioSpeed,
 		}, workbench, relayTokenNames)
 		if err != nil {
 			writeImageGenerationPreferenceError(w, err)

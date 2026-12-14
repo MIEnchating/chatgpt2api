@@ -65,6 +65,7 @@ type ImageTaskHandler func(context.Context, Identity, map[string]any) (map[strin
 type VideoTaskProgressUpdate struct {
 	MotionFrames   []MotionSnapshot
 	MotionActivity string
+	MotionShot     int
 	Status         string
 	UpstreamStatus string
 	UpstreamTaskID string
@@ -830,7 +831,7 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 			}
 		}
 		if mode == "video" {
-			if payload["renderer"] == "hyperframes" {
+			if IsMotionRenderer(payload["renderer"]) {
 				// Local exports monitor actual frames. Keep the original deadline for
 				// model calls, and the task cancellation signal for the entire render.
 				deadline, _ := runCtx.Deadline()
@@ -1311,6 +1312,15 @@ func (s *ImageTaskService) updateVideoTaskProgress(key string, update VideoTaskP
 	if update.Status == TaskStatusRunning && currentStatus != TaskStatusRunning {
 		task["status"] = TaskStatusRunning
 		task["error"] = ""
+		changed = true
+	}
+	if update.MotionShot > 0 {
+		if util.ToInt(task["motion_shot"], 0) != update.MotionShot {
+			task["motion_shot"] = update.MotionShot
+			changed = true
+		}
+	} else if task["motion_shot"] != nil {
+		delete(task, "motion_shot")
 		changed = true
 	}
 	if update.MotionActivity != "" {
@@ -2014,6 +2024,9 @@ func mergeMediaTaskFields(target, source map[string]any, mode string) {
 				target[key] = source[key]
 			}
 		}
+		if shot := util.ToInt(source["motion_shot"], 0); shot > 0 && isActiveTaskStatus(util.Clean(source["status"])) {
+			target["motion_shot"] = shot
+		}
 		if upstreamStatus := strings.TrimSpace(util.Clean(source["upstream_status"])); upstreamStatus != "" {
 			target["upstream_status"] = upstreamStatus
 		}
@@ -2227,8 +2240,8 @@ func mergeTaskRoutingMetadata(payload map[string]any, metadata map[string]any) {
 		payload["motion_project_id"] = project
 		payload["motion_image_ids"] = metadata["motion_image_ids"]
 	}
-	if metadata["renderer"] == "hyperframes" {
-		payload["renderer"] = "hyperframes"
+	if IsMotionRenderer(metadata["renderer"]) {
+		payload["renderer"] = metadata["renderer"]
 		payload["motion"] = metadata["motion"]
 		if production, ok := metadata["production"]; ok {
 			payload["production"] = production

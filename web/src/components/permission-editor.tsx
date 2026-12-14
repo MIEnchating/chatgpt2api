@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
-import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ApiPermission, PermissionMenu } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
@@ -98,15 +98,15 @@ export function PermissionEditor({
       className={cn("h-full min-h-0 min-w-0 gap-0", className)}
       aria-busy={disabled}
     >
-      <TabsList aria-label="权限分类" className="mx-4 my-3 w-auto shrink-0 xl:hidden">
+      <TabsList aria-label="权限分类" className="my-2 w-full shrink-0 xl:hidden">
         <TabsTrigger value="menus">菜单访问 {selectedMenuPaths.length}</TabsTrigger>
         <TabsTrigger value="apis">功能权限 {selectedApiPermissions.length}</TabsTrigger>
       </TabsList>
       <div className="grid min-h-0 min-w-0 flex-1 xl:grid-cols-[minmax(220px,0.7fr)_minmax(0,2fr)]">
       <TabsContent value="menus" forceMount asChild>
       <section className="flex min-h-0 min-w-0 flex-col data-[state=inactive]:hidden xl:border-r xl:data-[state=inactive]:flex">
-        <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/15 px-4 py-3 sm:px-5 sm:py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-1 border-b py-2 xl:min-h-14 xl:pr-2 xl:pl-3">
+          <div className="flex min-w-0 items-center gap-2">
             <Menu className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-foreground">菜单访问</h3>
@@ -118,13 +118,13 @@ export function PermissionEditor({
             <Button type="button" variant="ghost" size="sm"  disabled={disabled || selectedMenuPaths.length === 0} onClick={() => onMenuPathsChange([])}>清空</Button>
           </div>
         </div>
-        <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0">
+        <ScrollArea className="flex-1" contentClassName="space-y-1 py-2 xl:pl-2">
           {menuPermissions.length ? (
-            <div className="divide-y divide-border">
+            <div className="space-y-1">
               {menuPermissions.map((item) => {
                 const checked = selectedMenuSet.has(item.path);
                 return (
-                  <Item key={item.path} asChild><Label data-selected={checked} className="min-h-[58px] cursor-pointer">
+                  <Item key={item.path} asChild><Label data-selected={checked} className="min-h-12 min-w-0 cursor-pointer flex-nowrap px-2.5 py-2">
                     <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => onMenuPathsChange(toggleListValue(selectedMenuPaths, item.path, Boolean(value)))} />
                     <div className="min-w-0">
                       <div className="break-words text-sm font-medium leading-5 text-foreground">{item.label}</div>
@@ -135,14 +135,14 @@ export function PermissionEditor({
               })}
             </div>
           ) : <EmptyState compact icon={Menu} title="暂无菜单权限" className="min-h-48" />}
-        </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+        </ScrollArea>
       </section>
       </TabsContent>
 
       <TabsContent value="apis" forceMount asChild>
       <section className="flex min-h-0 min-w-0 flex-col data-[state=inactive]:hidden xl:data-[state=inactive]:flex">
-        <div className="flex min-h-16 shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border bg-muted/15 px-4 py-3 sm:px-5 sm:py-3.5">
-          <div className="flex min-w-0 items-center gap-2.5">
+        <div className="flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-1 border-b py-2 xl:min-h-14 xl:pr-2 xl:pl-3">
+          <div className="flex min-w-0 items-center gap-2">
             <KeyRound className="size-4 shrink-0 text-muted-foreground" />
             <div className="min-w-0">
               <h3 className="text-sm font-semibold text-foreground">功能权限</h3>
@@ -154,37 +154,37 @@ export function PermissionEditor({
             <Button type="button" variant="ghost" size="sm" disabled={disabled || (apiQueryTerms ? !visibleApiKeys.some((key) => selectedApiSet.has(key)) : !selectedApiSet.size)} onClick={() => onApiPermissionsChange(apiQueryTerms ? toggleListValues(selectedApiPermissions, visibleApiKeys, false) : [])}>{apiQueryTerms ? "清空匹配项" : "清空"}</Button>
           </div>
         </div>
-        <div className="shrink-0 border-b px-4 py-2 sm:px-5">
+        <div className="shrink-0 border-b py-2 xl:pl-4">
           <SearchInput value={apiQuery} onValueChange={setApiQuery} aria-label="搜索 API 权限" placeholder="搜索名称、方法或路径" />
         </div>
-        <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0 p-4 sm:p-5">
+        <ScrollArea className="flex-1" contentClassName="py-3 xl:pl-4">
           {apiPermissionGroups.length ? (
-            <div className="space-y-6">
+            <div className="space-y-4">
               {apiPermissionGroups.map((group) => {
                 const groupKeys = group.keys;
                 const selectedCount = groupKeys.filter((key) => selectedApiSet.has(key)).length;
                 const groupChecked = selectedCount === groupKeys.length ? true : selectedCount > 0 ? "indeterminate" : false;
                 return (
                   <section key={group.group} className="min-w-0">
-                    <Item variant="muted" className="mb-3 flex flex-wrap items-center justify-between gap-2 px-2.5 py-2">
+                    <Item variant="muted" className="mb-2 flex flex-wrap items-center justify-between gap-2 px-2.5 py-1.5">
                       <Label className="flex min-w-0 cursor-pointer items-center gap-2.5">
                         <Checkbox checked={groupChecked} disabled={disabled} onCheckedChange={(value) => onApiPermissionsChange(toggleListValues(selectedApiPermissions, groupKeys, Boolean(value)))} />
                         <h4 className="truncate text-xs font-semibold text-foreground">{group.group}</h4>
                       </Label>
                       <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{selectedCount} / {group.items.length}</span>
                     </Item>
-                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-3">
+                    <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,240px),1fr))] gap-2">
                       {group.items.map((permission) => {
                         const checked = selectedApiSet.has(permission.key);
                         return (
-                          <Item key={permission.key} variant="outline" asChild><Label data-selected={checked} className="flex min-h-[76px] cursor-pointer items-start gap-3 px-3.5 py-3">
+                          <Item key={permission.key} variant="outline" asChild><Label data-selected={checked} className="flex min-h-14 min-w-0 cursor-pointer flex-nowrap items-start gap-2.5 px-2.5 py-2">
                             <Checkbox checked={checked} disabled={disabled} className="mt-0.5" onCheckedChange={(value) => onApiPermissionsChange(toggleListValue(selectedApiPermissions, permission.key, Boolean(value)))} />
                             <div className="min-w-0 flex-1">
                               <div className="flex min-w-0 items-center gap-2">
                                 <Badge variant="secondary" className="shrink-0 font-mono">{permission.method}</Badge>
                                 <span className="text-xs font-medium leading-5 text-foreground [overflow-wrap:anywhere]">{permission.label}</span>
                               </div>
-                              <code className="mt-1.5 block font-mono text-[11px] leading-5 text-muted-foreground [overflow-wrap:anywhere]">{permission.path}{permission.subtree ? "/*" : ""}</code>
+                              <code className="mt-1 block font-mono text-[11px] leading-4 text-muted-foreground [overflow-wrap:anywhere]">{permission.path}{permission.subtree ? "/*" : ""}</code>
                             </div>
                           </Label></Item>
                         );
@@ -195,7 +195,7 @@ export function PermissionEditor({
               })}
             </div>
           ) : <EmptyState compact icon={KeyRound} title={apiQueryTerms ? "没有匹配的权限" : "暂无功能权限"} className="min-h-48" />}
-        </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+        </ScrollArea>
       </section>
       </TabsContent>
       </div>

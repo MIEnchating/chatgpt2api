@@ -1,4 +1,7 @@
 "use client";
+import { useReasoningChoice } from "@/lib/use-reasoning-choice";
+import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
+import type { ModelReasoningEfforts, ReasoningEffort } from "@/lib/reasoning-effort";
 import { VideoContractImportDialog } from "./video-contract-import-dialog";
 import { TestResults } from "@/components/ai-elements/test-results";
 import { ModelPicker } from "@/components/model-picker";
@@ -870,6 +873,9 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
   const [importURL, setImportURL] = useState("");
   const importURLs = useMemo(() => [...new Set(importURL.split(/\r?\n/).map((value) => value.trim()).filter(Boolean))], [importURL]);
   const [importModel, setImportModel] = useState("");
+  const [agentEfforts, setAgentEfforts] = useState<ModelReasoningEfforts>({});
+  const [preference, setPreference] = useState<ReasoningEffort>("auto");
+  const importChoice = useReasoningChoice(agentEfforts, preference)(importModel);
   const [importTokenName, setImportTokenName] = useState("");
   const [importGeneratePlugin, setImportGeneratePlugin] = useState(false);
   const [importError, setImportError] = useState("");
@@ -1092,6 +1098,8 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
       .then(([{ config }, { preferences }]) => {
         if (!isCurrentSession(sessionKey)) return;
         const models = config.text_models || [];
+        setAgentEfforts(config.agent_reasoning_efforts);
+        setPreference(preferences.default_text_reasoning_effort);
         const preferred = resolveConfiguredModel(models, preferences.default_text_model, config.default_text_model);
         setTextModels(models);
         setImportModel(preferred);
@@ -1182,6 +1190,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         file: importSourceType === "file" ? importFile : null,
         urls: importSourceType === "url" ? importURLs : [],
         model: importModel,
+        reasoningEffort: importChoice.value,
         tokenName: importTokenName,
         signal: controller.signal,
         onProgress: (progress) => {
@@ -2199,6 +2208,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         url={importURL}
         urlCount={importURLs.length}
         model={importModel}
+        reasoningPicker={<ReasoningEffortPicker {...importChoice} disabled={isImporting || isLoadingImportOptions || !!importOptionsError} />}
         models={textModels}
         generatePlugin={importGeneratePlugin}
         activity={importStatus}

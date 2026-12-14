@@ -1,4 +1,5 @@
 import { createRenderJob, executeRenderJob } from "@hyperframes/producer";
+import { inspectShots } from "./review.mjs";
 import { reportMotionProgress } from "./progress.mjs";
 import { launch } from "puppeteer-core";
 import { execFileSync } from "node:child_process";
@@ -9,8 +10,8 @@ import { resolve } from "node:path";
 import { json } from "node:stream/consumers";
 import { Script } from "node:vm";
 
-const { brief, files, images, width, height, render } = await json(process.stdin);
-const { seconds, fps, audio, shots } = brief;
+const { renderer, brief, files, images, width, height, render } = await json(process.stdin);
+const { seconds, fps, audio } = brief;
 const project = resolve("project");
 const asset = path => fileURLToPath(new URL(path, import.meta.url));
 await mkdir(project);
@@ -22,14 +23,20 @@ for (const [i, image] of (images ?? []).entries()) {
   imageFiles.push(name);
 }
 for (const [name, text] of Object.entries(files)) await writeFile(resolve(project, name), text);
-await cp(asset("node_modules/gsap/dist/gsap.min.js"), "project/gsap.js");
-await cp(asset("node_modules/three/build/three.min.js"), "project/three.js");
 await cp(asset("fonts.css"), "project/fonts.css");
 await cp(asset("fonts"), "project/fonts", { recursive: true });
-const scripts = Object.keys(files).filter(name => name.startsWith("scene-")).sort();
-scripts.push("main.js");
-if (audio) scripts.push("score.js");
-const index = `<!doctype html>
+const remotion = renderer === "remotion";
+let index, scripts;
+if (remotion) {
+  scripts = audio ? ["score.js"] : [];
+  index = `<html><body><script>Object.assign(window,{W:${width},H:${height},D:${seconds},FPS:${fps}})</script><script src="score.js"></script></body></html>`;
+} else {
+  await cp(asset("node_modules/gsap/dist/gsap.min.js"), "project/gsap.js");
+  await cp(asset("node_modules/three/build/three.min.js"), "project/three.js");
+  scripts = Object.keys(files).filter(name => name.startsWith("scene-")).sort();
+  scripts.push("main.js");
+  if (audio) scripts.push("score.js");
+  index = `<!doctype html>
 <html><head><meta charset="utf-8"><link rel="icon" href="data:,">
 <link rel="stylesheet" href="fonts.css">
 <style>*{box-sizing:border-box}body{margin:0;background:black}#film{position:relative;overflow:hidden;width:${width}px;height:${height}px}#surface,#stage{position:absolute;inset:0;width:100%;height:100%}</style>
@@ -49,12 +56,14 @@ window.stageReady=Promise.all([...IMAGES.map(image=>image.decode()),...Array.fro
   if (typeof draw !== "function") throw Error("main.js 未提供全局函数 draw(t)。请在脚本顶层定义同步 function draw(t)，不要嵌套在闭包或事件中。");
   const clock={t:0};
   const paint=()=>draw(clock.t);
-  window.__timelines={film:gsap.timeline({paused:true}).to(clock,{t:D,duration:D,ease:"none",onUpdate:paint})};
+  window.__timelines={film:gsap.timeline({paused:true}).to(clock,{t:${seconds},duration:${seconds},ease:"none",onUpdate:paint})};
   paint();
 });
 </script></body></html>`;
+}
 await writeFile("project/index.html",index);
 
+// Score synthesis is shared by both engines.
 // All generated JS, including audio synthesis, runs in a browser renderer in the namespace.
 async function soundtrack(page) {
   const pcm = await page.evaluate(async duration => {
@@ -115,7 +124,7 @@ async function inspect() {
   await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));
   const browser=await launch({executablePath:process.env.PRODUCER_HEADLESS_SHELL_PATH,pipe:true,protocolTimeout:35000,
     args:["--no-sandbox","--disable-dev-shm-usage","--use-angle=swiftshader","--enable-unsafe-swiftshader","--js-flags=--max-old-space-size=384"]});
-  const frames=[];
+  let review;
   let phase="首帧初始化（main.js 和场景脚本）";
   let problem;
   try {
@@ -150,23 +159,19 @@ async function inspect() {
       await soundtrack(page);
       if(problem) throw Error(problem);
     }
-    if(!render) {
-      for(const [i,shot] of shots.entries()){
-        const end=shots[i+1]?.start??seconds;
-        for(const u of [0.18,0.72]){
-          const time=Math.floor((shot.start+u*(end-shot.start))*fps)/fps;
-          phase="第 "+(i+1)+" 镜 "+time.toFixed(3)+" 秒抽帧";
-          const drawError=await page.evaluate(t=>{
-            try { window.__timelines.film.time(t,false); }
-            catch (error) { return error?.stack || String(error); }
-          },time);
-          if(drawError) throw Error(drawError);
-          const data=await page.screenshot({type:"jpeg",quality:82,encoding:"base64"});
-          if(problem) throw Error(problem);
-          frames.push({time,image:"data:image/jpeg;base64,"+data});
-        }
-      }
-      if(new Set(frames.map(f=>f.image)).size===1) throw Error("所有镜头的抽帧完全相同，请检查 draw(t) 和时间线");
+    if(!render && !remotion) {
+      review = await inspectShots(brief, async (frame, shot) => {
+        const time = frame / fps;
+        phase = "第 " + shot + " 镜 " + time.toFixed(3) + " 秒抽帧";
+        const drawError = await page.evaluate(t => {
+          try { window.__timelines.film.time(t, false); }
+          catch (error) { return error?.stack || String(error); }
+        }, time);
+        if (drawError) throw Error(drawError);
+        const data = await page.screenshot({type:"jpeg",quality:82});
+        if (problem) throw Error(problem);
+        return Buffer.from(data);
+      });
     }
   } catch (error) {
     const detail=problem || error.message || String(error);
@@ -185,7 +190,7 @@ async function inspect() {
     await browser.close();
     server.close();
   }
-  return frames;
+  return review;
 }
 
 function check(){
@@ -201,21 +206,37 @@ function check(){
   }
 }
 
+async function runRemotion() {
+  const { renderComposition } = await import("./remotion.mjs");
+  return renderComposition({brief, files, width, height, imageFiles, render});
+}
+
 if(!render){
   let report;
   try {
-    const frames=await inspect();
-    check();
+    let review;
+    if (remotion) {
+      if (audio) await inspect();
+      review = await runRemotion();
+      index = review.index;
+    } else {
+      review = await inspect();
+      check();
+    }
     const soundtrack=audio ? execFileSync("ffmpeg",["-v","error","-i","project/sound.wav","-b:a","160k","-f","mp3","pipe:1"],{maxBuffer:2<<20}).toString("base64") : undefined;
-    report={frames,index,soundtrack,feedback:"浏览器运行和 HyperFrames check 通过。"};
+    report = { ...review, index, soundtrack };
   } catch (error) {
     report={feedback:String(error.message || error).replace(/http:\/\/127\.0\.0\.1:\d+\//g,"").slice(0,2400)};
   }
   await writeFile("/out/check.json",JSON.stringify(report));
 } else {
   if(audio) await inspect();
-  const job=createRenderJob({fps,quality:"high",format:"mp4",workers:2});
-  await executeRenderJob(job,project,"/out/film.mp4",reportMotionProgress);
+  if (remotion) {
+    await runRemotion();
+  } else {
+    const job=createRenderJob({fps,quality:"high",format:"mp4",workers:2});
+    await executeRenderJob(job,project,"/out/film.mp4",reportMotionProgress);
+  }
   const streams=JSON.parse(execFileSync("ffprobe",["-v","error","-show_streams","-of","json","/out/film.mp4"])).streams;
   const video=streams.find(s=>s.codec_type==="video");
   if(video?.width!==width||video.height!==height||Number(video.nb_frames)!==seconds*fps||streams.some(s=>s.codec_type==="audio")!==audio)

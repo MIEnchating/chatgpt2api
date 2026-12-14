@@ -184,6 +184,9 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 					return nil
 				},
 			}
+			if w.req.ReasoningEffort != "" && w.req.ReasoningEffort != "auto" {
+				request.Metadata["reasoning_effort"] = w.req.ReasoningEffort
+			}
 			response, err := w.service.model(requestCtx, w.identity, request)
 			out.text, out.err = util.Clean(response["text_response"]), err
 			if len(util.AsMapSlice(response["tool_calls"])) > 0 || containsAny(util.Clean(response["finish_reason"]), "length", "incomplete") {

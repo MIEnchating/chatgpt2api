@@ -763,9 +763,9 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
         contentScrollable={false}
         action={
           <>
-            <Button type="button" size="sm" variant="outline" onClick={() => void refreshPrices()} disabled={isRefreshingPrices}>
-              {isRefreshingPrices ? <Spinner /> : <RefreshCw />}更新价格
-            </Button>
+            <TooltipHint content="更新价格"><Button type="button" size="sm" variant="outline" aria-label="更新价格" onClick={() => void refreshPrices()} disabled={isRefreshingPrices}>
+              {isRefreshingPrices ? <Spinner /> : <RefreshCw />}<span className="@max-[24rem]/settings:sr-only">更新价格</span>
+            </Button></TooltipHint>
             <Button asChild size="sm" variant="outline"><Link to="/settings#model-groups"><Settings2 />模型分组</Link></Button>
             <Button type="button" size="sm" aria-label="保存模型配置" onClick={() => void saveConfig()} disabled={isSavingConfig}>
               {isSavingConfig ? <Spinner /> : <Save />}保存
@@ -777,7 +777,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
           <TabsList aria-label="模型类型" className="grid w-full shrink-0 grid-cols-4 sm:w-fit">
             {modelKinds.map((kind) => {
               const { label, icon: Icon } = modelKindMetadata[kind];
-              return <TabsTrigger key={kind} value={kind} className="gap-1.5 px-2 sm:px-3 lg:px-4">
+              return <TabsTrigger key={kind} value={kind} className="gap-1 px-1 @[32rem]/settings:gap-1.5 @[32rem]/settings:px-3 lg:px-4">
                 <Icon className="hidden lg:block" />
                 {label}
                 <Badge variant="secondary" className="min-w-5 justify-center tabular-nums">{modelsByKind[kind].length}</Badge>

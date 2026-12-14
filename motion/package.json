@@ -7,9 +7,18 @@
   },
   "dependencies": {
     "@hyperframes/producer": "0.10.38",
+    "@remotion/bundler": "4.0.550",
+    "@remotion/renderer": "4.0.550",
+    "esbuild": "0.27.4",
     "gsap": "3.14.2",
     "hyperframes": "0.10.38",
     "puppeteer-core": "25.19.0",
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "remotion": "4.0.550",
     "three": "0.160.1"
+  },
+  "scripts": {
+    "build": "node build-remotion.mjs"
   }
 }

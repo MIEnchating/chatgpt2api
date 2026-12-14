@@ -1,4 +1,7 @@
 "use client";
+import { useReasoningChoice } from "@/lib/use-reasoning-choice";
+import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
+import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
 import { canvasAgentQueriedResult } from "./agent/canvas-agent-task-query";
 
 import { videoSupportsDraft } from "@/lib/video-model-capabilities";
@@ -644,6 +647,9 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const [imageModels, setImageModels] = useState<string[]>([]);
   const [imageModelReady, setImageModelReady] = useState(false);
   const [textModel, setTextModel] = useState("gpt-5.5");
+  const [canvasEfforts, setCanvasEfforts] = useState<ModelReasoningEfforts>({});
+  const [textEfforts, setTextEfforts] = useState<ModelReasoningEfforts>({});
+  const textReasoning = useReasoningChoice(textEfforts, imageGenerationPreferences.default_text_reasoning_effort);
   const [textModels, setTextModels] = useState<string[]>([]);
   const [videoModel, setVideoModel] = useState("");
   const [videoModels, setVideoModels] = useState<string[]>([]);
@@ -773,6 +779,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
           setImageModel(saved?.imageModel || defaults.imageModel);
           setImageModels(configuredImageModels);
           setTextModel(saved?.textModel || defaults.textModel);
+          setCanvasEfforts(config.canvas_reasoning_efforts);
+          setTextEfforts(config.text_reasoning_efforts);
           setTextModels(configuredTextModels);
           setVideoModel(saved?.videoModel || defaults.videoModel);
           setVideoModels(configuredVideoModels);
@@ -3559,6 +3567,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         clientTaskId: clientTaskID,
         prompt,
         model,
+        reasoningEffort: textReasoning(model).value,
         relayTokenName,
         messages: [
           { role: "system", content: `${PROMPT_OPTIMIZATION_INSTRUCTION}\n${PROMPT_OPTIMIZATION_GUIDANCE[mode]}` },
@@ -3811,7 +3820,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       await persistGenerationCheckpoint();
       controller.signal.throwIfAborted();
       if (!current()) return;
-      const task = await createChatGenerationTask({ clientTaskId: clientTaskID, prompt: instruction, model, messages, stream: true, relayTokenName, requestOptions: { signal: controller.signal } });
+      const task = await createChatGenerationTask({ clientTaskId: clientTaskID, prompt: instruction, model, reasoningEffort: textReasoning(model).value, messages, stream: true, relayTokenName, requestOptions: { signal: controller.signal } });
       addActiveGenerationTask(active, task.id || clientTaskID, clientTaskID);
       if (!current()) return;
       controller.signal.throwIfAborted();
@@ -4113,7 +4122,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       const outcomes = await Promise.all(resultIDs.map(async (resultID) => {
         const clientTaskID = clientTaskIDs.get(resultID) || `canvas-text-${randomID()}`;
         try {
-          const submitted = await createChatGenerationTask({ clientTaskId: clientTaskID, prompt: context.prompt.trim(), model, messages, stream: true, relayTokenName, requestOptions: { signal: controller.signal } });
+          const submitted = await createChatGenerationTask({ clientTaskId: clientTaskID, prompt: context.prompt.trim(), model, reasoningEffort: textReasoning(model).value, messages, stream: true, relayTokenName, requestOptions: { signal: controller.signal } });
           const serverTaskID = submitted.id || clientTaskID;
           addActiveGenerationTask(activeGeneration, serverTaskID, clientTaskID);
           if (!isCurrentProject()) return false;
@@ -4839,7 +4848,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       const sessionKey = session.key;
       const preparation = registerActiveGeneration(controller, [sourceNode.id]);
       try {
-        const saved = await persistImageEditReferences(referenceImageURLs, controller.signal);
+        const saved = await persistImageEditReferences(referenceImageURLs, controller.signal, uploadImage);
         if (controller.signal.aborted || documentRef.current.id !== projectID || canvasOperationEpochRef.current !== epoch
           || getCachedAuthSession()?.key !== sessionKey || !nodesRef.current.some(node => node.id === sourceNode.id)) return;
         const replacements = new Map(referenceImageURLs.map((url, index) => [url, saved[index]]));
@@ -5352,7 +5361,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   }
 
   function renderNodePanelContent(node: CanvasNode) {
-    if (node.type === "script") return <CanvasScriptPromptPanel node={node} models={textModels} defaultModel={textModel} references={canvasNodeReferenceCandidates(node.id, nodesRef.current, connectionsRef.current)} running={scriptNodeRunning(node.id)} onChange={(patch) => updateNodeGenerationParameters(node.id, patch)} onReferenceSelect={(reference) => connectNodes(reference.nodeID, node.id)} onGenerate={() => requestScriptGeneration(node.id)} onStop={() => stopScriptGenerations(node.id)} onUploadReference={(file) => void uploadScriptReference(node.id, file)} />;
+    if (node.type === "script") return <CanvasScriptPromptPanel node={node} reasoningPicker={<ReasoningEffortPicker {...textReasoning(node.generation_text_model || textModel)} />} models={textModels} defaultModel={textModel} references={canvasNodeReferenceCandidates(node.id, nodesRef.current, connectionsRef.current)} running={scriptNodeRunning(node.id)} onChange={(patch) => updateNodeGenerationParameters(node.id, patch)} onReferenceSelect={(reference) => connectNodes(reference.nodeID, node.id)} onGenerate={() => requestScriptGeneration(node.id)} onStop={() => stopScriptGenerations(node.id)} onUploadReference={(file) => void uploadScriptReference(node.id, file)} />;
     const running = nodeGenerationRunning(node.id);
     const pendingRecovery = !running && canvasGenerationNeedsRecovery(node);
     const optimization = nodePromptOptimization(node);
@@ -5380,6 +5389,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         onGenerate={mode === "video" ? () => void runVideoGeneration(node.id, (node.composer_content ?? node.prompt ?? "").trim()) : () => void runGeneration(node.id)}
         onStop={() => requestStopGeneration(node.id)}
       />}>
+        {mode === "text" && <ReasoningEffortPicker {...textReasoning(configModel)} />}
         <CanvasInlineModelSelect value={configModel} models={configModels} label="生成模型" onChange={(value) => updateNodeGenerationParameters(node.id, mode === "image" ? { generation_model: value } : mode === "text" ? { generation_text_model: value } : mode === "audio" ? { generation_audio_model: value } : canvasVideoModelPatch(value))} />
         <CanvasParameterPopover icon={<SlidersHorizontal />} label="生成设置" summary={{ image: "图片", text: "文本", video: "视频", audio: "音频" }[mode]}>
           <div className="space-y-3">
@@ -5405,6 +5415,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       const context = buildCanvasGenerationContext(node.id, nodesRef.current, connectionsRef.current, node.composer_content || "");
       return (
         <CanvasTextPromptPanel
+          reasoningPicker={<ReasoningEffortPicker {...textReasoning(model)} />}
           node={node}
           mentionReferences={canvasNodeReferenceCandidates(node.id, nodesRef.current, connectionsRef.current)}
           onReferenceSelect={(reference) => connectNodes(reference.nodeID, node.id)}
@@ -5847,7 +5858,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       {audioTrimNodeID && nodes.some((node) => node.id === audioTrimNodeID && node.type === "audio") ? <CanvasAudioTrimDialog key={audioTrimNodeID} node={nodes.find((node) => node.id === audioTrimNodeID)!} busy={mediaBusyNodeIDs.has(audioTrimNodeID)} onClose={() => setAudioTrimNodeID("")} onTrim={(trim) => void editCanvasMedia(audioTrimNodeID, "trim-audio", trim)} /> : null}
       {!loading && !switchPhase && !nodes.length && !agentOpen && canvasSize.height > 360 ? <CanvasEmptyState onCreate={createCanvasNode} /> : null}
       {selectedNodeIDs.size > 1 && !agentOpen ? <Card className="absolute left-3 top-16 z-20 flex max-w-[calc(100%-1.5rem)] items-center gap-2 p-1.5 flex-row"><span className="px-2 text-xs tabular-nums text-muted-foreground">已选 {selectedNodeIDs.size} 个节点</span><Button size="sm" variant="secondary"  onClick={() => createGroupFromSelection()}><Grid2X2 />编组</Button></Card> : null}
-      {openScriptNode?.script_project ? <Suspense fallback={<LoadingState label="正在加载脚本工作区" className="absolute inset-0 z-50 bg-background" />}><CanvasScriptWorkspace key={`${documentRef.current.id}:${openScriptNode.id}`} node={openScriptNode} nodes={nodes} project={openScriptNode.script_project} models={textModels} defaultModel={textModel} running={scriptNodeRunning(openScriptNode.id)} onClose={() => setOpenScriptNodeID("")} onChange={(script_project) => editScriptProject(openScriptNode.id, script_project)} onModelChange={(generation_text_model) => updateNodeGenerationParameters(openScriptNode.id, { generation_text_model })} onSynthesize={(ids, smart) => { if (smart) void runScriptTextGeneration(openScriptNode.id, "prompts", ids); else concatenateScript(openScriptNode.id, ids); }} scope={session.key} imageModels={imageModels} imageModel={imageModel} imageDefaults={{ ...openScriptNode, ...preferredCanvasImageParameters(), generation_model: imageModel, generation_count: 1 }} onInsertAsset={(assetID, payload) => insertScriptAsset(openScriptNode.id, assetID, payload)} onNavigateAsset={(nodeID) => { setOpenScriptNodeID(""); focusAgentCanvasNode(nodeID); }} onFocusProduction={() => focusScriptProduction(openScriptNode.id)} onSaveAsset={(nodeID) => void saveCanvasNodeAsset(nodeID)} onGenerateAssets={(request) => void generateScriptAssets(openScriptNode.id, request)} onUploadAsset={(assetID, file) => void uploadScriptAsset(openScriptNode.id, assetID, file)} onGenerateMedia={(type, shotIDs, regenerate) => void generateScriptMedia(openScriptNode.id, type, shotIDs, regenerate)} onRetryMedia={(nodeID) => void retryCanvasNode(nodeID)} onStop={() => stopScriptGenerations(openScriptNode.id)} /></Suspense> : null}
+      {openScriptNode?.script_project ? <Suspense fallback={<LoadingState label="正在加载脚本工作区" className="absolute inset-0 z-50 bg-background" />}><CanvasScriptWorkspace reasoningPicker={<ReasoningEffortPicker {...textReasoning(openScriptNode.generation_text_model || textModel)} />} key={`${documentRef.current.id}:${openScriptNode.id}`} node={openScriptNode} nodes={nodes} project={openScriptNode.script_project} models={textModels} defaultModel={textModel} running={scriptNodeRunning(openScriptNode.id)} onClose={() => setOpenScriptNodeID("")} onChange={(script_project) => editScriptProject(openScriptNode.id, script_project)} onModelChange={(generation_text_model) => updateNodeGenerationParameters(openScriptNode.id, { generation_text_model })} onSynthesize={(ids, smart) => { if (smart) void runScriptTextGeneration(openScriptNode.id, "prompts", ids); else concatenateScript(openScriptNode.id, ids); }} scope={session.key} imageModels={imageModels} imageModel={imageModel} imageDefaults={{ ...openScriptNode, ...preferredCanvasImageParameters(), generation_model: imageModel, generation_count: 1 }} onInsertAsset={(assetID, payload) => insertScriptAsset(openScriptNode.id, assetID, payload)} onNavigateAsset={(nodeID) => { setOpenScriptNodeID(""); focusAgentCanvasNode(nodeID); }} onFocusProduction={() => focusScriptProduction(openScriptNode.id)} onSaveAsset={(nodeID) => void saveCanvasNodeAsset(nodeID)} onGenerateAssets={(request) => void generateScriptAssets(openScriptNode.id, request)} onUploadAsset={(assetID, file) => void uploadScriptAsset(openScriptNode.id, assetID, file)} onGenerateMedia={(type, shotIDs, regenerate) => void generateScriptMedia(openScriptNode.id, type, shotIDs, regenerate)} onRetryMedia={(nodeID) => void retryCanvasNode(nodeID)} onStop={() => stopScriptGenerations(openScriptNode.id)} /></Suspense> : null}
       <ConfirmDialog open={Boolean(regenerateScriptNodeID)} onOpenChange={(open) => { if (!open) setRegenerateScriptNodeID(""); }} title="更新分镜脚本" description="将重新整理现有分镜并保留素材、镜头与成品关联。修改过的镜头会标记为待更新，已有图片和视频继续保留。" confirmLabel="更新脚本" onConfirm={() => { const id = regenerateScriptNodeID; setRegenerateScriptNodeID(""); void runScriptTextGeneration(id, "script"); }} />
       {openDirectorNode ? <CanvasDirector nodeId={openDirectorNode.id} project={openDirectorNode.director_project} panoramas={directorPanoramas} theme={colorTheme} onClose={() => setOpenDirectorNodeID("")} onProjectChange={handleDirectorProjectChange} onPanoramaRemoved={handleDirectorPanoramaRemoved} onCapturesSent={handleDirectorCapturesSent} onVideoSent={handleDirectorVideoSent} /> : null}
 
@@ -6088,6 +6099,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         initialActiveSessionID={activeAgentSessionID}
         initialRequest={initialAgentRequest}
         agentConfig={resolvedAgentConfig}
+        canvasEfforts={canvasEfforts}
+        preference={imageGenerationPreferences.default_text_reasoning_effort}
         width={agentWidth}
         onWidthChange={width => {
           setAgentWidth(width);

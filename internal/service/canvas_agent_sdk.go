@@ -429,15 +429,11 @@ func (w *canvasAgentWorker) sdkForwardModel(params map[string]any) (any, error) 
 	} else {
 		metadata["max_output_tokens"] = 700
 		metadata["stream"] = true
-		metadata["reasoning_enabled"] = false
-		delete(metadata, "reasoning_effort")
 	}
 	if params["summary"] == true {
 		delete(metadata, "tools")
 		delete(metadata, "tool_choice")
 		metadata["max_output_tokens"] = 4000
-		metadata["reasoning_enabled"] = false
-		delete(metadata, "reasoning_effort")
 	}
 	lastProgressSave := time.Time{}
 	request := AgentModelRequest{RunID: w.req.ID, Diagnostic: util.StringMap(params["diagnostic"]), Model: w.req.Model, Prompt: w.req.UserText, Messages: util.AsMapSlice(params["messages"]), Metadata: metadata, OnText: func(text string) error {

@@ -31,32 +31,33 @@ func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Preferences(default) error = %v", err)
 	}
-	if defaults.NodeRegenerateBehavior != "new-node" || defaults.APIMode != "images" || defaults.Stream || defaults.PartialImages != 1 || defaults.ResponseFormatB64JSON || defaults.CodexCLICompatibility || defaults.CanvasDefaultImageCount != 1 || defaults.DefaultAudioVoice != "" || defaults.DefaultAudioFormat != "" || defaults.DefaultAudioSpeed != 1 {
+	if defaults.NodeRegenerateBehavior != "new-node" || defaults.APIMode != "images" || defaults.Stream || defaults.PartialImages != 1 || defaults.ResponseFormatB64JSON || defaults.CodexCLICompatibility || defaults.CanvasDefaultImageCount != 1 || defaults.DefaultAudioVoice != "" || defaults.DefaultAudioFormat != "" || defaults.DefaultAudioSpeed != 1 || defaults.DefaultTextReasoningEffort != "auto" {
 		t.Fatalf("default preferences = %#v", defaults)
 	}
 
 	want := ImageGenerationPreferences{
-		NodeRegenerateBehavior:  "overwrite",
-		APIMode:                 "responses",
-		Stream:                  true,
-		PartialImages:           3,
-		ResponseFormatB64JSON:   true,
-		CodexCLICompatibility:   true,
-		SystemPrompt:            "系统",
-		VideoSystemPrompt:       "视频系统",
-		AudioInstructions:       "自然、温暖、适合旁白。",
-		DefaultTextModel:        "gpt-5.5",
-		DefaultImageModel:       "gpt-image-2",
-		DefaultVideoModel:       "sora-2",
-		DefaultAudioModel:       "gpt-4o-mini-tts",
-		CanvasDefaultImageCount: 4,
-		DefaultAudioVoice:       "coral",
-		DefaultAudioFormat:      "wav",
-		DefaultAudioSpeed:       1.25,
-		DefaultTextRelayTokens:  []string{"text-key", "text-backup"},
-		DefaultImageRelayTokens: []string{"image-key"},
-		DefaultVideoRelayTokens: []string{"video-key"},
-		DefaultAudioRelayTokens: []string{"audio-key"},
+		NodeRegenerateBehavior:     "overwrite",
+		APIMode:                    "responses",
+		Stream:                     true,
+		PartialImages:              3,
+		ResponseFormatB64JSON:      true,
+		CodexCLICompatibility:      true,
+		SystemPrompt:               "系统",
+		VideoSystemPrompt:          "视频系统",
+		AudioInstructions:          "自然、温暖、适合旁白。",
+		DefaultTextModel:           "gpt-5.5",
+		DefaultTextReasoningEffort: "high",
+		DefaultImageModel:          "gpt-image-2",
+		DefaultVideoModel:          "sora-2",
+		DefaultAudioModel:          "gpt-4o-mini-tts",
+		CanvasDefaultImageCount:    4,
+		DefaultAudioVoice:          "coral",
+		DefaultAudioFormat:         "wav",
+		DefaultAudioSpeed:          1.25,
+		DefaultTextRelayTokens:     []string{"text-key", "text-backup"},
+		DefaultImageRelayTokens:    []string{"image-key"},
+		DefaultVideoRelayTokens:    []string{"video-key"},
+		DefaultAudioRelayTokens:    []string{"audio-key"},
 		Workbench: CreationWorkbenchPreferences{
 			ImageModel:             "image-workbench-model",
 			ImageSize:              "2048x1152",
@@ -134,6 +135,11 @@ func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
 		t.Fatalf("other user preferences = %#v", other)
 	}
 	invalid := defaultImageGenerationPreferences()
+	invalid.DefaultTextReasoningEffort = "unsupported"
+	if _, err := replaceImageGenerationPreferences(preferences, "user-a", invalid); err == nil {
+		t.Fatal("UpdateProfile() accepted an unsupported text reasoning effort")
+	}
+	invalid = defaultImageGenerationPreferences()
 	invalid.PartialImages = 4
 	if _, err := replaceImageGenerationPreferences(preferences, "user-a", invalid); err == nil {
 		t.Fatal("UpdateProfile() accepted partial_images greater than 3")

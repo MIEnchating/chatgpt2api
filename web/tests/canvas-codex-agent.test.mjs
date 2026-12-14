@@ -95,7 +95,7 @@ function fixture(options = {}) {
   const module = { exports: {} };
   const source = ts.transpileModule(readFileSync(new URL("../src/app/canvas/agent/canvas-codex-agent.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
   vm.runInNewContext(source, { exports: module.exports, require: (name) => { assert.ok(name in dependencies, name); return dependencies[name]; }, window, crypto, TextEncoder, AbortController, AbortSignal, DOMException, Error });
-  const input = { canvasId: "canvas", savedModel: options.savedModel, savedEffort: options.savedEffort, onSettingsChange: options.onSettingsChange || (() => {}), onDisconnect: options.onDisconnect || (() => {}), executeAction: async (action, onProgress) => { executions.push(action); return options.executeAction ? options.executeAction(action, onProgress) : { ok: true }; }, ask: options.ask || (async () => ({ accepted: true })) };
+  const input = { canvasId: "canvas", preference: options.preference, savedModel: options.savedModel, savedEffort: options.savedEffort, onSettingsChange: options.onSettingsChange || (() => {}), onDisconnect: options.onDisconnect || (() => {}), executeAction: async (action, onProgress) => { executions.push(action); return options.executeAction ? options.executeAction(action, onProgress) : { ok: true }; }, ask: options.ask || (async () => ({ accepted: true })) };
   let agent;
   function render() { index = 0; agent = module.exports.useCanvasCodexAgent(input); return agent; }
   render();
@@ -120,7 +120,7 @@ test("Codex restores the canvas model and effort on connection and persists chan
     { model: "first", defaultReasoningEffort: "low", supportedReasoningEfforts: [{ reasoningEffort: "low" }] },
     { model: "chosen", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium" }, { reasoningEffort: "high" }] },
   ];
-  const f = fixture({ savedModel: "chosen", savedEffort: "high", onSettingsChange: (change) => changes.push(change), modelPage: () => ({ data: models, nextCursor: null }) });
+  const f = fixture({ preference: "medium", savedModel: "chosen", savedEffort: "high", onSettingsChange: (change) => changes.push(change), modelPage: () => ({ data: models, nextCursor: null }) });
   try {
     let agent = await f.connect();
     assert.equal(agent.model, "chosen");
@@ -128,7 +128,16 @@ test("Codex restores the canvas model and effort on connection and persists chan
     agent.setModel("first");
     agent = f.render();
     agent.setEffort("low");
-    assert.deepEqual(changes, [{ codexModel: "first", codexEffort: "low" }, { codexModel: "first", codexEffort: "low" }]);
+    assert.deepEqual(changes, [{ codexModel: "first", codexEffort: undefined }, { codexModel: "first", codexEffort: "low" }]);
+  } finally { f.cleanup(); }
+});
+
+test("Codex inherits a supported preference without saving it as a manual choice", async () => {
+  const models = [{ model: "chosen", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium" }, { reasoningEffort: "high" }] }];
+  const f = fixture({ preference: "high", modelPage: () => ({ data: models, nextCursor: null }) });
+  try {
+    const agent = await f.connect();
+    assert.equal(agent.effort, "high");
   } finally { f.cleanup(); }
 });
 
@@ -309,13 +318,20 @@ test("Codex plan and question tools use the current run and wait for a real answ
 
 test("Codex media confirmation overrides a previous deferral before executing the existing node", async () => {
   const checkpoints = [];
-  const f = fixture({ ask: async () => ({ accepted: true, answers: { approval: "立即生成" } }) });
+  const f = fixture({ ask: async () => ({ accepted: true, answers: { approval: "立即生成", style: "已跳过" } }) });
   try {
     const agent = await f.connect();
     const initial = f.runInput();
     const pending = agent.run({ ...initial, initialState: { ...initial.initialState, mediaGenerationDeferred: true }, onCheckpoint: (checkpoint) => checkpoints.push(checkpoint) });
     await flush(); f.threadReady[0]({ turn: { id: "turn" } }); await flush();
     const params = { threadId: "thread", turnId: "turn" };
+    f.event({ type: "rpc", message: { id: "batch", method: "item/tool/requestUserInput", params: { ...params, questions: [
+      { id: "approval", question: "是否现在生成已有的图片？" },
+      { id: "style", question: "采用什么风格？" },
+    ] } } });
+    await flush();
+    assert.deepEqual(f.replies.find(reply => reply.id === "batch").result.answers, { approval: { answers: ["立即生成"] }, style: { answers: ["已跳过"] } });
+    assert.equal(checkpoints.at(-1).state.mediaGenerationDeferred, true);
     f.event({ type: "rpc", message: { id: "approval", method: "item/tool/requestUserInput", params: { ...params, questions: [{ id: "approval", question: "是否现在生成已有的图片？" }] } } });
     await flush();
     assert.equal(f.replies.find((reply) => reply.id === "approval").result.answers.approval.answers[0], "立即生成");

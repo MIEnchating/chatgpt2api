@@ -76,7 +76,7 @@ test("canvas prompt optimization uses each node's draft and only applies a valid
       nodesRef, activeGenerationsRef: { current: active }, nodePromptDraft,
       canvasOperationEpochRef: epoch, mountedRef: { current: true }, session: { key: "session" },
       getCachedAuthSession: () => ({ key: "session" }),
-      textModel: "text-model", textModels: ["text-model", "node-text-model"],
+      textReasoning: () => ({ value: "high" }), textModel: "text-model", textModels: ["text-model", "node-text-model"],
       resolveCanvasTextModel: (model, models) => models.includes(model) ? model : "",
       nextTokenNameForModel: () => "text-token", randomID: () => "test",
       PROMPT_OPTIMIZATION_INSTRUCTION: "Rewrite only the prompt",
@@ -107,6 +107,7 @@ test("canvas prompt optimization uses each node's draft and only applies a valid
     const [request] = requests;
     if (request) {
       assert.equal(request.relayTokenName, "text-token");
+      assert.equal(request.reasoningEffort, "high");
       assert.deepEqual(request.messages.map((message) => message.role), ["system", "user"]);
     }
     return { draft: drafts.current.node, commits, errors, request };
@@ -848,7 +849,7 @@ function scriptTextGenerationHarness(kind) {
   const dependencies = {
     ...script, nodesRef, connectionsRef, buildCanvasGenerationContext,
     scriptNodeRunning: (id) => active.has(id),
-    textModel: "text-model", textModels: ["text-model"], nextTokenNameForModel: () => "token",
+    textReasoning: () => ({ value: "high" }), textModel: "text-model", textModels: ["text-model"], nextTokenNameForModel: () => "token",
     documentRef: { current: { id: "project" } }, canvasOperationEpochRef: { current: 1 }, mountedRef: { current: true },
     randomID: () => "request", canvasTextGenerationMessages: async () => [],
     registerActiveGeneration: (controller) => { active.set("script", controller); return controller; },
@@ -1188,7 +1189,7 @@ function textGenerationHarness(prompt = "", overrides = {}) {
     nodesRef, documentRef, canvasOperationEpochRef, historyRef, mountedRef: { current: true },
     connectionsRef, activeGenerationsRef: { current: new Map() },
     canvasTextGenerationPlan, buildCanvasGenerationContext, appendCanvasHistorySnapshot,
-    textModel: "gpt-5", textModels: ["gpt-5"], nextTokenNameForModel: () => "text-key",
+    textReasoning: () => ({ value: "auto" }), textModel: "gpt-5", textModels: ["gpt-5"], nextTokenNameForModel: () => "text-key",
     randomID: () => "test-id", MAX_HISTORY: 50, cloneDocument: structuredClone,
     captureDocument: () => ({ ...documentRef.current, nodes: nodesRef.current }),
     CANVAS_NODE_DEFAULT_SIZE: { text: { width: 340, height: 240 } },
@@ -2366,6 +2367,12 @@ test("chat task HTTP bodies preserve explicit streaming choices for both protoco
     creationTaskRequestAuth: () => ({}), httpRequest: async (path, request) => { requests.push({ path, ...request }); return { id: "task" }; },
   });
   for (const apiMode of ["chat", "responses"]) {
+    for (const reasoningEffort of ["auto", "high", "none"]) {
+      await create({ clientTaskId: "task", prompt: "hello", apiMode, reasoningEffort });
+      const { body } = requests.at(-1);
+      assert.equal(body.reasoning_effort, reasoningEffort === "auto" ? undefined : reasoningEffort);
+      assert.equal(Object.hasOwn(body, "reasoning_effort"), reasoningEffort !== "auto");
+    }
     for (const stream of [undefined, false, true]) {
       await create({ clientTaskId: "task", prompt: "hello", apiMode, stream });
       const request = requests.at(-1);
@@ -2629,7 +2636,7 @@ function scriptTextSynthesisHarness() {
   let finish;
   const completed=new Promise(resolve=>{finish=resolve;});
   const dependencies={...script,nodesRef,connectionsRef,buildCanvasGenerationContext,
-    scriptNodeRunning:()=>false,textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
+    scriptNodeRunning:()=>false,textReasoning:()=>({value:'auto'}),textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
     documentRef:{current:{id:'project'}},canvasOperationEpochRef:{current:1},mountedRef:{current:true},
     registerActiveGeneration:()=>({}),replaceNodes:nodes=>{nodesRef.current=nodes;},randomID:()=> 'request',
     canvasTextGenerationMessages:async instruction=>[{role:'user',content:instruction}],
@@ -2675,7 +2682,7 @@ test('smart synthesis maps only attached images to asset IDs and excludes old ou
  // Inspect the same image collection supplied to the actual text request.
  const original=pageHandler('page.tsx','runScriptTextGeneration',{
   ...script,nodesRef:h.nodesRef,connectionsRef:h.connectionsRef,buildCanvasGenerationContext,
-  scriptNodeRunning:()=>false,textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
+  scriptNodeRunning:()=>false,textReasoning:()=>({value:'auto'}),textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
   documentRef:{current:{id:'project'}},canvasOperationEpochRef:{current:1},mountedRef:{current:true},registerActiveGeneration:()=>({}),
   replaceNodes:nodes=>{h.nodesRef.current=nodes;},randomID:()=> 'request',
   canvasTextGenerationMessages:async(prompt,urls)=>{promptMessages.push({prompt,urls});return[];},

@@ -177,6 +177,7 @@ export async function deleteWorkflow(id: string) {
 }
 
 export async function draftWorkflowWithAgent(input: {
+  reasoningEffort?: import("@/lib/reasoning-effort").ReasoningEffort;
   prompt: string;
   scope: "private" | "public";
   model?: string;
@@ -194,6 +195,7 @@ export async function draftWorkflowWithAgent(input: {
       prompt: input.prompt,
       scope: input.scope,
       ...(input.model ? { model: input.model } : {}),
+      ...(input.reasoningEffort && input.reasoningEffort !== "auto" ? { reasoning_effort: input.reasoningEffort } : {}),
       ...(input.channelID ? { channel_id: input.channelID } : {}),
       ...(input.references?.length ? { references: input.references } : {}),
     },

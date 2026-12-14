@@ -41,6 +41,7 @@ type videoContractAgentSnapshot struct {
 	Links            []videoContractAgentLinkState
 }
 type videoContractAgentInput struct {
+	ReasoningEffort string
 	URLs            []string
 	Model           string
 	TokenName       string
@@ -182,7 +183,7 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 				state.emit(videoContractImportProgressEvent{Stage: "matching_protocol", Message: "正在请求模型查询内置协议"})
 			}
 			publicText := ""
-			result, err := a.runDomainAgentModel(ctx, identity, worker, input.Model, input.TokenName, tools, params, func(text string) error {
+			result, err := a.runDomainAgentModel(ctx, identity, worker, input.Model, input.TokenName, input.ReasoningEffort, tools, params, func(text string) error {
 				publicText = text
 				state.emit(videoContractImportProgressEvent{Stage: "receiving", Message: "正在接收分析模型输出", Attempt: state.modelRound, MaxAttempts: videoContractAgentMaxTurns, RequestAttempt: state.modelAttempt, MaxRequestAttempts: maxRequestAttempts, ReceivedCharacters: utf8.RuneCountInString(text), Detail: newVideoContractModelDetail(state.modelRound, state.modelAttempt, "running", text, nil)})
 				return saveErr
@@ -236,11 +237,11 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 	})
 }
 
-func (a *App) generateVideoModelContracts(ctx context.Context, identity service.Identity, model, tokenName string, source videoContractImportSource, content string, includeProvider bool, report func(videoContractImportProgressEvent)) (videoContractImportResponse, error) {
+func (a *App) generateVideoModelContracts(ctx context.Context, identity service.Identity, model, tokenName, effort string, source videoContractImportSource, content string, includeProvider bool, report func(videoContractImportProgressEvent)) (videoContractImportResponse, error) {
 	if err := ctx.Err(); err != nil {
 		return videoContractImportResponse{}, err
 	}
-	input := videoContractAgentInput{URLs: source.URLs, Model: model, TokenName: tokenName, Source: source, Warnings: source.Warnings, IncludeProvider: includeProvider, State: captureVideoContractAgentState(&videoContractAgentState{source: source, content: content, read: map[int]string{}, documentPrepared: len(source.URLs) == 0})}
+	input := videoContractAgentInput{ReasoningEffort: effort, URLs: source.URLs, Model: model, TokenName: tokenName, Source: source, Warnings: source.Warnings, IncludeProvider: includeProvider, State: captureVideoContractAgentState(&videoContractAgentState{source: source, content: content, read: map[int]string{}, documentPrepared: len(source.URLs) == 0})}
 	run, err := a.agentExecutions.Start(identity, agentExecutionID(ctx), "video_contract", input)
 	if err != nil {
 		return videoContractImportResponse{}, err

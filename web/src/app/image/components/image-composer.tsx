@@ -78,6 +78,7 @@ type ImageComposerProps = {
   contextSettingsReady: boolean;
   smartContextEnabled: boolean;
   contextTextModel: string;
+  agentReasoningPicker: ReactNode;
   contextTextModels: string[];
   onSmartContextEnabledChange: (enabled: boolean) => void;
   onContextTextModelChange: (model: string) => void;
@@ -271,7 +272,7 @@ function hasDraggedImage(dataTransfer: DataTransfer) {
 export function ImageComposer({
   composerMode,
   prompt,
-  contextSettingsReady, smartContextEnabled, contextTextModel, contextTextModels,
+  contextSettingsReady, smartContextEnabled, agentReasoningPicker, contextTextModel, contextTextModels,
   onSmartContextEnabledChange, onContextTextModelChange, onConfigureContextKey,
   imageCount,
   imageModel,
@@ -697,6 +698,7 @@ export function ImageComposer({
                     <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
                     <span>智能生成</span>
                   </Label>
+                  {smartContextEnabled && agentReasoningPicker}
                   <Popover open={isContextSettingsOpen} onOpenChange={setIsContextSettingsOpen}>
                     <PopoverTrigger asChild>
                       <InputGroupButton type="button" variant="ghost" size="icon-sm" disabled={!contextSettingsReady} aria-label="设置智能生成"><Settings2 /></InputGroupButton>

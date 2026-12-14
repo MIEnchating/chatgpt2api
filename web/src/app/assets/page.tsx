@@ -3,21 +3,13 @@
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 import { Label } from "@/components/ui/label";
-import { LibraryWorkspace } from "@/components/library-workspace";
-import { SquaresFourIcon as LayoutGrid } from "@phosphor-icons/react/dist/csr/SquaresFour";
-import { ListIcon as List } from "@phosphor-icons/react/dist/csr/List";
+import { LibraryScopeFilter, LibraryToolbar, LibraryViewSwitch, LibraryWorkspace } from "@/components/library-workspace";
 import { FolderSimpleIcon as Folder } from "@phosphor-icons/react/dist/csr/FolderSimple";
 import { TagIcon as Tags } from "@phosphor-icons/react/dist/csr/Tag";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Item } from "@/components/ui/item";
 
 import { Alert } from "@/components/ui/alert";
-
-
-
-import { Toggle } from "@/components/ui/toggle";
-
-
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -44,11 +36,10 @@ import { assetListKey, assetModel, canManageAsset, collectAssetStorageKeys, mana
 import { downloadMyAsset } from "@/app/assets/asset-media";
 import { useMyAssets } from "@/lib/use-my-assets";
 import { cn } from "@/lib/utils";
-import { ManagementPage, ManagementPagination, ManagementToolbar } from "@/components/management-page";
+import { ManagementPage, ManagementPagination } from "@/components/management-page";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
-import { SearchInput } from "@/components/ui/search-input";
 import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deleteManagedImages, fetchManagedImages, updateManagedImageVisibility } from "@/lib/api";
@@ -69,12 +60,6 @@ const kindOptions: Array<{ value: "all" | MyAssetKind; label: string; icon: type
   { value: "image", label: "图片", icon: ImageIcon },
   { value: "video", label: "视频", icon: Video },
   { value: "audio", label: "音频", icon: AudioLines },
-];
-
-const visibilityOptions: Array<{ value: "all" | MyAssetVisibility; label: string; icon?: typeof LockKeyhole }> = [
-  { value: "all", label: "全部" },
-  { value: "private", label: "个人", icon: LockKeyhole },
-  { value: "public", label: "公开", icon: Globe2 },
 ];
 
 export default function AssetsPage() {
@@ -445,7 +430,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   <Button
                     key={option.value}
                     data-library-filter
-                    variant={groupFilter === "all" && kind === option.value ? "secondary" : "ghost"}
+                    variant="ghost"
+                    aria-pressed={groupFilter === "all" && kind === option.value}
                     className="h-10 w-full justify-start gap-2 px-3 font-normal"
                     onClick={() => {
                       setKind(option.value);
@@ -458,8 +444,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                 );
               })}
             </nav>
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-2 px-2">
+            <div className="space-y-1 border-t pt-3">
+              <div className="flex h-7 items-center justify-between gap-2 px-2">
                 <h2 className="text-xs text-muted-foreground">标签</h2>
                 <AssetGroupMenu
                   state={groupState}
@@ -474,7 +460,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
               </div>
               <Button
                 data-library-filter
-                variant={groupFilter === "ungrouped" ? "secondary" : "ghost"}
+                variant="ghost"
+                aria-pressed={groupFilter === "ungrouped"}
                 className="h-10 w-full justify-start gap-2 px-3 font-normal"
                 onClick={() => {
                   setGroupFilter("ungrouped");
@@ -488,7 +475,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                 <div key={group.id} className="flex min-w-0 items-center gap-1">
                   <Button
                     data-library-filter
-                    variant={groupFilter === group.id ? "secondary" : "ghost"}
+                    variant="ghost"
+                    aria-pressed={groupFilter === group.id}
                     className="h-10 min-w-0 flex-1 justify-start gap-2 px-3 font-normal"
                     onClick={() => {
                       setGroupFilter(group.id);
@@ -520,64 +508,52 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       >
         {(sidebarToggle) => (
           <>
-            <ManagementToolbar className="space-y-2">
-              <div data-asset-filter-bar className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 lg:grid-cols-[minmax(0,1fr)_minmax(10rem,24rem)_auto]">
-                <div className="flex min-w-0 items-center gap-2">
-                  {sidebarToggle}
-                  <h1 className="min-w-0 truncate text-2xl font-bold" title={sectionTitle}>{sectionTitle}</h1>
-                </div>
-                <div className="contents">
-                  <SearchInput
-                    value={keyword}
-                    onValueChange={setKeyword}
-                    placeholder="搜索标题、标签、内容、来源或备注"
-                    containerClassName="col-span-full row-start-2 lg:col-span-1 lg:row-start-1 lg:col-start-2"
-                  />
-                  <Button onClick={createAsset}>
-                    <Plus />
-                    新增资产
-                  </Button>
-                </div>
-              </div>
-              <div data-asset-toolbar-row className="flex min-w-0 flex-wrap items-start gap-x-2 gap-y-1">
-                {hasSelection ? (
-                  <Item variant="muted" className="flex h-9 w-auto shrink-0 flex-nowrap items-center gap-1 py-1 pr-1 pl-2.5">
-                    <span className="tabular-nums">已选 {selectedAssets.length} 项</span>
-                    <TooltipHint content="清空选择">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        className="shrink-0"
-                        onClick={() => setSelectedKeys(new Set())}
-                        aria-label="清空选择"
-                      >
-                        <X />
-                      </Button>
-                    </TooltipHint>
-                  </Item>
-                ) : null}
-                <ScrollAreaRoot type="auto" className={cn("relative h-12 min-w-0 flex-1 overflow-hidden", hasSelection && "max-sm:order-last max-sm:basis-full")}>
+            <LibraryToolbar
+              data-asset-filter-bar
+              sidebarToggle={sidebarToggle}
+              title={sectionTitle}
+              search={keyword}
+              onSearchChange={setKeyword}
+              placeholder="搜索标题、标签、内容、来源或备注"
+              action={<Button onClick={createAsset}><Plus />新增资产</Button>}
+            >
+              {!hasSelection ? (
+                <LibraryScopeFilter label="资产可见范围" value={visibility} onChange={setVisibility} />
+              ) : (
+                <Item variant="muted" className="flex h-9 w-auto shrink-0 flex-nowrap items-center gap-1 py-1 pr-1 pl-2.5">
+                  <span className="tabular-nums">已选 {selectedAssets.length} 项</span>
+                  <TooltipHint content="清空选择">
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="shrink-0"
+                      onClick={() => setSelectedKeys(new Set())}
+                      aria-label="清空选择"
+                    >
+                      <X />
+                    </Button>
+                  </TooltipHint>
+                </Item>
+              )}
+              {view === "grid" || hasSelection ? (
+                <ScrollAreaRoot type="auto" className={cn(
+                  "relative min-w-0 flex-1 overflow-hidden",
+                  hasSelection ? "h-12 -mb-3 @max-[46rem]/toolbar:order-last @max-[46rem]/toolbar:basis-full" : "h-8",
+                )}>
                   <ScrollAreaViewport ref={toolbarViewportRef} className="h-full w-full [&>div]:block!" tabIndex={0} role="region" aria-label="资产操作">
-                    <div data-asset-selection-toolbar={hasSelection ? true : undefined} className="flex h-9 w-max min-w-full items-center gap-1 sm:gap-2">
-                      {view === "grid" || hasSelection ? <Label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs has-disabled:cursor-not-allowed">
+                    <div data-asset-selection-toolbar={hasSelection ? true : undefined} className={cn("flex w-max min-w-full items-center gap-2", hasSelection ? "h-9 px-1" : "h-8 justify-end pr-2")}>
+                      <Label className="flex shrink-0 cursor-pointer items-center gap-2 text-xs has-disabled:cursor-not-allowed">
                         <Checkbox
                           aria-label="全选当前页"
                           checked={allVisibleSelected ? true : selectedOnPage > 0 ? "indeterminate" : false}
                           disabled={!visibleAssets.length}
                           onCheckedChange={(checked) => toggleVisibleSelection(checked === true)}
                         />
-                        <span className="max-sm:sr-only">全选当前页</span>
-                      </Label> : null}
-                      {hasSelection ? <>
-                        <AssetGroupMenu
-                          state={groupState}
-                          filter={groupFilter}
-                          onFilterChange={setGroupFilter}
-                          selectedKeys={selectedAssets.map(assetListKey)}
-                          availableKeys={availableGroupKeys}
-                        />
-                        <div className="ml-auto flex min-w-0 shrink-0 items-center gap-2">
+                        <span className="@max-[21rem]/toolbar:sr-only">全选<span className="@max-[26rem]/toolbar:sr-only">当前页</span></span>
+                      </Label>
+                      {hasSelection ? (
+                        <>
                           <Select
                             value={selectedVisibility}
                             disabled={!visibilityManageableAssets.length || bulkActionBusy}
@@ -600,70 +576,46 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                               </SelectItem>
                             </SelectContent>
                           </Select>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="shrink-0"
-                            disabled={!selectedAssets.length || bulkActionBusy}
-                            onClick={() => void downloadSelected()}
-                          >
-                            <Download />
-                            下载
-                          </Button>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            className="shrink-0"
-                            disabled={!deletableSelectedAssets.length || bulkActionBusy}
-                            onClick={() => setBulkDeleteOpen(true)}
-                          >
-                            <Trash2 />
-                            删除
-                          </Button>
-                        </div>
-                      </> : (
-                        <div role="group" aria-label="资产可见范围" className="flex items-center gap-1 max-sm:[&_svg]:hidden">
-                          {visibilityOptions.map((option) => {
-                            const Icon = option.icon;
-                            return (
-                              <Toggle
-                                key={option.value}
-                                pressed={visibility === option.value}
-                                onPressedChange={() => setVisibility(option.value)}
-                              >
-                                {Icon ? <Icon /> : null}
-                                {option.label}
-                              </Toggle>
-                            );
-                          })}
-                        </div>
-                      )}
+                          <AssetGroupMenu
+                            state={groupState}
+                            filter={groupFilter}
+                            onFilterChange={setGroupFilter}
+                            selectedKeys={selectedAssets.map(assetListKey)}
+                            availableKeys={availableGroupKeys}
+                          />
+                        </>
+                      ) : null}
                     </div>
                   </ScrollAreaViewport>
                   <ScrollBar orientation="horizontal" />
                 </ScrollAreaRoot>
-                <div role="group" aria-label="资产视图" className="ml-auto flex items-center gap-1">
+              ) : null}
+              {hasSelection ? (
+                <div className="ml-auto flex shrink-0 gap-1">
                   <Button
-                    variant={view === "grid" ? "secondary" : "ghost"}
-                    size="icon"
-                    aria-label="卡片视图"
-                    aria-pressed={view === "grid"}
-                    onClick={() => setView("grid")}
+                    type="button"
+                    variant="outline"
+                    className="@max-[25rem]/toolbar:w-8 @max-[25rem]/toolbar:px-0"
+                    disabled={!selectedAssets.length || bulkActionBusy}
+                    onClick={() => void downloadSelected()}
                   >
-                    <LayoutGrid />
+                    <Download />
+                    <span className="@max-[25rem]/toolbar:sr-only">下载</span>
                   </Button>
                   <Button
-                    variant={view === "list" ? "secondary" : "ghost"}
-                    size="icon"
-                    aria-label="列表视图"
-                    aria-pressed={view === "list"}
-                    onClick={() => setView("list")}
+                    type="button"
+                    variant="outline"
+                    className="@max-[25rem]/toolbar:w-8 @max-[25rem]/toolbar:px-0"
+                    disabled={!deletableSelectedAssets.length || bulkActionBusy}
+                    onClick={() => setBulkDeleteOpen(true)}
                   >
-                    <List />
+                    <Trash2 />
+                    <span className="@max-[25rem]/toolbar:sr-only">删除</span>
                   </Button>
                 </div>
-              </div>
-            </ManagementToolbar>
+              ) : null}
+              <LibraryViewSwitch label="资产视图" value={view} onChange={setView} />
+            </LibraryToolbar>
             <ScrollArea
               className="min-h-0 min-w-0 flex-1"
               contentClassName="p-page pr-page-end"

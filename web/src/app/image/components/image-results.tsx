@@ -1082,7 +1082,7 @@ export const ImageResults = memo(function ImageResults({
                           <CardContent>
                             <RunStatus
                               status={failed ? "error" : "cancelled"}
-                              title={recoverable ? "原视频任务待恢复" : failed ? (turn.videoRenderer ? "视频工作室生成失败" : "视频生成失败") : "视频生成已终止"}
+                              title={recoverable ? "原视频任务待恢复" : failed ? (turn.videoRenderer ? "代码动画生成失败" : "视频生成失败") : "视频生成已终止"}
                               description={`视频 ${index + 1} · ${turn.model}`}
                             />
                           </CardContent>
@@ -1362,7 +1362,7 @@ function turnProgressKey(conversationId: string, turnId: string) {
 
 function getTurnModeLabel(turn: ImageTurn) {
   if (turn.studioAgent) return "智能生成";
-  if (turn.videoRenderer === "hyperframes") return "视频工作室";
+  if (turn.videoRenderer === "hyperframes") return "代码动画";
   if (turn.mode === "chat") {
     return "文本记录";
   }

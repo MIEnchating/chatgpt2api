@@ -42,7 +42,7 @@ export type VideoRequestInput = {
 };
 
 export type VideoGenerationTaskRequestInput = VideoRequestInput & {
-  renderer?: "hyperframes";
+  renderer?: import("./motion").MotionRenderer;
   projectId?: string;
   imageIds?: string[];
   motion?: import("./motion").MotionOptions;
@@ -255,7 +255,7 @@ function normalizeVisibleVideoRequest(visibleInput: VideoReferenceCombinationInp
 }
 
 export function videoGenerationTaskRequestBody(input: VideoGenerationTaskRequestInput) {
-  if (input.renderer === "hyperframes") {
+  if (input.renderer === "hyperframes" || input.renderer === "remotion") {
     const request = {
       renderer: input.renderer, client_task_id: input.clientTaskId, prompt: input.prompt,
       model: input.model, token_name: input.relayTokenName,
@@ -265,7 +265,7 @@ export function videoGenerationTaskRequestBody(input: VideoGenerationTaskRequest
       ...(input.planOnly ? { plan_only: true, ...(input.dialogue && { dialogue: input.dialogue }) } : { production: input.production }),
       ...(input.reasoningEffort && input.reasoningEffort !== "auto" && { reasoning_effort: input.reasoningEffort }),
     };
-    if (!input.motion?.scenes) throw new Error("请在视频工作室生成并确认制作计划");
+    if (input.renderer === "remotion" || !input.motion?.scenes) throw new Error("请在代码动画生成并确认制作计划");
     return {
       ...request, size: input.size, seconds: input.seconds, generate_audio: input.generateAudio,
       resolution: input.resolution, motion: input.motion,

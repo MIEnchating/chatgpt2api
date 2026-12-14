@@ -117,7 +117,7 @@ test("context estimates run outside render and draft edits reuse the current est
   const memo = [];
   let cursor = 0, contextReads = 0, requested, result = {}, submissions = 0;
   const render = new Function("useMemo", "useCanvasAgentTokenEstimate", "estimateCanvasAgentTokens", "CONTEXT_COMPACTION_RATIO", "contextTokenBudget", "DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS", "props", "canvasAgentModelSettings", `
-    const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, mediaModels, agentConfig, busy, input, agentMode, codex, composerReferenceNodeIDs, draftAttachments} = props;
+    const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, canvasEfforts, mediaModels, agentConfig, busy, input, agentMode, codex, composerReferenceNodeIDs, draftAttachments} = props;
     ${code}
     return contextInfo;
   `);
@@ -264,7 +264,7 @@ test("accepted-run observation errors never overwrite the assistant with a failu
 function answerInput(props) {
   const module = { exports: {} };
   const require = createRequire(import.meta.url);
-  const source = ts.transpileModule(read("../src/app/canvas/canvas-agent-answer-input.tsx"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const source = ts.transpileModule(read("../src/components/agent/agent-answer-input.tsx"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
   new Function("require", "module", "exports", source)((name) => {
     if (name === "react") return { useId: () => "question" };
     if (name === "lucide-react") return { ArrowRight: "svg", PencilLine: "svg" };
@@ -274,7 +274,7 @@ function answerInput(props) {
     if (name.endsWith("/input-group")) return { InputGroup: "div", InputGroupAddon: "div", InputGroupText: "span", InputGroupTextarea: "textarea" };
     return require(name);
   }, module, module.exports);
-  const root = module.exports.CanvasAgentAnswerInput(props);
+  const root = module.exports.AgentAnswerInput(props);
   const elements = [];
   function visit(element) {
     if (!element || typeof element !== "object") return;

@@ -3,11 +3,16 @@ import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { toast } from "sonner";
 import { AuthenticatedImage } from "@/components/authenticated-image";
-import { Attachment, AttachmentAction, AttachmentActions, AttachmentGroup, AttachmentMedia } from "@/components/ui/attachment";
+import { ImageAttachments } from "./image-attachments";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { uploadImage } from "@/services/image-storage";
-import type { ProjectImage } from "./project";
+import { ImagesSquareIcon } from "@phosphor-icons/react/dist/csr/ImagesSquare";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { Item, ItemContent } from "@/components/ui/item";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { addedImages, type ProjectImage } from "./project";
 
 const formats = ["image/jpeg", "image/png", "image/webp"];
 
@@ -70,17 +75,37 @@ export function useProjectImages(saved: ProjectImage[] = [], disabled: boolean) 
       {uploading ? <Spinner aria-label="正在上传图片" /> : <PaperclipIcon />}
     </TooltipButton>
   </div>;
-  const thumbnails = images.length > 0 && <AttachmentGroup aria-label="项目素材" className="w-full gap-2 px-2 pt-2">
-    {images.map(({ id, name }, index) => <Attachment key={id} size="xs" title={name} className="min-w-0 flex-nowrap">
-      <AttachmentMedia variant="image">
-        <AuthenticatedImage loading="lazy" alt={name} src={`/api/files/${encodeURIComponent(id)}/content`} />
-      </AttachmentMedia>
-      <span>图{index + 1}</span>
-      <AttachmentActions>
-        <AttachmentAction type="button" aria-label={`移除图${index + 1}`} disabled={disabled || uploading}
-          onClick={() => setDraft(images.filter(image => image.id !== id))}><XIcon /></AttachmentAction>
-      </AttachmentActions>
-    </Attachment>)}
-  </AttachmentGroup>;
-  return { images, changed, uploading, handlers, picker, thumbnails };
+  const additions = addedImages(saved, images);
+  const removed = saved.length + additions.length - images.length;
+  const remove = (id: string) => setDraft(images.filter(image => image.id !== id));
+  const thumbnails = <>
+    {additions.length > 0 && <ImageAttachments images={additions} disabled={disabled || uploading} onRemove={remove} />}
+    {removed > 0 && <div className="flex w-full items-center gap-2 px-2 pt-2 text-xs text-muted-foreground">
+      发送后将移除 {removed} 张素材
+      <Button size="xs" variant="outline" disabled={disabled || uploading}
+        onClick={() => setDraft([...saved, ...additions.map(({ id, name }) => ({ id, name }))])}>撤销移除</Button>
+    </div>}
+  </>;
+  const library = saved.length > 0 && <Popover>
+    <PopoverTrigger asChild>
+      <Button variant="outline" aria-label={`项目素材，${images.length} 张`}>
+        <ImagesSquareIcon /><span className="hidden sm:inline">素材</span>{images.length}
+      </Button>
+    </PopoverTrigger>
+    <PopoverContent align="end">
+      <h3 className="text-sm font-medium">项目素材 · {images.length} 张</h3>
+      <p className="text-xs text-muted-foreground">后续对话会沿用这些图片，增删在发送后生效。</p>
+      <ScrollArea className="max-h-[45dvh]" contentClassName="grid grid-cols-1 gap-1">
+        {images.map(({ id, name }, index) => <Item key={id} size="xs" className="min-w-0 flex-nowrap">
+          <AuthenticatedImage loading="lazy" alt={name} className="size-12 shrink-0 object-contain" src={`/api/files/${encodeURIComponent(id)}/content`} />
+          <ItemContent className="min-w-0">
+            <span>图{index + 1}</span>
+            <span className="truncate text-xs text-muted-foreground" title={name}>{name}</span>
+          </ItemContent>
+          <TooltipButton tooltip={`移除图${index+1}`} disabled={disabled || uploading} onClick={() => remove(id)}><XIcon /></TooltipButton>
+        </Item>)}
+      </ScrollArea>
+    </PopoverContent>
+  </Popover>;
+  return { images, changed, uploading, handlers, picker, thumbnails, library };
 }

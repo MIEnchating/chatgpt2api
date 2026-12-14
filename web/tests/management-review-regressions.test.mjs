@@ -48,12 +48,13 @@ test("document imports enter plugin generation only after preliminary review and
     let warnings;
     const contracts = [{ name: "First", models: ["video-one"] }, { name: "Second", models: ["video-two"] }];
     const context = {
-      importSourceType: "url", importFile: null, importURLs: ["https://docs.example.com/video/create", "https://docs.example.com/video/query"], importModel: "test-model", importTokenName: "",
+      importSourceType: "url", importFile: null, importURLs: ["https://docs.example.com/video/create", "https://docs.example.com/video/query"], importChoice: { value: "high" }, importModel: "test-model", importTokenName: "",
       importGeneratePlugin: enabled, sessionKey: "session-a", isCurrentSession: () => true,
       importControllerRef: { current: null }, importRunIDRef: { current: "" }, nanoid: () => "isolated-run",
       importVideoModelContract: async (input) => {
         assert.deepEqual(input.urls, ["https://docs.example.com/video/create", "https://docs.example.com/video/query"]);
         assert.equal(input.file, null);
+        assert.equal(input.reasoningEffort, "high");
         return { contracts, dry_run: contracts.map(contract => ({ contract: contract.name, passed: true, evidence_complete: true, review_passed: reviewPassed, review_issues: reviewPassed ? [] : ["Required prompt_expansion_mode cannot be mapped"], models_tested: contract.models.length, modes_tested: contract.models.length, checks: ["dry run passed"], missing_evidence: [] })), warnings: ["Check the provider address"] };
       },
       normalizeVideoModelContractCollections: (value) => structuredClone(value), cloneVideoModelContract: structuredClone,
@@ -91,11 +92,12 @@ test("video document import sends every URL in the same multipart request", asyn
       assert.equal(path, "/api/admin/video-model-contracts/import");
       assert.deepEqual(options.body.getAll("url"), urls);
       assert.equal(options.body.get("source_type"), "url");
+      assert.equal(options.body.get("reasoning_effort"), "high");
       assert.equal(options.body.get("model"), "test-model");
       options.onData(JSON.stringify({ stage: "completed", message: "done", result }));
     },
   });
-  assert.deepEqual(await send({ runID: "isolated", sourceType: "url", urls: [...urls, "  "], generatePlugin: false, model: "test-model" }), result);
+  assert.deepEqual(await send({ runID: "isolated", sourceType: "url", urls: [...urls, "  "], generatePlugin: false, model: "test-model", reasoningEffort: "high" }), result);
   assert.equal(requests, 1);
 });
 
@@ -117,7 +119,7 @@ test("document import suppresses duplicate requests and ignores obsolete failure
   let requests = 0;
   const feedback = [];
   const generate = handler("settings/components/video-model-contracts-card.tsx", "generateFromDocument", {
-    importSourceType: "url", importURLs: ["https://docs.example.com/video"], importModel: "mock", importTokenName: "",
+    importSourceType: "url", importURLs: ["https://docs.example.com/video"], importChoice: { value: "auto" }, importModel: "mock", importTokenName: "",
     sessionKey: "session-a", isCurrentSession: () => active, importControllerRef: { current: null },
     importRunIDRef: { current: "" }, nanoid: () => "run", importGeneratePlugin: false,
     setImportStartedAt: () => {}, setImportEndedAt: () => {}, setImportDetails: () => {}, setImportStatus: () => {},
@@ -440,7 +442,7 @@ test("model ordering updates the persisted global default for every model kind",
     let saved;
     const store = createSettingsStore({ updateSettingsConfig: async (payload) => { saved = payload; return { config: payload }; }, fetchImageStorageGovernance: async () => ({ governance: {} }), dispatchAppMetaUpdated: () => {}, invalidateStorageProviderCache: () => {}, toastSuccess: () => {}, toastError: () => {} });
     store.getState().activateSession("session-a");
-    store.setState({ config: { proxy: "", [`${kind}_models`]: ["old", "new"], [`default_${kind}_model`]: "old" } });
+    store.setState({ config: { proxy: "", model_call_methods: { definitions: [], text_models: {} }, [`${kind}_models`]: ["old", "new"], [`default_${kind}_model`]: "old" } });
     store.getState()[setter]("new, old");
     await store.getState().saveConfig();
     assert.equal(saved[`default_${kind}_model`], "new", kind);

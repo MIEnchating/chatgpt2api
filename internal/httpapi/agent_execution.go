@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -225,7 +226,7 @@ func (a *App) executeWorkflowAgent(ctx context.Context, identity service.Identit
 		case "prepare":
 			return prepareDomainAgentTurn(params, tools), nil
 		case "model":
-			return a.runDomainAgentModel(ctx, identity, worker, input.Model, input.ChannelID, tools, params, nil, "required")
+			return a.runDomainAgentModel(ctx, identity, worker, input.Model, input.ChannelID, input.ReasoningEffort, tools, params, nil, "required")
 		case "tool":
 			if params["name"] != "submit_workflow" {
 				return nil, errors.New("未知的工作流工具")
@@ -270,11 +271,28 @@ func prepareDomainAgentTurn(params map[string]any, tools []map[string]any) map[s
 	}
 	return map[string]any{"error": "未知业务工具，请使用已提供的工具"}
 }
-func (a *App) runDomainAgentModel(ctx context.Context, identity service.Identity, worker *service.AgentExecutionWorker, model, token string, tools []map[string]any, params map[string]any, onText func(string) error, toolChoice any) (map[string]any, error) {
+func (a *App) validateAgentReasoningEffort(identity service.Identity, model, effort string) error {
+	if effort == "" {
+		return nil
+	}
+	mode := "responses"
+	if identity.Role == service.AuthRoleAdmin {
+		mode = "chat"
+	}
+	if !slices.Contains(textReasoningEfforts(model, mode, a.config.ModelCallMethods(), a.config.ModelGroups()), effort) {
+		return errors.New("当前 Agent 模型不支持所选思考等级")
+	}
+	return nil
+}
+
+func (a *App) runDomainAgentModel(ctx context.Context, identity service.Identity, worker *service.AgentExecutionWorker, model, token, effort string, tools []map[string]any, params map[string]any, onText func(string) error, toolChoice any) (map[string]any, error) {
 	if allowedPersonalModel(model, a.config.TextModels()) == "" {
 		return nil, errors.New("文本模型不可用")
 	}
 	metadata := map[string]any{"api_mode": "chat", "stream": true, "relay_token_name": token, "prompt_cache_key": params["promptCacheKey"]}
+	if effort != "" {
+		metadata["reasoning_effort"] = effort
+	}
 	if params["summary"] != true {
 		metadata["tools"] = tools
 		metadata["tool_choice"] = toolChoice

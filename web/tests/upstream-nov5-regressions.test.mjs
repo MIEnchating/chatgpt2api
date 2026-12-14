@@ -17,7 +17,7 @@ function callback(path, name, context) {
   return new Function(...Object.keys(context), `${code}\nreturn ${name};`)(...Object.values(context));
 }
 
-test("canvas batch uploads preserve every media type and chosen upload destination", async () => {
+test("canvas batch uploads preserve every media type, position and target node", async () => {
   const calls = [];
   const batchUploadRef = { current: false };
   const context = {
@@ -30,10 +30,12 @@ test("canvas batch uploads preserve every media type and chosen upload destinati
   };
   const upload = callback("../src/app/canvas/page.tsx", "uploadCanvasFiles", context);
   const files = ["image/png", "video/mp4", "audio/mpeg", "image/webp"].map((type, index) => ({ type, name: String(index) }));
-  await upload(files, { x: 10, y: 20 }, "", true);
-  assert.deepEqual(calls.map(call => [call[0], call[1].name, call[4]]), [["image", "0", true], ["video", "1", true], ["audio", "2", true], ["image", "3", true]]);
+  await upload(files, { x: 10, y: 20 });
+  assert.deepEqual(calls.map(call => [call[0], call[1].name, call[2]]), [["image", "0", ""], ["video", "1", ""], ["audio", "2", ""], ["image", "3", ""]]);
   assert.deepEqual(calls.map(call => call[3]), [{ x: 10, y: 20 }, { x: 450, y: 20 }, { x: 890, y: 20 }, { x: 10, y: 420 }]);
   assert.equal(batchUploadRef.current, false);
+  await upload([files[1]], { x: 12, y: 22 }, "video-node");
+  assert.deepEqual(calls.at(-1), ["video", files[1], "video-node", { x: 12, y: 22 }]);
 });
 
 test("changing project stops remaining batch uploads and releases the upload lock", async () => {

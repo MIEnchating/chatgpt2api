@@ -373,7 +373,7 @@ test("video contracts support page selection and ordered bulk operations", () =>
 test("large dialog pagination and actions use the shared footer layouts", () => {
   assert.match(canvasAssetPickerSource, /<DialogFooter className="[^"]*[^"]*flex-row[^"]*justify-between/);
   assert.match(promptSourceContentDialogSource, /<DialogFooter className="[^"]*flex-row flex-wrap justify-center/);
-  assert.match(assetDisplaySource, /<DialogFooter\b[^>]*>[\s\S]*?复制文本[\s\S]*?关闭<\/Button><\/DialogFooter>/);
+  assert.match(assetDisplaySource, /<DialogFooter\b[^>]*>[\s\S]*?复制文本[\s\S]*?关闭<\/Button>\s*<\/DialogFooter>/);
   assert.doesNotMatch(assetDisplaySource, /flex justify-end gap-2 border-t border-border pt-4/);
 });
 

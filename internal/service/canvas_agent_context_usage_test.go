@@ -668,12 +668,11 @@ func TestCanvasAgentSDKExplicitReasoningAndAutomaticMode(t *testing.T) {
 		if _, err := w.sdkForwardModel(map[string]any{"messages": []map[string]any{{"role": "user", "content": "检查画布"}}}); err != nil {
 			t.Fatal(err)
 		}
-		w.service.model = func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
-			if request.Metadata["reasoning_effort"] != nil || request.Metadata["reasoning_enabled"] != false {
-				t.Fatalf("summary inherited expensive reasoning: %v", request.Metadata)
-			}
-			return agentTurn(), nil
+		w.conversation = true
+		if _, err := w.sdkForwardModel(map[string]any{"messages": []map[string]any{{"role": "user", "content": "你好"}}}); err != nil {
+			t.Fatal(err)
 		}
+		w.conversation = false
 		if _, err := w.sdkForwardModel(map[string]any{"summary": true, "messages": []map[string]any{{"role": "user", "content": "summarize"}}}); err != nil {
 			t.Fatal(err)
 		}

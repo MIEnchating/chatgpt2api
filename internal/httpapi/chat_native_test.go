@@ -190,6 +190,50 @@ func TestUserProtocolOverridesUseAdministratorModelBinding(t *testing.T) {
 	}
 }
 
+func TestUserTextReasoningPreferenceAppliesWhenModelSupportsIt(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	user := service.Identity{ID: "reasoning-user", Role: service.AuthRoleUser}
+	preferences, err := app.imagePreferences.Preferences(identityScope(user))
+	if err != nil {
+		t.Fatal(err)
+	}
+	preferences.DefaultTextReasoningEffort = "high"
+	if _, err := app.imagePreferences.UpdateProfile(identityScope(user), preferences, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, test := range []struct {
+		model string
+		mode  string
+		want  string
+	}{
+		{model: "gpt-6.3-astra", mode: "responses", want: "high"},
+		{model: "claude-sonnet-4-6", mode: "messages", want: "high"},
+		{model: "gemini-3-pro-preview", mode: "gemini", want: "high"},
+		{model: "gpt-5", mode: "messages"},
+		{model: "unknown-custom-model", mode: "chat"},
+	} {
+		payload := map[string]any{"model": test.model}
+		app.applyUserTextCallMethod(user, payload, test.mode)
+		if err := app.applyTextReasoningPreference(user, payload); err != nil {
+			t.Fatal(err)
+		}
+		if got := util.Clean(payload["reasoning_effort"]); got != test.want {
+			t.Errorf("%s/%s reasoning_effort = %q, want %q", test.model, test.mode, got, test.want)
+		}
+	}
+
+	payload := map[string]any{"model": "gpt-6.3-astra", "reasoning_effort": "medium"}
+	app.applyUserTextCallMethod(user, payload, "responses")
+	if err := app.applyTextReasoningPreference(user, payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload["reasoning_effort"] != "medium" {
+		t.Fatalf("explicit request effort was replaced: %#v", payload)
+	}
+}
+
 func TestGroupedTextTransportAppliesToNewModelsAndUserRequests(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()

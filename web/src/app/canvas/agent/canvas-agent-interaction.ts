@@ -6,6 +6,8 @@ export function canvasAgentQuestion(action: CanvasAgentAction, request: string):
   const question = String(action.arguments.question);
   const reason = String(action.arguments.reason);
   const kind = action.arguments.kind as CanvasAgentQuestion["kind"];
+  const questions = action.arguments.questions as CanvasAgentQuestion["questions"];
+  if (questions?.length && !action.arguments.purpose) return { id: action.id, question, reason, kind, request, options: [], questions };
   const purpose = action.arguments.purpose === "workflow_review" ? "workflow_review" as const : action.arguments.purpose === "media_generation" || isMediaGenerationConfirmation(kind, `${question} ${reason} ${request}`) ? "media_generation" as const : undefined;
   return { id: action.id, question, reason, options: action.arguments.options as string[], kind, ...(purpose ? { purpose } : {}), request };
 }
@@ -24,6 +26,7 @@ export function canvasAgentMediaGenerationQuestion(id: string, nodeCount: number
 }
 
 export function canvasAgentQuestionMediaChoice(question: CanvasAgentQuestion, answer: string): "generate" | "defer" | undefined {
+  if (question.questions?.length) return undefined;
   const isMediaConfirmation = question.purpose === "media_generation" || isMediaGenerationConfirmation(question.kind, `${question.question} ${question.reason} ${question.request}`);
   if (!isMediaConfirmation) return undefined;
   answer = answer.replace(/^[ \t]*>[^\n]*/gm, "");

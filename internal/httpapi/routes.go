@@ -725,7 +725,11 @@ func (a *App) handleCreationTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		model := util.Clean(body["model"])
-		if body["renderer"] == "hyperframes" {
+		if _, provided := body["renderer"]; provided && !service.IsMotionRenderer(body["renderer"]) {
+			util.WriteError(w, 400, "未知代码动画引擎")
+			return
+		}
+		if service.IsMotionRenderer(body["renderer"]) {
 			a.submitMotion(w, r, identity, body)
 			return
 		}

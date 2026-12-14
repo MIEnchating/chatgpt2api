@@ -1,5 +1,8 @@
 "use client";
 
+import { useReasoningChoice } from "@/lib/use-reasoning-choice";
+import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
+import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
 import { useNavigate } from "react-router-dom";
 import { motionTurnFields } from "@/lib/motion";
 
@@ -777,6 +780,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const navigate = useNavigate();
   const [smartContextEnabled, setSmartContextEnabled] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.smart_context_enabled);
   const [contextTextModel, setContextTextModel] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.context_text_model);
+  const [agentEfforts, setAgentEfforts] = useState<ModelReasoningEfforts>({});
+  const agentChoice = useReasoningChoice(agentEfforts, imageGenerationPreferences.default_text_reasoning_effort)(contextTextModel);
   const [contextTextModels, setContextTextModels] = useState<string[]>([]);
   const [videoModelOptions, setVideoModelOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [videoSize, setVideoSize] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.video_size);
@@ -1556,6 +1561,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           return;
         }
         const preferences = modelConfigPreferencesRef.current;
+        setAgentEfforts(result.config.agent_reasoning_efforts);
         setContextTextModels(result.config.text_models);
         setContextTextModel(current => resolveConfiguredModel(result.config.text_models, current, preferences.workbench.context_text_model, preferences.default_text_model, result.config.default_text_model));
         const imageOptions = modelOptionsFromNames(result.config.image_models);
@@ -4434,6 +4440,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         prompt,
         studioAgent: useSmartContext ? {
           model: contextTextModel,
+          reasoningEffort: agentChoice.value === "auto" ? undefined : agentChoice.value,
           tokenName: nextTokenNameForModel("text", contextTextModel),
           runId: `${turnId}-agent`,
         } : undefined,
@@ -5030,6 +5037,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 contextSettingsReady={workbenchPreferencesReady}
                 smartContextEnabled={smartContextEnabled}
                 contextTextModel={contextTextModel}
+                agentReasoningPicker={<ReasoningEffortPicker {...agentChoice} />}
                 contextTextModels={contextTextModels}
                 onSmartContextEnabledChange={setSmartContextEnabled}
                 onContextTextModelChange={setContextTextModel}

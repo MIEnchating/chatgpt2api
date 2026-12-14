@@ -54,11 +54,12 @@ const WorkflowAgentSystemPrompt = `你是一个用于创建图片创作工作流
 }`
 
 type WorkflowAgentDraftRequest struct {
-	Prompt     string   `json:"prompt"`
-	Scope      string   `json:"scope"`
-	Model      string   `json:"model"`
-	ChannelID  string   `json:"channel_id"`
-	References []string `json:"references"`
+	ReasoningEffort string   `json:"reasoning_effort,omitempty"`
+	Prompt          string   `json:"prompt"`
+	Scope           string   `json:"scope"`
+	Model           string   `json:"model"`
+	ChannelID       string   `json:"channel_id"`
+	References      []string `json:"references"`
 }
 
 type WorkflowAgentDraftResponse struct {

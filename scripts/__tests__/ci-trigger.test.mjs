@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { matchesGlob } from 'node:path';
 import test from 'node:test';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -66,6 +67,17 @@ test('第三方 Action 固定为完整提交 SHA 并在行尾注释版本', () =
 test('发布任务的检出不保留凭据', () => {
   const text = release.replaceAll('\r\n', '\n');
   assert.match(text, /ref: \$\{\{ needs\.build-frontend\.outputs\.release_tag \}\}\n {10}persist-credentials: false/);
+});
+
+test('Linux 压缩包与镜像构建上下文包含完整的代码动画运行文件', () => {
+  const config = readFileSync(new URL('../../.goreleaser.yaml', import.meta.url), 'utf8');
+  const runtime = readdirSync(new URL('../../motion/', import.meta.url))
+    .filter(name => /\.(?:js|mjs|jsx|css)$/.test(name) || ['hosts', 'package.json', 'package-lock.json'].includes(name));
+  for (const section of ['archives', 'dockers_v2']) {
+    const block = config.split(`\n${section}:\n`)[1].split(/\n\S/)[0];
+    const patterns = [...block.matchAll(/^\s*- motion\/(\S+)$/gm)].map(match => match[1]);
+    assert.deepEqual(runtime.filter(file => !patterns.some(pattern => matchesGlob(file, pattern))), [], section);
+  }
 });
 
 test('Dependabot 每周更新 GitHub Actions', () => {
