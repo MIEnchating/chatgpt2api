@@ -1,5 +1,8 @@
 "use client";
 
+import { useNavigate } from "react-router-dom";
+import { motionTurnFields } from "@/lib/motion";
+
 import { videoSupportsDraft } from "@/lib/video-model-capabilities";
 import { Conversation } from "@/components/ai-elements/conversation";
 import { Suggestion } from "@/components/ai-elements/suggestion";
@@ -64,7 +67,7 @@ import {
 } from "@/lib/image-conversation-history";
 import { ImageResults, type ImageLightboxItem } from "@/app/image/components/image-results";
 import type { BananaPrompt } from "@/app/image/banana-prompts";
-import { videoTurnFieldsFromNormalizedRequest } from "@/app/image/video-task-state";
+import { studioRetryRoute, videoTurnFieldsFromNormalizedRequest } from "@/app/image/video-task-state";
 import { consumePromptForWorkbench } from "@/app/prompt-library/prompt-handoff";
 import {
   CUSTOM_IMAGE_ASPECT_RATIO,
@@ -108,6 +111,7 @@ import {
   imageTaskIdForImage,
   isTurnInProgress,
   storedImageVisibilityPath,
+  studioAgentTaskImages,
   taskDataToStoredImage,
 } from "@/app/image/studio-task-results";
 import { Input } from "@/components/ui/input";
@@ -318,7 +322,7 @@ type EditingTurnDraft = {
 type PublishImageTarget = {
   conversationId: string;
   turnId: string;
-  imageIndex: number;
+  imageId: string;
 };
 
 type PublishRecipeOptions = {
@@ -770,6 +774,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   currentSessionKeyRef.current = session.key;
   const imageAPIMode = imageGenerationPreferences.api_mode;
   const [videoModel, setVideoModel] = useState("");
+  const navigate = useNavigate();
   const [smartContextEnabled, setSmartContextEnabled] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.smart_context_enabled);
   const [contextTextModel, setContextTextModel] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.context_text_model);
   const [contextTextModels, setContextTextModels] = useState<string[]>([]);
@@ -1154,6 +1159,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     () => Boolean(selectedConversation && imageConversationHasActiveTurn(selectedConversation)),
     [selectedConversation],
   );
+  const editingResult = composerMode === "image" && referenceImages.some(image => image.source === "conversation");
   const displayedConversation = imageConversationDisplaySnapshot(
     selectedConversation,
     selectedConversationId ? fullConversationSnapshotsRef.current.get(selectedConversationId) ?? null : null,
@@ -1187,7 +1193,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       ? "正在读取历史记录，请稍候"
       : selectedConversationNeedsDetail
         ? "正在读取会话详情"
-        : selectedConversationHasActiveTurn
+        : selectedConversationHasActiveTurn && !editingResult
           ? "当前会话正在生成，请等待完成后再发送"
           : activeModelRoute.status === "loading"
             ? "正在读取所选 Key 的模型列表"
@@ -1196,7 +1202,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               : activeModelRoute.status === "model-unavailable"
                 ? "所选 Key 的模型列表中未找到当前模型，请刷新列表或切换模型、Key"
                 : "";
-  const relayTokenNameForKind = useCallback((kind: CreationRelayTokenKind, model: string) => nextTokenNameForModel(kind, model), [nextTokenNameForModel]);
+  const relayTokenNameForKind = useCallback((kind: RelayTokenKind, model: string) => nextTokenNameForModel(kind, model), [nextTokenNameForModel]);
   const requireRelayToken = useCallback((kind: RelayTokenKind, model: string) => {
     const route = routeForModel(kind, model);
     if (route.status === "ready") return true;
@@ -1884,6 +1890,20 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     [finishConversationWrite, reportHistorySyncError],
   );
 
+  const handleAgentImageReady = useCallback((conversationId: string, turnId: string, runId: string, image: StoredImage) => {
+    void updateConversation(conversationId, current => {
+      if (!current) throw new ImageTaskDispatchAbortedError();
+      const turn = current.turns.find(item => item.id === turnId);
+      if (turn?.studioAgent?.runId !== runId || (turn.status !== "queued" && turn.status !== "generating")) return current;
+      if (turn.images.some(item => item.id === image.id)) return current;
+      // Keep the queue's loading slot until the Agent finishes, even if all submitted images are ready.
+      const next = { ...turn, images: [...turn.images, image] };
+      return { ...current, turns: current.turns.map(item => item === turn ? next : item) };
+    }, { persist: false }).catch(error => {
+      if (!(error instanceof ImageTaskDispatchAbortedError)) reportHistorySyncError();
+    });
+  }, [reportHistorySyncError, updateConversation]);
+
   const handleResumeAgent = useCallback((conversationId: string, turnId: string) => {
     cancelledTurnIdsRef.current.delete(imageTurnProgressKey(conversationId, turnId));
     void updateConversation(conversationId, (current) => {
@@ -2456,13 +2476,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     async (
       conversationId: string,
       turnId: string,
-      imageIndex: number,
+      imageId: string,
       visibility: ImageVisibility,
       options: PublishRecipeOptions = { sharePromptParameters: false, shareReferenceImages: false },
     ) => {
       const targetConversation = conversationsRef.current.find((conversation) => conversation.id === conversationId);
       const targetTurn = targetConversation?.turns.find((turn) => turn.id === turnId);
-      const targetImage = targetTurn?.images[imageIndex];
+      const targetImage = targetTurn?.images.find(image => image.id === imageId);
       if (!targetConversation || !targetTurn || !targetImage) {
         toast.error("未找到对应的图片记录");
         return;
@@ -2479,7 +2499,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const currentVisibility = targetImage.visibility || targetTurn.visibility || "private";
       if (visibility === "public" && currentVisibility !== "public" && !publishImageTarget) {
         setPublishRecipeOptions({ sharePromptParameters: false, shareReferenceImages: false });
-        setPublishImageTarget({ conversationId, turnId, imageIndex });
+        setPublishImageTarget({ conversationId, turnId, imageId });
         return;
       }
 
@@ -2504,8 +2524,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               turn.id === turnId
                 ? {
                     ...turn,
-                    images: turn.images.map((image, index) =>
-                      index === imageIndex
+                    images: turn.images.map(image =>
+                      image.id === imageId
                         ? {
                             ...image,
                             path: updatedPath,
@@ -2538,7 +2558,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       shareReferenceImages: publishRecipeOptions.sharePromptParameters && publishRecipeOptions.shareReferenceImages,
     };
     try {
-      await handleImageVisibilityChange(target.conversationId, target.turnId, target.imageIndex, "public", options);
+      await handleImageVisibilityChange(target.conversationId, target.turnId, target.imageId, "public", options);
     } finally {
       setPublishImageTarget(null);
     }
@@ -2560,6 +2580,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       return;
     }
     if (targetTurn.mode === "video") {
+      if (targetTurn.videoRenderer) {
+        navigate("/motion", { state: { prompt: targetTurn.prompt } });
+        return;
+      }
       setVideoDraft(targetTurn.videoDraft === true);
       setSelectedConversationId(conversationId);
       setComposerMode("video");
@@ -2613,7 +2637,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       visibility: targetTurn.visibility || "private",
       referenceImages: targetTurn.referenceImages,
     });
-  }, [defaultImageModel, imageCreationModelOptions, replaceReferenceImages]);
+  }, [defaultImageModel, imageCreationModelOptions, navigate, replaceReferenceImages]);
 
   const handleEditReferenceImageChange = useCallback(async (files: File[]) => {
     const draft = editingTurnDraft;
@@ -2843,8 +2867,12 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             ) {
               return turn;
             }
+            const plan = turn.videoRenderer === "hyperframes" && images[0]?.taskId
+              ? taskMap.get(images[0].taskId)?.data?.[0]?.motion_plan
+              : undefined;
             const nextTurn = {
               ...turn,
+              ...(plan && motionTurnFields(plan)),
               ...derived,
               processingStartedAt: nextProcessingStartedAt,
               images,
@@ -2941,26 +2969,28 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               latestResult = run.result;
               assertTaskDispatchAllowed();
               updateTurnProgress(conversationId, activeTurn.id, {
-                message: run.result?.question ? "等待你回答" : "智能生成执行中",
+                agentRun: run,
+                message: run.status === "waiting" ? "等待你回答" : "智能生成执行中",
                 detail: typeof run.events.at(-1)?.message === "string" ? String(run.events.at(-1)?.message) : undefined,
               });
             });
             assertTaskDispatchAllowed();
             const tasks = result.tasks.length ? (await fetchCreationTasks(result.tasks.map(task => task.id), creationTaskRequestOptions)).items : [];
-            const images = tasks.flatMap(task => (task.data || []).map((_, index) => taskDataToStoredImage({ id: `${task.id}-${index}`, taskId: task.id, status: "loading" }, task, index, activeTurn.visibility)));
             await updateConversation(conversationId, current => {
               if (!current) throw new ImageTaskDispatchAbortedError();
-              return { ...current, turns: current.turns.map(turn => turn.id === activeTurn.id ? studioAgentTurnResult(turn, result, images) : turn) };
+              return { ...current, turns: current.turns.map(turn => turn.id === activeTurn.id
+                ? studioAgentTurnResult(turn, result, studioAgentTaskImages(turn, result.tasks, tasks)) : turn) };
             }, { persist: "durable" });
           } catch (error) {
             if (latestResult?.tasks.length && taskDispatchIsAllowed() && !controller.signal.aborted) {
               try {
-                const tasks = (await fetchCreationTasks(latestResult.tasks.map(task => task.id), creationTaskRequestOptions)).items;
+                const submitted = latestResult.tasks;
+                const tasks = (await fetchCreationTasks(submitted.map(task => task.id), creationTaskRequestOptions)).items;
                 assertTaskDispatchAllowed();
-                const images = tasks.flatMap(task => Array.from({ length: Math.max(1, task.data?.length || 0) }, (_, index) => taskDataToStoredImage({ id: `${task.id}-${index}`, taskId: task.id, status: "loading" }, task, index, activeTurn.visibility)));
-                if (images.length) await updateConversation(conversationId, current => {
+                if (tasks.length) await updateConversation(conversationId, current => {
                   if (!current) throw new ImageTaskDispatchAbortedError();
-                  return { ...current, turns: current.turns.map(turn => turn.id === activeTurn.id ? { ...turn, images } : turn) };
+                  return { ...current, turns: current.turns.map(turn => turn.id === activeTurn.id
+                    ? { ...turn, images: studioAgentTaskImages(turn, submitted, tasks) } : turn) };
                 }, { persist: "durable" });
               } catch (recoveryError) {
                 if (recoveryError instanceof ImageTaskDispatchAbortedError) throw recoveryError;
@@ -2992,7 +3022,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             throw new Error(referenceLimitMessage);
           }
         }
-        if (activeTurn.mode === "video" && !activeTurn.videoDraftSourceTaskId) {
+        if (activeTurn.mode === "video" && !activeTurn.videoDraftSourceTaskId && !activeTurn.videoRenderer) {
           const referenceError = videoReferenceCombinationError({
             model: activeTurn.model,
             size: activeTurn.size,
@@ -3661,7 +3691,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         toast.error("当前会话正在生成，请等待完成后再重试");
         return;
       }
-      if (!targetTurn.prompt.trim() && !(targetTurn.mode === "video" && videoModelContract(videoModel.trim())?.capability.prompt?.required === false)) {
+      const { kind: retryKind, model: retryModel } = studioRetryRoute(targetTurn, imageModel, videoModel);
+      if (!targetTurn.prompt.trim() && !(retryKind === "video" && videoModelContract(retryModel)?.capability.prompt?.required === false)) {
         toast.error("请输入提示词");
         return;
       }
@@ -3669,8 +3700,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         toast.error("只有失败或仅返回文本的结果可以单独重试");
         return;
       }
-      const retryModel = targetTurn.videoDraftSourceTaskId ? targetTurn.model : targetTurn.mode === "video" ? videoModel.trim() : imageModel.trim();
-      if (!isConfiguredCreationModel(targetTurn.mode, retryModel)) {
+      if (retryKind !== "text" && !isConfiguredCreationModel(targetTurn.mode, retryModel)) {
         toast.error(targetTurn.mode === "video" ? "当前没有可用的视频模型" : "当前没有可用的图片模型");
         return;
       }
@@ -3680,7 +3710,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         return;
       }
       let retryVideoFields: ReturnType<typeof normalizeRetryVideoTurnFields> | undefined;
-      if (targetTurn.mode === "video") {
+      if (retryKind === "video") {
         try {
           retryVideoFields = normalizeRetryVideoTurnFields(targetTurn, retryModel);
         } catch (error) {
@@ -3688,7 +3718,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           return;
         }
       }
-      if (!requireRelayToken(targetTurn.mode === "video" ? "video" : "image", retryModel)) {
+      if (!requireRelayToken(retryKind, retryModel)) {
         return;
       }
 
@@ -3755,7 +3785,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 ...retryVideoFields,
                 processingStartedAt: undefined,
                 tokenGroup: undefined,
-                tokenName: relayTokenNameForKind(targetTurn.mode === "video" ? "video" : "image", retryModel) || undefined,
+                tokenName: relayTokenNameForKind(retryKind, retryModel) || undefined,
                 images,
               };
             }),
@@ -3816,7 +3846,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         toast.error("当前站点只支持图片生成");
         return;
       }
-      if (!targetTurn.prompt.trim() && !(targetTurn.mode === "video" && videoModelContract(videoModel.trim())?.capability.prompt?.required === false)) {
+      const { kind: retryKind, model: retryModel } = studioRetryRoute(targetTurn, imageModel, videoModel);
+      if (!targetTurn.prompt.trim() && !(retryKind === "video" && videoModelContract(retryModel)?.capability.prompt?.required === false)) {
         toast.error("请输入提示词");
         return;
       }
@@ -3824,8 +3855,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         toast.error("当前会话正在生成，请等待完成后再重新生成");
         return;
       }
-      const retryModel = targetTurn.videoDraftSourceTaskId ? targetTurn.model : targetTurn.mode === "video" ? videoModel.trim() : imageModel.trim();
-      if (!isConfiguredCreationModel(targetTurn.mode, retryModel)) {
+      if (retryKind !== "text" && !isConfiguredCreationModel(targetTurn.mode, retryModel)) {
         toast.error(targetTurn.mode === "video" ? "当前没有可用的视频模型" : "当前没有可用的图片模型");
         return;
       }
@@ -3835,7 +3865,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         return;
       }
       let retryVideoFields: ReturnType<typeof normalizeRetryVideoTurnFields> | undefined;
-      if (targetTurn.mode === "video") {
+      if (retryKind === "video") {
         try {
           retryVideoFields = normalizeRetryVideoTurnFields(targetTurn, retryModel);
         } catch (error) {
@@ -3843,7 +3873,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           return;
         }
       }
-      if (!requireRelayToken(targetTurn.mode === "video" ? "video" : "image", retryModel)) {
+      if (!requireRelayToken(retryKind, retryModel)) {
         return;
       }
 
@@ -3886,7 +3916,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 error: undefined,
                 processingStartedAt: undefined,
                 tokenGroup: undefined,
-                tokenName: relayTokenNameForKind(targetTurn.mode === "video" ? "video" : "image", retryModel) || undefined,
+                tokenName: relayTokenNameForKind(retryKind, retryModel) || undefined,
                 images: Array.from({ length: imageCount }, (_, index): StoredImage => {
                   const imageId = `${turn.id}-${regenerationId}-${index}`;
                   return {
@@ -4148,7 +4178,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const id = createId();
       const saved = await updateConversation(conversationId, (current) => {
         if (!current || isImageConversationHistorySummaryOnly(current)) throw new Error("请先加载原会话详情");
-        if (imageConversationHasActiveTurn(current)) throw new Error("当前会话正在生成，请稍后再试");
+        if (imageConversationHasActiveTurn({ ...current, turns: current.turns.filter(turn => turn.id !== turnId) })) throw new Error("当前会话正在生成，请稍后再试");
         const source = current.turns.find((turn) => turn.id === turnId);
         if (!source) throw new Error("原生成记录已不存在");
         const next = createMaskEditTurn(source, id, payload.prompt, payload.model, reference, now);
@@ -4186,7 +4216,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       toast.error("请等待会话详情读取完成后再发送");
       return;
     }
-    if (targetConversation && imageConversationHasActiveTurn(targetConversation)) {
+    if (targetConversation && imageConversationHasActiveTurn(targetConversation) && !editingResult) {
       toast.error("当前会话正在生成，请等待完成后再发送");
       return;
     }
@@ -4477,7 +4507,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         startedAt: Date.parse(now),
       });
       const draftPersisted = await updateConversation(conversationId, (current) => {
-        if (current && (isImageConversationHistorySummaryOnly(current) || imageConversationHasActiveTurn(current))) {
+        if (current && (isImageConversationHistorySummaryOnly(current) || (imageConversationHasActiveTurn(current) && !editingResult))) {
           throw new Error("会话正在同步或生成，请稍后再发送");
         }
         return current
@@ -4964,6 +4994,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                   onEditTurn={openEditTurnDialog}
                   onCancelTurn={handleCancelTurn}
                   onResumeAgent={handleResumeAgent}
+                  onAgentImageReady={handleAgentImageReady}
                   onConvertVideoDraft={handleConvertVideoDraft}
                   onRegenerateTurn={handleRegenerateTurn}
                   onRetryImage={handleRetryImage}

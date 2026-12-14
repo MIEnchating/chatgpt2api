@@ -13,7 +13,7 @@ import { normalizeVideoRequest, videoReferenceCombinationError } from "../src/li
 import { videoModelRequiresHTTPSReferences, videoWorkbenchDisplaySeconds } from "../src/lib/video-model-capabilities.ts";
 import { isPublicHTTPSReferenceURL } from "../src/lib/public-reference-url.ts";
 import { canRecoverVideoTask } from "../src/lib/video-task-error.ts";
-import { videoTurnFieldsFromNormalizedRequest } from "../src/app/image/video-task-state.ts";
+import { studioRetryRoute, videoTurnFieldsFromNormalizedRequest } from "../src/app/image/video-task-state.ts";
 import { imageConversationHasActiveTurn, canDispatchImageTurn, canStartImageConversationQueueRunner } from "../src/lib/image-task-state.ts";
 import { DEFAULT_PROMPT_MARKET_SOURCES, normalizePromptMarketSources } from "../src/app/image/banana-prompts.ts";
 
@@ -448,7 +448,7 @@ function retryFixture(mode = "generate", status = "message") {
       pageActiveRef: { current: true }, conversationsRef: { current: [conversation] },
       retryingImageIdsRef: { current: new Set() }, queueingTurnIdsRef: { current: new Set() },
       isTurnInProgress: () => false, isConfiguredCreationModel: () => true,
-      canRecoverVideoTask,
+      canRecoverVideoTask, studioRetryRoute,
       videoModelContract,
       imageConversationHasActiveTurn, isImageConversationHistorySummaryOnly: item => item?.historySummaryOnly === true,
       imageTurnReferenceValidationError: () => "", requireRelayToken: () => true,
@@ -530,6 +530,29 @@ for (const mode of ["generate", "chat"]) {
 }
 
 for (const name of ["handleRetryImage", "handleRegenerateTurn"]) {
+  test(`${name} rerenders the saved motion plan using the original text model`, async () => {
+    const fixture = retryFixture("video", "error");
+    const motion = { fps: 60, scenes: [{ shape: "bloom", camera: [-8, 14, 1.04], cues: [0, 0.5] }] };
+    Object.assign(fixture.turn, { videoRenderer: "hyperframes", motion, videoSeconds: 15, model: "director" });
+    const checked = [];
+    await extract(name, {
+      ...fixture.context,
+      isConfiguredCreationModel: () => assert.fail("Motion plans do not require a video model"),
+      normalizeRetryVideoTurnFields: () => assert.fail("Motion plans cannot use a provider video contract"),
+      requireRelayToken: (kind, model) => { checked.push([kind, model]); return true; },
+      relayTokenNameForKind: (kind, model) => `${kind}-${model}`,
+    })("conversation", "turn", 0);
+    assert.deepEqual(fixture.errors, []);
+    assert.deepEqual(checked, [["text", "director"]]);
+    const [saved] = fixture.saved.turns;
+    assert.equal(saved.model, "director");
+    assert.equal(saved.tokenName, "text-director");
+    assert.equal(saved.videoRenderer, "hyperframes");
+    assert.equal(saved.videoSeconds, 15);
+    assert.deepEqual(saved.motion, motion);
+    assert.equal(saved.images[0].status, "loading");
+  });
+
   for (const required of [false, true]) {
     test(`${name} respects the selected video's prompt requirement (${required})`, async () => {
       const previous = activeVideoModelContracts();

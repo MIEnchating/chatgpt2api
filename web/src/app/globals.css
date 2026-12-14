@@ -51,6 +51,50 @@ input[type="number"]::-webkit-outer-spin-button {
   to { transform: translateX(var(--overflow-marquee-distance)); }
 }
 
+/* Two expanding crests light up a fixed grid without moving the dots or the label. */
+.generation-dots {
+  --dot-ink: linear-gradient(125deg, var(--color-violet-400), var(--color-blue-400) 48%, var(--color-cyan-400));
+  background: var(--dot-ink);
+  opacity: 0.22;
+  mask-image:
+    radial-gradient(circle, black 1.3px, transparent 1.9px),
+    radial-gradient(ellipse closest-side, #0001 24%, #0003 42%, #000e 75%, black 100%, #0006 142%);
+  mask-size: 10px 10px, 100% 100%;
+  mask-position: center;
+  mask-composite: intersect;
+}
+
+.generation-dots[data-active="true"] {
+  opacity: 0.65;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .generation-dots[data-active="true"] {
+    background: color-mix(in oklab, var(--foreground) 14%, transparent);
+    opacity: 1;
+  }
+
+  .generation-dots[data-active="true"]::before,
+  .generation-dots[data-active="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--dot-ink);
+    mask-image: radial-gradient(ellipse closest-side, transparent 25%, #0006 48%, #0003 55%, black 71%, #0007 78%, transparent 88%);
+    animation: generation-ripple 4.4s linear -1.1s infinite;
+  }
+
+  .generation-dots[data-active="true"]::after {
+    animation-delay: -3.3s;
+  }
+}
+
+@keyframes generation-ripple {
+  0% { transform: scale(0.25); opacity: 0; }
+  24%, 63% { opacity: 1; }
+  100% { transform: scale(1.95); opacity: 0; }
+}
+
 @keyframes canvas-connection-flow {
   from { stroke-dashoffset: var(--flow-offset); }
   to { stroke-dashoffset: calc(var(--flow-offset) - 144px); }

@@ -1,0 +1,15 @@
+{
+  "name": "chatgpt2api-motion",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "dependencies": {
+    "@hyperframes/producer": "0.10.38",
+    "gsap": "3.14.2",
+    "hyperframes": "0.10.38",
+    "puppeteer-core": "25.19.0",
+    "three": "0.160.1"
+  }
+}

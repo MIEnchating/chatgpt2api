@@ -6,7 +6,6 @@ import { CanvasAudioNode } from "./canvas-audio-node";
 import { CanvasPanoramaNode } from "./canvas-panorama-node";
 import { CanvasTextNode } from "./canvas-text-node";
 import { Progress } from "@/components/ui/progress";
-import { Spinner } from "@/components/ui/spinner";
 
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
@@ -32,7 +31,8 @@ import { CanvasNodeEditor } from "./canvas-node-editor";
 import type { CanvasTool } from "./canvas-workspace-layout";
 
 
-import { GenerationProgress } from "@/components/generation/generation-progress";
+import { GenerationDots } from "@/components/generation/generation-progress";
+import { normalizeGenerationProgress } from "@/lib/generation-task-contract";
 import { OverflowMarqueeText } from "@/components/overflow-marquee-text";
 import { activeCanvasConnectionPath, canvasConnectionPath, canvasConnectionRelations, canvasScriptReferenceConnectionIDs, findCanvasConnectionDropTarget, resolveCanvasConnection, type CanvasConnectionHandleType as HandleType, type CanvasConnectionOrigin as ConnectionOrigin, type CanvasPoint as Point } from "@/app/canvas/canvas-connections";
 import { buildCanvasConnectionIndex, canvasConnectionIndexMatchesGeometry, canvasConnectionsInViewport, canvasGridMetrics, canvasNodesInViewport, updateCanvasConnectionGeometry, zoomCanvasViewport, type CanvasConnectionIndex } from "@/app/canvas/canvas-viewport";
@@ -45,7 +45,6 @@ import { CanvasScriptNode } from "@/app/canvas/canvas-script-node";
 import { scriptProductionSummary, scriptProgress } from "@/app/canvas/canvas-script";
 
 import { CanvasDirectorNodePanel } from "@/app/canvas/canvas-director-node-panel";
-import { SpecialNodeLoading } from "@/app/canvas/canvas-special-nodes";
 
 import { TooltipButton } from "@/components/ui/tooltip";
 
@@ -1043,6 +1042,8 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
   const isBatchRoot = (node.type === "image" || node.type === "panorama") && batchCount > 1;
   const isBatchChild = Boolean(node.batch_root_id);
   const isGroup = node.type === "group";
+  const showGeneration = loading && node.type !== "config" && (!isBatchRoot || !node.url);
+  const showImagePreview = showGeneration && node.type === "image" && Boolean(node.url);
 
   useEffect(() => {
     if (!editingTitle) setTitleDraft(node.title || "");
@@ -1175,7 +1176,7 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
         }}
       >
         {isBatchRoot ? <CanvasBatchStack count={batchCount} expanded={Boolean(node.batch_expanded)} opening={batchOpening} recovering={batchRecovering} /> : null}
-        {isGroup ? null : node.type === "config" ? <CanvasConfigNode inputs={configInputSummary} />
+        {isGroup || (showGeneration && !showImagePreview) ? null : node.type === "config" ? <CanvasConfigNode inputs={configInputSummary} />
           : node.type === "script" ? <CanvasScriptNode node={node} completedSteps={scriptCompletedSteps} summary={scriptSummary} onOpen={() => onScriptOpen(node.id)} onFocusMovie={onFocusNode} />
           : node.type === "director" ? <CanvasDirectorNodePanel onOpen={() => onDirectorOpen(node.id)} />
           : node.type === "audio" ? <CanvasAudioNode node={node} />
@@ -1184,8 +1185,8 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
           : node.type === "video" ? <CanvasVideoNode node={node} selected={selected} onOpen={() => onViewImage(node.id)} onRetry={() => onRetry(node.id)} onMediaLoad={(width, height, durationMS) => onMediaLoad(node.id, width, height, undefined, node.url, durationMS)} />
           : <CanvasTextNode node={node} onActivate={() => onActivate(node.id)} onRetry={() => onRetry(node.id)} />}
 
-        {showImageInfo && node.type === "image" && node.url ? <div data-canvas-image-info className="pointer-events-none absolute bottom-2 right-2 z-20 flex max-w-[calc(100%-16px)] items-center justify-end gap-1.5 text-[10px] leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]"><span className="shrink-0 tabular-nums">{node.natural_width && node.natural_height ? `${node.natural_width} × ${node.natural_height}` : `${Math.round(node.width)} × ${Math.round(node.height)}`}</span>{formatImageBytes(node.bytes) ? <span className="shrink-0 tabular-nums">{formatImageBytes(node.bytes)}</span> : null}</div> : null}
-        {loading && node.type !== "config" ? (node.type === "audio" || node.type === "panorama") ? <SpecialNodeLoading /> : !isBatchRoot || !node.url ? <CanvasGenerationLoading node={node} /> : null : null}
+        {showImageInfo && !showImagePreview && node.type === "image" && node.url ? <div data-canvas-image-info className="pointer-events-none absolute bottom-2 right-2 z-20 flex max-w-[calc(100%-16px)] items-center justify-end gap-1.5 text-[10px] leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]"><span className="shrink-0 tabular-nums">{node.natural_width && node.natural_height ? `${node.natural_width} × ${node.natural_height}` : `${Math.round(node.width)} × ${Math.round(node.height)}`}</span>{formatImageBytes(node.bytes) ? <span className="shrink-0 tabular-nums">{formatImageBytes(node.bytes)}</span> : null}</div> : null}
+        {showGeneration ? <CanvasGenerationLoading node={node} preview={showImagePreview} /> : null}
         {isBatchRoot ? <Button variant="outline" data-canvas-no-pan type="button" aria-label={node.batch_expanded ? "收起图片组" : "展开图片组"} className="absolute top-2.5 right-2.5 z-40 flex items-center" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onToggleBatch(node.id); }}><span className="text-primary">{batchCount}</span><ChevronRight className={cn("size-3.5 transition-transform", node.batch_expanded && "rotate-90")} /></Button> : null}
         {isBatchChild && node.url ? <Button variant="outline" data-canvas-no-pan type="button" className="absolute top-2.5 right-2.5 z-40 flex items-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onSetBatchPrimary(node.id); }}><Star className="text-primary" />设为主图</Button> : null}
       </NodeSurface>
@@ -1196,32 +1197,36 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
   );
 });
 
-function CanvasGenerationLoading({ node }: { node: CanvasNode }) {
+function CanvasGenerationLoading({ node, preview }: { node: CanvasNode; preview: boolean }) {
   const now = useNow();
   const fallbackStartedAt = useRef(Date.now());
   const startedAt = node.generation_started_at || fallbackStartedAt.current;
-  const progress = Math.max(0, Math.min(100, Math.round(node.generation_progress || 0)));
-  const elapsed = formatGenerationElapsed(now - startedAt);
+  const progress = normalizeGenerationProgress(node.generation_progress);
+  const showProgress = progress !== undefined && (node.type === "video" || progress > 0);
+  const timing = [formatGenerationElapsed(now - startedAt), showProgress && `${progress}%`].filter(Boolean).join(node.width < 104 ? " " : " · ");
+  const { icon: Icon, label } = NODE_TYPE_BADGE[node.type];
+  const compact = node.height < 132 || node.width < 144;
 
-  if (node.type === "video") {
+  if (preview) {
     return (
-      <div className="pointer-events-none absolute inset-0 z-30 flex flex-col justify-between rounded-[inherit] bg-card p-4 text-foreground">
-        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
-          <Spinner className="size-9 animate-spin text-primary" />
-          <span className="text-sm font-semibold text-primary">正在创作视频</span>
-          <Badge variant="secondary" className="tabular-nums">{elapsed}</Badge>
-        </div>
-        <GenerationProgress progress={node.generation_progress} label="当前创作进度" />
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 z-30 flex justify-center">
+        <Badge variant="secondary" className="h-auto max-w-full flex-wrap gap-y-0 text-center whitespace-normal tabular-nums">
+          <span role="status">生成中</span>
+          <span>{timing}</span>
+        </Badge>
       </div>
     );
   }
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 rounded-[inherit] bg-card text-primary">
-      <Spinner className="size-8 animate-spin" />
-      <span className="text-[10px] font-medium tracking-[0.16em]">{progress > 0 ? `生成中 ${progress}%` : "生成中"}</span>
-      <Badge variant="secondary" className="tabular-nums">{elapsed}</Badge>
-      {progress > 0 ? <Progress value={progress} aria-label="当前创作进度" className="h-1.5 w-28" /> : null}
+    <div className="pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden rounded-[inherit] bg-card">
+      <GenerationDots active />
+      <div className={cn("relative flex w-full max-w-48 flex-col items-center px-3", compact ? "gap-1" : "gap-2")}>
+        {compact ? null : <Icon className="size-8" weight="duotone" aria-hidden="true" />}
+        <span role="status" className="text-center text-sm font-medium">{compact ? "生成中" : `正在生成${label}`}</span>
+        <span className="text-center text-xs tabular-nums text-muted-foreground">{timing}</span>
+        {showProgress ? <Progress value={progress} aria-label="当前创作进度" /> : null}
+      </div>
     </div>
   );
 }

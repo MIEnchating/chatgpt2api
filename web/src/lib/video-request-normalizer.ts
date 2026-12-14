@@ -42,6 +42,14 @@ export type VideoRequestInput = {
 };
 
 export type VideoGenerationTaskRequestInput = VideoRequestInput & {
+  renderer?: "hyperframes";
+  projectId?: string;
+  imageIds?: string[];
+  motion?: import("./motion").MotionOptions;
+  production?: { brief: import("./motion").MotionBrief; files?: Record<string, string>; resume?: boolean };
+  planOnly?: boolean;
+  reasoningEffort?: import("./reasoning-effort").ReasoningEffort;
+  dialogue?: { role: "user" | "assistant"; content: string }[];
   clientTaskId: string;
   prompt: string;
   relayTokenName?: string;
@@ -247,6 +255,22 @@ function normalizeVisibleVideoRequest(visibleInput: VideoReferenceCombinationInp
 }
 
 export function videoGenerationTaskRequestBody(input: VideoGenerationTaskRequestInput) {
+  if (input.renderer === "hyperframes") {
+    const request = {
+      renderer: input.renderer, client_task_id: input.clientTaskId, prompt: input.prompt,
+      model: input.model, token_name: input.relayTokenName,
+    };
+    if (input.planOnly || input.production) return {
+      ...request, project_id: input.projectId, ...(input.imageIds?.length && { image_ids: input.imageIds }),
+      ...(input.planOnly ? { plan_only: true, ...(input.dialogue && { dialogue: input.dialogue }) } : { production: input.production }),
+      ...(input.reasoningEffort && input.reasoningEffort !== "auto" && { reasoning_effort: input.reasoningEffort }),
+    };
+    if (!input.motion?.scenes) throw new Error("请在视频工作室生成并确认制作计划");
+    return {
+      ...request, size: input.size, seconds: input.seconds, generate_audio: input.generateAudio,
+      resolution: input.resolution, motion: input.motion,
+    };
+  }
 
   if (input.draftSourceTaskId) {
     if (!videoSupportsDraft(input.model || "")) throw new Error("当前模型不支持样片转正片");

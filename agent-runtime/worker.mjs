@@ -90,11 +90,21 @@ async function execute(config) {
           });
         }
         retryWaitMs += delayMs;
-        await rpc('retry', { attempt: attempt + 1, diagnostic, delayMs: Math.ceil(delayMs), retryWaitMs, retryAt: new Date(Date.now() + delayMs).toISOString(), rateLimited: upstreamDelay > 0 || error.failureCode === 'RATE_LIMIT', failureCode: error.failureCode });
-        await new Promise(resolve => setTimeout(resolve, delayMs));
+        const retryAt = Date.now() + delayMs;
+        await rpc('retry', { attempt: attempt + 1, diagnostic, delayMs, retryWaitMs, retryAt: new Date(retryAt).toISOString(), rateLimited: upstreamDelay > 0 || error.failureCode === 'RATE_LIMIT', failureCode: error.failureCode });
+        while (Date.now() < retryAt) {
+          await new Promise(resolve => setTimeout(resolve, retryAt - Date.now()));
+        }
       }
     }
   };
+  // A host-managed turn keeps bulky inputs and the domain state in Go.
+  if (config.hostModelTurn) {
+    step = 1;
+    await modelRPC('model', {});
+    await rpc('finish');
+    return;
+  }
   const session = new GatewaySession(config.sessionId, rpc);
   let stored = await session.getItems() || [];
   if (config.compact) {

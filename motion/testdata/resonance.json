@@ -1,0 +1,52 @@
+{
+  "title": "回响 · RESONANCE",
+  "concept": "拨一根弦，让声音长出形状",
+  "summary": "从弦上一个发光的点开始。弦的振幅变成字母的弹跳，余音留下成排的重影。最后一点余音落进深色的粒子海，掀起一圈圈波峰。",
+  "direction": "前半段用石墨黑、暖纸白和朱橙，以细线、黑体和斜体拉开力度。后半段镜头贴着波面掠过，再拉高俯拍。拨弦、字母落地、波峰和收束共用一条节拍线。最后用中英两行点明主题。",
+  "review": true,
+  "seconds": 15, "size": "16:9", "resolution": "1080p", "fps": 60, "audio": true,
+  "imprint": "RESONANCE", "style": "studio", "transition": "cut", "font": "sans-serif",
+  "music": "foley", "bpm": 120, "volume": 85,
+  "scenes": [
+    {
+      "chapter": "弦振", "description": "朱橙色的点拉出一根弦，拨动三次，细线交织成一团振动的弧光。",
+      "shape": "signal", "frame": "wide", "weight": 7, "title": "IMPULSE", "caption": "01   /   OSCILLATION",
+      "color": "#ff4c21", "ink": "#fff6e7", "background": ["#19191e", "#08080b"], "note": 5, "cues": [0.07143, 0.28571, 0.57143, 0.85714]
+    },
+    {
+      "chapter": "击打", "description": "浅色从弦心铺满画面。粗黑字母先后落地，沿同一条基线压扁、回弹。",
+      "shape": "typeBounce", "frame": "center", "weight": 3, "title": "STRIKE", "caption": "02   /   ATTACK",
+      "color": "#ff481a", "ink": "#121216", "background": ["#fffcf0", "#e8e3d7"], "note": 5
+    },
+    {
+      "chapter": "反射", "description": "落点往两侧弹开，ECHO 上下错拍复制，橙色轮廓在字身后逐层退去。",
+      "shape": "typeEcho", "frame": "poster", "weight": 3, "title": "ECHO", "caption": "",
+      "color": "#ff481a", "ink": "#121216", "background": ["#fffcf0", "#e8e3d7"], "note": 0
+    },
+    {
+      "chapter": "衰减", "description": "细斜体在浅景深中逐字对焦，字迹消散，只留句点滑回中心。",
+      "shape": "typeFocus", "frame": "center", "weight": 3, "title": "decay.", "caption": "04   /   RELEASE",
+      "color": "#ff481a", "ink": "#17161b", "background": ["#fffcf0", "#e8e3d7"], "note": 9
+    },
+    {
+      "chapter": "共振", "description": "句点激起数道环形涟漪。镜头从正上方靠近，贴着发光的峰线滑过。",
+      "shape": "fieldWave", "frame": "wide", "weight": 6, "title": "", "caption": "",
+      "color": "#ff4516", "ink": "#fff6e6", "background": ["#16161e", "#060609"], "note": 2,
+      "camera": [43, 65, 1.23], "cues": [0, 0.25, 0.5, 0.66667, 0.83333]
+    },
+    {
+      "chapter": "卷吸", "description": "波面向心卷成旋涡。镜头回到俯视，所有光点收紧到一起。",
+      "shape": "fieldVortex", "frame": "wide", "weight": 3, "title": "", "caption": "",
+      "color": "#ff4516", "ink": "#fff6e6", "background": ["#16161e", "#060609"], "note": 7,
+      "camera": [-29, 12, 0.85], "cues": [0, 0.33333, 0.66667]
+    },
+    {
+      "chapter": "回响", "description": "收紧的光点再次绽开，长短两行英文和中文题记顺次出现，朱橙色句点回到起点。",
+      "shape": "lockup", "frame": "center", "weight": 5, "title": "has an echo.", "caption": "Every motion",
+      "color": "#ff4c21", "ink": "#fff6e7", "background": ["#19191e", "#08080b"], "note": 5,
+      "layers": [
+        {"color":"#c1b9aa","text":"每 一 次 起 伏 ， 都 有 回 响 。","timing":[0.35,0.54],"opacity":[0,1],"from":[50,72,2.45,0],"to":[50,70,2.45,0]}
+      ]
+    }
+  ]
+}

@@ -27,7 +27,9 @@ function compile(expression, context) {
 }
 function submit(context) {
   const node = findNode(source, node => ts.isVariableDeclaration(node) && node.name.getText(source) === "handleSubmit");
-  return compile(node.initializer.getText(source), { videoWorkbenchDisplaySeconds, googleImageCapabilities, usesNativeGeminiImageConversation, ...context });
+  const editing = findNode(source, node => ts.isVariableDeclaration(node) && node.name.getText(source) === "editingResult");
+  const editingResult = compile(editing.initializer.getText(source), context);
+  return compile(node.initializer.getText(source), { editingResult, videoWorkbenchDisplaySeconds, googleImageCapabilities, usesNativeGeminiImageConversation, ...context });
 }
 function deferred() {
   let resolve, reject;
@@ -94,7 +96,7 @@ function submissionFixture(conversation) {
     videoRequiresMultimodalReferenceMode: () => false, supportsVideoMultimodalReferences: () => false,
     imageConversationReferenceLimitMessage: () => "", imageWorkbenchReferenceImageLimit: () => 10,
     composerSubmissionStateRef: { current: snapshot },
-    getComposerConversationMode: () => "generate", normalizeRequestedImageCount: Number, imageCount: "1",
+    getComposerConversationMode: () => "generate", imageWorkbenchAcceptsReferenceImages: () => true, normalizeRequestedImageCount: Number, imageCount: "1",
     imageSizeMode: "auto", imageAspectRatio: "1:1", imageResolution: "1k", imageCustomRatio: "", imageCustomWidth: "", imageCustomHeight: "", imageSnapToMultiple16: true, imageQuality: "auto",
     buildEffectiveImageSizeRequest: () => ({ selection: { mode: "auto" }, size: "1024x1024" }),
     isInvalidCustomRatioSelection: () => false, customImageSizeChanged: () => false,
@@ -199,6 +201,22 @@ test("a failed initial history read does not queue a generation", async () => {
   assert.deepEqual(fixture.errors, ["请先重试读取创作历史"]);
   assert.deepEqual(fixture.queued, []);
 });
+test("edits of a delivered image queue without replacing the active turn", async () => {
+  const conversation = complete();
+  const original = conversation.turns[0];
+  original.status = "generating";
+  original.images.push({ id: "pending", status: "loading" });
+  const fixture = submissionFixture(conversation);
+  const referenceImages = [{ name: "first.png", dataUrl: "/conversation-assets/first.png", source: "conversation" }];
+  Object.assign(fixture.context, { referenceImages, getComposerConversationMode: () => "edit", usesReferenceImages: () => true });
+  await submit(fixture.context)();
+  assert.deepEqual(fixture.errors, []);
+  const turns = fixture.context.conversationsRef.current[0].turns;
+  assert.equal(turns[0], original);
+  assert.equal(turns[1].status, "queued");
+  assert.deepEqual(turns[1].referenceImages, referenceImages);
+});
+
 test("after completion, switching model appends a new turn and keeps the first result", async () => {
   const fixture = submissionFixture(complete());
   await submit(fixture.context)();

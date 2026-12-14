@@ -126,9 +126,9 @@ export function applyCanvasTaskProgressNodes(
     ? batchRoot.batch_primary_id
     : options.outputNodeIDs.find((nodeID) => completedImageByNodeID.has(nodeID));
   const firstPreview = options.outputNodeIDs.map((nodeID) => previewImageByNodeID.get(nodeID)).find(Boolean);
-  const progress = options.outputNodeIDs.length
+  const progress = options.outputNodeIDs.length > 1
     ? Math.round((completedImageByNodeID.size / options.outputNodeIDs.length) * 100)
-    : 0;
+    : normalizeGenerationProgress(task.progress);
 
   const nextNodes = nodes.map((node): CanvasNode => {
     if (node.id === options.batchRootID) {

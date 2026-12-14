@@ -41,6 +41,7 @@ import { getManagedImagePathFromUrl } from "@/lib/image-path";
 import { normalizeImageConversationAssetReference } from "@/lib/image-conversation-assets";
 import { normalizeStudioPromptContext } from "@/lib/studio-prompt-context";
 import { normalizeStudioAgent } from "@/lib/studio-agent";
+import { normalizeMotionTurnFields } from "@/lib/motion";
 import { isWorkflowImageConversation } from "@/lib/image-conversation-source";
 import type {
   ImageConversation,
@@ -762,6 +763,7 @@ function normalizeTurn(turn: ImageTurn & Record<string, unknown>): ImageTurn {
     videoDraft: turn.videoDraft === true || undefined,
     videoDraftSourceTaskId: typeof turn.videoDraftSourceTaskId === "string" ? turn.videoDraftSourceTaskId : undefined,
     videoResolution: typeof turn.videoResolution === "string" && turn.videoResolution ? turn.videoResolution : undefined,
+    ...normalizeMotionTurnFields(turn),
     videoGenerateAudio: typeof turn.videoGenerateAudio === "boolean" ? turn.videoGenerateAudio : undefined,
     videoWatermark: typeof turn.videoWatermark === "boolean" ? turn.videoWatermark : undefined,
     videoReferenceMode: turn.videoReferenceMode === "reference" ? "reference" : "first-frame",

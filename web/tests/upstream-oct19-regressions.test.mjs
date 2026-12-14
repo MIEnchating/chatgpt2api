@@ -45,25 +45,32 @@ test("mask editing creates a fresh queued task without modifying source configur
   assert.equal(result.prompt, imageMaskEditPrompt("换成红色"));
 });
 
-test("mask edits persist history before dispatch and reject a second concurrent turn", async () => {
-  let conversation = { id: "conversation", turns: [sourceTurn()] };
-  const order = [];
-  const handler = callback("../src/app/image/page.tsx", "handleMaskEdit", {
-    maskEdit: { conversationId: "conversation", turnId: "original" }, maskOperationRef: { current: false },
-    assertPageSessionCurrent() {}, imageCreationModelOptions: [{ value: "image-model" }], imageWorkbenchAcceptsReferenceImages: () => true,
-    requireRelayToken: () => true, setMaskEditBusy() {}, ensureReferenceImageAsset: async () => ({ name: "mask.png", type: "image/png", dataUrl: "/conversation-assets/mask.png" }),
-    createId: () => "new-turn", createMaskEditTurn, isImageConversationHistorySummaryOnly: () => false,
-    imageConversationHasActiveTurn: (item) => item.turns.some(turn => turn.status === "queued"),
-    updateConversation: async (id, update, options) => { assert.equal(id, "conversation"); assert.equal(options.persist, "durable"); conversation = update(conversation); await Promise.resolve(); order.push("saved"); return true; },
-    setMaskEdit: () => order.push("closed"), setSelectedConversationId() {}, runConversationQueue: () => order.push("started"), pageActiveRef: { current: true },
+for (const generating of [false, true]) {
+  test(`a mask edit is saved before dispatch and queues only once (sibling generating: ${generating})`, async () => {
+    const source = sourceTurn();
+    if (generating) {
+      source.status = "queued";
+      source.images.push({ id: "pending", status: "loading" });
+    }
+    let conversation = { id: "conversation", turns: [source] };
+    const order = [];
+    const handler = callback("../src/app/image/page.tsx", "handleMaskEdit", {
+      maskEdit: { conversationId: "conversation", turnId: "original" }, maskOperationRef: { current: false },
+      assertPageSessionCurrent() {}, imageCreationModelOptions: [{ value: "image-model" }], imageWorkbenchAcceptsReferenceImages: () => true,
+      requireRelayToken: () => true, setMaskEditBusy() {}, ensureReferenceImageAsset: async () => ({ name: "mask.png", type: "image/png", dataUrl: "/conversation-assets/mask.png" }),
+      createId: () => "new-turn", createMaskEditTurn, isImageConversationHistorySummaryOnly: () => false,
+      imageConversationHasActiveTurn: (item) => item.turns.some(turn => turn.status === "queued"),
+      updateConversation: async (id, update, options) => { assert.equal(id, "conversation"); assert.equal(options.persist, "durable"); conversation = update(conversation); await Promise.resolve(); order.push("saved"); return true; },
+      setMaskEdit: () => order.push("closed"), setSelectedConversationId() {}, runConversationQueue: () => order.push("started"), pageActiveRef: { current: true },
+    });
+    await handler({ model: "image-model", prompt: "Change", markedDataURL: "data:image/png;base64,AA==" });
+    assert.deepEqual(order, ["saved", "closed", "started"]);
+    assert.equal(conversation.turns.length, 2);
+    assert.equal(conversation.turns[0].images[0].url, "/images/original.webp");
+    await assert.rejects(handler({ model: "image-model", prompt: "Again", markedDataURL: "test" }), /正在生成/);
+    assert.equal(conversation.turns.length, 2);
   });
-  await handler({ model: "image-model", prompt: "Change", markedDataURL: "data:image/png;base64,AA==" });
-  assert.deepEqual(order, ["saved", "closed", "started"]);
-  assert.equal(conversation.turns.length, 2);
-  assert.equal(conversation.turns[0].images[0].url, "/images/original.webp");
-  await assert.rejects(handler({ model: "image-model", prompt: "Again", markedDataURL: "test" }), /正在生成/);
-  assert.equal(conversation.turns.length, 2);
-});
+}
 
 test("failed stops retry only failures and cannot cross an account switch", async () => {
   const requests = [], errors = [];

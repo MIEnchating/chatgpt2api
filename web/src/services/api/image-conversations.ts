@@ -46,6 +46,7 @@ export type ImageConversationHistoryMergeResponse = {
 };
 
 export type ImageConversationHistoryRequestOptions = {
+  workspace?: "motion";
   redirectOnUnauthorized?: boolean;
 };
 
@@ -59,6 +60,7 @@ export function fetchImageConversationHistoryPage(
   options: ImageConversationHistoryPageOptions = {},
 ) {
   const params = new URLSearchParams();
+  if (options.workspace) params.set("workspace", options.workspace);
   const limit = Number(options.limit);
   if (Number.isSafeInteger(limit) && limit > 0) {
     params.set("limit", String(limit));
@@ -85,6 +87,7 @@ export function fetchImageConversationHistoryWindow(
   options: ImageConversationHistoryPageOptions = {},
 ) {
   const params = new URLSearchParams();
+  if (options.workspace) params.set("workspace", options.workspace);
   const limit = Number(options.limit);
   if (Number.isSafeInteger(limit) && limit > 0) params.set("limit", String(limit));
   const query = params.toString();
@@ -106,7 +109,7 @@ export function fetchImageConversationHistoryItem(
   options: ImageConversationHistoryRequestOptions = {},
 ) {
   return httpRequest<ImageConversationHistoryDetailResponse>(
-    `/api/profile/image-conversations/${encodeURIComponent(id)}`,
+    `/api/profile/image-conversations/${encodeURIComponent(id)}${options.workspace ? "?workspace=motion" : ""}`,
     {
       headers: {
         "Cache-Control": "no-cache",
@@ -122,7 +125,7 @@ export function mergeImageConversationHistory(
   items: ConversationRecord[],
   options: ImageConversationHistoryRequestOptions = {},
 ) {
-  return httpRequest<ImageConversationHistoryMergeResponse>("/api/profile/image-conversations", {
+  return httpRequest<ImageConversationHistoryMergeResponse>(options.workspace ? "/api/profile/image-conversations?workspace=motion" : "/api/profile/image-conversations", {
     method: "POST",
     body: buildImageConversationHistoryMergeBody(items),
     redirectOnUnauthorized: options.redirectOnUnauthorized,
@@ -135,7 +138,7 @@ export function deleteImageConversationHistoryItem(
   options: ImageConversationHistoryRequestOptions = {},
 ) {
   return httpRequest<ImageConversationHistoryMutationResponse>(
-    `/api/profile/image-conversations/${encodeURIComponent(id)}`,
+    `/api/profile/image-conversations/${encodeURIComponent(id)}${options.workspace ? "?workspace=motion" : ""}`,
     {
       method: "DELETE",
       redirectOnUnauthorized: options.redirectOnUnauthorized,
@@ -145,7 +148,7 @@ export function deleteImageConversationHistoryItem(
 }
 
 export function clearImageConversationHistory(options: ImageConversationHistoryRequestOptions = {}) {
-  return httpRequest<ImageConversationHistoryMutationResponse>("/api/profile/image-conversations", {
+  return httpRequest<ImageConversationHistoryMutationResponse>(options.workspace ? "/api/profile/image-conversations?workspace=motion" : "/api/profile/image-conversations", {
     method: "DELETE",
     redirectOnUnauthorized: options.redirectOnUnauthorized,
     timeout: 30_000,

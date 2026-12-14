@@ -131,3 +131,45 @@ func TestChatTaskReasoningEffortMatchesModelSupport(t *testing.T) {
 		}
 	}
 }
+
+func TestChatTaskEffortByModelAndProtocol(t *testing.T) {
+	for _, tc := range []struct {
+		model, mode, effort string
+		path                []string
+		want                string
+	}{
+		{"gpt-6.3-astra", "chat", "max", []string{"reasoning_effort"}, "max"},
+		{"gpt-6.1-terra", "responses", "none", []string{"reasoning", "effort"}, "none"},
+		{"gpt-5", "chat", "minimal", []string{"reasoning_effort"}, "minimal"},
+		{"gpt-5.4-pro", "responses", "xhigh", []string{"reasoning", "effort"}, "xhigh"},
+		{"claude-sonnet-4-6", "messages", "max", []string{"output_config", "effort"}, "max"},
+		{"claude-opus-4-7", "messages", "xhigh", []string{"thinking", "type"}, "adaptive"},
+		{"models/gemini-3-flash-preview", "gemini", "minimal", []string{"generationConfig", "thinkingConfig", "thinkingLevel"}, "MINIMAL"},
+		{"gemini-3.1-pro-preview", "chat", "medium", []string{"reasoning_effort"}, "medium"},
+		{"deepseek-v4-pro", "chat", "none", []string{"thinking", "type"}, "disabled"},
+		{"deepseek-flash", "responses", "max", []string{"reasoning", "effort"}, "max"},
+	} {
+		t.Run(tc.model+"/"+tc.mode, func(t *testing.T) {
+			_, body, err := ChatTaskRequest(map[string]any{"model": tc.model, "api_mode": tc.mode, "reasoning_effort": tc.effort, "prompt": "hello"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got any = body
+			for _, key := range tc.path {
+				got = util.StringMap(got)[key]
+			}
+			if got != tc.want || tc.path[0] != "reasoning_effort" && body["reasoning_effort"] != nil {
+				t.Fatalf("unexpected effort in %v", body)
+			}
+		})
+	}
+	for _, tc := range [][3]string{
+		{"gpt-6.3-astra", "chat", "none"}, {"gpt-6.1-sol", "responses", "minimal"}, {"gpt-5.5", "chat", "max"},
+		{"gemini-3-pro-preview", "gemini", "medium"}, {"claude-opus-4-6", "messages", "xhigh"},
+		{"claude-opus-4-7", "chat", "high"}, {"deepseek-flash", "chat", "medium"}, {"gpt-5.4-pro", "chat", "high"},
+	} {
+		if _, _, err := ChatTaskRequest(map[string]any{"model": tc[0], "api_mode": tc[1], "reasoning_effort": tc[2]}); err == nil {
+			t.Errorf("accepted %v", tc)
+		}
+	}
+}

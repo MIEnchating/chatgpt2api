@@ -2,19 +2,18 @@ import { textCallMethod, type TextAPIMode } from "@/lib/model-call-methods";
 import { DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS } from "./canvas-agent-memory";
 import type { CanvasAgentConfig } from "./canvas-agent-types";
 import capabilities from "../../../../../internal/protocol/chat_model_capabilities.json";
+import { selectedReasoningEffort, type ReasoningEffort } from "@/lib/reasoning-effort";
 
-export type CanvasReasoningEffort = "auto" | "low" | "medium" | "high";
-export const reasoningEffortLabels: Record<CanvasReasoningEffort, string> = { auto: "自动", low: "低", medium: "中", high: "高" };
+export { reasoningEffortLabels, type ReasoningEffort as CanvasReasoningEffort } from "@/lib/reasoning-effort";
 
-export function canvasAgentReasoningEfforts(model: string): CanvasReasoningEffort[] {
-  const declared = Object.hasOwn(capabilities, model)
-    ? (capabilities as Record<string, CanvasReasoningEffort[]>)[model]
-    : [];
-  return ["auto", ...declared];
+export function canvasAgentReasoningEfforts(model: string): ReasoningEffort[] {
+  const { apiMode } = canvasAgentTextCall(model);
+  const group = capabilities.find(item => item.models.includes(model) && item.modes.includes(apiMode));
+  return ["auto", ...(group?.efforts as ReasoningEffort[] ?? [])];
 }
 
-export function canvasAgentReasoningEffort(model: string, value?: string): CanvasReasoningEffort {
-  return canvasAgentReasoningEfforts(model).find(effort => effort === value) || "auto";
+export function canvasAgentReasoningEffort(model: string, value?: string): ReasoningEffort {
+  return selectedReasoningEffort(canvasAgentReasoningEfforts(model), value);
 }
 
 export function canvasAgentModelSettings(config: Pick<CanvasAgentConfig, "modelSettings">, model: string) {

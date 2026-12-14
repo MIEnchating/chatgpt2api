@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"chatgpt2api/internal/config"
 	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
@@ -108,6 +109,18 @@ func (a *App) executeNativeChatTask(ctx context.Context, payload map[string]any,
 	return map[string]any{"created": time.Now().Unix(), "output_type": "text", "data": []map[string]any{data}}, nil
 }
 
+func textReasoningEfforts(model string, methods protocol.ModelCallMethods, groups config.ModelGroups) []string {
+	id := config.TextModelCallMethodID(model, methods.TextModels, methods.TextGroups, groups)
+	if id == "" {
+		return protocol.ChatReasoningEfforts(model, "chat")
+	}
+	method, err := methods.Resolve(id)
+	if err != nil || method.Kind != "text" {
+		return nil
+	}
+	return protocol.ChatReasoningEfforts(model, method.Protocol)
+}
+
 func (a *App) resolveTextCallMethod(payload map[string]any) (map[string]any, protocol.ModelCallMethod, error) {
 	var settings protocol.ModelCallMethods
 	if a != nil && a.config != nil {
@@ -116,7 +129,7 @@ func (a *App) resolveTextCallMethod(payload map[string]any) (map[string]any, pro
 	id := util.Clean(payload["call_method_id"])
 	if id == "" {
 		if a != nil && a.config != nil {
-			id = a.config.TextModelCallMethodID(util.Clean(payload["model"]))
+			id = config.TextModelCallMethodID(util.Clean(payload["model"]), settings.TextModels, settings.TextGroups, a.config.ModelGroups())
 		}
 	}
 	if id == "" {
@@ -142,14 +155,16 @@ func (a *App) applyUserTextCallMethod(identity service.Identity, payload map[str
 	delete(payload, "call_method_id")
 	payload["api_mode"] = defaultMode
 	methods := a.config.ModelCallMethods()
-	if id := a.config.TextModelCallMethodID(util.Clean(payload["model"])); id != "" {
+	if id := config.TextModelCallMethodID(util.Clean(payload["model"]), methods.TextModels, methods.TextGroups, a.config.ModelGroups()); id != "" {
 		if method, err := methods.Resolve(id); err == nil {
 			payload["call_method_id"] = id
 			payload["api_mode"] = method.Protocol
 		}
 	}
 	if payload["api_mode"] == "messages" || payload["api_mode"] == "gemini" {
-		delete(payload, "reasoning_effort")
+		if len(protocol.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))) == 0 {
+			delete(payload, "reasoning_effort")
+		}
 		delete(payload, "reasoning_enabled")
 	}
 }

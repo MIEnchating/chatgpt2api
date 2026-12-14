@@ -704,7 +704,7 @@ export function ImageComposer({
                     <PopoverContent align="start" side="top" className="w-[min(calc(100vw-1rem),22rem)]">
                       <PopoverHeader><PopoverTitle>智能生成设置</PopoverTitle></PopoverHeader>
                       <ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-                        <p className="text-xs leading-5 text-muted-foreground">关闭时直接使用本轮提示词和参考图生成。开启后由 Agent 理解历史和参考图、调整本轮参数并调用生成工具，会额外调用文本模型。此开关对所有对话生效。</p>
+                        <p className="text-xs leading-5 text-muted-foreground">开启后，Agent 会额外调用文本模型来理解对话和参考图、整理提示词并调整参数。{composerMode === "video" ? "视频由所选视频模型和视频渠道生成。" : "图片由所选图片模型和图片渠道生成。"}关闭后直接使用本轮输入生成。此开关对所有对话生效。</p>
                         <div className="grid gap-2">
                           <p id="studio-context-model-label" className="text-xs font-medium">Agent 文本模型（需支持工具调用和图片理解）</p>
                           <ModelPicker label="Agent 文本模型" value={contextTextModel} options={contextTextModels} onValueChange={onContextTextModelChange} placeholder="暂无可用文本模型" />

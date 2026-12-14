@@ -70,6 +70,7 @@ test("authorized menu intentions preload the matching page module", async () => 
     ["/assets/new", ["/assets"], "@/app/assets/editor-page"],
     ["/assets/item-one/edit", ["/assets"], "@/app/assets/editor-page"],
     ["/studio?conversation=example#latest", ["/studio"], "@/app/image/page"],
+    ["/motion", ["/studio"], "@/app/motion/page"],
     ["/canvas", ["/canvas"], "@/app/canvas/library-route"],
     ["/canvas/editor", ["/canvas"], "@/app/canvas/page"],
     ["/canvas/project-123", ["/canvas"], "@/app/canvas/page"],
@@ -91,7 +92,7 @@ test("authorized menu intentions preload the matching page module", async () => 
 test("protected routes do not preload without a verified authorized session", async () => {
   for (const session of [undefined, null, userSession(["/assets"])]) {
     const { preloadRoute, importedPages } = loadRoutes(session);
-    for (const pathname of ["/studio", "/canvas", "/canvas/editor", "/canvas/project-123", "/settings"]) {
+    for (const pathname of ["/studio", "/motion", "/canvas", "/canvas/editor", "/canvas/project-123", "/settings"]) {
       preloadRoute(pathname);
     }
     if (!session) preloadRoute("/profile");

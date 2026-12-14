@@ -40,6 +40,7 @@ import { readNavigationPins, writeNavigationPins } from "@/lib/navigation-pins";
 
 const navItems: NavItem[] = [
   { href: "/studio", group: "creation", icon: "home", label: "创作台" },
+  { href: "/motion", group: "creation", icon: "motion", label: "视频工作室" },
   { href: "/canvas", group: "creation", icon: "canvas", label: "无限画布" },
   { href: "/workflows", group: "creation", icon: "workflow", label: "工作流" },
   { href: "/prompt-library", group: "resources", icon: "material", label: "素材库" },

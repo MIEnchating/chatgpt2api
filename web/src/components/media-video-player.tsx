@@ -12,12 +12,16 @@ export function MediaVideoPlayer({
   aspectRatio = "16 / 9",
   className,
   embedded = false,
+  videoRef,
+  onPositionChange,
   src,
   title = "视频",
 }: {
   aspectRatio?: string;
   className?: string;
   embedded?: boolean;
+  videoRef?: React.Ref<HTMLVideoElement>;
+  onPositionChange?: (time: number) => void;
   src: string;
   title?: string;
 }) {
@@ -32,7 +36,7 @@ export function MediaVideoPlayer({
       <I18nProvider locale="zh-CN" translations={zhCN}>
         <VideoPlayer>
           <VideoSkin className={cn("absolute inset-0 h-full w-full", embedded && "rounded-none")}>
-            <Video src={src} preload="metadata" playsInline />
+            <Video ref={videoRef} onTimeUpdate={event => onPositionChange?.(event.currentTarget.currentTime)} src={src} preload="metadata" playsInline />
           </VideoSkin>
         </VideoPlayer>
       </I18nProvider>

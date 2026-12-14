@@ -31,7 +31,7 @@ export type StoredAuthSession = {
 };
 
 function canonicalMenuPath(path: string) {
-  return path === "/image" ? "/studio" : path;
+  return path === "/image" || path === "/motion" ? "/studio" : path;
 }
 
 export function canAccessPath(session: StoredAuthSession | null | undefined, path: string) {

@@ -29,6 +29,11 @@ archives:
       - RELEASE_NOTES.md
       - .env.example
       - docker-compose.yml
+      - motion/package*.json
+      - motion/*.js
+      - motion/*.mjs
+      - motion/fonts.css
+      - motion/fonts/*
       - src: agent-runtime/worker.mjs
         dst: agent-runtime/worker.mjs
       - src: agent-runtime/graph.mjs
@@ -59,6 +64,17 @@ dockers_v2:
   - id: dockerhub
     dockerfile: Dockerfile.release
     extra_files:
+      - motion/package.json
+      - motion/package-lock.json
+      - motion/animation.js
+      - motion/kinetic.js
+      - motion/optics.js
+      - motion/render.mjs
+      - motion/progress.mjs
+      - motion/studio.mjs
+      - motion/score.mjs
+      - motion/fonts.css
+      - motion/fonts
       - agent-runtime/worker.mjs
       - agent-runtime/graph.mjs
       - agent-runtime/migrate-state.mjs

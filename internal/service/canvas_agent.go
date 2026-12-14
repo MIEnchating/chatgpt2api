@@ -310,8 +310,10 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	if !protocol.ValidChatAPIMode(req.APIMode) {
 		return CanvasDocument{}, invalidCanvasDocument("无效的 Agent 协议")
 	}
-	if err := protocol.ValidateChatReasoningEffort(req.Model, req.ReasoningEffort); err != nil {
-		return CanvasDocument{}, invalidCanvasDocument(err.Error())
+	if req.ReasoningEffort != "" && req.ReasoningEffort != "auto" {
+		if err := protocol.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
+			return CanvasDocument{}, invalidCanvasDocument(err.Error())
+		}
 	}
 	if req.MediaChoice != "" && req.MediaChoice != "generate" && req.MediaChoice != "defer" {
 		return CanvasDocument{}, invalidCanvasDocument("无效的媒体生成选择")

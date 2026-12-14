@@ -15,6 +15,7 @@ import { ScrollArea } from "../src/components/ui/scroll-area.tsx";
 import { LabeledField } from "../src/components/labeled-field.tsx";
 import { IMAGE_ASPECT_RATIO_PRESET_OPTIONS } from "../src/lib/image-options.ts";
 import * as imageOptions from "../src/lib/image-options.ts";
+import * as generationFrameAspect from "../src/lib/generation-frame-aspect.ts";
 import { resolveSiteIconSrc } from "../src/lib/app-meta.ts";
 import { generationQualityLabel } from "../src/app/workflows/workflow-image-parameters.ts";
 
@@ -358,6 +359,38 @@ test("Codex questions retain separate drafts and require every answer before con
   const answer = await result;
   assert.equal(answer.accepted, true);
   assert.deepEqual({ ...answer.answers }, { style: "水彩风格", size: "方形" });
+});
+
+test("double-click opens the matching finished image without changing the selection", () => {
+  const state = hooks();
+  const { ImageResults } = loadSource("../src/app/image/components/image-results.tsx", {
+    react: { ...state.react, memo: component => component },
+    "@/lib/image-options": imageOptions,
+    "@/lib/generation-frame-aspect": generationFrameAspect,
+    "@/store/image-conversations": { getEffectiveImageTurnStatus: turn => turn.status },
+  });
+  const images = [
+    { id: "first", status: "success", url: "/first.png" },
+    { id: "preview", status: "error", url: "/preview.png" },
+    { id: "last", status: "success", url: "/last.png" },
+  ];
+  const turn = { id: "turn", mode: "generate", prompt: "draw", status: "error", images, referenceImages: [], createdAt: "2026-12-14" };
+  const opened = [];
+  const render = () => descendants(state.render(ImageResults, {
+    conversationId: "c", selectedConversation: { id: "c", turns: [turn] }, progressByTurnKey: {},
+    formatConversationTime: () => "", onOpenLightbox: (items, index) => opened.push(items[index].id),
+  }));
+  const triggers = () => render().filter(node => node.type === "AttachmentTrigger");
+  const click = detail => triggers()[2].props.onClick({ detail, currentTarget: { blur() {} } });
+  assert.equal(triggers()[1].props.onDoubleClick, undefined);
+  click(1);
+  assert.deepEqual(opened, []);
+  assert.equal(triggers()[2].props["aria-label"], "取消选择图片");
+  click(1);
+  click(2);
+  triggers()[2].props.onDoubleClick();
+  assert.deepEqual(opened, ["last"]);
+  assert.equal(triggers()[2].props["aria-label"], "取消选择图片");
 });
 
 test("reference media attachments separate preview, removal and uploading states", () => {
@@ -4538,4 +4571,39 @@ test("compact usage exposes exact counts and details through accessible icon met
   assert.ok(nodes.some(node => node.type === "span" && node.props.children === "565.9K"));
   assert.ok(nodes.some(node => node.type === "TooltipHint" && node.props.content.includes("输入 565945 Token")));
   assert.equal(nodes.some(node => node.type === "span" && node.props.children === "本轮用量"), false);
+});
+
+test("video studio keeps shots static until the current render has a saved video", async () => {
+  const state = hooks();
+  const frames = await import("../src/app/motion/motion-frame.tsx");
+  const hasExport = nodes => nodes.some(n => n.type === "Button" && [n.props.children].flat().includes("导出视频"));
+  const { Storyboard } = loadSource("../src/app/motion/storyboard.tsx", {
+    react: state.react,
+    "@/lib/motion": await import("../src/lib/motion.ts"),
+    "./motion-frame": frames,
+    "./project": await import("../src/app/motion/project.ts"),
+  });
+  const plan = {
+    size: "16:9", resolution: "720p", seconds: 15, audio: false,
+    options: { fps: 30, count: 2, bpm: 120, scenes: [{ title: "起点", shape: "wave" }, { title: "终点", shape: "rings" }] },
+  };
+  const video = { url: "/videos/saved.mp4" };
+  const { projectFlow } = await import("../src/app/motion/project.ts");
+  const render = (stage, progress, asset, queued = false) => descendants(state.render(Storyboard, {
+    flow: projectFlow({ stage, plan, video: asset }, "rendering", 0, progress, queued, false), events: [], shot: 0, tab: "video",
+    project: { stage, plan, video: asset }, progress, queued, disabled: stage === "rendering",
+  }));
+  for (const args of [["review", 0], ["rendering", 0, undefined, true], ["rendering", 55],
+    ["rendering", 100, video], ["cancelled", 55], ["failed", 100], ["complete", 100, { url: "" }]]) {
+    const nodes = render(...args);
+    assert.equal(nodes.some(n => ["MediaVideoPlayer", "MotionPreview"].includes(n.type)), false, args.join());
+    assert.equal(hasExport(nodes), false);
+    assert.equal(nodes.some(n => n.props["aria-label"]?.includes("秒开始")), false);
+    assert.ok(nodes.filter(n => n.type === frames.Frame && !n.props.preview).length >= 2);
+    if (args[0] === "rendering") assert.ok(nodes.some(n => n.type === "RunStatus"));
+  }
+  const complete = render("complete", 0, video);
+  assert.equal(complete.find(n => n.type === "MediaVideoPlayer").props.src, video.url);
+  assert.ok(hasExport(complete));
+  assert.ok(complete.some(n => n.props["aria-label"]?.includes("秒开始")));
 });

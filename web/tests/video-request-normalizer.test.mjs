@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { motionDimensions, normalizeMotionTurnFields, parseMotionPlan } from "../src/lib/motion.ts";
+import { motionTimeline } from "../../motion/animation.js";
 import contractDocument from "../../internal/protocol/video_model_contracts.json" with { type: "json" };
 import openAIFitDocument from "../../integrations/newapi/openai-fit-minimax/contract.json" with { type: "json" };
 
@@ -15,6 +17,85 @@ import {
 } from "../src/lib/video-request-normalizer.ts";
 
 installVideoModelContracts(structuredClone(contractDocument.contracts));
+
+const defaultMotion = {
+  count: 7, fps: 30, style: "studio", transition: "cut", font: "sans-serif", music: "pulse", bpm: 120, volume: 80,
+};
+
+const motionStudies = [
+  {"shape":"coil","frame":"macro","weight":4,"color":"#ff6525","note":0,"title":"","caption":""},
+  {"shape":"coil","frame":"poster","weight":5,"color":"#ff7326","note":0,"title":"PHASE","caption":""},
+  {"shape":"type","frame":"wide","weight":2,"color":"#ff631b","note":7,"title":"SHIFT","caption":""},
+  {"shape":"tunnel","frame":"wide","weight":3,"color":"#ff631b","note":8,"title":"","caption":"","layers":[{"color":"#ffebcc","path":[[-50,0],[-7,-7],[0,-50],[7,-7],[50,0],[7,7],[0,50],[-7,7]],"from":[50,50,1,0],"to":[50,50,52,180]}]},
+  {"shape":"bloom","frame":"wide","weight":5,"color":"#89baff","note":5,"title":"","caption":""},
+  {"shape":"knot","frame":"macro","weight":5,"color":"#ff621c","note":7,"title":"","caption":""},
+  {"shape":"knot","frame":"split","weight":6,"color":"#ff6921","note":0,"title":"PHASE","caption":"形态研究    /    01","layers":[{"color":"#ff6525","path":[[-50,0],[-7,-7],[0,-50],[7,-7],[50,0],[7,7],[0,50],[-7,7]],"from":[7.8,32,4,-90],"to":[7.8,32,6,0]}]},
+];
+
+test("motion retains illustrated shots and puts cuts on musical beats", () => {
+  const options = { ...defaultMotion, scenes: motionStudies };
+  assert.deepEqual(normalizeMotionTurnFields({ videoRenderer: "hyperframes", motion: options }).motion, options);
+  assert.deepEqual(motionTimeline({ ...options, seconds: 15 }), [0, 2, 4.5, 5.5, 7, 9.5, 12, 15]);
+  const short = motionTimeline({ ...options, seconds: 7, bpm: 63 });
+  assert.ok(short.every((t, i) => !i || t > short[i-1]));
+  const parseScenes = (scenes) => parseMotionPlan(JSON.stringify({
+    ...defaultMotion, size: "9:16", resolution: "1080p", seconds: 6, audio: false, scenes,
+  })).options.scenes;
+  const vector = { ...motionStudies[3], shape: "vector" };
+  assert.deepEqual(parseScenes([vector]), [vector]);
+  assert.throws(() => parseScenes([{ ...vector, layers: [] }]));
+  assert.throws(() => parseScenes([{ ...vector, layers: [{ ...vector.layers[0], to: [1] }] }]));
+});
+
+test("motion preview respects render limits and rejects incomplete storyboards", () => {
+  assert.deepEqual(motionDimensions({ size: "16:9", resolution: "4K", options: defaultMotion }), {
+    width: 3840, height: 2160, maxSeconds: 15,
+  });
+  const shots = [{ title: "微光", caption: "点亮", shape: "particles", color: "#abcdef", note: 0 }];
+  const raw = { ...defaultMotion, size: "9:16", resolution: "1080p", seconds: 6, audio: false, volume: 0, scenes: shots };
+  const plan = parseMotionPlan(JSON.stringify(raw));
+  assert.deepEqual(plan, { size: "9:16", resolution: "1080p", seconds: 6, audio: false, options: { ...defaultMotion, volume: 0, count: 1, scenes: shots } });
+  for (const invalid of [{ scenes: [] }, { audio: undefined }, { size: "unknown" }, { resolution: "4K", seconds: 60 }, { scenes: [{ ...shots[0], shape: "unknown" }] }]) {
+    assert.throws(() => parseMotionPlan(JSON.stringify({ ...raw, ...invalid })));
+  }
+});
+
+test("conversation motion settings survive normalization with supported values only", () => {
+  const scenes = Array.from({ length: defaultMotion.count }, (_, index) => ({ title: `镜${index}`, caption: "二", shape: "wave", color: "#abcdef", note: 0 }));
+  assert.deepEqual(normalizeMotionTurnFields({ videoRenderer: "hyperframes", motion: { ...defaultMotion, scenes } }), {
+    videoRenderer: "hyperframes", motion: { ...defaultMotion, scenes },
+  });
+  assert.deepEqual(normalizeMotionTurnFields({ videoRenderer: "upstream", motion: defaultMotion }), {});
+  const motion = { ...defaultMotion, count: 2, imprint: "STUDY", music: "foley", scenes: [
+    { ...scenes[0], shape: "silk", weave: [5, -2, 45], camera: [25, -14, 1.2] },
+    { ...scenes[1], shape: "fieldVortex", cues: [0, 0.3, 0.75] },
+  ] };
+  const restored = normalizeMotionTurnFields({ videoRenderer: "hyperframes", motion: structuredClone(motion) });
+  assert.deepEqual(restored.motion, motion);
+  assert.deepEqual(videoGenerationTaskRequestBody({
+    renderer: "hyperframes", clientTaskId: "repeat", model: "text-model", prompt: "再做一次",
+    motion: restored.motion, seconds: 5, size: "16:9", resolution: "720p", generateAudio: true,
+  }).motion, motion);
+});
+
+test("a bare prompt cannot skip planning and invoke the preset renderer", () => {
+  assert.throws(() => videoGenerationTaskRequestBody({
+    renderer: "hyperframes", clientTaskId: "auto", model: "text-model", prompt: "手机片头，静音",
+    seconds: 4, generateAudio: true, size: "16:9",
+  }), /确认制作计划/);
+});
+
+test("motion uses the text model without forwarding video provider options", () => {
+  assert.deepEqual(videoGenerationTaskRequestBody({
+    renderer: "hyperframes", projectId: "film", clientTaskId: "local", model: "text-model", prompt: "wave",
+    motion: defaultMotion, resolution: "1080p", planOnly: true,
+    size: "9:16", seconds: 5, generateAudio: false, relayTokenName: "text-channel",
+    referenceImageURLs: ["https://example.com/image.png"], watermark: true,
+  }), {
+    renderer: "hyperframes", project_id: "film", client_task_id: "local", model: "text-model", prompt: "wave",
+    plan_only: true, token_name: "text-channel",
+  });
+});
 
 test("Super infers text generation when an old reference mode has no materials", () => {
   const previous = activeVideoModelContracts();

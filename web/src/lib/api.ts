@@ -295,6 +295,7 @@ export type ModelConfig = {
   video_models: string[];
   default_video_model: string;
   text_models: string[];
+  text_reasoning_efforts: import("./reasoning-effort").ModelReasoningEfforts;
   default_text_model: string;
   audio_models: string[];
   default_audio_model: string;
@@ -640,6 +641,11 @@ export type ImageQualityCheck = {
 };
 
 export type CreationTaskData = {
+  motion_draft?: Record<string, string>;
+  motion_artifact?: import("./motion").MotionArtifact;
+  motion_activity?: string;
+  motion_frames?: import("./motion").MotionSnapshot[];
+  motion_plan?: import("./motion").MotionPlan;
   gemini_context?: import("./gemini-image-conversation").GeminiImageContext;
   b64_json?: string;
   url?: string;
@@ -675,7 +681,7 @@ export type CreationTask = {
   status: GenerationTaskStatus;
   /** Normalized status returned by the configured upstream video contract. */
   upstream_status?: "unknown" | "queued" | "in_progress" | "completed" | "failed" | string;
-  /** Upstream video generation progress, clamped to 0-100. */
+  /** Reported media generation progress, clamped to 0-100. */
   progress?: number;
   can_recover_video?: boolean;
   /** Whether an async video submission was confirmed by the upstream provider. */

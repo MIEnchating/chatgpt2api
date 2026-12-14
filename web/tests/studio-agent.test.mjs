@@ -1,5 +1,20 @@
 import { test, expect } from "bun:test";
 import { conversationComposerMode, normalizeStudioAgent, studioAgentTurnResult } from "../src/lib/studio-agent.ts";
+import { studioAgentTaskImages, taskDataToStoredImage } from "../src/app/image/studio-task-results.ts";
+
+test("final Agent snapshots keep early image identities, actions and submission order", () => {
+  const first = { id: "first", status: "success", data: [{ url: "/images/first.png" }] };
+  const second = { id: "second", status: "success", visibility: "private", data: [{ url: "/images/second.png" }] };
+  const ready = taskDataToStoredImage({ id: "second-0" }, second);
+  const turn = { images: [{ id: "observer", status: "loading" }, { ...ready, visibility: "public", path: "published.png" }] };
+  const submitted = [{ id: "first" }, { id: "second" }];
+  const results = studioAgentTaskImages(turn, submitted, [second, first]);
+  expect(results.map(image => image.id)).toEqual(["first-0", "second-0"]);
+  expect(results[1].visibility).toBe("public");
+  expect(results[1].path).toBe("published.png");
+  expect(studioAgentTaskImages(turn, submitted, [first])).toEqual(results);
+  expect(studioAgentTaskImages(turn, submitted, [first, { id: "second", status: "error" }])).toEqual(results);
+});
 
 test("each conversation restores its own media choice including empty conversations", () => {
   expect(conversationComposerMode({ composerMode: "video", turns: [{ mode: "generate" }] })).toBe("video");

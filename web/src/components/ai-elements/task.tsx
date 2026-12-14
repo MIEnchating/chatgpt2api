@@ -19,21 +19,25 @@ import {
 } from "@/components/ui/trace";
 export function Task({
   status,
+  title,
+  defaultOpen,
   timing,
   timingLabel,
   children,
 }: {
   status: AgentRunStatus;
-  timing: ReactNode;
+  title?: string;
+  defaultOpen?: boolean;
+  timing?: ReactNode;
   timingLabel?: string;
   children: ReactNode;
 }) {
   const complete = status === "success";
   const running = status === "running";
-  const label = AGENT_RUN_STATE[status].label;
+  const label = title || AGENT_RUN_STATE[status].label;
   const Icon = complete ? CircleCheck : status === "error" ? CircleAlert : status === "interrupted" ? Pause : status === "cancelled" ? Square : Clock;
-  const [expanded, setExpanded] = useState(!complete);
-  useEffect(() => setExpanded(!complete), [complete]);
+  const [expanded, setExpanded] = useState(defaultOpen ?? !complete);
+  useEffect(() => setExpanded(defaultOpen ?? !complete), [complete, defaultOpen]);
   const line = (
     <TraceLine status={running ? "running" : status === "error" ? "error" : undefined}>
       <TraceIcon>{running ? <Spinner aria-hidden="true" /> : <Icon />}</TraceIcon>

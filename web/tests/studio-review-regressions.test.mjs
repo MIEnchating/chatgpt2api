@@ -2,7 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { imageConversationHasActiveTurn } from "../src/lib/image-task-state.ts";
+import { canDispatchImageTurn, imageConversationHasActiveTurn } from "../src/lib/image-task-state.ts";
+import { storedImageVisibilityPath } from "../src/app/image/studio-task-results.ts";
+import { studioRetryRoute } from "../src/app/image/video-task-state.ts";
 
 const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/image/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 
@@ -21,6 +23,47 @@ function callback(name, context) {
   return new Function(...Object.keys(context), `${compiled}\nreturn handler;`)(...Object.values(context));
 }
 
+test("early Agent images keep the queue active and ignore duplicates and late deliveries", () => {
+  const pending = { id: "slot", taskId: "queue-task", status: "loading" };
+  const ready = { id: "second-0", taskId: "second", status: "success", url: "/images/result.png" };
+  let conversation = { id: "c", turns: [{ id: "turn", studioAgent: { runId: "run" }, status: "queued", images: [pending] }] };
+  const deliver = callback("handleAgentImageReady", {
+    updateConversation: async (_, update) => { conversation = update(conversation); },
+  });
+  deliver("c", "turn", "previous-run", ready);
+  assert.deepEqual(conversation.turns[0].images, [pending]);
+  deliver("c", "turn", "run", ready);
+  deliver("c", "turn", "run", ready);
+  assert.deepEqual(conversation.turns[0].images, [pending, ready]);
+  assert.equal(canDispatchImageTurn({
+    conversation, turnId: "turn", taskIds: ["queue-task"], pageActive: true, sessionCurrent: true,
+    conversationDeleted: false, turnCancelled: false,
+  }), true);
+  conversation.turns[0].status = "cancelled";
+  deliver("c", "turn", "run", { ...ready, id: "first-0", taskId: "first" });
+  assert.deepEqual(conversation.turns[0].images, [pending, ready]);
+});
+
+test("finishing an Agent run during publication keeps the change on the right image", async () => {
+  const first = { id: "first-0", status: "success", url: "/images/first.png", visibility: "private" };
+  const second = { id: "second-0", status: "success", url: "/images/second.png", visibility: "private" };
+  let conversation = { id: "c", turns: [{ id: "turn", images: [{ id: "pending", status: "loading" }, second] }] };
+  const publish = callback("handleImageVisibilityChange", {
+    conversationsRef: { current: [conversation] }, storedImageVisibilityPath,
+    publishImageTarget: { conversationId: "c", turnId: "turn", imageId: second.id },
+    visibilityMutatingImageKey: "", setVisibilityMutatingImageKey() {},
+    updateManagedImageVisibility: async path => {
+      assert.equal(path, "second.png");
+      conversation = { id: "c", turns: [{ id: "turn", images: [second, first] }] };
+      return { item: { path, visibility: "public" } };
+    },
+    updateConversation: async (_, update) => { conversation = update(conversation); },
+    toast: { success() {}, error: assert.fail },
+  });
+  await publish("c", "turn", second.id, "public");
+  assert.deepEqual(conversation.turns[0].images, [{ ...second, path: "second.png", visibility: "public" }, first]);
+});
+
 function turnContext() {
   const turn = { id: "turn", model: "old-model", mode: "generate", prompt: "draw", count: 1, referenceImages: [], images: [{ id: "slot", taskId: "old-task", storageKey: "old-output", status: "error" }] };
   const conversation = { id: "conversation", turns: [turn] };
@@ -31,7 +74,7 @@ function turnContext() {
     context: {
       conversationsRef: { current: [conversation] }, queueingTurnIdsRef: { current: new Set() },
       retryingImageIdsRef: { current: new Set() }, pageActiveRef: { current: true },
-      isTurnInProgress: () => false, isConfiguredCreationModel: () => true,
+      isTurnInProgress: () => false, isConfiguredCreationModel: () => true, studioRetryRoute,
       imageConversationHasActiveTurn, isImageConversationHistorySummaryOnly: item => item?.historySummaryOnly === true,
       requireRelayToken: () => true, relayTokenNameForKind: (_kind, model) => `key-for-${model}`,
       imageModel: "new-model", videoModel: "video-model", imageTurnReferenceValidationError: () => "",

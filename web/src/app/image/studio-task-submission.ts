@@ -71,6 +71,8 @@ export function createStudioTaskSubmitter({
   const createTask = ({ taskId, count }: StudioTaskGroup) => {
     if (turn.mode === "video") {
       return createVideoGenerationTask({
+        renderer: turn.videoRenderer,
+        motion: turn.motion,
         draft: turn.videoDraft,
         draftSourceTaskId: turn.videoDraftSourceTaskId,
         clientTaskId: taskId,

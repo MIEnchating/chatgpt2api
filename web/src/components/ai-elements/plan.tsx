@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/plan
 import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
@@ -25,10 +26,16 @@ export function Plan({
   steps,
   explanation,
   running,
+  renderStep,
+  summary,
+  progressLabel,
 }: {
   steps: PlanStep[];
   explanation: string;
   running: boolean;
+  summary?: string;
+  progressLabel?: string;
+  renderStep?: (step: PlanStep, index: number, line: ReactNode) => ReactNode;
 }) {
   return (
     <Trace data-ai-element="plan">
@@ -40,8 +47,9 @@ export function Plan({
             </TraceIcon>
             <TraceTitle>执行计划</TraceTitle>
             <TraceDescription>
-              {planProgressLabel(steps)}
+              {progressLabel ?? planProgressLabel(steps)}
             </TraceDescription>
+            {summary && <span className="truncate text-xs group-aria-expanded/trace-collapsible-trigger:hidden">{summary}</span>}
           </TraceLine>
         </TraceCollapsibleTrigger>
         <TraceCollapsibleContent>
@@ -49,10 +57,10 @@ export function Plan({
             <p className="mb-3 whitespace-pre-wrap text-sm">{explanation}</p>
           ) : null}
           <Trace role="list">
-            {steps.map((step) => (
-              <TraceLine
+            {steps.map((step, index) => {
+              const line = <TraceLine
                 key={step.id}
-                role="listitem"
+                role={renderStep ? undefined : "listitem"}
                 className="items-start"
                 status={
                   step.status === "in_progress" && running
@@ -77,8 +85,9 @@ export function Plan({
                   {step.title}
                   {step.status === "deferred" ? " · 暂缓" : ""}
                 </TraceTitle>
-              </TraceLine>
-            ))}
+              </TraceLine>;
+              return renderStep ? <div key={step.id} role="listitem" className="min-w-0">{renderStep(step, index, line)}</div> : line;
+            })}
           </Trace>
         </TraceCollapsibleContent>
       </TraceCollapsible>

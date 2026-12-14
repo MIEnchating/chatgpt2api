@@ -1,8 +1,11 @@
 "use client";
 
 import { AUTH_SESSION_CHANGE_EVENT } from "@/lib/auth-session";
+import type { AgentExecution } from "@/lib/agent-executions";
+import type { StudioAgentResult } from "@/lib/studio-agent";
 
 export type ImageTurnProgress = {
+  agentRun?: AgentExecution<StudioAgentResult>;
   message: string;
   detail?: string;
   startedAt: number;

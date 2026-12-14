@@ -4,6 +4,7 @@ import { getManagedImagePathFromUrl } from "@/lib/image-path";
 import { deriveGenerationTaskStatus, effectiveTaskOutputStatus, effectiveTaskSlotStatus, hasFinalTaskOutput, isTaskActive, taskImageHasPreview } from "@/lib/image-task-state";
 import { videoTaskContractReferencesEqual } from "@/lib/video-task-contract";
 import type { ImageTurn, StoredImage } from "@/store/image-conversations";
+import type { StudioAgentResult } from "@/lib/studio-agent";
 import { normalizeGeminiImageContext } from "@/lib/gemini-image-conversation";
 
 type CreationTaskDataItem = NonNullable<CreationTask["data"]>[number];
@@ -131,7 +132,7 @@ function creationTaskImageStatus(task: CreationTask, dataIndex = 0): "queued" | 
   return undefined;
 }
 
-function parseCreationTaskTime(value: string | undefined) {
+export function parseCreationTaskTime(value: string | undefined) {
   const text = String(value || "").trim();
   if (!text) {
     return Number.NaN;
@@ -148,7 +149,7 @@ function creationTaskMetadataUpdates(task: CreationTask, completed: boolean): Pa
     videoContract: task.video_contract,
     taskCreatedAt: task.created_at,
     taskUpdatedAt: task.updated_at,
-    taskProgress: task.mode === "video" ? task.status === "success" ? 100 : normalizeGenerationProgress(task.progress) : undefined,
+    taskProgress: task.mode === "video" && task.status === "success" ? 100 : normalizeGenerationProgress(task.progress),
     canRecoverVideo: task.mode === "video" ? task.can_recover_video : undefined,
   };
   if (!completed) {
@@ -436,6 +437,24 @@ export function taskDataToStoredImage(image: StoredImage, task: CreationTask, da
     status: "loading",
     text_response: undefined,
     error: undefined,
+  });
+}
+
+export function studioAgentTaskImages(turn: ImageTurn, submitted: StudioAgentResult["tasks"], tasks: CreationTask[]) {
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  return submitted.flatMap(({ id }) => {
+    const task = byId.get(id);
+    const ready = turn.images.filter(image => image.taskId === id && image.status === "success");
+    if (!task) return ready;
+    return Array.from({ length: Math.max(1, task.data?.length || 0) }, (_, index) => {
+      const imageId = `${id}-${index}`;
+      const existing = ready.find(image => image.id === imageId);
+      const result = taskDataToStoredImage(existing ?? { id: imageId, taskId: id }, task, index, turn.visibility);
+      if (!existing) return result;
+      if (result.status !== "success") return existing;
+      // A user may have changed visibility while the Agent was still working.
+      return { ...result, visibility: existing.visibility, path: existing.path || result.path };
+    });
   });
 }
 

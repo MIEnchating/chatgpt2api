@@ -17,6 +17,17 @@ import (
 type agentModelLogUsageKey struct{}
 
 func (a *App) runLoggedChatTask(ctx context.Context, identity service.Identity, payload map[string]any) (map[string]any, error) {
+	if project, ok := payload["motion_project_id"].(string); ok {
+		images, err := a.motionImages(ctx, identity, util.AsStringSlice(payload["motion_image_ids"]), "")
+		if err != nil {
+			return nil, err
+		}
+		chat := chatTaskRequestMetadata(payload)
+		chat["model"] = payload["model"]
+		chat["messages"] = service.MotionImageMessages(util.AsMapSlice(payload["messages"]), images)
+		chat[service.TextOutputCallbackPayloadKey] = payload[service.TextOutputCallbackPayloadKey]
+		return a.runMotionModel(ctx, identity, project, chat, "planning", "导演规划")
+	}
 	return a.runLoggedChatTaskWithContext(ctx, identity, payload, "/api/creation-tasks/chat-completions", "文本生成")
 }
 
@@ -47,9 +58,13 @@ func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Id
 	if resolveErr == nil {
 		payload = resolved
 	}
+	agentCall := endpoint == "/api/agent-model" || payload["prompt_cache_key"] != nil
+	if agentCall && payload["stream"] == true && (payload["api_mode"] == "chat" || util.Clean(payload["api_mode"]) == "") {
+		payload["stream_options"] = map[string]any{"include_usage": true}
+	}
 	result, err := a.executeChatTaskRequest(ctx, payload)
 	data := chatCompletionTaskData(result)
-	if endpoint == "/api/agent-model" {
+	if agentCall {
 		ctx = context.WithValue(ctx, agentModelLogUsageKey{}, service.AgentModelUsage(util.StringMap(data["usage"]), payload["api_mode"] == "responses"))
 	}
 	if err != nil {

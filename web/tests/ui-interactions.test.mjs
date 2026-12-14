@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
+import { studioRetryRoute } from "../src/app/image/video-task-state.ts";
 
 const appSource = await readFile(new URL("../src/App.tsx", import.meta.url), "utf8");
 const scrollAreaSource = await readFile(new URL("../src/components/ui/scroll-area.tsx", import.meta.url), "utf8");
@@ -563,7 +564,12 @@ test("conversation detail refresh keeps content visible instead of flashing an e
   assert.match(imageResultsSource, /正在读取会话详情/);
 });
 
-test("result retries use the currently selected model instead of the failed turn model", () => {
+test("retries use selected models for new media and keep the source model for draft conversions and motion", () => {
+  const retry = turn => studioRetryRoute({ model: "source", ...turn }, " new-image ", " new-video ");
+  assert.deepEqual(retry({ mode: "generate" }), { kind: "image", model: "new-image" });
+  assert.deepEqual(retry({ mode: "video" }), { kind: "video", model: "new-video" });
+  assert.deepEqual(retry({ mode: "video", videoDraftSourceTaskId: "draft" }), { kind: "video", model: "source" });
+  assert.deepEqual(retry({ mode: "video", videoRenderer: "hyperframes" }), { kind: "text", model: "source" });
   const retryImageSource = imagePageSource.slice(
     imagePageSource.indexOf("const handleRetryImage"),
     imagePageSource.indexOf("const handleRegenerateTurn"),
@@ -573,10 +579,10 @@ test("result retries use the currently selected model instead of the failed turn
     imagePageSource.indexOf("const handleSaveEditingTurn"),
   );
   for (const source of [retryImageSource, regenerateSource]) {
-    assert.match(source, /const retryModel = targetTurn\.videoDraftSourceTaskId \? targetTurn\.model : targetTurn\.mode === "video" \? videoModel\.trim\(\) : imageModel\.trim\(\)/);
+    assert.match(source, /studioRetryRoute\(targetTurn, imageModel, videoModel\)/);
     assert.match(source, /normalizeRetryVideoTurnFields\(targetTurn, retryModel\)/);
     assert.match(source, /model: retryModel/);
-    assert.match(source, /relayTokenNameForKind\(targetTurn\.mode === "video" \? "video" : "image", retryModel\)/);
+    assert.match(source, /relayTokenNameForKind\(retryKind, retryModel\)/);
     assert.doesNotMatch(source, /isConfiguredCreationModel\(targetTurn\.mode, targetTurn\.model\)/);
   }
 });

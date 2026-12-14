@@ -7,7 +7,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 
 import { Badge } from "@/components/ui/badge";
-import { Attachment, AttachmentGroup, AttachmentMedia, AttachmentTrigger } from "@/components/ui/attachment";
+import { Attachment, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { Checkbox } from "@/components/ui/checkbox";
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "@/components/ai-elements/message";
@@ -26,7 +26,9 @@ import { WarningCircleIcon as AlertCircle } from "@phosphor-icons/react/dist/csr
 import { PaintBrushIcon as Brush } from "@phosphor-icons/react/dist/csr/PaintBrush";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { StopCircleIcon as CircleStop } from "@phosphor-icons/react/dist/csr/StopCircle";
+import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
 import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
@@ -39,10 +41,12 @@ import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle"
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { ImagePreview } from "@/components/image-preview";
 import { MediaVideoPlayer } from "@/components/media-video-player";
-import { GenerationProgress } from "@/components/generation/generation-progress";
+import { GenerationDots, GenerationProgress } from "@/components/generation/generation-progress";
 import { normalizeGenerationProgress } from "@/lib/generation-task-contract";
 import { canRecoverVideoTask, videoTaskErrorMessage } from "@/lib/video-task-error";
 import { ChatMarkdown } from "@/app/image/components/chat-markdown";
+import { waitForCreationTask } from "@/lib/creation-task-events";
+import { parseCreationTaskTime, taskDataToStoredImage } from "../studio-task-results";
 import { StudioAgentProcess } from "./studio-agent-process";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
@@ -60,6 +64,7 @@ import { formatBase64ImageFileSize, formatImageFileSize } from "@/lib/image-size
 import { generationFrameAspectRatio, videoFrameMaxWidth } from "@/lib/generation-frame-aspect";
 import { cn, formatElapsedClock } from "@/lib/utils";
 import { useNow } from "@/lib/use-now";
+import { useStableCallback } from "@/lib/use-stable-callback";
 import {
   getEffectiveImageTurnStatus,
   getStoredImageLoadingPhase,
@@ -69,7 +74,7 @@ import {
   type StoredImage,
   type StoredReferenceImage,
 } from "@/store/image-conversations";
-import { imageTurnStartedAtTimestamp, type ImageTurnProgress } from "@/store/image-turn-progress";
+import type { ImageTurnProgress } from "@/store/image-turn-progress";
 import { resolveMediaURL } from "@/services/file-storage";
 import { resolveImageURL } from "@/services/image-storage";
 
@@ -137,13 +142,14 @@ type ImageResultsProps = {
   onEditTurn: (conversationId: string, turnId: string) => void;
   onCancelTurn: (conversationId: string, turnId: string) => void | Promise<void>;
   onResumeAgent: (conversationId: string, turnId: string) => void;
+  onAgentImageReady: (conversationId: string, turnId: string, runId: string, image: StoredImage) => void;
   onConvertVideoDraft?: (conversationId: string, turnId: string, imageIndex: number) => void | Promise<void>;
   onRegenerateTurn: (conversationId: string, turnId: string) => void | Promise<void>;
   onRetryImage: (conversationId: string, turnId: string, imageIndex: number) => void | Promise<void>;
   onImageVisibilityChange: (
     conversationId: string,
     turnId: string,
-    imageIndex: number,
+    imageId: string,
     visibility: ImageVisibility,
   ) => void | Promise<void>;
   visibilityMutatingImageKey: string;
@@ -169,6 +175,14 @@ function getStoredImageSrc(image: StoredImage, resolvedStorageURLs: Readonly<Rec
 
 function isStoredVideo(image: StoredImage) {
   return image.mediaType === "video" || Boolean(image.videoUrl) || image.mimeType?.startsWith("video/") === true;
+}
+
+function generationCaption(text: string, mediaLinks: ReadonlySet<string>) {
+  // Remove only links to media already shown in this turn, leaving other Markdown intact.
+  return text.replace(
+    /(?:(?:图片|视频|原图|原文件)(?:链接|地址)?[ \t]*[：:]\s*)?(?:!?\[[^\]\n]*\]\(([^)\s]+)\)|<([^<>\s]+)>|((?:https?:\/\/|\/)[^\s<>，。！？；、]+))/g,
+    (match, markdown, autoLink, plain) => mediaLinks.has(markdown || autoLink || plain) ? "" : match,
+  ).trim();
 }
 
 function imageSelectionKey(conversationId: string, turnId: string, imageId: string) {
@@ -351,10 +365,86 @@ function GeneratedVideoPlayer({ src, aspectRatio, title }: { src: string; aspect
   return <Skeleton ref={placeholder} className="w-full" style={{ aspectRatio }} />;
 }
 
-function TurnElapsedTime({ turn }: { turn: ImageTurn }) {
-  const now = useNow();
-  const startedAt = imageTurnStartedAtTimestamp(turn.processingStartedAt, turn.createdAt);
-  return <span className="tabular-nums">{formatElapsedClock(Math.max(0, Math.floor((now - startedAt) / 1000)))}</span>;
+function ImageGenerationPlaceholder({ agentTaskId, visibility, onReady, taskCreatedAt, phase, message, progress, previewSrc, size, ratio, position }: {
+  visibility?: ImageVisibility;
+  onReady?: (image: StoredImage) => void;
+  taskCreatedAt?: string;
+  message?: string;
+  previewSrc?: string;
+  agentTaskId?: string;
+  phase?: "queued" | "running" | "idle";
+  progress?: number;
+  size: string;
+  ratio: string;
+  position?: string;
+}) {
+  const [snapshot, setSnapshot] = useState<StoredImage>();
+  const [syncError, setSyncError] = useState(false);
+  const deliver = useStableCallback((image: StoredImage) => onReady?.(image));
+  useEffect(() => {
+    if (!agentTaskId) return;
+    const controller = new AbortController();
+    let image: StoredImage = { id: `${agentTaskId}-0`, taskId: agentTaskId };
+    void waitForCreationTask(agentTaskId, {
+      signal: controller.signal,
+      timeoutMs: null,
+      onProgress: task => {
+        image = taskDataToStoredImage(image, task, 0, visibility);
+        if (image.status === "success") deliver(image);
+        else setSnapshot(image);
+      },
+    }).catch(() => {
+      if (!controller.signal.aborted) setSyncError(true);
+    });
+    return () => controller.abort();
+  }, [agentTaskId, deliver, visibility]);
+
+  const status = snapshot?.status === "error" ? "error" : snapshot?.taskStatus ?? phase;
+  const percent = normalizeGenerationProgress(snapshot?.taskProgress ?? progress);
+  const preview = snapshot ? getStoredImageSrc(snapshot) : previewSrc;
+  const running = !syncError && status === "running";
+  const createdAt = snapshot?.taskCreatedAt ?? taskCreatedAt;
+  const timer = running && createdAt ? <GenerationElapsedTime createdAt={createdAt} /> : null;
+  let label = "等待图片结果";
+  if (syncError) label = "暂时无法同步图片进度";
+  else if (status === "queued") label = "图片排队中";
+  else if (status === "running") label = percent === 100 ? "正在获取图片" : message || "正在生成图片";
+  else if (status === "error") label = "图片生成失败";
+  else if (status === "cancelled") label = "图片生成已停止";
+  const Icon = status === "queued" ? Clock3 : status === "error" ? AlertCircle : ImageSquare;
+  return (
+    <Attachment orientation="vertical" state={running ? "processing" : "done"}
+      className="w-full min-w-0 overflow-hidden gap-0"
+      style={{ maxWidth: `max(14rem, calc(var(--studio-preview-height) * (${ratio})))` }}>
+      <div className="relative flex max-h-(--studio-preview-height) min-h-36 w-full flex-col items-center justify-center gap-3 px-4" style={{ aspectRatio: ratio }}>
+        {preview ? <ImagePreview src={preview} alt="生成预览" className="absolute inset-0 size-full object-contain" /> : <>
+          <GenerationDots active={running} />
+          <Icon className="relative size-8" weight="duotone" aria-hidden="true" />
+        </>}
+        <div className={cn("relative flex max-w-full flex-col items-center gap-1", preview && "absolute bottom-3")}>
+          {preview ? <Badge variant="secondary" className="h-auto max-w-full flex-wrap">
+            <span role="status">{label}{running && percent !== undefined && percent < 100 ? ` · ${percent}%` : null}</span>
+            {timer}
+          </Badge> : <>
+            <AttachmentTitle role="status">{label}</AttachmentTitle>
+            <AttachmentDescription className="flex flex-wrap items-center justify-center gap-x-2 whitespace-normal">
+              <span>{[position, size].filter(Boolean).join(" · ")}</span>
+              {timer}
+            </AttachmentDescription>
+          </>}
+        </div>
+        {!preview && running && percent !== undefined && percent < 100 ?
+          <GenerationProgress progress={percent} label="图片生成进度" className="relative max-w-48" /> : null}
+      </div>
+    </Attachment>
+  );
+}
+
+function GenerationElapsedTime({ createdAt }: { createdAt: string }) {
+  const startedAt = parseCreationTaskTime(createdAt);
+  const now = useNow(Number.isFinite(startedAt));
+  if (!Number.isFinite(startedAt)) return null;
+  return <span role="timer" className="whitespace-nowrap tabular-nums">耗时 {formatElapsedClock(Math.floor((now - startedAt) / 1000))}</span>;
 }
 
 export const ImageResults = memo(function ImageResults({
@@ -372,6 +462,7 @@ export const ImageResults = memo(function ImageResults({
   onEditTurn,
   onCancelTurn,
   onResumeAgent,
+  onAgentImageReady,
   onConvertVideoDraft,
   onRegenerateTurn,
   onRetryImage,
@@ -507,6 +598,17 @@ export const ImageResults = memo(function ImageResults({
       ) : null}
       {selectedConversation.turns.map((turn, turnIndex) => {
         const progress = progressByTurnKey[turnProgressKey(selectedConversation.id, turn.id)];
+        const effectiveStatus = getEffectiveImageTurnStatus(turn);
+        const turnBusy = effectiveStatus === "queued" || effectiveStatus === "generating";
+        const isVideoTurn = turn.mode === "video";
+        const agentRun = turn.studioAgent && progress?.agentRun?.id === turn.studioAgent.runId ? progress.agentRun : undefined;
+        const agentImages = Boolean(turn.studioAgent && turnBusy && !isVideoTurn);
+        const agentTasks = agentImages ? agentRun?.result?.tasks ?? [] : [];
+        // Each Agent task owns one output. Keep the submitted order even when results arrive out of order.
+        const images: StoredImage[] = agentTasks.length ? agentTasks.map(task =>
+          turn.images.find(image => image.taskId === task.id && image.status === "success")
+            ?? { id: `${task.id}-0`, taskId: task.id, status: "loading" },
+        ) : turn.images;
         const displayedReferenceImages = [
           ...(turn.videoFirstFrameURL ? [{ name: "首帧", dataUrl: turn.videoFirstFrameURL }] : []),
           ...(turn.videoLastFrameURL ? [{ name: "尾帧", dataUrl: turn.videoLastFrameURL }] : []),
@@ -517,7 +619,7 @@ export const ImageResults = memo(function ImageResults({
           src: image.dataUrl,
           fileName: image.name,
         }));
-        const downloadableImages = turn.images.flatMap((image, index) => {
+        const downloadableImages = images.flatMap((image, index) => {
           const src = image.status === "success" ? getStoredImageSrc(image, resolvedStorageURLs) : "";
           return src
             ? [
@@ -534,7 +636,7 @@ export const ImageResults = memo(function ImageResults({
             : [];
         });
         const selectedDownloadableImages = downloadableImages.filter((image) => selectedImageIds[image.selectionKey]);
-        const successfulTurnImages = turn.images.flatMap((image, index) => {
+        const successfulTurnImages = images.flatMap((image, index) => {
           if (isStoredVideo(image)) {
             return [];
           }
@@ -552,13 +654,13 @@ export const ImageResults = memo(function ImageResults({
               ]
             : [];
         });
-        const textReplyImages = turn.images
+        const textReplyImages = images
           .map((image, index) => ({ image, index }))
           .filter(({ image }) => image.status === "message" && Boolean(image.text_response));
-        const generationNotes = [...new Set(turn.images.filter((image) => image.status === "success" && image.text_response).map((image) => image.text_response!))];
-        const visualImages = turn.images
+        const visualImages = images
           .map((image, index) => ({ image, index }))
-          .filter(({ image }) => !textReplyImages.some((reply) => reply.image.id === image.id));
+          .filter(({ image }) => !(agentImages && !agentTasks.length && image.status === "loading") && !textReplyImages.some((reply) => reply.image.id === image.id));
+        const visualCount = visualImages.length;
         const successfulVisualImages = visualImages.flatMap(({ image }) =>
           image.status === "success" && getStoredImageSrc(image, resolvedStorageURLs) ? [image] : [],
         );
@@ -577,10 +679,10 @@ export const ImageResults = memo(function ImageResults({
                 : "";
         const generationDurations = successfulVisualImages
           .map((image) => image.generationDurationMs)
-          .filter((duration): duration is number => typeof duration === "number" && Number.isFinite(duration));
+          .filter((duration): duration is number => typeof duration === "number" && Number.isFinite(duration) && duration >= 0);
         const resultGenerationDuration =
           generationDurations.length > 0
-            ? `${generationDurations.length > 1 ? "最长耗时" : "耗时"}：${formatGenerationDuration(Math.max(...generationDurations))}`
+            ? `${generationDurations.length > 1 ? "最长耗时" : "耗时"} ${formatGenerationDuration(Math.max(...generationDurations))}`
             : "";
         const resultDimensions = Array.from(
           new Set(
@@ -609,28 +711,46 @@ export const ImageResults = memo(function ImageResults({
           .sort()
           .at(-1);
         const resultCompletedAt = latestTaskUpdatedAt ? formatConversationTime(latestTaskUpdatedAt) : "";
-        const effectiveStatus = getEffectiveImageTurnStatus(turn);
-        const turnBusy = effectiveStatus === "queued" || effectiveStatus === "generating";
-        const isVideoTurn = turn.mode === "video";
         const turnFrameAspectRatio = generationFrameAspectRatio(turn);
         const [frameWidth, frameHeight] = turnFrameAspectRatio.split(" / ").map(Number);
         const turnVideoFrameMaxWidth = `min(${videoFrameMaxWidth(turnFrameAspectRatio)}, max(14rem, ${(22 * frameWidth / frameHeight).toFixed(3)}rem))`;
         const videoResolutionLabel = turn.videoResolution || "默认清晰度";
         const videoDurationLabel = turn.videoSeconds === -1 ? "智能时长" : turn.videoSeconds ? `${turn.videoSeconds} 秒` : "默认时长";
         const videoAudioLabel = turn.videoGenerateAudio === false ? "静音" : turn.videoGenerateAudio === true ? "含声音" : "默认音频";
+        const autoMotion = turn.videoRenderer === "hyperframes" && !turn.motion?.scenes;
+        const videoSummary = autoMotion ? "AI 自动规划" : `${videoResolutionLabel} · ${videoDurationLabel}`;
         const resultCount = successfulVisualImages.length;
-        const showResultSummary = turn.mode !== "chat" && (visualImages.length > 0 || turnBusy);
-        const isQueued = effectiveStatus === "queued";
-        const isRunning = effectiveStatus === "generating";
-        const progressMessage =
-          isQueued
-            ? progress?.message || "等待任务开始"
-            : progress?.message || (turnBusy ? turn.mode === "video" ? "正在处理视频" : "正在处理图片" : "");
-        const requestedSizeLabel = turn.size ? formatImageSizeDisplay(turn.size) : "自动";
+        const showResultSummary = turn.mode !== "chat" && visualCount > 0;
+        const pendingSizes = new Set(agentTasks.map(task => task.settings.size).filter((size): size is string => typeof size === "string"));
+        const requestedSize = [...pendingSizes][0] || turn.size;
+        const requestedSizeLabel = pendingSizes.size > 1 ? "多尺寸" : !requestedSize || requestedSize === "auto" ? "自动" : formatImageSizeDisplay(requestedSize);
+        const mediaUnit = isVideoTurn ? "个视频" : "张";
+        const modelLabel = isVideoTurn ? "视频模型" : "图片模型";
+        const completed = showResultSummary && effectiveStatus === "success" && resultCount > 0;
+        const singleImage = completed && visualCount === 1 && !isVideoTurn ? successfulVisualImages[0] : undefined;
+        const headerMaxWidth = singleImage?.width && singleImage.height
+          ? `max(18rem, calc(var(--studio-preview-height) * ${singleImage.width / singleImage.height}))`
+          : undefined;
+        const delivered = Boolean(turn.studioAgent && !turnBusy && resultCount > 0);
+        const mediaLinks = new Set<string>();
+        for (const image of successfulVisualImages) {
+          if (image.url) mediaLinks.add(image.url);
+          if (image.videoUrl) mediaLinks.add(image.videoUrl);
+          if (image.path) mediaLinks.add(getManagedImageUrlFromPath(image.path));
+        }
+        const generationNotes = new Set<string>();
+        for (const image of images) {
+          if (!image.text_response || !(image.status === "success" || (delivered && image.status === "message"))) continue;
+          const note = generationCaption(image.text_response, mediaLinks);
+          if (note) generationNotes.add(note);
+        }
+        const countLabel = agentImages
+          ? `共 ${visualCount}`
+          : turnBusy || turn.count !== resultCount ? `${resultCount} / ${turn.count}` : resultCount;
         const downloadActions = downloadableImages.length > 0
           ? (
             <>
-              {selectedDownloadableImages.length > 0 ? (
+              {selectedDownloadableImages.length > 0 && downloadableImages.length > 1 ? (
               <Button
                 type="button"
                 size="sm"
@@ -646,7 +766,7 @@ export const ImageResults = memo(function ImageResults({
                 {downloadingKey === `selected:${selectedConversation.id}:${turn.id}` ? (
                   <Spinner />
                 ) : (
-                  <Download  />
+                  <Download className="@max-sm:hidden" />
                 )}
                 下载已选 ({selectedDownloadableImages.length})
               </Button>
@@ -667,7 +787,7 @@ export const ImageResults = memo(function ImageResults({
                 {downloadingKey === `all:${selectedConversation.id}:${turn.id}` ? (
                   <Spinner />
                 ) : (
-                  <Download  />
+                  <Download className="@max-sm:hidden" />
                 )}
                 {downloadableImages.length === 1 ? "下载" : "下载全部"}
               </Button>
@@ -767,16 +887,29 @@ export const ImageResults = memo(function ImageResults({
 
             <section data-message-role="assistant" aria-label="模型回复" className="w-full min-w-0">
               <Message from="assistant">
-                <MessageContent>
-                {turn.studioAgent ? <StudioAgentProcess runId={turn.studioAgent.runId} needsResult={turn.status !== "success" && turn.status !== "message"} onResume={() => onResumeAgent(selectedConversation.id, turn.id)} /> : null}
-                <div data-video-result-summary={isVideoTurn || undefined}>
-                  <MessageHeader data-result-header className="min-h-7 justify-between gap-x-4 gap-y-1 px-0 @max-xl:flex-wrap">
+                <MessageContent className={cn(singleImage && "max-w-xl")}>
+                {turn.studioAgent ? <StudioAgentProcess key={turn.studioAgent.runId}
+                  runId={turn.studioAgent.runId} model={turn.studioAgent.model} active={turnBusy} liveRun={agentRun}
+                  needsResult={!turnBusy && turn.status !== "success" && turn.status !== "message"}
+                  onResume={() => onResumeAgent(selectedConversation.id, turn.id)} /> : null}
+                {!turn.studioAgent || showResultSummary ? <div data-video-result-summary={isVideoTurn || undefined} className="@container" style={{ maxWidth: headerMaxWidth }}>
+                  <MessageHeader data-result-header className="min-h-7 flex-wrap justify-between gap-x-3 gap-y-1 px-0">
                     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground"><Sparkles className="size-4" aria-hidden="true" />模型回复</span>
-                      <TooltipHint content={turn.model}><span className="min-w-0 max-w-[min(100%,16rem)] truncate">{turn.model}</span></TooltipHint>
-                      <Badge variant={effectiveStatus === "error" ? "destructive" : "secondary"}>{getTurnStatusLabel(effectiveStatus)}</Badge>
-                      {showResultSummary ? <span>{resultCount}{turnBusy || turn.count !== resultCount ? ` / ${turn.count}` : ""} {isVideoTurn ? "个视频" : "张"}</span> : null}
-                      {isRunning ? <TurnElapsedTime turn={turn} /> : null}
+                      {completed ? <>
+                        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
+                          <CheckCircle className="size-4" aria-hidden="true" />
+                          {isVideoTurn ? `已生成 ${resultCount} 个视频` : `已生成 ${resultCount} 张图片`}
+                        </span>
+                        {resultDimensionsLabel ? <span className="hidden @md:inline">{resultDimensionsLabel}</span> : null}
+                        {resultGenerationDuration ? <span className="whitespace-nowrap tabular-nums">{resultGenerationDuration}</span> : null}
+                      </> : <>
+                        <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground"><Sparkles className="size-4" aria-hidden="true" />{turn.studioAgent ? modelLabel : "模型回复"}</span>
+                        <TooltipHint content={turn.model}><span className="min-w-0 max-w-[min(100%,16rem)] truncate">{turn.model}</span></TooltipHint>
+                        {!turnBusy ? <Badge variant={effectiveStatus === "error" && !delivered ? "destructive" : "secondary"}>
+                          {delivered ? `已生成 ${resultCount} ${mediaUnit}` : getTurnStatusLabel(effectiveStatus)}
+                        </Badge> : null}
+                        {showResultSummary && !delivered ? <span>{countLabel} {mediaUnit}</span> : null}
+                      </>}
                       {mismatchedImages.length > 0 ? <Badge variant="destructive">{resultQualityCheckLabel}</Badge> : null}
                     </div>
                     <div className="flex flex-wrap items-center gap-1">
@@ -785,13 +918,14 @@ export const ImageResults = memo(function ImageResults({
                         <Popover>
                           <PopoverTrigger asChild>
                             <Button type="button" variant="ghost" size="sm" aria-label="查看生成详情">
-                              详情<ChevronDown />
+                              详情<ChevronDown className="@max-sm:hidden" />
                             </Button>
                           </PopoverTrigger>
                           <PopoverContent align="start" className="w-[min(calc(100vw-2rem),20rem)]">
                             <PopoverHeader><PopoverTitle>生成详情</PopoverTitle></PopoverHeader>
                             <div className="min-w-0 space-y-2">
-                              {isVideoTurn ? <p className="text-xs text-muted-foreground">{videoResolutionLabel} · {videoDurationLabel} · {videoAudioLabel}</p> : null}
+                              {completed ? <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{modelLabel} · {turn.model}</p> : null}
+                              {isVideoTurn ? <p className="text-xs text-muted-foreground">{videoSummary}{!autoMotion && ` · ${videoAudioLabel}`}</p> : null}
                               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2 text-[11px] text-muted-foreground sm:text-xs">
                           {requestedSizeLabel ? (
                             <span>
@@ -831,9 +965,9 @@ export const ImageResults = memo(function ImageResults({
                       ) : null}
                     </div>
                   </MessageHeader>
-                </div>
+                </div> : null}
 
-                {textReplyImages.length > 0 ? (
+                {!delivered && textReplyImages.length > 0 ? (
                   <div className="mb-3 flex flex-col gap-2">
                     {textReplyImages.map(({ image, index }) => (
                       <Bubble variant="outline"
@@ -866,23 +1000,16 @@ export const ImageResults = memo(function ImageResults({
                   </div>
                 ) : null}
 
-                {generationNotes.map((text) => <Bubble key={text} variant="outline" className="w-full max-w-[min(94%,760px)]"><BubbleContent className="w-full"><ChatMarkdown>{text}</ChatMarkdown></BubbleContent></Bubble>)}
-                {visualImages.length > 0 ? (
+                {visualCount > 0 ? (
                   <div className={cn(
                     "grid min-w-0 items-start gap-3 sm:gap-4",
-                    !isVideoTurn && visualImages.length === 1 && "max-w-xl",
-                    isVideoTurn || visualImages.length === 1 ? "grid-cols-1" : "grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]",
+                    !isVideoTurn && visualCount === 1 && "max-w-xl",
+                    isVideoTurn || visualCount === 1 ? "grid-cols-1" : "grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))]",
                   )}>
                     {visualImages.map(({ image, index }) => {
                     const imageSrc = getStoredImageSrc(image, resolvedStorageURLs);
                     const video = isStoredVideo(image) || turn.mode === "video";
-                    const isProcessingPreview =
-                      image.status === "loading" &&
-                      (image.taskStatus === "queued" || image.taskStatus === "running") &&
-                      Boolean(imageSrc);
-                    const isTerminalPreview =
-                      (image.status === "error" || image.status === "cancelled") && Boolean(imageSrc);
-                    const isPreview = isProcessingPreview || isTerminalPreview;
+                    const isPreview = (image.status === "error" || image.status === "cancelled") && Boolean(imageSrc);
                     if (video && image.status === "success" && imageSrc) {
                       const selectionKey = imageSelectionKey(selectedConversation.id, turn.id, image.id);
                       const selected = Boolean(selectedImageIds[selectionKey]);
@@ -928,11 +1055,12 @@ export const ImageResults = memo(function ImageResults({
                             className="relative w-full min-w-0 gap-0 p-0"
                             style={{ aspectRatio: turnFrameAspectRatio, maxWidth: turnVideoFrameMaxWidth }}
                           >
+                            <GenerationDots active={running} />
                             {turn.count > 1 ? <span className="absolute top-3 left-3 text-xs text-muted-foreground">视频 {index + 1} / {turn.count}</span> : null}
                             <CardContent className="absolute inset-0 flex min-w-0 flex-col items-center justify-center gap-3 px-4 pt-2 pb-12">
                               {running ? (
                                 <LoadingState
-                                  label={waitingForVideoResult ? "正在保存视频" : "正在生成视频"}
+                                  label={waitingForVideoResult ? "正在保存视频" : autoMotion && (taskProgress ?? 0) < 15 ? "正在设计画面和分镜" : "正在生成视频"}
                                   description={waitingForVideoResult ? "正在获取生成结果" : undefined}
                                   className="h-auto min-h-0 p-0"
                                 />
@@ -940,7 +1068,10 @@ export const ImageResults = memo(function ImageResults({
                               {running && !waitingForVideoResult && taskProgress !== undefined ? <GenerationProgress progress={taskProgress} label="视频生成进度" className="max-w-48" /> : null}
                             </CardContent>
                             <div className="absolute inset-x-3 bottom-3 flex min-w-0 items-center justify-between gap-2">
-                              <span className="min-w-0 text-xs text-muted-foreground">{videoResolutionLabel} · {videoDurationLabel}</span>
+                              <span className="flex min-w-0 flex-wrap gap-x-2 text-xs text-muted-foreground">
+                                <span>{videoSummary}</span>
+                                {running && image.taskCreatedAt ? <GenerationElapsedTime createdAt={image.taskCreatedAt} /> : null}
+                              </span>
                               <TooltipButton type="button" variant="ghost" size="icon-sm" tooltip="终止生成" aria-label="终止生成" onClick={() => void onCancelTurn(selectedConversation.id, turn.id)}><CircleStop /></TooltipButton>
                             </div>
                           </Card>
@@ -951,7 +1082,7 @@ export const ImageResults = memo(function ImageResults({
                           <CardContent>
                             <RunStatus
                               status={failed ? "error" : "cancelled"}
-                              title={recoverable ? "原视频任务待恢复" : failed ? "视频生成失败" : "视频生成已终止"}
+                              title={recoverable ? "原视频任务待恢复" : failed ? (turn.videoRenderer ? "视频工作室生成失败" : "视频生成失败") : "视频生成已终止"}
                               description={`视频 ${index + 1} · ${turn.model}`}
                             />
                           </CardContent>
@@ -965,10 +1096,10 @@ export const ImageResults = memo(function ImageResults({
                             ) : <Alert variant="destructive"><AlertDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">{errorMessage}</AlertDescription></Alert> : image.error ? <ScrollArea className="max-h-36" contentClassName="whitespace-pre-wrap [overflow-wrap:anywhere]">{image.error}</ScrollArea> : null}
                           </CardContent>
                           <CardFooter className="flex-wrap justify-between gap-3">
-                            <span className="text-[11px] text-muted-foreground">{videoResolutionLabel} · {videoDurationLabel}</span>
+                            <span className="text-[11px] text-muted-foreground">{videoSummary}</span>
                             <div className="flex items-center gap-2">
                               <Button type="button" variant="outline" size="sm"  disabled={turnBusy} onClick={() => onEditTurn(selectedConversation.id, turn.id)}><PencilLine  />调整设置</Button>
-                              {failed || recoverable ? <Button type="button" size="sm"  disabled={turnBusy || (!recoverable && !turn.prompt.trim())} onClick={() => void onRetryImage(selectedConversation.id, turn.id, index)}><RotateCcw  />{recoverable ? "恢复原任务" : "重试视频生成"}</Button> : null}
+                              {failed || recoverable ? <Button type="button" size="sm"  disabled={turnBusy || (!recoverable && !turn.prompt.trim())} onClick={() => void onRetryImage(selectedConversation.id, turn.id, index)}><RotateCcw  />{recoverable ? "恢复原任务" : turn.videoRenderer ? "重试动效生成" : "重试视频生成"}</Button> : null}
                             </div>
                           </CardFooter>
                         </Card>
@@ -977,6 +1108,7 @@ export const ImageResults = memo(function ImageResults({
                     if (image.status === "success" || isPreview) {
                       const previewRatio = image.width && image.height ? image.width / image.height : frameWidth / frameHeight;
                       const currentIndex = successfulTurnImages.findIndex((item) => item.id === image.id);
+                      const openOriginal = currentIndex >= 0 ? () => onOpenLightbox(successfulTurnImages, currentIndex) : undefined;
                       const selectionKey = imageSelectionKey(selectedConversation.id, turn.id, image.id);
                       const selected = !isPreview && Boolean(selectedImageIds[selectionKey]);
                       const visibility = image.visibility || turn.visibility || "private";
@@ -1018,17 +1150,15 @@ export const ImageResults = memo(function ImageResults({
                                 toggleImageSelection(selectionKey);
                                 event.currentTarget.blur();
                               }}
+                              onDoubleClick={openOriginal}
+                              aria-description={openOriginal ? "双击查看原图" : undefined}
                               disabled={isPreview || !imageSrc}
                               aria-label={selected ? "取消选择图片" : "选择图片"}
                             />
                             {isPreview ? (
-                              <div className={cn("pointer-events-none absolute inset-0 z-10 flex items-center justify-center", isTerminalPreview ? "bg-black/45" : "bg-black/20")}>
+                              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center bg-black/45">
                                 <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden pointer-events-auto max-h-[80%] max-w-[min(88%,32rem)] backdrop-blur-sm" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain"><div className="min-w-0 flex flex-col items-center gap-2 text-center text-xs font-medium px-3 py-2">
-                                  {isProcessingPreview ? (
-                                    <span className="inline-flex items-center gap-1.5"><Spinner className="size-3.5 animate-spin" />正在处理</span>
-                                  ) : (
-                                    <span className="whitespace-pre-wrap break-words">{image.error || (image.status === "cancelled" ? "任务已终止" : "生成失败")}</span>
-                                  )}
+                                  <span className="whitespace-pre-wrap break-words">{image.error || (image.status === "cancelled" ? "任务已终止" : "生成失败")}</span>
                                   {image.status === "error" ? (
                                     <Button variant="ghost"
                                       type="button"
@@ -1056,7 +1186,7 @@ export const ImageResults = memo(function ImageResults({
                                 onClick={(event) => {
                                   event.stopPropagation();
                                   event.currentTarget.blur();
-                                  onOpenLightbox(successfulTurnImages, currentIndex);
+                                  openOriginal?.();
                                 }}
                                 className="inline-flex items-center transition"
                                 variant="secondary"
@@ -1068,7 +1198,6 @@ export const ImageResults = memo(function ImageResults({
                               <TooltipButton
                                 type="button"
                                 onClick={() => onMaskEdit(selectedConversation.id, turn.id, imageSrc)}
-                                disabled={turnBusy}
                                 className="inline-flex items-center justify-center transition disabled:opacity-50"
                                 variant="secondary"
                                 aria-label="局部重绘"
@@ -1108,7 +1237,7 @@ export const ImageResults = memo(function ImageResults({
                                   void onImageVisibilityChange(
                                     selectedConversation.id,
                                     turn.id,
-                                    index,
+                                    image.id,
                                     nextVisibility,
                                   );
                                 }}
@@ -1179,30 +1308,25 @@ export const ImageResults = memo(function ImageResults({
                       );
                     }
 
-                    const imageLoadingPhase = getStoredImageLoadingPhase(image, turn);
-                    const imageBusyLabel = imageLoadingPhase === "queued"
-                      ? "排队中..."
-                      : imageLoadingPhase === "running"
-                        ? video ? "正在生成视频..." : "正在处理图片..."
-                        : "";
-
-                    return (
-                      <Card
-                        key={image.id}
-                        className={cn("w-full min-w-0 overflow-hidden gap-0 p-0", video ? "mx-auto block" : "max-w-xs")}
-                        style={{
-                          aspectRatio: turnFrameAspectRatio,
-                          ...(video ? { maxWidth: turnVideoFrameMaxWidth } : {}),
-                        }}
-                      >
-                        <LoadingState label={imageLoadingPhase === "running" ? progressMessage || imageBusyLabel : imageBusyLabel} className="min-h-0 p-4" />
-                        {video && imageLoadingPhase === "running" ? <GenerationProgress progress={image.taskProgress} label="视频生成进度" className="mx-auto mb-4 max-w-64" /> : null}
-                      </Card>
-                    );
+                    const task = agentTasks[index];
+                    if (task && agentRun) {
+                      const size = typeof task.settings.size === "string" ? task.settings.size : turn.size;
+                      return <ImageGenerationPlaceholder key={image.id} agentTaskId={task.id} visibility={turn.visibility}
+                        onReady={output => onAgentImageReady(selectedConversation.id, turn.id, agentRun.id, output)}
+                        size={size && size !== "auto" ? formatImageSizeDisplay(size) : "自动"} ratio={generationFrameAspectRatio({ size })}
+                        position={visualCount > 1 ? `第 ${index + 1} 张` : undefined} />;
+                    }
+                    return <ImageGenerationPlaceholder key={image.id} taskCreatedAt={image.taskCreatedAt} phase={getStoredImageLoadingPhase(image, turn)}
+                      progress={image.taskProgress} message={progress?.message} previewSrc={imageSrc} size={requestedSizeLabel}
+                      ratio={image.width && image.height ? `${image.width} / ${image.height}` : turnFrameAspectRatio}
+                      position={visualCount > 1 ? `第 ${index + 1} 张` : undefined} />;
                     })}
                   </div>
                 ) : null}
 
+                {Array.from(generationNotes, text => (
+                  <ChatMarkdown key={text} className="max-w-[760px] [overflow-wrap:anywhere]">{text}</ChatMarkdown>
+                ))}
                 </MessageContent>
               </Message>
             </section>
@@ -1237,6 +1361,8 @@ function turnProgressKey(conversationId: string, turnId: string) {
 }
 
 function getTurnModeLabel(turn: ImageTurn) {
+  if (turn.studioAgent) return "智能生成";
+  if (turn.videoRenderer === "hyperframes") return "视频工作室";
   if (turn.mode === "chat") {
     return "文本记录";
   }

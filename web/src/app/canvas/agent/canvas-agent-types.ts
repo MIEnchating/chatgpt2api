@@ -218,7 +218,7 @@ export type CanvasAssistantSession = {
 };
 
 export type CanvasAgentModelSettings = {
-  reasoningEffort?: "auto" | "low" | "medium" | "high";
+  reasoningEffort?: import("@/lib/reasoning-effort").ReasoningEffort;
   contextWindowTokens?: number;
   autoCompact?: boolean;
 };

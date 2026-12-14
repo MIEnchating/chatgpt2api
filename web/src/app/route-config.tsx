@@ -47,6 +47,7 @@ export const appRoutes: AppRouteConfig[] = [
   lazyRoute("/logs", () => import("@/app/logs/page"), "/logs"),
   lazyRoute("/settings", () => import("@/app/settings/page"), "/settings"),
   lazyRoute("/studio", () => import("@/app/image/page"), "/studio"),
+  lazyRoute("/motion", () => import("@/app/motion/page"), "/studio"),
   { path: "/image", element: <LegacyImageRoute /> },
   lazyRoute("*", () => import("@/app/not-found")),
 ];

@@ -1,6 +1,11 @@
+import { Skeleton } from "@/components/ui/skeleton";
 import { Progress } from "@/components/ui/progress";
 import { normalizeGenerationProgress } from "@/lib/generation-task-contract";
 import { cn } from "@/lib/utils";
+
+export function GenerationDots({ active }: { active: boolean }) {
+  return <Skeleton aria-hidden="true" data-active={active} className="generation-dots pointer-events-none absolute inset-0 animate-none overflow-hidden" />;
+}
 
 export function GenerationProgress({ progress, label = "生成进度", className }: {
   progress?: number;

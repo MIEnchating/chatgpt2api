@@ -20,9 +20,7 @@ func NativeChatTaskRequest(p map[string]any, mode string) (string, map[string]an
 	for _, key := range []string{"messages", "prompt", "tools", "tool_choice", "parallel_tool_calls", "stream_options", "reasoning_enabled", "reasoning_effort", "max_output_tokens", "prompt_cache_key", "n", "temperature", "top_p"} {
 		delete(body, key)
 	}
-	if util.Clean(p["reasoning_effort"]) != "" {
-		return "", nil, fmt.Errorf("原生协议暂不支持手动思考档位，请选择自动")
-	}
+	effort := util.Clean(p["reasoning_effort"])
 	messages := util.AsMapSlice(p["messages"])
 	if len(messages) == 0 && util.Clean(p["prompt"]) != "" {
 		messages = []map[string]any{{"role": "user", "content": p["prompt"]}}
@@ -137,6 +135,15 @@ func NativeChatTaskRequest(p map[string]any, mode string) (string, map[string]an
 		return "", nil, fmt.Errorf("unsupported tool choice")
 	}
 	if mode == "messages" {
+		if effort == "none" {
+			body["thinking"] = map[string]any{"type": "disabled"}
+		} else if effort != "" {
+			body["output_config"] = map[string]any{"effort": effort}
+			model := util.Clean(p["model"])
+			if strings.HasPrefix(model, "claude-") && strings.Contains(model, "-4-") && !strings.Contains(model, "-4-5") {
+				body["thinking"] = map[string]any{"type": "adaptive"}
+			}
+		}
 		body["messages"] = turns
 		body["max_tokens"] = 8192
 		if v, ok := p["max_output_tokens"]; ok {
@@ -170,6 +177,9 @@ func NativeChatTaskRequest(p map[string]any, mode string) (string, map[string]an
 		body["systemInstruction"] = map[string]any{"parts": []map[string]any{{"text": strings.Join(system, "\n\n")}}}
 	}
 	generation := map[string]any{}
+	if effort != "" {
+		generation["thinkingConfig"] = map[string]any{"thinkingLevel": strings.ToUpper(effort)}
+	}
 	if v, ok := p["max_output_tokens"]; ok {
 		generation["maxOutputTokens"] = v
 	}

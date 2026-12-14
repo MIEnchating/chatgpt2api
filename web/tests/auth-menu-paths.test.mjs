@@ -34,6 +34,8 @@ test("studio is the default creation route and accepts legacy image permissions"
   const legacy = session(["/image"]);
   assert.equal(canAccessPath(legacy, "/studio"), true);
   assert.equal(canAccessPath(session(["/studio"]), "/image"), true);
+  assert.equal(canAccessPath(session(["/studio"]), "/motion"), true);
+  assert.equal(canAccessPath(session(["/assets"]), "/motion"), false);
   assert.equal(getDefaultRouteForSession(legacy), "/studio");
   assert.equal(getDefaultRouteForSession({ ...legacy, role: "admin" }), "/studio");
 });

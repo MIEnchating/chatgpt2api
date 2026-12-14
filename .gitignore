@@ -18,6 +18,7 @@ docs/*
 !docs/image-generation-api.md
 !docs/grok-gemini-image-api.md
 !docs/video-generation-api.md
+!docs/motion-generation.md
 !docs/newapi-video-compatibility.md
 !docs/newapi-video-plugin-generation.md
 !docs/newapi-seedance-a.md

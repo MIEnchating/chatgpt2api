@@ -63,6 +63,8 @@ const (
 type ImageTaskHandler func(context.Context, Identity, map[string]any) (map[string]any, error)
 
 type VideoTaskProgressUpdate struct {
+	MotionFrames   []MotionSnapshot
+	MotionActivity string
 	Status         string
 	UpstreamStatus string
 	UpstreamTaskID string
@@ -828,6 +830,12 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 			}
 		}
 		if mode == "video" {
+			if payload["renderer"] == "hyperframes" {
+				// Local exports monitor actual frames. Keep the original deadline for
+				// model calls, and the task cancellation signal for the entire render.
+				deadline, _ := runCtx.Deadline()
+				runCtx = context.WithValue(ctx, motionPreparationDeadlineKey{}, deadline)
+			}
 			payload[VideoTaskProgressCallbackPayloadKey] = func(update VideoTaskProgressUpdate) {
 				s.updateVideoTaskProgress(key, update, videoAttempt)
 			}
@@ -1303,6 +1311,16 @@ func (s *ImageTaskService) updateVideoTaskProgress(key string, update VideoTaskP
 	if update.Status == TaskStatusRunning && currentStatus != TaskStatusRunning {
 		task["status"] = TaskStatusRunning
 		task["error"] = ""
+		changed = true
+	}
+	if update.MotionActivity != "" {
+		task["data"] = []map[string]any{{"motion_activity": update.MotionActivity}}
+		changed = true
+	} else if len(update.MotionFrames) > 0 {
+		task["data"] = []map[string]any{{"motion_frames": update.MotionFrames}}
+		changed = true
+	} else if update.MotionFrames != nil {
+		task["data"] = []any{}
 		changed = true
 	}
 	if upstreamStatus := strings.TrimSpace(update.UpstreamStatus); upstreamStatus != "" && util.Clean(task["upstream_status"]) != upstreamStatus {
@@ -1985,6 +2003,11 @@ func (s *ImageTaskService) cleanupLocked() bool {
 }
 
 func mergeMediaTaskFields(target, source map[string]any, mode string) {
+	if mode == "video" || (mode == "generate" || mode == "edit") && isActiveTaskStatus(util.Clean(source["status"])) {
+		if progress := util.ToInt(source["progress"], -1); progress >= 0 && progress <= 100 {
+			target["progress"] = progress
+		}
+	}
 	if mode == "video" {
 		for _, key := range []string{"seconds", "resolution", "generate_audio", "watermark", "draft", "draft_source_task_id"} {
 			if source[key] != nil {
@@ -1996,9 +2019,6 @@ func mergeMediaTaskFields(target, source map[string]any, mode string) {
 		}
 		if submissionStatus := strings.TrimSpace(util.Clean(source["submission_status"])); submissionStatus != "" {
 			target["submission_status"] = submissionStatus
-		}
-		if progress := util.ToInt(source["progress"], -1); progress >= 0 && progress <= 100 {
-			target["progress"] = progress
 		}
 		return
 	}
@@ -2203,6 +2223,20 @@ func normalizedFallbackReferenceImage(value any) map[string]any {
 }
 
 func mergeTaskRoutingMetadata(payload map[string]any, metadata map[string]any) {
+	if project, ok := metadata["motion_project_id"].(string); ok {
+		payload["motion_project_id"] = project
+		payload["motion_image_ids"] = metadata["motion_image_ids"]
+	}
+	if metadata["renderer"] == "hyperframes" {
+		payload["renderer"] = "hyperframes"
+		payload["motion"] = metadata["motion"]
+		if production, ok := metadata["production"]; ok {
+			payload["production"] = production
+			if effort, ok := metadata["reasoning_effort"]; ok {
+				payload["reasoning_effort"] = effort
+			}
+		}
+	}
 	for _, key := range []string{"draft", "draft_task_id", "draft_source_task_id", "video_draft_origin"} {
 		if value, ok := metadata[key]; ok {
 			payload[key] = value

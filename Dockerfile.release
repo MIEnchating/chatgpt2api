@@ -12,9 +12,19 @@ ENV PORT=8080
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
+    ffmpeg \
+    chromium \
+    bubblewrap \
+    util-linux \
+    fonts-wqy-zenhei \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
+ENV PRODUCER_HEADLESS_SHELL_PATH=/usr/bin/chromium
+COPY motion/package*.json ./motion/
+RUN npm ci --prefix motion --omit=dev --ignore-scripts
+COPY motion/*.mjs motion/*.js motion/fonts.css ./motion/
+COPY motion/fonts ./motion/fonts
 COPY $TARGETPLATFORM/chatgpt2api /app/chatgpt2api
 COPY agent-runtime /app/agent-runtime
 RUN cd /app/agent-runtime && npm ci --omit=dev --ignore-scripts

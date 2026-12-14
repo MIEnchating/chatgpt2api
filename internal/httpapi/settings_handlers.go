@@ -194,17 +194,25 @@ func (a *App) modelConfig() map[string]any {
 	videoContracts := protocol.ActiveVideoContracts()
 	textModels := append([]string(nil), a.config.TextModels()...)
 	audioModels := append([]string(nil), a.config.AudioModels()...)
+	methods, groups := a.config.ModelCallMethods(), a.config.ModelGroups()
+	efforts := make(map[string][]string)
+	for _, model := range textModels {
+		if levels := textReasoningEfforts(model, methods, groups); len(levels) > 0 {
+			efforts[model] = levels
+		}
+	}
 	return map[string]any{
 		"image_models":            imageModels,
 		"image_model_definitions": a.config.EffectiveImageModelDefinitions(),
-		"model_call_methods":      a.config.ModelCallMethods(),
+		"model_call_methods":      methods,
 		"model_capabilities":      a.config.ModelCapabilities(),
-		"model_groups":            a.config.ModelGroups(),
+		"model_groups":            groups,
 		"default_image_model":     defaultConfiguredImageModel(imageModels),
 		"video_models":            videoModels,
 		"default_video_model":     defaultConfiguredVideoModel(videoModels, videoContracts),
 		"video_model_contracts":   videoContracts,
 		"text_models":             textModels,
+		"text_reasoning_efforts":  efforts,
 		"default_text_model":      firstString(textModels, ""),
 		"audio_models":            audioModels,
 		"default_audio_model":     firstString(audioModels, ""),

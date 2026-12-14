@@ -11,7 +11,7 @@
 | Messages | `/v1/messages` | `x-api-key`、`anthropic-version: 2023-06-01` |
 | Gemini 原生 | `/v1beta/models/{model}:generateContent` | `x-goog-api-key` |
 
-Gemini 流式请求使用 `:streamGenerateContent?alt=sse`。Messages、Gemini 均转换消息、系统提示词和函数工具，保留原生签名及工具历史，归一化文本、思考输出、结束原因和用量。流式请求必须收到终止事件；连接提前结束会报错，不把半段输出当作成功结果。手动思考档位只用于声明支持该档位的模型，原生协议使用默认思考设置。
+Gemini 流式请求使用 `:streamGenerateContent?alt=sse`。Messages、Gemini 均转换消息、系统提示词和函数工具，保留原生签名及工具历史，归一化文本、思考输出、结束原因和用量。流式请求必须收到终止事件；连接提前结束会报错，不把半段输出当作成功结果。[视频工作室](motion-generation.md)按具体型号和实际调用方式提供思考等级。Messages 使用 `output_config.effort`，Gemini 使用 `generationConfig.thinkingConfig.thinkingLevel`。选择自动时省略思考参数。画布 Agent 在原生协议下使用模型默认思考设置。
 
 渠道必须实际支持所选协议。选择器不会将原生请求降级为 Chat Completions。站内图片引用沿用已有的身份校验及图片转换；直接调用原生 Gemini 文本任务时，图片内容使用内联 data URL，不能把普通网页图片地址当作 Gemini 文件 URI。
 

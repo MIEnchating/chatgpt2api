@@ -448,15 +448,7 @@ func (a *App) relayMultipartStreamAt(ctx context.Context, baseURL, pathValue, ap
 }
 
 func (a *App) relayHTTPClient() *http.Client {
-	timeout := 300 * time.Second
-	if a != nil && a.config != nil {
-		timeout = time.Duration(a.config.ImageTaskTimeoutSeconds()) * time.Second
-	}
-	var proxy *service.ProxyService
-	if a != nil {
-		proxy = a.proxy
-	}
-	return proxy.HTTPClient(timeout)
+	return a.relayHTTPClientForContext(context.Background())
 }
 
 func relayContextForPayload(ctx context.Context, payload map[string]any) context.Context {
@@ -471,17 +463,24 @@ func withCustomRelayContext(ctx context.Context) context.Context {
 }
 
 func (a *App) relayHTTPClientForContext(ctx context.Context) *http.Client {
+	timeout := 300 * time.Second
+	if a != nil && a.config != nil {
+		timeout = time.Duration(a.config.ImageTaskTimeoutSeconds()) * time.Second
+	}
+	if deadline, ok := ctx.Value(motionModelDeadlineKey{}).(time.Time); ok {
+		timeout = max(time.Millisecond, time.Until(deadline))
+	}
 	if custom, _ := ctx.Value(relayCustomEndpointContextKey{}).(bool); custom {
-		timeout := 300 * time.Second
-		if a != nil && a.config != nil {
-			timeout = time.Duration(a.config.ImageTaskTimeoutSeconds()) * time.Second
-		}
 		if a != nil && a.newSafeRelayHTTPClient != nil {
 			return a.newSafeRelayHTTPClient(timeout)
 		}
 		return service.SafeOutboundHTTPClient(timeout)
 	}
-	return a.relayHTTPClient()
+	var proxy *service.ProxyService
+	if a != nil {
+		proxy = a.proxy
+	}
+	return proxy.HTTPClient(timeout)
 }
 
 // relayImageDownloadClient fetches image URLs returned by an upstream. Those

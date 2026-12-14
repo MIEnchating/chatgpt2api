@@ -7,6 +7,7 @@ import { defineConfig } from "vite";
 import type { Connect, Plugin, ProxyOptions } from "vite";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
+const motionSources = new Set(["animation.js", "kinetic.js", "optics.js", "fonts.css"].map(file => path.join("..", "motion", file)));
 const backendTarget = process.env.VITE_BACKEND_URL || "http://127.0.0.1:8090";
 const backendProxyPaths = [
   "/api",
@@ -89,10 +90,12 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 8002,
     strictPort: true,
-    fs: { allow: [webRoot] },
+    fs: { allow: [webRoot, path.resolve(webRoot, "../motion/fonts")] },
     watch: {
       ignored: (filePath) => {
         const relative = path.relative(webRoot, filePath);
+        // Preview and offline rendering use the same drawing modules and typefaces.
+        if (motionSources.has(relative)) return false;
         return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
       },
     },

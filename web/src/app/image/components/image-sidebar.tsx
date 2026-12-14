@@ -195,7 +195,7 @@ export function ImageSidebar({
                       {busy ? <Spinner aria-label="任务处理中" className="size-3.5 motion-reduce:animate-none" /> : <span role="status" aria-label="任务已完成，未查看" className="size-2 rounded-full bg-current" />}
                     </span> : null}
                     {!batch.selecting ? (
-                      <div className="flex shrink-0 items-center [@media(hover:hover)]:[&>button:not([aria-pressed=true])]:opacity-0 group-hover/item:[&>button]:opacity-100 group-focus-within/item:[&>button]:opacity-100 [&>button[data-state=open]]:opacity-100">
+                      <div className="flex shrink-0 items-center [@media(hover:hover)]:*:opacity-0 group-hover/item:*:opacity-100 group-focus-within/item:*:opacity-100 has-aria-expanded:*:opacity-100 *:aria-pressed:opacity-100">
                         <Button type="button" variant="ghost" size="icon-xs" aria-label={`${pinned ? "取消置顶" : "置顶"}会话：${conversation.title}`} aria-pressed={pinned} onClick={() => onTogglePin(conversation.id)}>
                           <Pin />
                         </Button>

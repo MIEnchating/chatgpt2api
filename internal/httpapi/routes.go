@@ -303,6 +303,14 @@ func (a *App) handleProfileImageConversations(w http.ResponseWriter, r *http.Req
 		return
 	}
 	ownerID := identityScope(identity)
+	switch r.URL.Query().Get("workspace") {
+	case "":
+	case "motion":
+		ownerID = "motion:" + util.SHA256Hex(ownerID)
+	default:
+		util.WriteError(w, http.StatusBadRequest, "未知的会话空间")
+		return
+	}
 	base := "/api/profile/image-conversations"
 	if r.URL.Path == base+"/window" {
 		if r.Method != http.MethodGet {
@@ -717,6 +725,10 @@ func (a *App) handleCreationTasks(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		model := util.Clean(body["model"])
+		if body["renderer"] == "hyperframes" {
+			a.submitMotion(w, r, identity, body)
+			return
+		}
 		if model == "" {
 			util.WriteError(w, http.StatusBadRequest, "请选择视频模型")
 			return

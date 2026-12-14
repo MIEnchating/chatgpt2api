@@ -24,6 +24,9 @@ RUN --mount=type=cache,id=bun-install-cache-v2,target=/root/.bun/install/cache,s
 FROM web-deps AS web-build
 
 COPY web ./
+COPY motion/animation.js motion/animation.d.ts motion/kinetic.js motion/kinetic.d.ts motion/optics.js motion/fonts.css /app/motion/
+COPY motion/fonts /app/motion/fonts
+COPY internal/protocol/model_call_methods.json internal/protocol/chat_model_capabilities.json /app/internal/protocol/
 COPY internal/service/canvas_agent_assets /app/internal/service/canvas_agent_assets
 COPY agent-runtime/context-policy.mjs /app/agent-runtime/context-policy.mjs
 ARG BUILD_NODE_OPTIONS=--max-old-space-size=1024
@@ -62,9 +65,18 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates \
     curl \
     ffmpeg \
+    chromium \
+    bubblewrap \
+    util-linux \
+    fonts-wqy-zenhei \
     tzdata \
     && rm -rf /var/lib/apt/lists/*
 
+ENV PRODUCER_HEADLESS_SHELL_PATH=/usr/bin/chromium
+COPY motion/package*.json ./motion/
+RUN npm ci --prefix motion --omit=dev --ignore-scripts
+COPY motion/*.mjs motion/*.js motion/fonts.css ./motion/
+COPY motion/fonts ./motion/fonts
 COPY --from=go-build /out/chatgpt2api ./chatgpt2api
 COPY --from=agent-deps /app/agent-runtime ./agent-runtime
 

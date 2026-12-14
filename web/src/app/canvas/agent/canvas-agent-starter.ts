@@ -1,3 +1,4 @@
+import { reasoningEffortLabels } from "@/lib/reasoning-effort";
 import { nanoid } from "nanoid";
 
 import { CANVAS_NODE_DEFAULT_SIZE } from "@/app/canvas/canvas-node-specs";
@@ -21,7 +22,7 @@ export function normalizeCanvasAgentConfig(value: Partial<CanvasAgentConfig> | n
   const legacy = value as (Partial<CanvasAgentConfig> & { contextWindowTokens?: number; textReasoningEffort?: CanvasAgentModelSettings["reasoningEffort"]; textReasoningEnabled?: boolean }) | null | undefined;
   const entries: [string, CanvasAgentModelSettings][] = Object.entries(value?.modelSettings || {}).filter(([, item]) => item && typeof item === "object").map(([model, item]): [string, CanvasAgentModelSettings] => [model, {
     contextWindowTokens: Number.isSafeInteger(item.contextWindowTokens) && item.contextWindowTokens! > 1 ? item.contextWindowTokens : DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS,
-    reasoningEffort: ["auto", "low", "medium", "high"].includes(item.reasoningEffort || "") ? item.reasoningEffort : "auto",
+    reasoningEffort: Object.hasOwn(reasoningEffortLabels, item.reasoningEffort || "") ? item.reasoningEffort : "auto",
     autoCompact: item.autoCompact !== false,
   }]);
   // Migrate the previous canvas-wide settings once to their selected model.

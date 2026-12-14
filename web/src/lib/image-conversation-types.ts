@@ -92,6 +92,8 @@ export type ImageTurn = {
   codexCLICompatibility?: boolean;
   videoParameters?: import("./video-model-contracts").VideoParameterValues;
   videoSeconds?: number;
+  videoRenderer?: "hyperframes";
+  motion?: import("./motion").MotionOptions;
   videoDraft?: boolean;
   videoDraftSourceTaskId?: string;
   videoResolution?: string;

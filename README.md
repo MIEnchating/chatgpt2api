@@ -1,7 +1,28 @@
-<h1 align="center">云棉</h1>
+<p align="center">
+  <img src="./assets/readme-hero.svg" alt="云棉 AI 多媒体创作平台" width="100%" />
+</p>
 
 <p align="center">
-  云棉是一个面向自托管场景的 AI 多媒体创作与管理应用，提供在线创作台、无限画布、Agent、工作流、跨设备创作历史、资产库、NewAPI 接入、RBAC 权限管理和 Docker 部署能力。
+  云棉把 AI 图片与视频创作、无限画布、Agent、工作流和团队管理放进一个可自托管的创作空间。
+</p>
+
+<p align="center">
+  <a href="https://github.com/MIEnchating/chatgpt2api/stargazers"><img alt="GitHub stars" src="https://img.shields.io/github/stars/MIEnchating/chatgpt2api?style=for-the-badge&logo=github&label=Stars"></a>
+  <a href="https://github.com/MIEnchating/chatgpt2api/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/MIEnchating/chatgpt2api?style=for-the-badge&label=Release"></a>
+  <a href="https://hub.docker.com/r/mienvirtuoso/chatgpt2api"><img alt="Docker pulls" src="https://img.shields.io/docker/pulls/mienvirtuoso/chatgpt2api?style=for-the-badge&logo=docker&label=Docker%20Pulls"></a>
+  <a href="https://github.com/MIEnchating/chatgpt2api/blob/main/LICENSE"><img alt="License" src="https://img.shields.io/github/license/MIEnchating/chatgpt2api?style=for-the-badge&label=License"></a>
+</p>
+
+<p align="center">
+  <a href="https://yunmian.tech">🌐 官网</a>
+  &nbsp;·&nbsp;
+  <a href="#快速部署">🚀 快速部署</a>
+  &nbsp;·&nbsp;
+  <a href="#项目能力">✨ 项目能力</a>
+  &nbsp;·&nbsp;
+  <a href="./docs/motion-generation.md">🎬 视频工作室</a>
+  &nbsp;·&nbsp;
+  <a href="#本地开发">🛠️ 本地开发</a>
 </p>
 
 > [!WARNING]
@@ -15,6 +36,37 @@
 
 > [!CAUTION]
 > 公网部署时请务必添加外部访问控制，不要暴露敏感配置、账号 Token、数据库连接串或管理端入口，并保持部署及时更新。
+
+## 产品界面
+
+云棉由多个相互衔接的创作空间组成。下面展示创作台、无限画布、工作流和管理设置的实际界面。
+
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>创作台</strong><br />围绕图片与视频会话创作，保留参数、结果和跨设备历史。
+      <br /><br />
+      <img src="./assets/studio-media-layout-video-16-9-1440-960-dark.png" alt="云棉创作台的视频创作界面" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>无限画布</strong><br />把脚本、素材、生成结果和 Agent 协作放在同一画布中。
+      <br /><br />
+      <img src="./assets/canvas-autonomous-drama-final-1440.png" alt="云棉无限画布及视频结果预览" width="100%" />
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <strong>创意工作流</strong><br />从单图模板、多图系列到商品详情页，保存并复用创作方案。
+      <br /><br />
+      <img src="./assets/workflows-library-1440-dark.png" alt="云棉工作流模板库" width="100%" />
+    </td>
+    <td width="50%" valign="top">
+      <strong>管理与治理</strong><br />统一管理模型、站点运行配置、存储、权限与媒体策略。
+      <br /><br />
+      <img src="./assets/settings-style-settings-config-1440-dark.png" alt="云棉站点与运行设置" width="100%" />
+    </td>
+  </tr>
+</table>
 
 ## Git Hooks
 
@@ -36,11 +88,13 @@
 
 | 目标 | 入口 |
 | --- | --- |
+| 访问云棉官网 | [yunmian.tech](https://yunmian.tech) |
 | 立即部署服务 | [快速部署](#快速部署) |
 | 配置管理员、代理、并发、存储 | [配置说明](#配置说明) |
 | 查看生图参数、任务状态和错误码 | [生图任务文档](./docs/image-generation-api.md) |
 | 查看 Grok、Gemini 官方接口与项目参数映射 | [Grok / Gemini 生图接口及参数](./docs/grok-gemini-image-api.md) |
 | 查看视频模型参数和上游映射 | [视频生成参数文档](./docs/video-generation-api.md) |
+| 使用视频工作室创作短片 | [视频工作室说明](./docs/motion-generation.md) |
 | 使用画布 Skill、Codex/MCP、AutoDL 和方舟 | [画布功能与接入说明](./docs/canvas-alignment.md) |
 | 构建和使用 Windows 桌面端 | [Windows 桌面说明](./docs/windows-desktop.md) |
 | 查看项目分层与依赖边界 | [架构文档](./docs/architecture.md) |
@@ -78,6 +132,7 @@
 - 默认支持 `gpt-image-2`、Google Gemini 和 Grok 图片模型，也可通过配置添加其他 NewAPI 图片模型。
 - Gemini 通过 NewAPI 聊天接口生成并支持参考图编辑；Grok 通过 NewAPI 图片接口生成。
 - 图片模型可在设置中独立配置 Gemini、Grok 或 OpenAI Images 协议及画幅、分辨率、参考图等能力；新增同协议型号或渠道别名无需修改代码。
+- 在视频工作室中用一句话发起创作。导演会按需追问。确认文字计划后，模型编写动画工程、检查关键帧并修正画面，最后导出 MP4 和工程 ZIP。制作需要支持图片输入的文本模型和 Linux bubblewrap 沙箱。详见[视频工作室说明](./docs/motion-generation.md)。
 - Gemini 3 图片模型最多支持 14 张参考图；Grok 生图按 xAI 官方协议提供画幅比例、1K/2K 分辨率，Grok 2.0 另支持低/中质量档位。
 - 支持流式图片生成和渐进预览；部分渠道只返回最终图片，上游错误会保留原始请求语义并直接返回。
 - GPT 图片局部编辑使用官方 multipart `mask` 文件字段；遮罩会校验 PNG、alpha 通道和尺寸，并且不会把原始 base64 写入任务或图片元数据。
@@ -108,6 +163,7 @@ web/src/lib/*          前端任务合同、模型能力与请求适配
 web/public/director    与画布隔离的 3D 导演台静态应用
 internal/httpapi       登录态 HTTP 边界、RBAC、参数校验与上游编排
 internal/protocol      无状态的图片/视频上游合同、传输驱动和结果归一化
+motion/                动效预览与服务端渲染入口、独立 Node.js 渲染依赖
 internal/videocontract 视频模型契约的持久化、版本与运行时发布
 internal/service       画布、任务、资产、工作流、存储同步等领域逻辑
 internal/storage       SQLite/PostgreSQL/MySQL 持久化抽象

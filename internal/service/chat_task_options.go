@@ -20,7 +20,7 @@ func ValidateChatTaskOptions(metadata map[string]any) error {
 		if !ok || effort == "" || effort == "auto" {
 			return fmt.Errorf("reasoning_effort 必须是支持的思考强度")
 		}
-		if !slices.Contains([]string{"low", "medium", "high"}, effort) {
+		if !slices.Contains([]string{"none", "minimal", "low", "medium", "high", "xhigh", "max"}, effort) {
 			return fmt.Errorf("不支持的思考强度")
 		}
 	}

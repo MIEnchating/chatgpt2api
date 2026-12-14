@@ -19,6 +19,12 @@ test("development watcher ignores external logs while keeping application HMR", 
   const root = fileURLToPath(new URL("..", import.meta.url));
   assert.equal(ignored(path.join(root, "src/app/globals.css")), false);
   assert.equal(ignored(path.join(root, "vite.config.ts")), false);
+  assert.equal(ignored(path.resolve(root, "../motion/animation.js")), false);
+  assert.equal(ignored(path.resolve(root, "../motion/kinetic.js")), false);
+  assert.equal(ignored(path.resolve(root, "../motion/optics.js")), false);
+  assert.equal(ignored(path.resolve(root, "../motion/fonts.css")), false);
+  assert.ok(config.server.fs.allow.includes(path.resolve(root, "../motion/fonts")));
+  assert.equal(ignored(path.resolve(root, "../motion/render.mjs")), true);
   assert.equal(ignored(path.resolve(root, "../../../.pm2/pm2.log")), true);
   assert.equal(ignored(path.join(root, "../web-other/log.txt")), true);
 });

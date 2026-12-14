@@ -287,9 +287,6 @@ func (a *App) runAgentModel(ctx context.Context, identity service.Identity, req 
 	}
 	defer release()
 	body["messages"] = messages
-	if body["stream"] == true && body["api_mode"] == "chat" {
-		body["stream_options"] = map[string]any{"include_usage": true}
-	}
 	modelCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if req.BeforeDispatch != nil {

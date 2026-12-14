@@ -34,10 +34,14 @@ func ModelGroupName(name string, groups ModelGroups) string {
 
 func (s *Store) TextModelCallMethodID(name string) string {
 	settings := s.ModelCallMethods()
-	if id := settings.TextModels[name]; id != "" {
+	return TextModelCallMethodID(name, settings.TextModels, settings.TextGroups, s.ModelGroups())
+}
+
+func TextModelCallMethodID(name string, models, groupMethods map[string]string, groups ModelGroups) string {
+	if id := models[name]; id != "" {
 		return id
 	}
-	return settings.TextGroups[ModelGroupName(name, s.ModelGroups())]
+	return groupMethods[ModelGroupName(name, groups)]
 }
 
 func (s *Store) ImageModelDefinition(name string) (model.ImageModelDefinition, bool) {

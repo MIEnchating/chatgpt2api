@@ -29,7 +29,9 @@ export function assetMediaSummary(asset: MyAsset, options: { includeMimeType?: b
     .join(" · ") || "暂无媒体信息";
 }
 
-export async function downloadMyAsset(asset: MyAsset) {
+type DownloadableAsset = Pick<MyAsset, "title" | "kind" | "url" | "storageKey" | "mimeType" | "content">;
+
+export async function downloadMyAsset(asset: DownloadableAsset) {
   if (asset.kind === "text") {
     const objectURL = URL.createObjectURL(new Blob([asset.content || ""], { type: "text/plain;charset=utf-8" }));
     triggerAssetDownload(objectURL, `${safeFileName(asset.title || "asset")}.txt`);
@@ -59,7 +61,7 @@ export async function downloadMyAsset(asset: MyAsset) {
   if (objectURL) window.setTimeout(() => URL.revokeObjectURL(objectURL), 1000);
 }
 
-function triggerAssetDownload(href: string, fileName: string) {
+export function triggerAssetDownload(href: string, fileName: string) {
   const link = document.createElement("a");
   link.href = href;
   link.download = fileName;
@@ -72,7 +74,7 @@ function safeFileName(value: string) {
   return value.replace(/[\\/:*?"<>|]/g, "_").trim() || "asset";
 }
 
-function assetExtension(asset: MyAsset) {
+function assetExtension(asset: DownloadableAsset) {
   const mime = String(asset.mimeType || "").toLowerCase();
   if (mime.includes("jpeg")) return "jpg";
   if (mime.includes("png")) return "png";

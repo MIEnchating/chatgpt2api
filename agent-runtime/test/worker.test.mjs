@@ -836,3 +836,20 @@ test('disabled automatic compaction never summarizes after an upstream context r
   }), /maximum context length/);
   assert.equal(calls, 1);
 });
+
+test('host-managed model turns reuse session cache keys across retries and worker restarts', async () => {
+  const keys = [];
+  for (const sessionId of ['film/one', 'film/one', 'film/two']) {
+    await worker({ sessionId, hostModelTurn: true }, async (method, params) => {
+      if (method === 'model') {
+        keys.push(params.promptCacheKey);
+        if (keys.length === 1) return { rpcError: 'busy', retryable: true, retryAfterMs: 1 };
+      } else assert.ok(['finish', 'retry'].includes(method));
+    });
+  }
+  assert.equal(keys.length, 4);
+  assert.match(keys[0], /^agent-[a-f0-9]{48}$/);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(keys[0], keys[2]);
+  assert.notEqual(keys[0], keys[3]);
+});

@@ -1,4 +1,15 @@
+import type { ImageTurn } from "@/lib/image-conversation-types";
 import type { NormalizedVideoRequest } from "@/lib/video-request-normalizer";
+
+export function studioRetryRoute(
+  turn: Pick<ImageTurn, "mode" | "model" | "videoDraftSourceTaskId" | "videoRenderer">,
+  imageModel: string,
+  videoModel: string,
+) {
+  if (turn.mode !== "video") return { kind: "image", model: imageModel.trim() } as const;
+  if (turn.videoRenderer === "hyperframes") return { kind: "text", model: turn.model } as const;
+  return { kind: "video", model: turn.videoDraftSourceTaskId ? turn.model : videoModel.trim() } as const;
+}
 
 /**
  * Converts the provider-normalized request into the fields persisted by the

@@ -1,13 +1,92 @@
-{
-  "gpt-5": ["low", "medium", "high"],
-  "gpt-5-mini": ["low", "medium", "high"],
-  "gpt-5.1": ["low", "medium", "high"],
-  "gpt-5.2": ["low", "medium", "high"],
-  "gpt-6-astra": ["low", "medium", "high"],
-  "gpt-6-sol": ["low", "medium", "high"],
-  "gpt-6-luna": ["low", "medium", "high"],
-  "gpt-6.1-sol": ["low", "medium", "high"],
-  "gpt-6.1-terra": ["low", "medium", "high"],
-  "gpt-6.2-sol": ["low", "medium", "high"],
-  "gpt-6.2-astra": ["low", "medium", "high"]
-}
+[
+  {
+    "models": ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra"],
+    "modes": ["chat", "responses"],
+    "efforts": ["low", "medium", "high", "xhigh", "max"]
+  },
+  {
+    "models": ["gpt-6.1-terra", "gpt-6-sol", "gpt-6-luna", "gpt-5.6", "gpt-5.6-sol", "gpt-5.6-terra", "gpt-5.6-luna"],
+    "modes": ["chat", "responses"],
+    "efforts": ["none", "low", "medium", "high", "xhigh", "max"]
+  },
+  {
+    "models": ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2"],
+    "modes": ["chat", "responses"],
+    "efforts": ["none", "low", "medium", "high", "xhigh"]
+  },
+  {
+    "models": ["gpt-5.5-pro", "gpt-5.4-pro", "gpt-5.2-pro"],
+    "modes": ["responses"],
+    "efforts": ["medium", "high", "xhigh"]
+  },
+  {
+    "models": ["gpt-5.3-codex", "gpt-5.2-codex", "gpt-5.1-codex-max"],
+    "modes": ["responses"],
+    "efforts": ["low", "medium", "high", "xhigh"]
+  },
+  {
+    "models": ["gpt-5.1"],
+    "modes": ["chat", "responses"],
+    "efforts": ["none", "low", "medium", "high"]
+  },
+  {
+    "models": ["gpt-5", "gpt-5-mini", "gpt-5-nano"],
+    "modes": ["chat", "responses"],
+    "efforts": ["minimal", "low", "medium", "high"]
+  },
+  {
+    "models": ["o3", "o3-mini", "o4-mini", "o1"],
+    "modes": ["chat", "responses"],
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "models": ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"],
+    "modes": ["messages"],
+    "efforts": ["low", "medium", "high", "xhigh", "max"]
+  },
+  {
+    "models": ["claude-opus-4-6", "claude-sonnet-4-6", "claude-mythos-preview"],
+    "modes": ["messages"],
+    "efforts": ["low", "medium", "high", "max"]
+  },
+  {
+    "models": ["claude-opus-4-5", "claude-opus-4-5-20251101"],
+    "modes": ["messages"],
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "models": ["gemini-4-neon", "gemini-4-hydrogen"],
+    "modes": ["gemini", "chat"],
+    "efforts": ["low", "medium", "high", "xhigh"]
+  },
+  {
+    "models": ["gemini-4-carbon", "gemini-4-argon", "gemini-3.8-flash", "gemini-3.1-pro-preview"],
+    "modes": ["gemini", "chat"],
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "models": ["gemini-3.6-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-3-flash-preview"],
+    "modes": ["gemini", "chat"],
+    "efforts": ["minimal", "low", "medium", "high"]
+  },
+  {
+    "models": ["gemini-3-pro-preview"],
+    "modes": ["gemini", "chat"],
+    "efforts": ["low", "high"]
+  },
+  {
+    "models": ["gemini-2.5-flash", "gemini-2.5-flash-lite"],
+    "modes": ["chat"],
+    "efforts": ["none", "low", "medium", "high"]
+  },
+  {
+    "models": ["gemini-2.5-pro"],
+    "modes": ["chat"],
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "models": ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"],
+    "modes": ["chat", "responses", "messages"],
+    "efforts": ["none", "low", "high", "max"]
+  }
+]

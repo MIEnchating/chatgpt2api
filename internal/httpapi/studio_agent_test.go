@@ -42,6 +42,9 @@ func TestStudioAgentAdjustsParametersGeneratesAndResumesWithoutDuplicatePayment(
 			mediaCalls.Add(1)
 			var body map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&body)
+			if r.Header.Get("Authorization") != "Bearer studio-image-secret" || body["model"] != "gpt-image-2.6-sunburst" {
+				t.Error("media request did not use the selected image channel and model")
+			}
 			if body["size"] != "1536x1024" || body["quality"] != "high" || body["n"] != float64(1) {
 				t.Errorf("adjusted parameters lost: %v", body)
 			}
@@ -54,6 +57,14 @@ func TestStudioAgentAdjustsParametersGeneratesAndResumesWithoutDuplicatePayment(
 		}
 		var body map[string]any
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.Header.Get("Authorization") != "Bearer studio-test-secret" || body["model"] != "studio-text" {
+			t.Error("planning request did not use the selected text channel and model")
+		}
+		for _, tool := range util.AsMapSlice(body["tools"]) {
+			if tool["type"] != "function" {
+				t.Errorf("unexpected native tool on the text channel: %v", tool["type"])
+			}
+		}
 		messages := util.AsMapSlice(body["messages"])
 		for _, message := range messages {
 			if message["role"] == "tool" && message["name"] == "generate_image" {

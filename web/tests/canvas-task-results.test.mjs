@@ -122,6 +122,15 @@ test("batch progress commits final slots immediately and keeps the first complet
   assert.equal(completed.nodes[1].generation_status, "success");
 });
 
+test("single image progress uses the reported percent before the final output arrives", () => {
+  const node = { id: "image", type: "image", generation_status: "loading" };
+  const task = { id: "task", status: "running", progress: 37, data: [{ url: "/preview.png", preview: true }] };
+  const { nodes } = applyCanvasTaskProgressNodes([node], task, { outputNodeIDs: ["image"], taskID: task.id });
+  assert.equal(nodes[0].generation_progress, 37);
+  assert.equal(nodes[0].generation_status, "loading");
+  assert.equal(nodes[0].url, "/preview.png");
+});
+
 test("later previews never overwrite a completed output node", () => {
   const node = {
     id: "image",

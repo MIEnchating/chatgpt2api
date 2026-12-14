@@ -306,6 +306,25 @@ func TestImageTaskServiceDistinguishesVideoSubmissionUncertainty(t *testing.T) {
 	}
 }
 
+func TestImageTaskPublicProgress(t *testing.T) {
+	for _, mode := range []string{"generate", "edit"} {
+		task := map[string]any{"mode": mode, "status": TaskStatusRunning}
+		if _, ok := publicTask(task, Identity{})["progress"]; ok {
+			t.Errorf("%s exposes progress before an update", mode)
+		}
+		for _, value := range []int{0, 37} {
+			task["progress"] = value
+			if got := publicTask(task, Identity{})["progress"]; got != value {
+				t.Errorf("%s progress = %v, want %d", mode, got, value)
+			}
+		}
+		task["status"] = TaskStatusSuccess
+		if _, ok := publicTask(task, Identity{})["progress"]; ok {
+			t.Errorf("%s exposes stale progress after completion", mode)
+		}
+	}
+}
+
 func TestImageTaskServiceTracksVideoQueueAndUpstreamProgress(t *testing.T) {
 	queued := make(chan struct{})
 	continueRunning := make(chan struct{})
@@ -2197,6 +2216,35 @@ func TestImageTaskServiceMarksTimedOutTaskAsError(t *testing.T) {
 	if item["error"] != "图片生成超时，请稍后重试或降低分辨率" {
 		t.Fatalf("timeout error = %#v", item)
 	}
+}
+
+func TestMotionExportOutlivesQueueDeadline(t *testing.T) {
+	handler := func(ctx context.Context, _ Identity, _ map[string]any) (map[string]any, error) {
+		prepare, cancel := MotionPreparationContext(ctx)
+		defer cancel()
+		if _, ok := prepare.Deadline(); !ok {
+			return nil, errors.New("missing preparation deadline")
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-prepare.Done():
+			if prepare.Err() != context.DeadlineExceeded || ctx.Err() != nil {
+				return nil, errors.New("preparation timeout leaked into render")
+			}
+			return map[string]any{"output_type": "video", "data": []map[string]any{{"url": "/videos/test.mp4"}}}, nil
+		}
+	}
+	svc := newTestImageTaskService(t, handler, handler, handler, func() int { return 30 })
+	t.Cleanup(func() { _ = svc.Close() })
+	svc.SetVideoHandler(handler)
+	svc.SetTaskTimeoutGetter(func() time.Duration { return 50 * time.Millisecond })
+	owner := Identity{ID: "director", Role: "user"}
+	_, err := svc.SubmitVideo(t.Context(), owner, "studio", "draw", "model", "16:9", 3, "1080p", false, false, "", nil, nil, nil, map[string]any{"renderer": "hyperframes"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitForTaskStatus(t, svc, owner, "studio", TaskStatusSuccess)
 }
 
 func TestImageTaskServiceHonorsVideoContractTimeout(t *testing.T) {
