@@ -118,6 +118,7 @@ test("image retry persists inline references before saving and retains data on u
     const nodesRef = { current: [source, { ...source, id: 'batch-child' }] };
     const documentRef = { current: { id: 'project' } }, epoch = { current: 1 }, active = new Map(), errors = [];
     const stopped = new Error('References are ready for generation');
+    const uploadImage = async () => ({ url: '/api/files/marked/content' });
     let completed = 0;
     const run = callback('../src/app/canvas/page.tsx', 'runGeneration', {
       nodesRef, documentRef, connectionsRef: { current: [] }, canvasOperationEpochRef: epoch, activeGenerationsRef: { current: active },
@@ -129,7 +130,9 @@ test("image retry persists inline references before saving and retains data on u
       session: { key: 'account' }, getCachedAuthSession: () => ({ key: 'account' }),
       registerActiveGeneration: controller => { const task = { controller }; active.set(source.id, task); return task; },
       completeActiveGeneration: () => { active.clear(); completed++; },
-      persistImageEditReferences: async (urls, signal) => {
+      uploadImage,
+      persistImageEditReferences: async (urls, signal, upload) => {
+        assert.equal(upload, uploadImage);
         assert.deepEqual(urls, [inline]);
         assert.equal(active.has(source.id), true);
         if (outcome === 'failure') throw new Error('storage offline');
