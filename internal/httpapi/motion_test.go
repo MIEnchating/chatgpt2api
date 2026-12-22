@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	"chatgpt2api/internal/protocol"
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
 )
@@ -345,15 +345,15 @@ func TestMotionCacheIsolation(t *testing.T) {
 func TestMotionDirectorEffort(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	const model = "gpt-6.3-astra"
+	const modelName = "gpt-6.3-astra"
 	if _, err := app.config.Update(map[string]any{
-		"text_models":        []string{model, "gpt-6.1-terra", "claude-opus-4-6", "unknown"},
-		"model_call_methods": protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{}, TextGroups: map[string]string{"CLAUDE": "text-messages"}},
+		"text_models":        []string{modelName, "gpt-6.1-terra", "claude-opus-4-6", "unknown"},
+		"model_call_methods": model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{}, TextGroups: map[string]string{"CLAUDE": "text-messages"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 	levels := app.modelConfig()["text_reasoning_efforts"].(map[string][]string)
-	if strings.Join(levels[model], ",") != "low,medium,high,xhigh,max" || strings.Join(levels["gpt-6.1-terra"], ",") != "none,low,medium,high,xhigh,max" || strings.Join(levels["claude-opus-4-6"], ",") != "low,medium,high,max" || levels["unknown"] != nil {
+	if strings.Join(levels[modelName], ",") != "low,medium,high,xhigh,max" || strings.Join(levels["gpt-6.1-terra"], ",") != "none,low,medium,high,xhigh,max" || strings.Join(levels["claude-opus-4-6"], ",") != "low,medium,high,max" || levels["unknown"] != nil {
 		t.Fatal(levels)
 	}
 	user := service.Identity{ID: "director", Role: service.AuthRoleUser}
@@ -370,7 +370,7 @@ func TestMotionDirectorEffort(t *testing.T) {
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["reasoning_effort"] != "max" || body["model"] != model || r.URL.Path != "/v1/chat/completions" {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["reasoning_effort"] != "max" || body["model"] != modelName || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("director effort lost: %v %v", body["reasoning_effort"], err)
 		}
 		if !strings.HasPrefix(util.Clean(body["prompt_cache_key"]), "agent-") || util.StringMap(body["stream_options"])["include_usage"] != true || strings.Count(agentJSONValue(body["messages"]), "data:image/png;base64,") != len(imageIDs) || strings.Contains(agentJSONValue(body), imageIDs[0]) {
@@ -386,7 +386,7 @@ func TestMotionDirectorEffort(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := func(level any, plan bool) *httptest.ResponseRecorder {
-		body := map[string]any{"renderer": "hyperframes", "project_id": "test-project", "image_ids": imageIDs, "client_task_id": "director-effort", "prompt": "一段作品集", "model": model, "plan_only": plan, "reasoning_effort": level, "token_name": relay.TokenName, "api_mode": "messages"}
+		body := map[string]any{"renderer": "hyperframes", "project_id": "test-project", "image_ids": imageIDs, "client_task_id": "director-effort", "prompt": "一段作品集", "model": modelName, "plan_only": plan, "reasoning_effort": level, "token_name": relay.TokenName, "api_mode": "messages"}
 		req := httptest.NewRequest(http.MethodPost, "/api/creation-tasks/video-generations", strings.NewReader(agentJSONValue(body)))
 		setRequestAuthCookie(req, token)
 		w := httptest.NewRecorder()

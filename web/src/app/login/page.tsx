@@ -9,7 +9,7 @@ import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { PasswordInput } from "@/components/password-input";
 
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { KeyIcon as KeyRound } from "@phosphor-icons/react/dist/csr/Key";
@@ -39,7 +39,7 @@ const loginBackgroundClass = "bg-background";
 export default function LoginPage() {
   const navigate = useNavigate();
   const appMeta = useAppMeta();
-  const rememberedLogin = useRef(getRememberedLogin()).current;
+  const [rememberedLogin] = useState(getRememberedLogin);
   const [username, setUsername] = useState(rememberedLogin?.username || "");
   const [password, setPassword] = useState("");
   const [rememberAccount, setRememberAccount] = useState(Boolean(rememberedLogin));

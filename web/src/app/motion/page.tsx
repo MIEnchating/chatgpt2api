@@ -305,6 +305,8 @@ function Workspace({ sessionKey }: { sessionKey: string }) {
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [status, setStatus] = useState("");
   const [cursor, setCursor] = useState("");
+  const [loadingMore, setLoadingMore] = useState(false);
+  const pageRequest = useRef<AbortController | null>(null);
   const [models, setModels] = useState<string[]>([]);
   const [preference, setPreference] = useState<ReasoningEffort>("auto");
   const [efforts, setEfforts] = useState<ModelReasoningEfforts>({});
@@ -322,32 +324,52 @@ function Workspace({ sessionKey }: { sessionKey: string }) {
   const [pending, setPending] = useState(true);
   const [error, setError] = useState("");
   const storageKey = "video-project:" + sessionKey;
-  const [opened, setOpened] = useState(() => ({ id: location.state?.prompt ? "" : sessionStorage.getItem(storageKey) || "", key: 0, prompt: String(location.state?.prompt || "") }));
+  const [opened, setOpened] = useState(() => {
+    const prompt = String(location.state?.prompt || "");
+    let id = "";
+    try {
+      if (!prompt) id = sessionStorage.getItem(storageKey) || "";
+    } catch {
+      // The project list remains available when browser storage is blocked.
+    }
+    return { id, key: 0, prompt };
+  });
   const [active, setActive] = useState(opened.id);
+  const selectProject = useCallback((id: string) => {
+    setActive(id);
+    try {
+      sessionStorage.setItem(storageKey, id);
+    } catch {
+      // Remembering the selection is independent of saving the project.
+    }
+  }, [storageKey]);
   useEffect(() => {
     if (location.state?.prompt) window.history.replaceState({ ...window.history.state, usr: null }, "");
   }, [location.state]);
 
   const onSaved = useCallback((item: ProjectSummary) => {
     setProjects(list => [{ id: item.id, title: item.title, updatedAt: item.updatedAt }, ...list.filter(row => row.id !== item.id)]);
-    setActive(item.id);
-    sessionStorage.setItem(storageKey, item.id);
-  }, [storageKey]);
+    selectProject(item.id);
+  }, [selectProject]);
 
   useEffect(() => {
-    let mounted = true;
-    void Promise.all([fetchModelConfig(), fetchImageGenerationPreferences(), fetchImageConversationHistoryPage({ workspace: "motion", limit: 40 })])
+    const controller = new AbortController();
+    void Promise.all([fetchModelConfig(), fetchImageGenerationPreferences(), fetchImageConversationHistoryPage({ workspace: "motion", limit: 40, signal: controller.signal })])
       .then(([{ config }, { preferences }, list]) => {
-        if (!mounted) return;
+        if (controller.signal.aborted) return;
         setProjects((list.items ?? []) as ProjectSummary[]);
         setCursor(list.next_cursor || "");
         setModels(config.text_models);
         setPreference(preferences.default_text_reasoning_effort);
         setEfforts(config.text_reasoning_efforts);
         setDefaultModel(resolveConfiguredModel(config.text_models, preferences.default_text_model, config.default_text_model));
-      }).catch(err => { if (mounted) setError(err.message); })
-      .finally(() => { if (mounted) setPending(false); });
-    return () => { mounted = false; };
+      }).catch(err => { if (!controller.signal.aborted) setError(err.message); })
+      .finally(() => { if (!controller.signal.aborted) setPending(false); });
+    return () => {
+      controller.abort();
+      pageRequest.current?.abort();
+      pageRequest.current = null;
+    };
   }, [sessionKey]);
 
   function open(id: string) {
@@ -356,21 +378,32 @@ function Workspace({ sessionKey }: { sessionKey: string }) {
       return;
     }
     setStatus("");
-    setActive(id);
+    selectProject(id);
     setOpened(prev => ({ id, key: prev.key + 1, prompt: "" }));
-    sessionStorage.setItem(storageKey, id);
     if (!matchMedia("(min-width: 1280px)").matches) setSidebar(false);
   }
 
   async function more() {
+    if (!cursor || pageRequest.current) return;
+    const controller = new AbortController();
+    pageRequest.current = controller;
+    setLoadingMore(true);
     try {
-      const list = await fetchImageConversationHistoryPage({ workspace: "motion", cursor, limit: 40 });
+      const list = await fetchImageConversationHistoryPage({ workspace: "motion", cursor, limit: 40, signal: controller.signal });
+      if (controller.signal.aborted) return;
       setProjects(prev => {
         const ids = new Set(prev.map(item => item.id));
         return [...prev, ...((list.items ?? []) as ProjectSummary[]).filter(item => !ids.has(item.id))];
       });
       setCursor(list.next_cursor || "");
-    } catch { toast.error("项目列表已变化，请刷新后重试"); }
+    } catch {
+      if (!controller.signal.aborted) toast.error("项目列表加载失败，请重试");
+    } finally {
+      if (pageRequest.current === controller) {
+        pageRequest.current = null;
+        setLoadingMore(false);
+      }
+    }
   }
 
   async function remove() {
@@ -378,6 +411,9 @@ function Workspace({ sessionKey }: { sessionKey: string }) {
     setDeleting(true);
     try {
       await deleteImageConversationHistoryItem(target.id, { workspace: "motion" });
+      pageRequest.current?.abort();
+      pageRequest.current = null;
+      setLoadingMore(false);
       setProjects(prev => prev.filter(p => p.id !== target.id));
       if (target.id === active) open("");
       setTarget(undefined);
@@ -409,7 +445,10 @@ function Workspace({ sessionKey }: { sessionKey: string }) {
           </ItemContent>
           <TooltipButton className="pointer-fine:opacity-0 pointer-fine:group-hover/project:opacity-100 pointer-fine:group-focus-within/project:opacity-100" tooltip="删除项目" onClick={() => setTarget(item)}><TrashSimpleIcon /></TooltipButton>
         </Item>)}
-        {cursor && <Button variant="ghost" size="sm" onClick={() => void more()}>加载更多</Button>}
+        {cursor && <Button variant="ghost" size="sm" disabled={loadingMore} onClick={() => void more()}>
+          {loadingMore && <Spinner />}
+          {loadingMore ? "正在加载" : "加载更多"}
+        </Button>}
       </ScrollArea>
     </aside>}
     <ProjectEditor key={opened.key} id={opened.id} sessionKey={sessionKey} onSaved={onSaved} onStatus={setStatus} models={models} efforts={efforts} preference={preference} defaultModel={defaultModel} initialPrompt={opened.prompt} sidebar={showProjects} openProjects={() => setSidebar(true)} newProject={() => open("")} />

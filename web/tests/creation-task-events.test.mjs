@@ -268,3 +268,26 @@ test("a surviving batch watcher drops settled task IDs without reporting deletio
     assert.deepEqual(snapshots.at(-1).deletedIDs, []);
   } finally { stop(); client.reset(); }
 });
+
+test("workflow watchers receive only their own batch changes and deletions on a shared stream", async () => {
+  const { client, connections } = fixture();
+  const updates = [[], []];
+  const batches = ["batch", "other"];
+  const stops = batches.map((id, index) => client.watch({
+    workflowBatchIDs: [id], onUpdate: value => updates[index].push(value), onError: assert.fail,
+  }));
+  try {
+    await Promise.resolve();
+    const { emit } = connections[0];
+    const other = workflowTask("two", 1, "running");
+    other.workflow_context.batch_task_id = "other";
+    emit(event([workflowTask("one", 1, "running"), other, task("plain", 1, "running")], "snapshot"));
+    emit(event([task("plain", 2, "success")]));
+    emit(event([workflowTask("one", 2, "success")]));
+    assert.deepEqual(updates.map(list => list.length), [2, 1]);
+    emit(event([], "tasks", ["one", "two", "plain"]));
+    assert.deepEqual(updates.map(list => list.at(-1)), [
+      { items: [], deletedIDs: ["one"] }, { items: [], deletedIDs: ["two"] },
+    ]);
+  } finally { stops.forEach(stop => stop()); client.reset(); }
+});

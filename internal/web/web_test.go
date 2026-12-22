@@ -35,6 +35,23 @@ func TestHandlerKeepsMissingAssetsOutOfSPA(t *testing.T) {
 	}
 }
 
+func TestAssetEditorDeepLinks(t *testing.T) {
+	for _, route := range []string{"/assets/new", "/assets/file-1/edit", "/assets/file.2/edit/?tab=text"} {
+		res := httptest.NewRecorder()
+		Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, route, nil))
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `<div id="root"></div>`) || res.Header().Get("Cache-Control") != "no-cache" {
+			t.Errorf("%s: expected revalidatable SPA, got %d", route, res.Code)
+		}
+	}
+	for _, route := range []string{"/assets/missing", "/assets/new.js", "/assets/folder/file/edit"} {
+		res := httptest.NewRecorder()
+		Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, route, nil))
+		if res.Code != http.StatusNotFound {
+			t.Errorf("%s: missing resource returned %d", route, res.Code)
+		}
+	}
+}
+
 func TestHandlerCachesVersionedBuildAssets(t *testing.T) {
 	assets, err := fs.Glob(staticFS, "assets/*.js")
 	if err != nil || len(assets) == 0 {

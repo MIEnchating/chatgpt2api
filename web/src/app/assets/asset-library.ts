@@ -60,7 +60,10 @@ export function mergeAssetLibrary(ownedAssets: MyAsset[], visibleAssets: MyAsset
     ...visibleAssets.filter((asset) => asset.owned !== true),
     ...managedAssets.filter((asset) => asset.owned !== true || !persistentURLs.has(asset.url)),
   ];
-  return merged.sort((left, right) => assetTimestamp(right) - assetTimestamp(left));
+  return merged
+    .map((asset) => ({ asset, timestamp: assetTimestamp(asset) }))
+    .sort((left, right) => right.timestamp - left.timestamp)
+    .map(({ asset }) => asset);
 }
 
 function assetTimestamp(asset: MyAsset) {

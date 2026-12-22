@@ -17,6 +17,7 @@ import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/dist/csr/S
 import { UserCircleIcon as UserCircle2 } from "@phosphor-icons/react/dist/csr/UserCircle";
 import { NavigationIcon, type NavigationIconName } from "@/components/navigation-icon";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 
 import { ImageTaskQueue } from "@/components/image-task-queue";
 import { AnnouncementCenter } from "@/components/announcement-center";
@@ -358,7 +359,8 @@ export function TopNav({ onPreloadRoute }: { onPreloadRoute: (pathname: string) 
     try {
       await logout();
     } catch {
-      // Local logout should still complete if the server session cookie is already gone.
+      toast.error("无法确认退出登录，请检查网络后重试");
+      return;
     }
     await clearVerifiedAuthSession();
     navigate("/login", { replace: true });

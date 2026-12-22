@@ -1,4 +1,5 @@
 import webConfig from "@/constants/common-env";
+import { createExpiringRequestCache } from "@/lib/expiring-request-cache";
 import { httpRequest } from "@/lib/request";
 
 import {
@@ -53,11 +54,16 @@ export function createAppMetaLoadMerge() {
   };
 }
 
-export async function fetchAppMeta() {
-  const data = await httpRequest<Partial<AppMeta>>("/api/app-meta", {
-    redirectOnUnauthorized: false,
+// Share only in-flight reads so a later page mount still sees current settings.
+const appMetaRequests = createExpiringRequestCache<AppMeta>(0);
+
+export function fetchAppMeta() {
+  return appMetaRequests.get(async () => {
+    const data = await httpRequest<Partial<AppMeta>>("/api/app-meta", {
+      redirectOnUnauthorized: false,
+    });
+    return normalizeAppMeta(data);
   });
-  return normalizeAppMeta(data);
 }
 
 export function normalizeAppMeta(data: Partial<AppMeta> = {}): AppMeta {
@@ -91,6 +97,7 @@ function normalizeTitle(value: unknown, fallback: string) {
 }
 
 export function dispatchAppMetaUpdated(payload: Partial<AppMeta> = {}) {
+  appMetaRequests.clear();
   window.dispatchEvent(new CustomEvent(APP_META_UPDATED_EVENT, { detail: payload }));
 }
 

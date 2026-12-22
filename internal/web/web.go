@@ -102,6 +102,9 @@ func acceptsGzip(header string) bool {
 // Vite emits content hashes in the names of generated build assets.
 var versionedBuildAsset = regexp.MustCompile(`^assets/[^/]+-[A-Za-z0-9_-]{8}\.[A-Za-z0-9]+$`)
 
+// The asset editor shares its URL prefix with Vite's build output.
+var assetEditorRoute = regexp.MustCompile(`^assets/(new|[^/]+/edit)$`)
+
 func Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		clean := strings.Trim(strings.TrimPrefix(path.Clean("/"+r.URL.Path), "/"), "/")
@@ -109,7 +112,7 @@ func Handler() http.Handler {
 			return
 		}
 		last := path.Base(clean)
-		if strings.HasPrefix(clean, "assets/") || strings.Contains(last, ".") {
+		if strings.Contains(last, ".") || (strings.HasPrefix(clean, "assets/") && !assetEditorRoute.MatchString(clean)) {
 			http.NotFound(w, r)
 			return
 		}

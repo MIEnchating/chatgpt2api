@@ -1045,11 +1045,12 @@ export async function updateCreationWorkbenchPreferences(
 }
 
 export async function logout() {
-	clearAccountScopedAPICaches();
-  return httpRequest<{ ok: boolean }>("/auth/logout", {
+  const result = await httpRequest<{ ok: boolean }>("/auth/logout", {
     method: "POST",
     redirectOnUnauthorized: false,
   });
+  if (!result.ok) throw new Error("服务端未确认退出登录");
+  clearAccountScopedAPICaches();
 }
 
 export async function createImageGenerationTask(

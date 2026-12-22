@@ -3434,6 +3434,25 @@ func TestAuthSessionCookieLifecycle(t *testing.T) {
 	if got := cookie.SameSite; got != http.SameSiteLaxMode {
 		t.Fatalf("login cookie SameSite = %v, want Lax", got)
 	}
+	checkCache := func(res *httptest.ResponseRecorder) {
+		t.Helper()
+		if !strings.Contains(res.Header().Get("Cache-Control"), "no-store") {
+			t.Errorf("auth response %d should not be stored", res.Code)
+		}
+	}
+	checkCache(res)
+	checkSession := func(status int) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/auth/session", nil)
+		req.AddCookie(cookie)
+		res := httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, req)
+		if res.Code != status {
+			t.Fatalf("session status = %d, want %d", res.Code, status)
+		}
+		checkCache(res)
+	}
+	checkSession(http.StatusOK)
 
 	req = httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
 	req.AddCookie(cookie)
@@ -3446,6 +3465,8 @@ func TestAuthSessionCookieLifecycle(t *testing.T) {
 	if cleared == nil || cleared.MaxAge >= 0 || cleared.Value != "" {
 		t.Fatalf("logout cookie = %#v", cleared)
 	}
+	checkCache(res)
+	checkSession(http.StatusUnauthorized)
 }
 
 func TestAuthSessionCookieIsHostOnly(t *testing.T) {

@@ -18,7 +18,7 @@ type TaskObserver = {
 type TaskListener = Pick<TaskObserver, "onError" | "signal"> & {
   taskID?: string;
   workflowBatchIDs?: readonly string[];
-  onChange: (deletedIDs: ReadonlySet<string>) => void;
+  onChange: (deletedIDs: ReadonlyMap<string, string | undefined>) => void;
 };
 type TaskStreamScope = { task_ids: string[]; workflow_batch_ids: string[] };
 type OpenTaskStream = (options: { scope: TaskStreamScope; signal: AbortSignal; onData: (data: string) => void }) => Promise<void>;
@@ -67,7 +67,7 @@ export function createCreationTaskEventClient(open: OpenTaskStream) {
     stop();
     current.forEach(observer => observer.onError(error));
   };
-  const deliver = (observer: TaskListener, deletedIDs: ReadonlySet<string>) => {
+  const deliver = (observer: TaskListener, deletedIDs: ReadonlyMap<string, string | undefined>) => {
     if (!observers.has(observer) || observer.signal?.aborted) return;
     try { observer.onChange(deletedIDs); }
     catch (error) {
@@ -83,6 +83,7 @@ export function createCreationTaskEventClient(open: OpenTaskStream) {
     }
     const previousIDs = event.type === "snapshot" ? [...tasks.keys()] : [];
     const deletedIDs = new Set(event.deleted_ids);
+    const changedBatches = new Set<string>();
     const snapshotIDs = new Set<string>();
     for (const task of event.items) {
       if (!task || typeof task.id !== "string") throw new Error("任务事件缺少 ID");
@@ -90,15 +91,27 @@ export function createCreationTaskEventClient(open: OpenTaskStream) {
       removedTaskIDs.delete(task.id);
       const current = tasks.get(task.id);
       if (current && (Number(current.revision) || 0) > (Number(task.revision) || 0)) continue;
+      const previousBatch = current && workflowBatchID(current);
+      const batch = workflowBatchID(task);
+      if (previousBatch) changedBatches.add(previousBatch);
+      if (batch) changedBatches.add(batch);
       tasks.set(task.id, task);
     }
     for (const id of previousIDs) if (!snapshotIDs.has(id)) deletedIDs.add(id);
+    const deletedBatches = new Map<string, string | undefined>();
     for (const id of deletedIDs) {
+      const task = tasks.get(id);
+      const batch = task && workflowBatchID(task);
+      if (batch) changedBatches.add(batch);
+      deletedBatches.set(id, batch);
       tasks.delete(id);
       if (connectedTaskIDs.has(id)) removedTaskIDs.add(id);
     }
     ready = true;
-    Array.from(observers.keys()).forEach(observer => deliver(observer, deletedIDs));
+    Array.from(observers.keys()).forEach(observer => {
+      if (event.type === "tasks" && observer.workflowBatchIDs && !observer.workflowBatchIDs.some(id => changedBatches.has(id))) return;
+      deliver(observer, deletedBatches);
+    });
   };
   const reconnectDelay = (milliseconds: number, signal: AbortSignal) => new Promise<void>(resolve => {
     const finish = () => { clearTimeout(timer); signal.removeEventListener("abort", finish); resolve(); };
@@ -188,7 +201,7 @@ export function createCreationTaskEventClient(open: OpenTaskStream) {
     observers.set(observer, unsubscribe);
     observer.signal?.addEventListener("abort", unsubscribe, { once: true });
     queueReconcile();
-    if (ready) queueMicrotask(() => { if (ready) deliver(observer, new Set()); });
+    if (ready) queueMicrotask(() => { if (ready) deliver(observer, new Map()); });
     return unsubscribe;
   };
   const watch = ({ onUpdate, ...observer }: TaskObserver) => {
@@ -201,7 +214,7 @@ export function createCreationTaskEventClient(open: OpenTaskStream) {
           const id = workflowBatchID(task);
           return id !== undefined && batches.has(id);
         }),
-        deletedIDs: [...deletedIDs],
+        deletedIDs: [...deletedIDs].flatMap(([id, batch]) => batch && batches.has(batch) ? [id] : []),
       }),
     });
   };

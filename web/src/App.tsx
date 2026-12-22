@@ -30,7 +30,17 @@ export default function App() {
     <TooltipProvider>
       <TooltipDomBridge />
       {createPortal(
-        <Toaster closeButton icons={notificationIcons} style={{ zIndex: OVERLAY_LAYER.notification }} theme={theme} position="top-center" expand visibleToasts={5} gap={12} offset={56} toastOptions={{ style: { pointerEvents: "auto" } }} />,
+        <Toaster closeButton icons={notificationIcons}
+          style={{ zIndex: OVERLAY_LAYER.notification }}
+          theme={theme}
+          position="top-center"
+          expand
+          visibleToasts={5}
+          gap={12}
+          offset={56}
+          mobileOffset={{ top: 56 }}
+          toastOptions={{ style: { pointerEvents: "auto" } }}
+        />,
         document.body,
       )}
       <AppShell />

@@ -95,7 +95,7 @@ func TestConfiguredImageAliasesUseDeclaredProtocol(t *testing.T) {
 				settings := map[string]any{"relay_base_url": upstream.URL, "image_model_definitions": map[string]model.ImageModelDefinition{alias: definition}}
 				if grouped {
 					settings["image_model_definitions"] = map[string]model.ImageModelDefinition{}
-					settings["model_call_methods"] = protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{}, ImageGroups: map[string]model.ImageModelDefinition{"NANO": definition}}
+					settings["model_call_methods"] = model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{}, ImageGroups: map[string]model.ImageModelDefinition{"NANO": definition}}
 				}
 				if _, err := app.config.Update(settings); err != nil {
 					t.Fatal(err)

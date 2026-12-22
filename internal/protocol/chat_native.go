@@ -10,10 +10,6 @@ import (
 	"github.com/google/uuid"
 )
 
-func ValidChatAPIMode(mode string) bool {
-	return mode == "chat" || mode == "responses" || mode == "messages" || mode == "gemini"
-}
-
 // NativeChatTaskRequest translates the common conversation without leaking relay metadata.
 func NativeChatTaskRequest(p map[string]any, mode string) (string, map[string]any, error) {
 	body := util.CopyMap(p)

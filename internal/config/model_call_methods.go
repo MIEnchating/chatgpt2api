@@ -7,11 +7,11 @@ import (
 	"io"
 	"strings"
 
-	"chatgpt2api/internal/protocol"
+	"chatgpt2api/internal/model"
 )
 
-func decodeModelCallMethods(value any) (protocol.ModelCallMethods, error) {
-	out := protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{}}
+func decodeModelCallMethods(value any) (model.ModelCallMethods, error) {
+	out := model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{}}
 	if value == nil {
 		return out, nil
 	}
@@ -45,7 +45,7 @@ func decodeModelCallMethods(value any) (protocol.ModelCallMethods, error) {
 			return out, fmt.Errorf("调用方式 ID 重复")
 		}
 		ids[d.ID] = true
-		if err = protocol.ValidateModelCallMethod(d); err != nil {
+		if err = model.ValidateModelCallMethod(d); err != nil {
 			return out, err
 		}
 		if d.Image != nil {
@@ -89,7 +89,7 @@ func decodeModelCallMethods(value any) (protocol.ModelCallMethods, error) {
 	}
 	return out, nil
 }
-func (s *Store) ModelCallMethods() protocol.ModelCallMethods {
+func (s *Store) ModelCallMethods() model.ModelCallMethods {
 	out, _ := decodeModelCallMethods(s.settingValue("model_call_methods", nil))
 	return out
 }

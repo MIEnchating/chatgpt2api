@@ -9,7 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"chatgpt2api/internal/protocol"
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/util"
 )
 
@@ -32,12 +32,12 @@ func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, pro
 	owner := canvasAgentOwner(identity)
 	key := agentKey(owner, project)
 	req := CanvasAgentRequest{ID: uuid.NewString(), SessionID: request.SessionID, Model: request.Model, ReasoningEffort: request.ReasoningEffort, RelayTokenName: request.RelayTokenName, APIMode: request.APIMode, CallMethodID: request.CallMethodID, ModelRequestLimit: request.ModelRequestLimit, ReadOnly: true}
-	if req.SessionID == "" || req.Model == "" || req.RelayTokenName == "" || !protocol.ValidChatAPIMode(req.APIMode) || req.ModelRequestLimit < 0 || req.ModelRequestLimit > 1000 {
+	if req.SessionID == "" || req.Model == "" || req.RelayTokenName == "" || !model.ValidChatAPIMode(req.APIMode) || req.ModelRequestLimit < 0 || req.ModelRequestLimit > 1000 {
 		return result, invalidCanvasDocument("无效的上下文整理请求")
 	}
 
 	if req.ReasoningEffort != "" && req.ReasoningEffort != "auto" {
-		if err := protocol.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
+		if err := model.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
 			return result, invalidCanvasDocument(err.Error())
 		}
 	}

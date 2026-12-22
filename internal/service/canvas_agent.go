@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"chatgpt2api/internal/protocol"
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/util"
 )
 
@@ -304,14 +304,14 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	if req.SessionID == "" || call == nil && (req.Model == "" || req.RelayTokenName == "") || req.queueAfterRun == "" && (req.ID == "" || len(req.ID) > 128 || req.AssistantID == "" || strings.TrimSpace(req.UserText) == "") {
 		return CanvasDocument{}, invalidCanvasDocument("Agent 请求缺少会话、模型或内容")
 	}
-	if req.CallMethodID != "" && !protocol.ValidCallMethodID(req.CallMethodID) {
+	if req.CallMethodID != "" && !model.ValidCallMethodID(req.CallMethodID) {
 		return CanvasDocument{}, invalidCanvasDocument("无效的调用方式")
 	}
-	if !protocol.ValidChatAPIMode(req.APIMode) {
+	if !model.ValidChatAPIMode(req.APIMode) {
 		return CanvasDocument{}, invalidCanvasDocument("无效的 Agent 协议")
 	}
 	if req.ReasoningEffort != "" && req.ReasoningEffort != "auto" {
-		if err := protocol.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
+		if err := model.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
 			return CanvasDocument{}, invalidCanvasDocument(err.Error())
 		}
 	}

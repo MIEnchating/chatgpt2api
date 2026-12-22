@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
@@ -41,7 +42,7 @@ func (a *App) applyTextReasoningPreference(identity service.Identity, payload ma
 	if _, explicit := payload["reasoning_effort"]; explicit || payload["reasoning_enabled"] != nil {
 		return nil
 	}
-	levels := protocol.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))
+	levels := model.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))
 	if len(levels) == 0 {
 		return nil
 	}

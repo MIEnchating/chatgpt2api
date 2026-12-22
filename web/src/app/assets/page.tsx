@@ -149,10 +149,13 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   }, [sourcesLoading]);
 
   const labelsByAsset = useMemo(() => indexAssetLabels(groupState.groups), [groupState.groups]);
-  const allAssets = useMemo(() => {
-    if (!initialLoadComplete) return [];
-    return mergeAssetLibrary(assets, visibleRemoteAssets, managedAssets).map((asset) => ({ ...asset, tags: labelsByAsset.get(assetListKey(asset)) || [] }));
-  }, [assets, initialLoadComplete, labelsByAsset, managedAssets, visibleRemoteAssets]);
+  const library = useMemo(
+    () => initialLoadComplete ? mergeAssetLibrary(assets, visibleRemoteAssets, managedAssets) : [],
+    [assets, initialLoadComplete, managedAssets, visibleRemoteAssets],
+  );
+  const allAssets = useMemo(() => library.map((asset) => ({
+    ...asset, tags: labelsByAsset.get(assetListKey(asset)) || [],
+  })), [library, labelsByAsset]);
   const availableGroupKeys = useMemo(() => new Set(allAssets.map(assetListKey)), [allAssets]);
   const activeGroupKeys = useMemo(() => new Set(groupState.groups.find((group) => group.id === groupFilter)?.assetKeys), [groupState.groups, groupFilter]);
 
@@ -210,12 +213,21 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
     }
     setDeleteBusy(true);
     try {
+      let deleted: boolean;
       if (deleting.managedPath) {
-        await deleteManagedImages([deleting.managedPath]);
+        const result = await deleteManagedImages([deleting.managedPath]);
         if (signal.aborted) return;
+        if (!result.paths.includes(deleting.managedPath)) {
+          setDeleting(null);
+          toast.warning("图片不存在或已无删除权限，请刷新列表");
+          return;
+        }
+        deleted = result.deleted === 1;
         setManagedAssets((current) => current.filter((item) => item.managedPath !== deleting.managedPath));
       } else {
-        await deleteAsset(deleting.id);
+        deleted = await deleteAsset(deleting.id);
+      }
+      if (deleted && !deleting.managedPath) {
         try {
           await createAssetStorageCleanup(assets.filter((item) => item.id !== deleting.id), signal)(deleting);
         } catch (error) {
@@ -224,9 +236,10 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
         }
       }
       if (signal.aborted) return;
-      if (preview?.id === deleting.id) setPreview(null);
+      if (preview && assetListKey(preview) === assetListKey(deleting)) setPreview(null);
       setSelectedKeys((current) => { const next = new Set(current); next.delete(assetListKey(deleting)); return next; });
-      toast.success("资产已删除");
+      if (deleted) toast.success("资产已删除");
+      else toast.warning("资产已不存在");
       setDeleting(null);
     } catch (error) {
       if (signal.aborted) return;
@@ -323,19 +336,24 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
     const deletingKeys = new Set(deletableSelectedAssets.map(assetListKey));
     const managedPaths = deletableSelectedAssets.map((asset) => asset.managedPath).filter((path): path is string => Boolean(path));
     const ownedAssetsToDelete = assets.filter((asset) => deletingKeys.has(assetListKey(asset)));
-    const deletedKeys = new Set<string>();
+    const removedKeys = new Set<string>();
     const deletedOwnedAssets: MyAsset[] = [];
+    let deletedCount = 0;
+    let missingCount = 0;
     let failedCount = 0;
     let firstError: unknown;
     try {
       if (managedPaths.length) {
         try {
-          await deleteManagedImages(managedPaths);
+          const result = await deleteManagedImages(managedPaths);
           signal.throwIfAborted();
+          const removedPaths = new Set(result.paths);
+          deletedCount += result.deleted;
+          missingCount += result.missing;
           for (const asset of deletableSelectedAssets) {
-            if (asset.managedPath) deletedKeys.add(assetListKey(asset));
+            if (asset.managedPath && removedPaths.has(asset.managedPath)) removedKeys.add(assetListKey(asset));
           }
-          setManagedAssets((current) => current.filter((asset) => !asset.managedPath || !managedPaths.includes(asset.managedPath)));
+          setManagedAssets((current) => current.filter((asset) => !asset.managedPath || !removedPaths.has(asset.managedPath)));
         } catch (error) {
           signal.throwIfAborted();
           failedCount += managedPaths.length;
@@ -346,25 +364,33 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       for (const asset of ownedAssetsToDelete) {
         signal.throwIfAborted();
         try {
-          await deleteAsset(asset.id);
-          deletedKeys.add(assetListKey(asset));
-          deletedOwnedAssets.push(asset);
+          const deleted = await deleteAsset(asset.id);
+          removedKeys.add(assetListKey(asset));
+          if (deleted) {
+            deletedCount += 1;
+            deletedOwnedAssets.push(asset);
+          } else {
+            missingCount += 1;
+          }
         } catch (error) {
           signal.throwIfAborted();
           failedCount += 1;
           firstError ??= error;
         }
       }
-      const remainingOwnedAssets = assets.filter((asset) => !deletedKeys.has(assetListKey(asset)));
+      const remainingOwnedAssets = assets.filter((asset) => !removedKeys.has(assetListKey(asset)));
       const cleanup = createAssetStorageCleanup(remainingOwnedAssets, signal);
       const cleanupResults = await settleAssetOperations(deletedOwnedAssets, cleanup, signal);
       if (signal.aborted) return;
-      setSelectedKeys((current) => new Set([...current].filter((key) => !deletedKeys.has(key))));
+      setSelectedKeys((current) => new Set([...current].filter((key) => !removedKeys.has(key))));
       setBulkDeleteOpen(false);
+      const summary = `已删除 ${deletedCount} 个资产` + (missingCount ? `，${missingCount} 个不存在或已无删除权限` : "");
       if (failedCount) {
-        toast.error(`已删除 ${deletedKeys.size} 个资产，${failedCount} 个删除失败${firstError instanceof Error ? `：${firstError.message}` : ""}`);
+        toast.error(`${summary}，${failedCount} 个删除失败${firstError instanceof Error ? `：${firstError.message}` : ""}`);
+      } else if (missingCount) {
+        toast.warning(summary);
       } else {
-        toast.success(`已删除 ${deletedKeys.size} 个资产`);
+        toast.success(summary);
       }
       const cleanupFailures = cleanupResults.filter((result) => result.status === "rejected").length;
       if (cleanupFailures) toast.warning(`${cleanupFailures} 个资产文件清理失败，资产记录已删除`);

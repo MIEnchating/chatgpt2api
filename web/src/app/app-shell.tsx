@@ -1,22 +1,25 @@
 import { Button } from "@/components/ui/button";
 import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
-import { useEffect } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useMatch } from "react-router-dom";
 
 import { AnimatedRoutes } from "@/app/animated-routes";
 import { preloadRoute } from "@/app/route-config";
-import { TopNav } from "@/components/top-nav";
+import { RouteErrorBoundary } from "@/components/route-error-boundary";
 import { purgeDeprecatedBrowserPersistence } from "@/lib/deprecated-browser-persistence";
 import { RelayTokenPreferencesProvider } from "@/lib/relay-token-preferences";
 
+const TopNav = lazy(() => import("@/components/top-nav").then(({ TopNav }) => ({ default: TopNav })));
+
 export function AppShell() {
+  const login = useMatch("/login") !== null;
   const sharedCanvas = useMatch("/share/canvas/:token") !== null;
   const canvasEditor = useMatch("/canvas/:projectID") !== null;
   useEffect(() => {
     purgeDeprecatedBrowserPersistence();
   }, []);
 
-  if (sharedCanvas) return <main id="page-content" className="h-dvh w-full text-foreground"><AnimatedRoutes /></main>;
+  if (login || sharedCanvas) return <main id="page-content" className="h-dvh w-full text-foreground"><AnimatedRoutes /></main>;
 
   return (
     <RelayTokenPreferencesProvider>
@@ -25,7 +28,11 @@ export function AppShell() {
           跳转到页面内容
         </a></Button>
         <div className="box-border flex h-dvh w-full min-w-0 flex-col md:flex-row">
-          {!canvasEditor ? <TopNav onPreloadRoute={preloadRoute} /> : null}
+          <RouteErrorBoundary>
+            <Suspense fallback={null}>
+              {!canvasEditor ? <TopNav onPreloadRoute={preloadRoute} /> : null}
+            </Suspense>
+          </RouteErrorBoundary>
           {canvasEditor ? (
             <div id="page-content" tabIndex={-1} className="min-h-0 min-w-0 flex-1 outline-none">
               <AnimatedRoutes />

@@ -1,4 +1,4 @@
-package protocol
+package model
 
 import (
 	_ "embed"
@@ -29,6 +29,10 @@ var chatModelReasoningEfforts = func() map[string]map[string][]string {
 	}
 	return values
 }()
+
+func ValidChatAPIMode(mode string) bool {
+	return mode == "chat" || mode == "responses" || mode == "messages" || mode == "gemini"
+}
 
 func ChatReasoningEfforts(model, mode string) []string {
 	if mode == "" {

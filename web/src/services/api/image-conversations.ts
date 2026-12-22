@@ -53,6 +53,7 @@ export type ImageConversationHistoryRequestOptions = {
 export type ImageConversationHistoryPageOptions = ImageConversationHistoryRequestOptions & {
   limit?: number;
   cursor?: string | null;
+  signal?: AbortSignal;
 };
 
 /** Fetch one bounded keyset-pagination page. */
@@ -77,6 +78,7 @@ export function fetchImageConversationHistoryPage(
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
       },
+      signal: options.signal,
       redirectOnUnauthorized: options.redirectOnUnauthorized,
       timeout: 20_000,
     },
@@ -98,6 +100,7 @@ export function fetchImageConversationHistoryWindow(
         "Cache-Control": "no-cache",
         Pragma: "no-cache",
       },
+      signal: options.signal,
       redirectOnUnauthorized: options.redirectOnUnauthorized,
       timeout: 20_000,
     },

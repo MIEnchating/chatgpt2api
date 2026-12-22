@@ -3,18 +3,19 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 
-import { assetListKey, collectAssetStorageKeys, settleAssetOperations } from "../src/app/assets/asset-library.ts";
+import { assetListKey, canManageAsset, collectAssetStorageKeys, settleAssetOperations } from "../src/app/assets/asset-library.ts";
 
 const source = ts.createSourceFile("assets.tsx", readFileSync(new URL("../src/app/assets/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const helpers = source.statements.filter((node) => ts.isFunctionDeclaration(node) && node.name?.text.includes("AssetStorage"));
-let deletion;
+let deletion, single;
 function visit(node) {
   if (ts.isVariableDeclaration(node) && node.name.getText(source) === "deleteSelected") deletion = node.initializer.getText(source);
+  if (ts.isVariableDeclaration(node) && node.name.getText(source) === "confirmDelete") single = node.initializer.getText(source);
   ts.forEachChild(node, visit);
 }
 visit(source);
 assert.ok(deletion);
-const compiled = ts.transpile(`${helpers.map((node) => node.getText(source)).join("\n")}\nreturn (${deletion});`, { target: ts.ScriptTarget.ES2022 });
+const compiled = ts.transpile(`${helpers.map((node) => node.getText(source)).join("\n")}\nreturn { bulk: ${deletion}, single: ${single} };`, { target: ts.ScriptTarget.ES2022 });
 
 const asset = (id, overrides = {}) => ({ id, kind: "image", storageKey: `server:${id}`, owned: true, ...overrides });
 
@@ -27,16 +28,19 @@ function setup(items = [asset("one"), asset("two"), asset("three")]) {
   let selectedKeys = new Set(items.map(assetListKey));
   let busy = false;
   let open = true;
+  let managed = items.filter(item => item.managedPath);
   const context = {
-    assets: items, deletableSelectedAssets: items, bulkActionBusy: false,
+    deleting: items[0], deleteBusy: false, preview: null,
+    setDeleteBusy(value) { busy = value; }, setDeleting() {}, setPreview() {},
+    assets: items.filter(item => !item.managedPath), deletableSelectedAssets: items, bulkActionBusy: false,
     mutationControllerRef: { current: controller },
-    assetListKey, collectAssetStorageKeys, settleAssetOperations,
+    assetListKey, canManageAsset, collectAssetStorageKeys, settleAssetOperations,
     setBulkActionBusy(value) { busy = value; },
     setBulkDeleteOpen(value) { open = value; },
     setSelectedKeys(value) { selectedKeys = typeof value === "function" ? value(selectedKeys) : value; },
-    setManagedAssets() {},
+    setManagedAssets(update) { managed = update(managed); },
     async deleteManagedImages() {},
-    async deleteAsset(id) { recordDeletions.push(id); },
+    async deleteAsset(id) { recordDeletions.push(id); return true; },
     async fetchCanvasDocument(id = "active") {
       lookups.push(id);
       return { document: { id, nodes: id === "other" ? [{ storage_key: "server:three" }] : [] }, projects: [{ id: "active" }, { id: "other" }, { id: "third" }] };
@@ -50,7 +54,8 @@ function setup(items = [asset("one"), asset("two"), asset("three")]) {
     get selectedKeys() { return selectedKeys; },
     get busy() { return busy; },
     get open() { return open; },
-    run() { return new Function(...Object.keys(context), compiled)(...Object.values(context))(); },
+    get managed() { return managed; },
+    run(action = "bulk") { return new Function(...Object.keys(context), compiled)(...Object.values(context))[action](); },
   };
 }
 
@@ -98,6 +103,7 @@ test("partial record failures retain failed selections and clean only deleted re
   state.context.deleteAsset = async (id) => {
     state.recordDeletions.push(id);
     if (id === "two") throw new Error("record deletion failed");
+    return true;
   };
   await state.run();
   assert.deepEqual(state.recordDeletions, ["one", "two", "three"]);
@@ -124,6 +130,7 @@ test("failed records keep their shared storage protected", async () => {
   const state = setup([asset("one"), asset("two", { storageKey: "server:one" })]);
   state.context.deleteAsset = async (id) => {
     if (id === "two") throw new Error("record deletion failed");
+    return true;
   };
   await state.run();
   assert.deepEqual(state.lookups, []);
@@ -142,4 +149,31 @@ test("cancelling during a shared canvas lookup stops all further file requests",
   assert.deepEqual(state.fileDeletions, []);
   assert.deepEqual(state.messages, []);
   assert.equal(state.busy, false);
+});
+
+test("missing records never trigger file cleanup or count as deletions", async () => {
+  for (const action of ["single", "bulk"]) {
+    const state = setup([asset("gone")]);
+    state.context.deleteAsset = async () => false;
+    await state.run(action);
+    assert.deepEqual(state.fileDeletions, []);
+    assert.deepEqual(state.lookups, []);
+    assert.equal(state.selectedKeys.size, 0);
+    assert.deepEqual(state.messages.map(item => item.level), ["warning"]);
+  }
+});
+
+test("managed image deletion retains unconfirmed paths and reports only actual deletions", async () => {
+  const missing = asset("lost", { managedPath: "a.png" });
+  const state = setup([missing, asset("ok", { managedPath: "b.png" })]);
+  state.context.deleteManagedImages = async () => ({ paths: ["b.png"], deleted: 1, missing: 1 });
+  await state.run();
+  assert.deepEqual(state.managed, [missing]);
+  assert.deepEqual([...state.selectedKeys], [assetListKey(missing)]);
+  assert.equal(state.messages[0].level, "warning");
+  assert.match(state.messages[0].message, /已删除 1 个资产/);
+  state.context.deleteManagedImages = async () => ({ paths: [], deleted: 0, missing: 1 });
+  await state.run("single");
+  assert.deepEqual(state.managed, [missing]);
+  assert.equal(state.messages.at(-1).level, "warning");
 });

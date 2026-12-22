@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/util"
 )
 
@@ -13,27 +14,27 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 	delete(body, "reasoning_enabled")
 	delete(body, "max_output_tokens")
 	mode := util.Clean(payload["api_mode"])
-	model := util.Clean(payload["model"])
+	modelName := util.Clean(payload["model"])
 	effort, hasEffort := payload["reasoning_effort"].(string)
 	if _, exists := payload["reasoning_effort"]; exists {
 		if !hasEffort {
 			return "", nil, fmt.Errorf("invalid reasoning_effort")
 		}
-		if err := ValidateChatReasoningEffort(model, mode, effort); err != nil {
+		if err := model.ValidateChatReasoningEffort(modelName, mode, effort); err != nil {
 			return "", nil, err
 		}
 	}
 	if mode == "messages" || mode == "gemini" {
 		return NativeChatTaskRequest(payload, mode)
 	}
-	if mode != "" && !ValidChatAPIMode(mode) {
+	if mode != "" && !model.ValidChatAPIMode(mode) {
 		return "", nil, fmt.Errorf("unsupported chat API mode %q", mode)
 	}
 	if !hasEffort {
 		effort = "none"
 		if payload["reasoning_enabled"] == true {
 			effort = "medium"
-		} else if model == "gpt-6-astra" || model == "gpt-6.1-sol" {
+		} else if modelName == "gpt-6-astra" || modelName == "gpt-6.1-sol" {
 			effort = "low"
 		}
 	}
@@ -50,7 +51,7 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 		delete(body, "prompt")
 		body["messages"] = messages
 		if _, set := payload["reasoning_enabled"]; set || hasEffort {
-			if hasEffort && effort == "none" && strings.HasPrefix(model, "deepseek-") {
+			if hasEffort && effort == "none" && strings.HasPrefix(modelName, "deepseek-") {
 				delete(body, "reasoning_effort")
 				body["thinking"] = map[string]any{"type": "disabled"}
 			} else {
@@ -71,7 +72,7 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 	body["include"] = []string{"reasoning.encrypted_content"}
 	if _, set := payload["reasoning_enabled"]; set || hasEffort {
 		body["reasoning"] = map[string]any{"effort": effort}
-		if effort != "none" && (payload["reasoning_enabled"] == true || hasEffort) && !strings.HasPrefix(model, "deepseek-") {
+		if effort != "none" && (payload["reasoning_enabled"] == true || hasEffort) && !strings.HasPrefix(modelName, "deepseek-") {
 			util.StringMap(body["reasoning"])["summary"] = "auto"
 		}
 	}

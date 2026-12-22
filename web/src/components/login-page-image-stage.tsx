@@ -50,6 +50,7 @@ export function LoginPageImageStage({
       >
         <img
           src={currentSrc}
+          loading="lazy"
           alt={alt}
           className={cn("absolute top-0 left-0 max-w-none select-none", imageClassName)}
           draggable={false}

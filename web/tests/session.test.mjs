@@ -11,14 +11,17 @@ const sessionSource = ts.transpileModule(
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
 ).outputText;
 
-function loadSession() {
+function loadSession({ window, BroadcastChannel, clearImages = () => {} } = {}) {
   const exports = {};
   vm.runInNewContext(sessionSource, {
     exports,
+    window,
+    BroadcastChannel,
+    Event,
     require(name) {
       if (name === "@/lib/api") return { verifySession: () => verifySessionImplementation() };
       if (name === "@/lib/auth-session") return { AUTH_SESSION_CHANGE_EVENT };
-      if (name === "@/lib/authenticated-image") return { clearAuthenticatedImageCache() {} };
+      if (name === "@/lib/authenticated-image") return { clearAuthenticatedImageCache: clearImages };
       throw new Error(`Unexpected session dependency: ${name}`);
     },
   }, { filename: "session.ts" });
@@ -47,6 +50,35 @@ function requestError(status, message) {
 }
 
 describe("verified auth session cache", () => {
+  test("cross-tab invalidation publishes the replacement session to cache subscribers once", async () => {
+    const window = new EventTarget();
+    let receive;
+    const session = loadSession({ window, BroadcastChannel: class {
+      addEventListener(_, listener) { receive = listener; }
+    } });
+    verifySessionImplementation = async () => loginResponse();
+    await session.getVerifiedAuthSession();
+    const changes = [];
+    window.addEventListener(AUTH_SESSION_CHANGE_EVENT, () => changes.push(session.getCachedAuthSession()?.key));
+    receive({ data: "invalidate" });
+    verifySessionImplementation = async () => loginResponse({ credential_id: "credential-2" });
+    await Promise.all([session.getVerifiedAuthSession(), session.getVerifiedAuthSession()]);
+    expect(changes).toEqual([undefined, "credential-2"]);
+  });
+
+  test("refreshing into another account clears retained images before notifying subscribers", async () => {
+    const window = new EventTarget();
+    const changes = [];
+    const session = loadSession({ window, clearImages: () => changes.push("clear") });
+    verifySessionImplementation = async () => loginResponse();
+    await session.getVerifiedAuthSession();
+    window.addEventListener(AUTH_SESSION_CHANGE_EVENT, () => changes.push(session.getCachedAuthSession()?.key));
+    verifySessionImplementation = async () => loginResponse({ credential_id: "credential-2", subject_id: "user:2" });
+    await session.refreshVerifiedAuthSession();
+    await session.refreshVerifiedAuthSession();
+    expect(changes).toEqual(["clear", "credential-2"]);
+  });
+
   test("does not cache a transient 503 and retries successfully", async () => {
     let calls = 0;
     verifySessionImplementation = async () => {

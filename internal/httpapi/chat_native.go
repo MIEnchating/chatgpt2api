@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"chatgpt2api/internal/config"
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
@@ -109,20 +110,20 @@ func (a *App) executeNativeChatTask(ctx context.Context, payload map[string]any,
 	return map[string]any{"created": time.Now().Unix(), "output_type": "text", "data": []map[string]any{data}}, nil
 }
 
-func textReasoningEfforts(model, defaultMode string, methods protocol.ModelCallMethods, groups config.ModelGroups) []string {
-	id := config.TextModelCallMethodID(model, methods.TextModels, methods.TextGroups, groups)
+func textReasoningEfforts(modelName, defaultMode string, methods model.ModelCallMethods, groups config.ModelGroups) []string {
+	id := config.TextModelCallMethodID(modelName, methods.TextModels, methods.TextGroups, groups)
 	if id == "" {
-		return protocol.ChatReasoningEfforts(model, defaultMode)
+		return model.ChatReasoningEfforts(modelName, defaultMode)
 	}
 	method, err := methods.Resolve(id)
 	if err != nil || method.Kind != "text" {
 		return nil
 	}
-	return protocol.ChatReasoningEfforts(model, method.Protocol)
+	return model.ChatReasoningEfforts(modelName, method.Protocol)
 }
 
-func (a *App) resolveTextCallMethod(payload map[string]any) (map[string]any, protocol.ModelCallMethod, error) {
-	var settings protocol.ModelCallMethods
+func (a *App) resolveTextCallMethod(payload map[string]any) (map[string]any, model.ModelCallMethod, error) {
+	var settings model.ModelCallMethods
 	if a != nil && a.config != nil {
 		settings = a.config.ModelCallMethods()
 	}
@@ -133,7 +134,7 @@ func (a *App) resolveTextCallMethod(payload map[string]any) (map[string]any, pro
 		}
 	}
 	if id == "" {
-		return payload, protocol.ModelCallMethod{}, nil
+		return payload, model.ModelCallMethod{}, nil
 	}
 	method, err := settings.Resolve(id)
 	if err != nil {
@@ -162,7 +163,7 @@ func (a *App) applyUserTextCallMethod(identity service.Identity, payload map[str
 		}
 	}
 	if payload["api_mode"] == "messages" || payload["api_mode"] == "gemini" {
-		if len(protocol.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))) == 0 {
+		if len(model.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))) == 0 {
 			delete(payload, "reasoning_effort")
 		}
 		delete(payload, "reasoning_enabled")
@@ -178,7 +179,7 @@ func (a *App) applyUserAgentCallMethod(identity service.Identity, req *service.C
 	req.APIMode = util.Clean(payload["api_mode"])
 	req.CallMethodID = util.Clean(payload["call_method_id"])
 	if req.APIMode == "messages" || req.APIMode == "gemini" {
-		if len(protocol.ChatReasoningEfforts(req.Model, req.APIMode)) == 0 {
+		if len(model.ChatReasoningEfforts(req.Model, req.APIMode)) == 0 {
 			req.ReasoningEffort = "auto"
 		}
 		req.Reasoning = false

@@ -1,4 +1,4 @@
-package protocol
+package model
 
 import (
 	_ "embed"
@@ -7,35 +7,36 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
-
-	"chatgpt2api/internal/model"
 )
 
 type ModelCallMethod struct {
-	ID       string                      `json:"id"`
-	Name     string                      `json:"name"`
-	Kind     string                      `json:"kind"`
-	Protocol string                      `json:"protocol"`
-	Path     string                      `json:"path"`
-	Image    *model.ImageModelDefinition `json:"image,omitempty"`
+	ID       string                `json:"id"`
+	Name     string                `json:"name"`
+	Kind     string                `json:"kind"`
+	Protocol string                `json:"protocol"`
+	Path     string                `json:"path"`
+	Image    *ImageModelDefinition `json:"image,omitempty"`
 }
 type ModelCallMethods struct {
-	Definitions []ModelCallMethod                     `json:"definitions"`
-	TextModels  map[string]string                     `json:"text_models"`
-	TextGroups  map[string]string                     `json:"text_groups,omitempty"`
-	ImageGroups map[string]model.ImageModelDefinition `json:"image_groups,omitempty"`
+	Definitions []ModelCallMethod               `json:"definitions"`
+	TextModels  map[string]string               `json:"text_models"`
+	TextGroups  map[string]string               `json:"text_groups,omitempty"`
+	ImageGroups map[string]ImageModelDefinition `json:"image_groups,omitempty"`
 }
 
 //go:embed model_call_methods.json
 var builtinCallMethodsJSON []byte
 
-func BuiltinModelCallMethods() []ModelCallMethod {
+var builtinCallMethods = func() []ModelCallMethod {
 	var out []ModelCallMethod
-	_ = json.Unmarshal(builtinCallMethodsJSON, &out)
+	if err := json.Unmarshal(builtinCallMethodsJSON, &out); err != nil {
+		panic(err)
+	}
 	return out
-}
+}()
+
 func (c ModelCallMethods) Resolve(id string) (ModelCallMethod, error) {
-	for _, d := range BuiltinModelCallMethods() {
+	for _, d := range builtinCallMethods {
 		if d.ID == id {
 			return d, nil
 		}
@@ -54,13 +55,14 @@ func ValidCallMethodID(id string) bool {
 	if callMethodIDPattern.MatchString(id) {
 		return true
 	}
-	for _, d := range BuiltinModelCallMethods() {
+	for _, d := range builtinCallMethods {
 		if d.ID == id {
 			return true
 		}
 	}
 	return false
 }
+
 func ValidateModelCallMethod(d ModelCallMethod) error {
 	if !callMethodIDPattern.MatchString(d.ID) || strings.TrimSpace(d.Name) == "" || len(d.Name) > 120 {
 		return fmt.Errorf("调用方式 ID 或名称无效")
@@ -76,7 +78,7 @@ func ValidateModelCallMethod(d ModelCallMethod) error {
 		return fmt.Errorf("图片调用协议无效")
 	}
 	if d.Kind == "image" {
-		for _, base := range BuiltinModelCallMethods() {
+		for _, base := range builtinCallMethods {
 			if base.Kind == d.Kind && base.Protocol == d.Protocol && base.Path == d.Path {
 				return nil
 			}

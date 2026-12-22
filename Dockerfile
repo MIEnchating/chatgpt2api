@@ -26,7 +26,7 @@ FROM web-deps AS web-build
 COPY web ./
 COPY motion/animation.js motion/animation.d.ts motion/kinetic.js motion/kinetic.d.ts motion/optics.js motion/fonts.css /app/motion/
 COPY motion/fonts /app/motion/fonts
-COPY internal/protocol/model_call_methods.json internal/protocol/chat_model_capabilities.json /app/internal/protocol/
+COPY internal/model/model_call_methods.json /app/internal/model/
 COPY internal/service/canvas_agent_assets /app/internal/service/canvas_agent_assets
 COPY agent-runtime/context-policy.mjs /app/agent-runtime/context-policy.mjs
 ARG BUILD_NODE_OPTIONS=--max-old-space-size=1024

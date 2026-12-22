@@ -191,9 +191,12 @@ function logTimeParts(item: SystemLog | null) {
 }
 
 function logLevel(item: SystemLog | null) {
-  const explicit = detailText(item, "log_level");
+  const explicit = detailText(item, "log_level").trim().toLowerCase();
   if (explicit) return explicit;
-  return detailValue(item, "status") === "failed" ? "warning" : "info";
+  const outcome = detailText(item, "outcome").trim();
+  if (outcome) return outcome === "failed" ? "warning" : "info";
+  const status = detailText(item, "status").trim();
+  return status === "failed" || Number(status) >= 400 ? "warning" : "info";
 }
 
 function statusText(item: SystemLog | null) {
@@ -357,7 +360,7 @@ function normalizeFilters(filters: SystemLogFilters): SystemLogFilters {
     log_level: filters.log_level || "all",
     view: filters.view ? normalizeLogView(filters.view) : undefined,
     start_date: filters.start_date || "",
-    end_date: filters.end_date || "",
+    end_date: filters.end_date || filters.start_date || "",
   };
 }
 

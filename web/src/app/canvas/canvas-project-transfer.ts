@@ -1,4 +1,4 @@
-import { createZip, readZip } from "@/lib/zip";
+import { createZip, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readZip } from "@/lib/zip";
 import { deleteStoredMedia, getMediaBlob, uploadMediaBlob, type UploadedFile } from "@/services/file-storage";
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
 import type { CanvasDocument } from "@/services/api/canvas";
@@ -7,10 +7,14 @@ import { isCanvasExportFile, type CanvasExportAsset, type CanvasExportFile } fro
 export async function createCanvasProjectArchive(projects: CanvasDocument[]) {
   const projectKeys = projects.map((project) => collectStorageKeys(project));
   const storageKeys = [...new Set(projectKeys.flat())];
+  if (storageKeys.length + 1 > MAX_ZIP_ENTRIES) throw new Error("项目压缩包文件数量超过限制");
+  let mediaBytes = 0;
   const filesByKey = new Map<string, CanvasExportAsset>();
   const results = await settleCanvasMedia(storageKeys, async (storageKey, index) => {
     const blob = await getMediaBlob(storageKey);
     if (!blob) throw new Error(`无法读取画布媒体：${storageKey}`);
+    mediaBytes += blob.size;
+    if (mediaBytes > MAX_ZIP_BYTES) throw new Error("项目压缩包大小不能超过 1 GiB");
     const path = `files/${index}.${fileExtension(blob.type)}`;
     filesByKey.set(storageKey, { storageKey, path, mimeType: blob.type || "application/octet-stream", bytes: blob.size });
     return { name: path, data: blob };
@@ -116,11 +120,16 @@ function collectStorageKeys(value: unknown) {
 async function settleCanvasMedia<T, R>(items: readonly T[], run: (item: T, index: number) => Promise<R>) {
   const results: PromiseSettledResult<R>[] = [];
   let nextIndex = 0;
+  let failed = false;
   await Promise.all(Array.from({ length: Math.min(4, items.length) }, async () => {
-    while (nextIndex < items.length) {
+    while (!failed && nextIndex < items.length) {
       const index = nextIndex++;
       try { results[index] = { status: "fulfilled", value: await run(items[index], index) }; }
-      catch (reason) { results[index] = { status: "rejected", reason }; }
+      catch (reason) {
+        // Drain active uploads before cleanup without scheduling more work.
+        failed = true;
+        results[index] = { status: "rejected", reason };
+      }
     }
   }));
   return results;

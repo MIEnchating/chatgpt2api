@@ -104,9 +104,12 @@ async function loadVerifiedAuthSession(forceRefresh: boolean): Promise<StoredAut
   try {
     const verifiedSession = await verifyAuthSessionPromise;
     if (verifyStartedAtVersion === authSessionVersion) {
-      const changed = forceRefresh && !sameAuthSession(cachedAuthSession, verifiedSession);
+      const previous = cachedAuthSession;
+      // Cache subscribers also need the result after another tab invalidated the session.
+      const reverified = previous === undefined && authSessionVersion > 0;
+      const changed = reverified || (forceRefresh && !sameAuthSession(previous, verifiedSession));
       cachedAuthSession = verifiedSession;
-      if (!verifiedSession) {
+      if (!verifiedSession || (previous && (previous.key !== verifiedSession.key || previous.subjectId !== verifiedSession.subjectId))) {
         clearAuthenticatedImageCache();
       }
       if (changed) {

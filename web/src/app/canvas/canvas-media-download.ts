@@ -1,7 +1,7 @@
 import type { CanvasNode } from "@/services/api/canvas";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
 import { resolveStorageObjectURL } from "@/services/api/storage";
-import { createZip } from "@/lib/zip";
+import { createZip, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES } from "@/lib/zip";
 
 export async function downloadCanvasNodeMedia(node: CanvasNode) {
   if (node.type === "text" ? !node.prompt?.trim() : !node.url) return;
@@ -16,15 +16,23 @@ export function downloadCanvasScript(node: CanvasNode) {
 
 export async function downloadCanvasDeliverables(ids: readonly string[], nodes: readonly CanvasNode[], archiveName = "本轮成品.zip") {
   const byID = new Map(nodes.map(node => [node.id, node]));
-  const files = [];
-  for (const id of new Set(ids)) {
+  const selected = [...new Set(ids)].map(id => {
     const node = byID.get(id);
     if (!node || ["loading", "error", "cancelled"].includes(node.generation_status || "") ||
       (node.type === "script" ? !node.script_project?.shots.length : node.type === "text" ? !node.prompt?.trim() :
         !["image", "panorama", "video", "audio"].includes(node.type) || !node.url || Boolean(node.task_id && node.generation_status !== "success"))) {
       throw new Error("部分成品已移除或尚未就绪，请核对画布");
     }
-    files.push(node.type === "script" ? canvasScriptFile(node) : await canvasNodeFile(node));
+    return node;
+  });
+  if (selected.length > MAX_ZIP_ENTRIES) throw new Error("所选文件数量超过压缩包限制，请分批下载");
+  const files = [];
+  let bytes = 0;
+  for (const node of selected) {
+    const file = node.type === "script" ? canvasScriptFile(node) : await canvasNodeFile(node);
+    bytes += file.data.size;
+    if (selected.length > 1 && bytes > MAX_ZIP_BYTES) throw new Error("所选媒体超过 1 GiB，请分批下载");
+    files.push(file);
   }
   if (files.length === 1) {
     saveCanvasFile(files[0].data, files[0].name);
@@ -38,7 +46,7 @@ async function canvasNodeFile(node: CanvasNode) {
   if (node.type === "text") return { name: canvasFileName(node, "txt"), data: new Blob([node.prompt || ""], { type: "text/plain;charset=utf-8" }) };
   const url = await resolveStorageObjectURL(node.storage_key, node.url || "");
   const data = await fetchAuthenticatedImageBlob(url);
-  const subtype = data.type.split("/")[1];
+  const subtype = data.type.split(";", 1)[0].trim().split("/")[1];
   const extension = ({ jpeg: "jpg", "svg+xml": "svg", "x-wav": "wav", mpeg: node.type === "audio" ? "mp3" : "mpeg", quicktime: "mov" } as Record<string, string>)[subtype]
     || (/^[a-z0-9]{2,10}$/i.test(subtype) && subtype !== "octet-stream" ? subtype : "")
     || node.generation_output_format || (node.type === "video" ? "mp4" : node.type === "audio" ? "mp3" : "png");

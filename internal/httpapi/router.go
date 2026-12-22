@@ -137,6 +137,9 @@ func subtree(path string, handler http.HandlerFunc) appRoute {
 }
 
 func (a *App) serveHTTP(w http.ResponseWriter, r *http.Request, routes []appRoute) {
+	if strings.HasPrefix(r.URL.Path, "/auth/") {
+		w.Header().Set("Cache-Control", "no-store")
+	}
 	applyCORS(w, r)
 	if r.Method == http.MethodOptions {
 		w.WriteHeader(http.StatusNoContent)

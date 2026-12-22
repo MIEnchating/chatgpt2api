@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"chatgpt2api/internal/protocol"
+	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
 )
@@ -82,7 +82,7 @@ func TestNativeChatTransportHeadersStreamsAndUsage(t *testing.T) {
 }
 func TestCustomCallMethodResolvesOnServer(t *testing.T) {
 	app := newTestApp(t)
-	methods := protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{{ID: "custom:messages", Name: "Native", Kind: "text", Protocol: "messages", Path: "/v1/provider/messages"}}, TextModels: map[string]string{"native": "custom:messages"}}
+	methods := model.ModelCallMethods{Definitions: []model.ModelCallMethod{{ID: "custom:messages", Name: "Native", Kind: "text", Protocol: "messages", Path: "/v1/provider/messages"}}, TextModels: map[string]string{"native": "custom:messages"}}
 	if _, err := app.config.Update(map[string]any{"model_call_methods": methods}); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestCustomCallMethodResolvesOnServer(t *testing.T) {
 func TestCallMethodsAreAdministratorOnly(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	settings := protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{{ID: "custom:private", Name: "Internal adapter", Kind: "text", Protocol: "messages", Path: "/v1/private/messages"}}, TextModels: map[string]string{"model": "custom:private"}}
+	settings := model.ModelCallMethods{Definitions: []model.ModelCallMethod{{ID: "custom:private", Name: "Internal adapter", Kind: "text", Protocol: "messages", Path: "/v1/private/messages"}}, TextModels: map[string]string{"model": "custom:private"}}
 	if _, err := app.config.Update(map[string]any{"model_call_methods": settings}); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestCallMethodsAreAdministratorOnly(t *testing.T) {
 func TestUserProtocolOverridesUseAdministratorModelBinding(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"model_call_methods": protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{"model": "text-messages"}}}); err != nil {
+	if _, err := app.config.Update(map[string]any{"model_call_methods": model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{"model": "text-messages"}}}); err != nil {
 		t.Fatal(err)
 	}
 	user := service.Identity{ID: "user", Role: service.AuthRoleUser}
@@ -237,7 +237,7 @@ func TestUserTextReasoningPreferenceAppliesWhenModelSupportsIt(t *testing.T) {
 func TestGroupedTextTransportAppliesToNewModelsAndUserRequests(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	settings := protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{}, TextGroups: map[string]string{"CLAUDE": "text-messages"}}
+	settings := model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{}, TextGroups: map[string]string{"CLAUDE": "text-messages"}}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/v1/messages" || r.Header.Get("x-api-key") != "test-key" {
 			t.Errorf("wrong grouped transport: %s", r.URL.Path)

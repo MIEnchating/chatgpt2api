@@ -146,3 +146,32 @@ test("canvas project transfers bound concurrent media requests", async () => {
     assert.ok(peak > 1 && peak <= 4, `Unexpected import concurrency ${peak}`);
   } finally { read.mockRestore(); upload.mockRestore(); }
 });
+
+test("canvas export stops scheduling media reads once the archive cannot be completed", async () => {
+  const input = { ...project, nodes: Array.from({ length: 18 }, (_, index) => ({ storage_key: `server:key-${index}` })) };
+  for (const blob of [null, { size: 1024 ** 3 + 1, type: "video/mp4" }]) {
+    const read = spyOn(mediaStorage, "getMediaBlob").mockResolvedValue(blob);
+    try {
+      await assert.rejects(createCanvasProjectArchive([input]), blob ? /1 GiB/ : /无法读取/);
+      assert.ok(read.mock.calls.length <= 4, `Read ${read.mock.calls.length} media files`);
+    } finally { read.mockRestore(); }
+  }
+});
+
+test("canvas import waits for in-flight uploads and cleans them without starting queued uploads after failure", async () => {
+  const files = Array.from({ length: 12 }, (_, index) => ({ ...media, storageKey: `server:${index}` }));
+  const input = await archive([{ project, files }]);
+  let count = 0;
+  const upload = spyOn(mediaStorage, "uploadMediaBlob").mockImplementation(async () => {
+    const index = count++;
+    if (!index) throw new Error("upload failed");
+    await new Promise(resolve => setTimeout(resolve, 5));
+    return { storageKey: `server:new-${index}` };
+  });
+  const cleanup = spyOn(mediaStorage, "deleteStoredMedia").mockResolvedValue();
+  try {
+    await assert.rejects(readCanvasProjectArchive(input), /upload failed/);
+    assert.equal(count, 4);
+    assert.deepEqual(cleanup.mock.calls[0][0].sort(), ["server:new-1", "server:new-2", "server:new-3"]);
+  } finally { upload.mockRestore(); cleanup.mockRestore(); }
+});

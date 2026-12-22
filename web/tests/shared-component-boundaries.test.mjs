@@ -19,6 +19,7 @@ import { IMAGE_ASPECT_RATIO_PRESET_OPTIONS } from "../src/lib/image-options.ts";
 import * as imageOptions from "../src/lib/image-options.ts";
 import * as generationFrameAspect from "../src/lib/generation-frame-aspect.ts";
 import { resolveSiteIconSrc } from "../src/lib/app-meta.ts";
+import { createExpiringRequestCache } from "../src/lib/expiring-request-cache.ts";
 import { generationQualityLabel } from "../src/app/workflows/workflow-image-parameters.ts";
 
 function hooks() {
@@ -2056,6 +2057,74 @@ test("conversation search restores the full list when it closes", () => {
   assert.equal(nodes.some((node) => node.type === "SearchInput"), false);
 });
 
+test("motion projects remain usable when tab storage cannot be read or written", async () => {
+  for (const blocked of [true, false]) {
+    const state = hooks();
+    const { Workspace } = loadSource("../src/app/motion/page.tsx", {
+      react: state.react,
+      "react-router-dom": { useLocation: () => ({}) },
+      "@/lib/api": {
+        fetchModelConfig: async () => ({ config: { text_models: [] } }),
+        fetchImageGenerationPreferences: async () => ({ preferences: {} }),
+      },
+      "@/lib/model-config-selection": { resolveConfiguredModel: () => "" },
+      "@/services/api/image-conversations": { fetchImageConversationHistoryPage: async () => ({ items: [] }) },
+    }, {
+      AbortController,
+      matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }),
+      sessionStorage: {
+        getItem() { if (blocked) throw new Error("storage denied"); return "saved"; },
+        setItem() { throw new Error("storage full"); },
+      },
+    }, "\nexport { Workspace };");
+    const render = () => descendants(state.render(Workspace, { sessionKey: "test" })).find(node => node.type?.name === "ProjectEditor");
+    render();
+    for (const effect of state.effects) effect();
+    await flush();
+    const editor = render();
+    assert.equal(editor.props.id, blocked ? "" : "saved");
+    editor.props.onSaved({ id: "next", title: "Test" });
+    editor.props.newProject();
+    assert.equal(render().props.id, "");
+  }
+});
+
+test("login renders without initializing authenticated workspace consumers", () => {
+  const state = hooks();
+  let path = "/login";
+  const { AppShell } = loadSource("../src/app/app-shell.tsx", {
+    react: { ...state.react, lazy },
+    "react-router-dom": { useMatch: pattern => pattern === path ? {} : null },
+  });
+  const components = () => descendants(state.render(AppShell)).map(node => node.type);
+  assert.ok(components().includes("AnimatedRoutes"));
+  assert.ok(!components().includes("RelayTokenPreferencesProvider"));
+  path = "/studio";
+  assert.ok(components().includes("RelayTokenPreferencesProvider"));
+});
+
+test("concurrent site metadata consumers share a request until the settings change", async () => {
+  const pending = [];
+  const { fetchAppMeta, dispatchAppMetaUpdated } = loadSource("../src/lib/app-meta.ts", {
+    "@/lib/expiring-request-cache": { createExpiringRequestCache },
+    "@/lib/request": { httpRequest: () => new Promise(resolve => pending.push(resolve)) },
+    "./login-page-image-layout": {
+      LOGIN_PAGE_IMAGE_DEFAULT_TRANSFORM: {},
+      normalizeLoginPageImageMode: () => "contain",
+      normalizeLoginPageImageTransform: () => ({}),
+    },
+  }, { window: new EventTarget(), CustomEvent });
+  const first = fetchAppMeta();
+  const second = fetchAppMeta();
+  assert.equal(pending.length, 1);
+  dispatchAppMetaUpdated({ app_title: "new" });
+  const next = fetchAppMeta();
+  assert.equal(pending.length, 2);
+  pending[0]({ app_title: "old" });
+  pending[1]({ app_title: "new" });
+  assert.deepEqual((await Promise.all([first, second, next])).map(meta => meta.app_title), ["old", "old", "new"]);
+});
+
 test("mobile navigation closes after choosing an allowed destination", () => {
   const state = hooks();
   const { TopNav } = loadSource("../src/components/top-nav.tsx", {
@@ -2270,6 +2339,32 @@ test("queue toolbar distinguishes queued work from work that has started", () =>
     assert.equal(nodes.some(node => node.type === "Spinner"), status === "generating");
     assert.equal(nodes.some(node => node.type === "ClockIcon"), status === "queued");
   }
+});
+
+test("navigation keeps the session and reports a failed logout until the server confirms it", async () => {
+  const state = hooks();
+  const actions = [];
+  const session = { key: "session", role: "user" };
+  let success = false;
+  const { TopNav } = loadSource("../src/components/top-nav.tsx", {
+    react: state.react,
+    "react-router-dom": { useLocation: () => ({ pathname: "/studio" }), useNavigate: () => path => actions.push(path) },
+    "@/lib/session": { getCachedAuthSession: () => session, clearVerifiedAuthSession: () => actions.push("clear") },
+    "@/lib/api": { logout: async () => {
+      if (!success) throw new Error("network unavailable");
+      return { ok: true };
+    } },
+    "@/lib/auth-session": { canAccessPath: () => true },
+    "@/lib/use-app-meta": { useAppMeta: () => ({ app_title: "Test" }) },
+    "@/lib/app-meta": { resolveSiteIconSrc: () => "/icon.svg" },
+    sonner: { toast: { error: () => actions.push("error") } },
+  });
+  const logout = () => descendants(state.render(TopNav)).find(node => node.props?.onLogout).props.onLogout();
+  await logout();
+  assert.deepEqual(actions, ["error"]);
+  success = true;
+  await logout();
+  assert.deepEqual(actions, ["error", "clear", "/login"]);
 });
 
 test("navigation session verification handles network rejection", async () => {
@@ -4709,4 +4804,133 @@ test("video studio keeps shots static until the current render has a saved video
   assert.equal(complete.find(n => n.type === "MediaVideoPlayer").props.src, video.url);
   assert.ok(hasExport(complete));
   assert.ok(complete.some(n => n.props["aria-label"]?.includes("秒开始")));
+});
+
+test("asset list cancellation applies before starting a request, while sharing it, and on cache hits", async () => {
+  const pending = [];
+  const { fetchMyAssets } = loadSource("../src/lib/my-assets.ts", {
+    "@/lib/request": { httpRequest: () => new Promise(resolve => pending.push(resolve)) },
+    "@/lib/my-assets-core": { normalizeMyAssets: items => items },
+  });
+  const controller = new AbortController();
+  const aborted = AbortSignal.abort();
+  await assert.rejects(fetchMyAssets("account", aborted), { name: "AbortError" });
+  assert.equal(pending.length, 0);
+  const first = fetchMyAssets("account", controller.signal);
+  const second = fetchMyAssets("account");
+  controller.abort();
+  await assert.rejects(first, { name: "AbortError" });
+  assert.equal(pending.length, 1);
+  pending[0]({ items: ["saved"] });
+  assert.deepEqual(await second, ["saved"]);
+  await assert.rejects(fetchMyAssets("account", aborted), { name: "AbortError" });
+});
+
+test("canvas deliverables validate the whole selection before fetching and stop at the zip limit", async () => {
+  const reads = [], downloads = [];
+  const { downloadCanvasDeliverables } = loadSource("../src/app/canvas/canvas-media-download.ts", {
+    "@/lib/authenticated-image": {
+      async fetchAuthenticatedImageBlob(url) {
+        reads.push(url);
+        return new Blob(["abc"], { type: "video/quicktime; codecs=avc1" });
+      },
+    },
+    "@/services/api/storage": { resolveStorageObjectURL: async (_, url) => url },
+    "@/lib/zip": { MAX_ZIP_BYTES: 5, MAX_ZIP_ENTRIES: 3, createZip: assert.fail },
+  }, {
+    Blob, URL: { createObjectURL: () => "blob:test", revokeObjectURL() {} },
+    document: { createElement: () => ({ click() { downloads.push(this.download); } }) },
+    window: { setTimeout: callback => callback() },
+  });
+  const nodes = ["one", "two", "three"].map(id => ({ id, title: id, type: "video", url: id }));
+  await assert.rejects(downloadCanvasDeliverables(["one", "gone"], nodes), /移除/);
+  assert.deepEqual(reads, []);
+  await assert.rejects(downloadCanvasDeliverables(["one", "two", "three"], nodes), /1 GiB/);
+  assert.deepEqual(reads, ["one", "two"]);
+  await downloadCanvasDeliverables(["one", "one"], nodes);
+  assert.deepEqual(downloads, ["one.mov"]);
+});
+
+test("motion pagination shares pending work and ignores late pages after deletion or unmount", async () => {
+  const state = hooks();
+  const pages = [];
+  const messages = [];
+  const project = { id: "one", title: "Project" };
+  const { Workspace } = loadSource("../src/app/motion/page.tsx", {
+    react: state.react,
+    "react-router-dom": { useLocation: () => ({}) },
+    sonner: { toast: { error: value => messages.push(value) } },
+    "@/lib/api": {
+      fetchModelConfig: async () => ({ config: { text_models: [] } }),
+      fetchImageGenerationPreferences: async () => ({ preferences: {} }),
+    },
+    "@/lib/model-config-selection": { resolveConfiguredModel: () => "" },
+    "@/services/api/image-conversations": {
+      fetchImageConversationHistoryPage: async ({ cursor, signal }) => cursor
+        ? new Promise((resolve, reject) => pages.push({ resolve, reject, cursor, signal }))
+        : { items: [project], next_cursor: "second" },
+      deleteImageConversationHistoryItem: async () => ({ removed: true }),
+    },
+  }, {
+    AbortController,
+    matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
+    sessionStorage: { getItem: () => "" },
+  }, "\nexport { Workspace };");
+  const render = () => descendants(state.render(Workspace, { sessionKey: "test" }));
+  const more = () => render().find(node => node.type === "Button" && node.props.size === "sm").props;
+  render();
+  const cleanups = state.effects.map(effect => effect());
+  await flush();
+  const click = more().onClick;
+  click();
+  click();
+  assert.equal(pages.length, 1);
+  assert.equal(more().disabled, true);
+  render().find(node => node.props.tooltip === "删除项目").props.onClick();
+  render().find(node => node.type === "ConfirmDialog").props.onConfirm();
+  await flush();
+  assert.equal(pages[0].signal.aborted, true);
+  pages[0].resolve({ items: [project], next_cursor: "wrong" });
+  await flush();
+  render().find(node => node.type?.name === "ProjectEditor").props.openProjects();
+  assert.equal(render().some(node => node.props.tooltip === "删除项目"), false);
+  more().onClick();
+  assert.equal(pages[1].cursor, "second");
+  pages[1].reject(new Error("try again"));
+  await flush();
+  assert.equal(messages.length, 1);
+  assert.equal(more().disabled, false);
+  more().onClick();
+  cleanups.forEach(cleanup => cleanup?.());
+  assert.equal(pages[2].signal.aborted, true);
+  pages[2].reject(new Error("disconnected"));
+  await flush();
+  assert.equal(messages.length, 1);
+});
+
+test("log levels agree with server filters and a single selected day has a closed range", () => {
+  const { logLevel, normalizeFilters } = loadSource("../src/app/logs/page.tsx", {}, {}, "\nexport { logLevel, normalizeFilters };");
+  assert.equal(logLevel({ detail: { status: 404 } }), "warning");
+  assert.equal(logLevel({ detail: { status: "503" } }), "warning");
+  assert.equal(logLevel({ detail: { status: 200, outcome: "failed" } }), "warning");
+  assert.equal(logLevel({ detail: { status: 500, outcome: "success" } }), "info");
+  assert.equal(logLevel({ detail: { status: 400, log_level: " ERROR " } }), "error");
+  assert.equal(normalizeFilters({ start_date: "2026-01-03" }).end_date, "2026-01-03");
+  assert.equal(normalizeFilters({ start_date: "2026-01-03", end_date: "2026-01-07" }).end_date, "2026-01-07");
+  assert.equal(normalizeFilters({}).end_date, "");
+});
+
+test("usage chart labels preserve server calendar days west of UTC", () => {
+  const { formatUsageDate } = loadSource("../src/app/users/page.tsx", {
+    react: { memo: component => component },
+  }, {
+    Intl: {
+      NumberFormat: Intl.NumberFormat,
+      DateTimeFormat: class extends Intl.DateTimeFormat {
+        constructor(locale, options) { super(locale, { timeZone: "America/Los_Angeles", ...options }); }
+      },
+    },
+  }, "\nexport { formatUsageDate };");
+  const expected = new Intl.DateTimeFormat("zh-CN", { timeZone: "UTC", day: "2-digit", month: "2-digit" });
+  assert.equal(formatUsageDate("2026-01-01"), expected.format(new Date("2026-01-01")));
 });

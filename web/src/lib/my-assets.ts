@@ -61,6 +61,7 @@ function waitForAssets(request: Promise<MyAsset[]>, signal?: AbortSignal) {
 }
 
 async function fetchAssets(scope: string, visibility: "own" | "visible", signal?: AbortSignal) {
+  signal?.throwIfAborted();
   pruneAssetCache();
   const key = scopedCacheKey(scope, visibility);
   const cached = assetCache.get(key);

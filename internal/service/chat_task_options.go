@@ -1,11 +1,12 @@
 package service
 
 import (
-	"chatgpt2api/internal/protocol"
 	"encoding/json"
 	"fmt"
 	"math"
 	"slices"
+
+	"chatgpt2api/internal/model"
 )
 
 func validReasoningEffort(effort string) bool {
@@ -15,7 +16,7 @@ func validReasoningEffort(effort string) bool {
 func ValidateChatTaskOptions(metadata map[string]any) error {
 	if value, exists := metadata["call_method_id"]; exists {
 		id, ok := value.(string)
-		if !ok || !protocol.ValidCallMethodID(id) {
+		if !ok || !model.ValidCallMethodID(id) {
 			return fmt.Errorf("无效的调用方式 ID")
 		}
 	}
@@ -30,7 +31,7 @@ func ValidateChatTaskOptions(metadata map[string]any) error {
 	}
 	if value, exists := metadata["api_mode"]; exists {
 		mode, ok := value.(string)
-		if !ok || !protocol.ValidChatAPIMode(mode) {
+		if !ok || !model.ValidChatAPIMode(mode) {
 			return fmt.Errorf("api_mode 必须是 chat、responses、messages 或 gemini")
 		}
 	}

@@ -25,6 +25,30 @@ test("SSE dispatches progress before the response closes", async () => {
   await reading;
 });
 
+test("SSE dispatches a CR-terminated event while the connection stays open", async () => {
+  let controller;
+  const stream = new ReadableStream({ start(value) { controller = value; } });
+  const events = [];
+  const reading = readServerSentEvents(stream, data => events.push(data));
+  controller.enqueue(new TextEncoder().encode("data: a\r\r"));
+  await new Promise(resolve => setImmediate(resolve));
+  const beforeClose = events.slice();
+  controller.close();
+  await reading;
+  assert.deepEqual(beforeClose, ["a"]);
+});
+
+test("SSE accepts an exact-limit line split at CRLF and bounds unfinished lines", async () => {
+  const stream = new ReadableStream({ start(controller) {
+    for (const text of ["da", "ta: ", "x\r", "\n\r", "\ndata: y\n\n"]) controller.enqueue(new TextEncoder().encode(text));
+    controller.close();
+  } });
+  const events = [];
+  await readServerSentEvents(stream, data => events.push(data), { maxEventCharacters: 7 });
+  assert.deepEqual(events, ["x", "y"]);
+  await assert.rejects(readServerSentEvents(new Response("data: xy").body, assert.fail, { maxEventCharacters: 7 }), /大小限制/);
+});
+
 test("SSE rejects incomplete events and propagates server failures", async () => {
   await assert.rejects(readServerSentEvents(new Response('data: {"stage":"completed"}').body, () => {}), /事件不完整/);
   let cancelled = false;

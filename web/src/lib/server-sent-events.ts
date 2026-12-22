@@ -6,6 +6,7 @@ export async function readServerSentEvents(
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let pending = "";
+  let trailingCR = false;
   let data: string[] = [];
   let eventCharacters = 0;
   let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -19,13 +20,18 @@ export async function readServerSentEvents(
       void reader.cancel(idleError).catch(() => {});
     }, options.idleTimeoutMs);
   };
-  const consume = (final = false) => {
-    while (pending.length) {
-      const newline = pending.search(/[\r\n]/);
-      if (newline < 0 || (!final && newline === pending.length - 1 && pending[newline] === "\r")) break;
-      const line = pending.slice(0, newline);
-      const length = pending[newline] === "\r" && pending[newline + 1] === "\n" ? 2 : 1;
-      pending = pending.slice(newline + length);
+  const consume = (chunk: string) => {
+    if (!chunk) return;
+    // Scan only new text. A CR ends a line immediately, even if its LF arrives later.
+    let start = trailingCR && chunk[0] === "\n" ? 1 : 0;
+    trailingCR = chunk.endsWith("\r");
+    const breaks = /\r\n|[\r\n]/g;
+    breaks.lastIndex = start;
+    let match;
+    while ((match = breaks.exec(chunk)) !== null) {
+      const line = pending + chunk.slice(start, match.index);
+      pending = "";
+      start = breaks.lastIndex;
       eventCharacters += line.length;
       if (eventCharacters > maxEventCharacters) throw new Error("SSE 事件超过大小限制");
       if (!line) {
@@ -37,6 +43,7 @@ export async function readServerSentEvents(
         data.push(line.slice(5).replace(/^ /, ""));
       }
     }
+    pending += chunk.slice(start);
     if (pending.length + eventCharacters > maxEventCharacters) throw new Error("SSE 事件超过大小限制");
   };
   try {
@@ -48,11 +55,9 @@ export async function readServerSentEvents(
       options.signal?.throwIfAborted();
       if (idleError) throw idleError;
       if (done) break;
-      pending += decoder.decode(value, { stream: true });
-      consume();
+      consume(decoder.decode(value, { stream: true }));
     }
-    pending += decoder.decode();
-    consume(true);
+    consume(decoder.decode());
     if ((pending && !pending.startsWith(":")) || data.length) throw new Error("SSE 连接意外结束，最后一条事件不完整");
   } finally {
     clearTimeout(timeout);

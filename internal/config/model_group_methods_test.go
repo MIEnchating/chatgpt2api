@@ -2,13 +2,39 @@ package config
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"reflect"
 	"testing"
 
 	"chatgpt2api/internal/model"
-	"chatgpt2api/internal/protocol"
 )
+
+func BenchmarkEffectiveImageModelDefinitions(b *testing.B) {
+	image := model.ImageModelDefinition{Protocol: "xai-image", MaxOutputCount: 4}
+	names := make([]string, 100)
+	definitions := make(map[string]model.ImageModelDefinition)
+	for i := range names {
+		names[i] = fmt.Sprintf("studio-%d", i)
+		if i%2 == 0 {
+			definitions[names[i]] = image
+		}
+	}
+	store := &Store{frozenSettings: true, data: map[string]any{
+		"image_models":            names,
+		"image_model_definitions": definitions,
+		"model_call_methods": model.ModelCallMethods{
+			Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{},
+			ImageGroups: map[string]model.ImageModelDefinition{"STUDIO": image},
+		},
+	}}
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := store.EffectiveImageModelDefinitions(); len(got) != len(names) {
+			b.Fatalf("resolved %d of %d models", len(got), len(names))
+		}
+	}
+}
 
 func TestModelGroupNamesMatchSelectorFamilies(t *testing.T) {
 	for name, want := range map[string]string{"gpt-6.1-sol": "GPT", "vendor/model": "VENDOR", "doubao-seedance-1": "即梦 / Seedance", "ch1308-sd-2.0": "即梦 / Seedance", "minimax H3": "MiniMax / 海螺", "hailuo-02": "MiniMax / 海螺", "custom-model": "CUSTOM", "": "其他", "/model": "其他"} {
@@ -62,7 +88,7 @@ func TestGroupCallMethodsInheritDynamicallyAndKeepModelOverrides(t *testing.T) {
 	}
 	image := model.ImageModelDefinition{Protocol: "xai-image", MaxOutputCount: 4, MaxReferenceImages: 2}
 	own := model.ImageModelDefinition{Protocol: "openai-image", MaxOutputCount: 1, AspectRatios: []string{}, Resolutions: []string{}, QualityValues: []string{}}
-	methods := protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{"gpt-exception": "text-chat"}, TextGroups: map[string]string{"GPT": "text-responses", "Studio": "text-messages"}, ImageGroups: map[string]model.ImageModelDefinition{"Studio": image}}
+	methods := model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{"gpt-exception": "text-chat"}, TextGroups: map[string]string{"GPT": "text-responses", "Studio": "text-messages"}, ImageGroups: map[string]model.ImageModelDefinition{"Studio": image}}
 	if _, err = store.Update(map[string]any{"model_call_methods": methods, "model_groups": ModelGroups{Overrides: map[string]string{"other-text": "Studio", "other-image": "Studio", "image-own": "Studio"}}, "image_models": []string{"other-image", "image-own"}, "image_model_definitions": map[string]model.ImageModelDefinition{"image-own": own}}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +139,7 @@ func TestGroupCallMethodsRejectInvalidBindings(t *testing.T) {
 		}
 	}
 	// Existing settings without group fields remain valid.
-	raw, _ := json.Marshal(protocol.ModelCallMethods{Definitions: []protocol.ModelCallMethod{}, TextModels: map[string]string{}})
+	raw, _ := json.Marshal(model.ModelCallMethods{Definitions: []model.ModelCallMethod{}, TextModels: map[string]string{}})
 	if _, err := decodeModelCallMethods(string(raw)); err != nil {
 		t.Fatal(err)
 	}

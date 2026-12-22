@@ -55,8 +55,16 @@ func (s *Store) ImageModelDefinition(name string) (model.ImageModelDefinition, b
 // Effective definitions keep ordinary model users unaware of administrator inheritance rules.
 func (s *Store) EffectiveImageModelDefinitions() map[string]model.ImageModelDefinition {
 	definitions := s.ImageModelDefinitions()
+	imageGroups := s.ModelCallMethods().ImageGroups
+	if len(imageGroups) == 0 {
+		return definitions
+	}
+	groups := s.ModelGroups()
 	for _, name := range s.ImageModels() {
-		if definition, ok := s.ImageModelDefinition(name); ok {
+		if _, overridden := definitions[name]; overridden {
+			continue
+		}
+		if definition, ok := imageGroups[ModelGroupName(name, groups)]; ok {
 			definitions[name] = definition
 		}
 	}

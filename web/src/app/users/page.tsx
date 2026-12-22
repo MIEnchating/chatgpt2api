@@ -198,6 +198,7 @@ const compactNumberFormatter = new Intl.NumberFormat("zh-CN", {
 });
 
 const usageDateFormatter = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "UTC",
   day: "2-digit",
   month: "2-digit",
 });

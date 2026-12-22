@@ -1,5 +1,5 @@
 import { modelGroupName, type ModelGroups } from "./model-groups";
-import builtins from "../../../internal/protocol/model_call_methods.json";
+import builtins from "../../../internal/model/model_call_methods.json";
 import type { ImageModelDefinition, ImageModelDefinitions } from "./image-model-definitions";
 import { defaultImageModelRoute, imageModelRouteLabels, type ImageModelRoute } from "./image-model-capabilities";
 
