@@ -15,8 +15,8 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { imageAdapterDefaults, imageProtocolLabels, type ImageAdapterProtocol, type ImageModelDefinition } from "@/lib/image-model-definitions";
-import { defaultImageModelRoute, googleImageCapabilities } from "@/lib/image-model-capabilities";
+import { imageProtocolLabels, type ImageAdapterProtocol, type ImageModelDefinition } from "@/lib/image-model-definitions";
+import { imageModelDefaults, defaultImageModelRoute, googleImageCapabilities } from "@/lib/image-model-capabilities";
 
 export function ImageModelDefinitionDialog({ model, definition, onClose, onChange }: {
   model: string;
@@ -26,13 +26,13 @@ export function ImageModelDefinitionDialog({ model, definition, onClose, onChang
 }) {
   const [draft, setDraft] = useState(() => {
     const route = defaultImageModelRoute(model);
-    return definition || imageAdapterDefaults(route === "google-gemini-image" || route === "xai-image" ? route : "openai-image");
+    return definition || imageModelDefaults(model, route === "google-gemini-image" || route === "xai-image" ? route : "openai-image");
   });
   const [ratios, setRatios] = useState(draft.aspect_ratios.join(", "));
   const [error, setError] = useState("");
   const google = googleImageCapabilities(model, draft);
   function selectProtocol(protocol: ImageAdapterProtocol) {
-    const next = imageAdapterDefaults(protocol);
+    const next = imageModelDefaults(model, protocol);
     setDraft(next);
     setRatios(next.aspect_ratios.join(", "));
     setError("");

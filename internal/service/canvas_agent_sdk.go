@@ -725,7 +725,10 @@ func (w *canvasAgentWorker) sdkTool(call map[string]any) (any, error) {
 		status = "error"
 	}
 	entry := map[string]any{"id": id, "type": "operation", "modelAttempt": call["diagnostic"], "kind": agentToolKind(util.Clean(call["name"])), "label": label, "status": status, "detail": agentResultDetail(result), "nodeId": result["nodeId"]}
-	if name == "search_prompts" {
+	if name == "save_node_asset" {
+		entry["tool"] = map[string]any{"name": name}
+	}
+	if name == "search_prompts" || name == "list_generation_tasks" {
 		entry["tool"] = map[string]any{"name": name, "input": call["arguments"], "output": result}
 	}
 	if delegated {

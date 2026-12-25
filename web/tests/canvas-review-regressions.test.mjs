@@ -1,3 +1,4 @@
+import { createBlankNode } from "../src/app/canvas/canvas-node-specs.ts";
 import { CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, mergeCanvasDocuments, mergeCanvasHistory } from "../src/app/canvas/canvas-document-merge.ts";
 import { canvasDocumentValuesEqual } from "../src/app/canvas/canvas-document-equality.ts";
 import { canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistorySummaries } from "../src/app/canvas/agent/canvas-agent-history.ts";
@@ -23,28 +24,21 @@ import { CANVAS_CONFIG_REFERENCE_PATTERN } from "../src/app/canvas/canvas-config
 import { canvasGenerationRecoveryTaskID, buildCanvasGenerationContext, canvasGenerationReferenceImageURLs, canvasGenerationNeedsRecovery, canvasVideoGenerationReferences, markCanvasGenerationRecoveryPending, PENDING_CANVAS_GENERATION_RECOVERY_ERROR } from "../src/app/canvas/canvas-generation-context.ts";
 import { prepareImageEditReferences } from "../src/lib/image-edit-references.ts";
 import { videoModelRequiresHTTPSReferences } from "../src/lib/video-model-capabilities.ts";
-import { canvasHistoryKey, createCanvasHistorySnapshot, appendCanvasHistorySnapshot, canvasHistoryLeaseExpired, canvasHistoryStorageObjectIDs, canvasHistoryStorageObjectURLs, commitCanvasGenerationHistory } from "../src/app/canvas/canvas-history.ts";
+import { sameCanvasHistory, createCanvasHistorySnapshot, appendCanvasHistorySnapshot, canvasHistoryLeaseExpired, canvasHistoryStorageReferences, commitCanvasGenerationHistory } from "../src/app/canvas/canvas-history.ts";
 import { canvasSaveRequired, flushCanvasSaves, submitCanvasSave } from "../src/app/canvas/canvas-save.ts";
 import { canCreateCanvasConnection } from "../src/app/canvas/canvas-connections.ts";
 import { isPublicReferenceURL } from "../src/lib/public-reference-url.ts";
-import { normalizeCanvasClipboard } from "../src/app/canvas/canvas-clipboard.ts";
+import { copyCanvasInputs, normalizeCanvasClipboard } from "../src/app/canvas/canvas-clipboard.ts";
 import { expandCanvasGroupNodeIDs, findCanvasGroupDropTargetForNodes, findContainingCanvasGroupID, snapCanvasNodesIntoGroup } from "../src/app/canvas/canvas-groups.ts";
 import { buildCanvasConnectionIndex, canvasConnectionIndexMatchesGeometry, updateCanvasConnectionGeometry } from "../src/app/canvas/canvas-viewport.ts";
 import { createCanvasAlignmentContext, calculateCanvasAlignment } from "../src/app/canvas/canvas-alignment.ts";
-import { expandCanvasBatchNodeIDs } from "../src/app/canvas/canvas-batches.ts";
+import { canvasLogicalNodes, visibleCanvasNodes, canvasBatchShowsChild, canvasReferenceConnections, expandCanvasBatchNodeIDs, setCanvasBatchExpanded } from "../src/app/canvas/canvas-batches.ts";
 import * as script from "../src/app/canvas/canvas-script.ts";
-import { canvasRecoveryDraftScope, captureCanvasDraftChanges, recoverCanvasDraftDocument } from "../src/app/canvas/canvas-recovery-draft.ts";
 
 // Execute the actual page handlers with controlled state and I/O dependencies.
 function pageHandler(file, name, dependencies) {
-  dependencies = {
-    setCanvasSaveError() {}, setSavingCanvas() {}, checkpointCanvasDraft() {}, refreshCanvasDrafts() {},
-    setRecoveryDrafts() {}, setRecoveryDialogOpen() {}, setDiscardRecoveryDraft() {}, setProcessingRecoveryDraft() {}, setRecoveryDraftError() {},
-    recoveryDraftTimerRef: { current: null }, recoveryDraftWriterRef: { current: "" }, session: {}, canvasRecoveryDraftScope, submitCanvasSave,
-    recoveryDrafts: [],
-    ...dependencies,
-  };
-  dependencies = { canvasDocumentValuesEqual, canvasGenerationRecoveryTaskID, createCanvasHistorySnapshot, agentHistoryConflictRef: {current: null}, isCanvasAgentSession, CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, setAgentHistoryConflict() {}, setAgentSyncError() {}, parseCanvasAgentSessions, canvasScriptShotPosition, canvasGenerationNeedsRecovery, canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistorySummaries, setAgentSessionSummaries() {}, persistGenerationCheckpoint: async () => {}, imageGenerationPreferences: { node_regenerate_behavior: "new-node", workbench: { video_generate_audio: false } }, ...dependencies };
+  dependencies = { disabledModules: [], canvasBatchShowsChild, canvasReferenceConnections, setCanvasBatchExpanded, setCanvasSaveError() {}, setConfirmReload() {}, setSavingCanvas() {}, session: {}, submitCanvasSave, ...dependencies };
+  dependencies = { sameCanvasHistory, canvasDocumentValuesEqual, canvasGenerationRecoveryTaskID, createCanvasHistorySnapshot, agentHistoryConflictRef: {current: null}, isCanvasAgentSession, CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, setAgentHistoryConflict() {}, setAgentSyncError() {}, parseCanvasAgentSessions, canvasScriptShotPosition, canvasGenerationNeedsRecovery, canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistorySummaries, setAgentSessionSummaries() {}, persistGenerationCheckpoint: async () => {}, imageGenerationPreferences: { node_regenerate_behavior: "new-node", workbench: { video_generate_audio: false } }, ...dependencies };
   const source = ts.createSourceFile(file, readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let declaration;
   function visit(node) {
@@ -150,46 +144,6 @@ test("canvas prompt optimization uses each node's draft and only applies a valid
   assert.deepEqual(dropped.errors, ["优化结果更改了节点引用，已保留原提示词"]);
 });
 
-test("canvas recovery stores only edited conversation bodies and preserves other server history", () => {
-  const makeSession = id => ({
-    id, title: id, createdAt: "now", updatedAt: "now", messages: [], protocolMessages: [],
-    agentState: { phase: "intake", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [] },
-  });
-  const untouched = { ...makeSession("untouched"), messages: [{ id: "u", role: "user", text: "existing transcript" }] };
-  const edited = makeSession("edited"), removed = makeSession("removed"), deferred = makeSession("deferred");
-  const remote = {
-    version: 1, id: "canvas", revision: 17, title: "Before", background: "dots", nodes: [{id:"node",title:"Before"}],
-    connections: [], viewport: { zoom: 1, x: 0, y: 0 }, active_agent_session_id: "edited",
-    agent_sessions: [untouched, edited, removed, deferred],
-  };
-  const changed = { ...edited, title: "Changed", messages: [{ id: "u", role: "user", text: "Unsaved chat" }] };
-  const added = { ...makeSession("added"), codexThreadId: "existing-thread", codexServiceId: "service", messageQueue: { paused: false, messages: [] } };
-  const current = { ...remote, nodes: [{id:"node",title:"After"}], agent_history_partial: true,
-    agent_sessions: [structuredClone(untouched), changed, added], deleted_agent_session_ids: ["removed"],
-    pending_agent_request: {prompt:"Do not replay",assets:[]}, agent_run: {status:"running"},
-  };
-  const changes = captureCanvasDraftChanges({...remote,agent_sessions:[untouched,edited,removed]}, current);
-  assert.deepEqual(changes.sessions.map(session => session.id), ["edited", "added"]);
-  assert.deepEqual(changes.deletedSessionIDs, ["removed"]);
-  assert.equal("pending_agent_request" in changes.canvas, false);
-  assert.equal("agent_run" in changes.canvas, false);
-  const restored = recoverCanvasDraftDocument(remote, changes, false);
-  assert.equal(restored.revision, 17);
-  assert.equal(restored.nodes[0].title, "After");
-  assert.deepEqual(restored.agent_sessions, [untouched, changed, deferred, added]);
-
-  const newer = { ...remote, revision: 18, agent_run: {status:"running"}, pending_agent_request: current.pending_agent_request,
-    agent_sessions: [untouched, { ...edited, title: "Other version" }, removed, deferred] };
-  const copy = recoverCanvasDraftDocument(newer, changes, true);
-  assert.equal(copy.title, "Before（恢复草稿）");
-  assert.equal(copy.agent_run, undefined);
-  assert.equal(copy.pending_agent_request, undefined);
-  assert.equal(copy.agent_sessions[3].messageQueue.paused, true);
-  assert.equal(copy.agent_sessions[3].codexThreadId, undefined);
-  assert.equal(newer.agent_sessions[1].title, "Other version");
-  assert.notEqual(canvasRecoveryDraftScope("a,b", "c"), canvasRecoveryDraftScope("a", "b,c"));
-});
-
 test("canvas reads forward cancellation without changing requested history scope", async () => {
   const requests = [];
   const fetch = pageHandler("../../services/api/canvas.ts", "fetchCanvasDocument", {
@@ -227,7 +181,7 @@ test("workspace effect cancels discarded reads and retains late-response and fai
     let complete, completeConfig;
     const dependencies = {
       AbortController, session: { key: "isolated-account" }, projectID, linkedAgentSessionID: "",
-      batchAnimationTimersRef: { current: new Map() }, activeGenerationsRef: { current: new Map() },
+      activeGenerationsRef: { current: new Map() },
       activateCanvasTaskQueueSession() {}, mountedRef: { current: true }, setLoadError: error => errors.push(error),
       fetchModelConfig: async () => {
         if (outcome === "config-failure") throw new Error("contracts failed");
@@ -242,7 +196,7 @@ test("workspace effect cancels discarded reads and retains late-response and fai
       },
       updateCanvasProject: (...args) => dependencies.fetchCanvasDocument(...args),
       applyWorkspace: workspace => applied.push(workspace), setLoading: value => loading.push(value),
-      saveTimerRef: { current: null }, persistCanvas() {}, checkpointCanvasDraft() {}, window: new EventTarget(), flushCanvasBeforeLeave() {},
+      saveTimerRef: { current: null }, persistCanvas() {}, window: new EventTarget(), flushCanvasBeforeLeave() {},
       canvasOperationEpochRef: { current: 0 }, cancelCanvasMediaOperations() {}, generationEpochRef: { current: 0 },
       canvasDocumentEpochRef: { current: 0 },
       generationAbortControllerRef: { current: null }, canvasRecoveryAbortControllerRef: { current: null },
@@ -387,7 +341,7 @@ test("opening a canvas isolates editable history with only one complete transcri
     DEFAULT_DOCUMENT: { viewport: { zoom: 1, x: 0, y: 0 } }, CANVAS_AGENT_WIDTH: 500, session: { key: "fixture" }, defaultCanvasModelsRef: { current: {} }, storedCanvasAgentConfig: () => null,
     hydrateCanvasStorageURLs: async () => {}, consumePendingAgentRequest: async () => {},
   };
-  for (const name of ["setBackendAgentRun", "cancelCanvasMediaOperations", "setOpenScriptNodeID", "clearCanvasTaskQueueForCanvas", "replaceNodes", "replaceConnections", "setViewportState", "setTitle", "setBackground", "setShowImageInfo", "setAgentConfig", "setImageModel", "setTextModel", "setVideoModel", "setAgentSessions", "setActiveAgentSessionID", "setAgentOpen", "setAgentDisplayMode", "setAgentWidth", "setInitialAgentRequest", "setSelectedNodeIDs", "setSelectedConnectionID", "setPanelNodeID", "setReferenceReturn", "setImagePromptDrafts", "setPreviewNodeID", "setNodeInfoID", "setContextMenu", "setPendingConnection", "setNodeCreateMenu", "setImageTool", "setImageToolBusy", "setMaskEditModel", "setUploadingNodeID"]) deps[name] = () => {};
+  for (const name of ["setBackendAgentRun", "cancelCanvasMediaOperations", "setOpenScriptNodeID", "clearCanvasTaskQueueForCanvas", "replaceNodes", "replaceConnections", "setViewportState", "setTitle", "setBackground", "setShowImageInfo", "setAgentConfig", "setImageModel", "setTextModel", "setVideoModel", "setAgentSessions", "setActiveAgentSessionID", "setAgentOpen", "setAgentDisplayMode", "setAgentWidth", "setInitialAgentRequest", "setSelectedNodeIDs", "setSelectedConnectionID", "setPanelNodeID", "setPickTarget", "setReferenceReturn", "setImagePromptDrafts", "setPreviewNodeID", "setNodeInfoID", "setContextMenu", "setPendingConnection", "setNodeCreateMenu", "setImageTool", "setImageToolBusy", "setMaskEditModel", "setUploadingNodeID"]) deps[name] = () => {};
   pageHandler("page.tsx", "applyDocument", deps)(snapshot, false);
   assert.equal(fullCopies, 1);
   assert.equal(serializedCharacters, 0, "opening a JSON workspace must not allocate a serialized copy of its complete history");
@@ -529,7 +483,7 @@ test("canvas panning can start over node controls without activating or dragging
       let captured = 0, prevented = 0;
       const target = new Target(inNode);
       const handler = pageHandler("canvas-engine.tsx", "handlePointerDown", {
-        Element: Target, HTMLElement: Target, document: { activeElement: null },
+        pickableIDs: null, Element: Target, HTMLElement: Target, document: { activeElement: null },
         interactionPointerRef: pointer, toolRef: { current: mode === "hand" ? "pan" : "select" }, spacePressedRef: { current: mode === "space" },
         viewportRef: { current: { x: 20, y: 30 } }, panRef, syncToolCursor() {},
       });
@@ -549,7 +503,7 @@ test("clicking the canvas background moves keyboard focus off workspace controls
   }
   let focused = false;
   const handler = pageHandler("canvas-engine.tsx", "handlePointerDown", {
-    Element: Target, HTMLElement: Target, document: { activeElement: null },
+    pickableIDs: null, Element: Target, HTMLElement: Target, document: { activeElement: null },
     interactionPointerRef: { current: null }, toolRef: { current: "select" }, spacePressedRef: { current: false },
     viewportRef: { current: { x: 0, y: 0 } }, panRef: { current: { active: false } },
     selectionRef: { current: null }, selectedRef: { current: new Set() },
@@ -1089,7 +1043,7 @@ test("Agent IME Enter never commits pending references or submits a message", ()
 
 test("canvas shortcuts leave shared menus and project popovers in control of keyboard input", () => {
   for (const slot of ["dropdown-menu-content", "context-menu-content", "popover-content"]) {
-    const keydown = pageHandler("page.tsx", "keydown", {
+    const keydown = pageHandler("page.tsx", "keydown", { picking: false,
       window: { getSelection: () => ({ toString: () => "" }) },
       documentRef: { current: {} },
     });
@@ -1141,8 +1095,8 @@ test("changing Agent engines updates only the active session and preserves its s
   }
 });
 
-test("canvas zoom shortcuts preserve keyboard input in node editors", () => {
-  const keydown = pageHandler("page.tsx", "keydown", {
+test("canvas zoom and undo shortcuts preserve keyboard input in node editors", () => {
+  const keydown = pageHandler("page.tsx", "keydown", { picking: false,
     window: { getSelection: () => ({ toString: () => "" }) },
     documentRef: { current: {} },
     fitCanvasContent: () => assert.fail("Editing must not fit the canvas"),
@@ -1150,7 +1104,7 @@ test("canvas zoom shortcuts preserve keyboard input in node editors", () => {
   });
   for (const tagName of ["INPUT", "TEXTAREA", "SELECT", "DIV"]) {
     for (const modifier of ["ctrlKey", "metaKey"]) {
-      for (const key of ["0", "+", "=", "-"]) {
+      for (const key of ["0", "+", "=", "-", "z", "y"]) {
         keydown({ key, [modifier]: true, target: { tagName, isContentEditable: tagName === "DIV", closest: () => null },
           preventDefault() { assert.fail("Editors must retain native keyboard behavior"); } });
       }
@@ -1160,7 +1114,7 @@ test("canvas zoom shortcuts preserve keyboard input in node editors", () => {
 
 test("canvas native copy preserves selected chat text without stealing keyboard shortcuts", () => {
   let copiedNodes = 0, selectedText = "Agent 中选中的文字";
-  const copy = pageHandler("page.tsx", "clipboard", {
+  const copy = pageHandler("page.tsx", "clipboard", { picking: false, document: { querySelector: () => null },
     Element: class {}, window: { getSelection: () => ({ toString: () => selectedText }) }, documentRef: { current: {} },
     copySelected: () => { copiedNodes++; },
   });
@@ -1380,7 +1334,9 @@ test("duplicating a batch preview detaches ownership from original children", ()
   const source = { id: "root", type: "image", x: 0, y: 0, batch_child_ids: ["a", "b"], batch_primary_id: "a" };
   const nodesRef = { current: [source] };
   pageHandler("page.tsx", "duplicateNode", {
-    nodesRef, randomID: () => "copy", canvasNodeFallbackTitle: () => "Image", createdAt: () => "now",
+    nodesRef, copyCanvasInputs, connectionsRef: { current: [{ id: "first", from_node_id: "group", to_node_id: "root" }] },
+    replaceConnections: edges => assert.deepEqual(edges.at(-1), { id: "connection-copy", from_node_id: "group", to_node_id: "image-copy" }),
+    randomID: () => "copy", canvasNodeFallbackTitle: () => "Image", createdAt: () => "now",
     replaceNodes: (value) => { nodesRef.current = value; },
     setSelectedNodeIDs: () => {}, setSelectedConnectionID: () => {}, setPanelNodeID: () => {}, pushHistory: () => {},
   })("root");
@@ -1441,7 +1397,7 @@ test("config mentions leave IME confirmation keys to the input method", () => {
 });
 
 test("canvas agent connection actions enforce the same node rules as manual connections", async () => {
-  for (const [source, target, allowed] of [["group", "image", false], ["text", "director", false], ["image", "director", true]]) {
+  for (const [source, target, allowed] of [["group", "image", true], ["image", "group", false], ["group", "director", false], ["text", "director", false], ["image", "director", true]]) {
     const connectionsRef = { current: [] };
     const run = pageHandler("page.tsx", "executeCanvasAgentAction", {
       documentRef: { current: {} }, connectionsRef,
@@ -1476,7 +1432,7 @@ function panoramaGenerationHarness({ reference = false, fetchReference, poll } =
     randomID: () => String(++sequence), createdAt: () => "now", MAX_HISTORY: 50,
     appendCanvasHistorySnapshot, cloneDocument: structuredClone, captureDocument: () => ({ id: "project", nodes: nodesRef.current }),
     registerActiveGeneration: (value) => { controller = value; return {}; }, addActiveGenerationTask: () => {}, completeActiveGeneration: () => {},
-    replaceNodes: (value) => { nodesRef.current = value; }, replaceConnections: () => {},
+    replaceNodes: (value) => { nodesRef.current = value; }, replaceConnections: value => { dependencies.connectionsRef.current = value; },
     setSelectedNodeIDs: () => {}, setSelectedConnectionID: () => {}, setPanelNodeID: () => {}, commitGenerationHistory: () => {},
     prepareImageEditReferences: (urls, mode, signal) => prepareImageEditReferences(urls, mode, signal, fetchReference),
     createImageGenerationTask: async (id) => ({ id }), createImageEditTask: async (id) => ({ id }),
@@ -1484,7 +1440,7 @@ function panoramaGenerationHarness({ reference = false, fetchReference, poll } =
     summarizeCanvasTaskResult: (task) => ({ images: task.data || [], error: task.error }),
     toast: { error: (message) => errors.push(message), success: () => {} },
   };
-  return { run: () => pageHandler("page.tsx", "runPanoramaGeneration", dependencies)("panorama"), nodesRef, errors, abort: () => controller.abort() };
+  return { run: () => pageHandler("page.tsx", "runPanoramaGeneration", dependencies)("panorama"), nodesRef, connectionsRef: dependencies.connectionsRef, errors, abort: () => controller.abort() };
 }
 
 test("a panorama batch adopts a completed image when its first output fails", async () => {
@@ -1494,6 +1450,8 @@ test("a panorama batch adopts a completed image when its first output fails", as
   const root = harness.nodesRef.current.find((node) => node.id === "panorama");
   assert.equal(root.generation_status, "success");
   assert.equal(root.url, "/second.png");
+  assert.equal(root.batch_expanded, false);
+  assert.deepEqual(harness.connectionsRef.current, []);
   assert.equal(harness.nodesRef.current.find((node) => node.id === root.batch_primary_id).url, root.url);
   assert.equal(harness.nodesRef.current.some((node) => node.generation_status === "loading"), false);
 });
@@ -1859,8 +1817,8 @@ test("copying one child of a group produces a pasteable detached node", async ()
   let serialized;
   await pageHandler("page.tsx", "copySelected", {
     nodesRef: { current: [{ ...child, id: "group", type: "group", group_id: undefined }, child] },
-    connectionsRef: { current: [] }, selectedNodeIDs: new Set(["child"]),
-    expandCanvasBatchNodeIDs, expandCanvasGroupNodeIDs,
+    connectionsRef: { current: [] }, localCopyRef: { current: null }, documentRef: { current: { id: "test" } }, selectedNodeIDs: new Set(["child"]),
+    canvasLogicalNodes, expandCanvasBatchNodeIDs, expandCanvasGroupNodeIDs,
     copyClipboardText: async value => { serialized = value; }, toast: { success: () => {} },
   })();
   const payload = JSON.parse(serialized);
@@ -2113,7 +2071,7 @@ function canvasHistoryLeaseHarness({ expired = false, expiresDuringSave = false,
     setImageModel: () => {}, setTextModel: () => {}, setVideoModel: () => {},
     loadedRef: { current: true }, mountedRef: { current: true }, canvasDocumentEpochRef: { current: 0 },
     saveTimerRef: { current: null }, saveRequestVersionRef: { current: 0 }, saveQueueRef: { current: Promise.resolve() },
-    canvasSaveRequired, canvasHistoryStorageObjectIDs, canvasHistoryStorageObjectURLs,
+    canvasSaveRequired, canvasHistoryStorageReferences,
     canvasHistoryLeaseExpired: (document) => canvasHistoryLeaseExpired(document, now),
     captureDocument: () => ({ ...documentRef.current }), cloneDocument: structuredClone,
     setHistoryVersion: (update) => { historyVersion = update(historyVersion); },
@@ -2240,8 +2198,8 @@ for (const tracked of [false, true]) {
       harness.documentRef.current = { ...harness.documentRef.current, nodes: [{ id: "completed", type: "text", prompt: "Generated result" }] };
       finish();
       await pending;
-      assert.deepEqual(canvasHistoryStorageObjectIDs(harness.historyRef.current), []);
-      assert.deepEqual(canvasHistoryStorageObjectURLs(harness.historyRef.current), []);
+      assert.deepEqual(canvasHistoryStorageReferences(harness.historyRef.current).retained_storage_object_ids, []);
+      assert.deepEqual(canvasHistoryStorageReferences(harness.historyRef.current).retained_storage_object_urls, []);
       assert.equal(harness.historyRef.current.at(-1).nodes[0].prompt, "Generated result");
       assert.equal(harness.generationHistoryBaseRef.current, null);
       await harness.persist();
@@ -2261,7 +2219,7 @@ test("valid parallel generation history keeps its undo snapshots and another act
   harness.commit(capturedBase);
   assert.equal(harness.historyRef.current[0], capturedBase[0]);
   assert.equal(harness.historyRef.current.at(-1).title, "Completed result");
-  assert.deepEqual(canvasHistoryStorageObjectURLs(harness.historyRef.current), ["https://media.example/undo.png"]);
+  assert.deepEqual(canvasHistoryStorageReferences(harness.historyRef.current).retained_storage_object_urls, ["https://media.example/undo.png"]);
   assert.equal(harness.generationHistoryBaseRef.current, activeBase);
 });
 
@@ -2275,7 +2233,7 @@ test("an expired generation completion preserves a newer generation baseline", (
   harness.documentRef.current = { ...harness.documentRef.current, title: "Late completion" };
   harness.commit(expiredBase);
   assert.equal(harness.generationHistoryBaseRef.current, activeBase);
-  assert.deepEqual(canvasHistoryStorageObjectURLs(harness.historyRef.current), []);
+  assert.deepEqual(canvasHistoryStorageReferences(harness.historyRef.current).retained_storage_object_urls, []);
 });
 
 test("desktop leave synchronously registers a save promise and waits for edits arriving during save", async () => {
@@ -2403,19 +2361,15 @@ test("Agent prompt references preserve @ as part of the atomic serialized token"
 
 test("manual video creation centers the actual frame at the requested position", () => {
   for (const ratio of ["16:9", "9:16", "1:1"]) {
-    let point;
-    const dimensions = { width: 420, height: 236 };
-    const create = pageHandler("page.tsx", "createCanvasNode", {
-      CANVAS_NODE_DEFAULT_SIZE: { video: dimensions }, videoModel: "video-model", canvasNodeSizeFromRatio,
-      canvasVideoParameters: () => ({ generation_video_size: ratio }),
-      addBlankVideoNodeAt: (value) => { point = value; }, placement: () => ({ x: 40, y: 50 }),
-    });
-    create("video", { x: 100, y: 200 });
-    const size = canvasNodeSizeFromRatio(ratio, dimensions.width, dimensions.height);
-    assert.equal(point.x + size.width / 2, 100);
-    assert.equal(point.y + size.height / 2, 200);
-    create("video");
-    assert.deepEqual(point, { x: 40, y: 50 });
+    const defaults = { video: () => ({ generation_video_size: ratio }) };
+    const center = { x: 100, y: 200 };
+    const node = createBlankNode("video", "id", "now", defaults, { center });
+    assert.equal(node.x + node.width / 2, center.x);
+    assert.equal(node.y + node.height / 2, center.y);
+    assert.equal(node.width / node.height, Number(ratio.split(":")[0]) / Number(ratio.split(":")[1]));
+    const origin = { x: 40, y: 50 };
+    const placed = createBlankNode("video", "id", "now", defaults, { origin });
+    assert.deepEqual({ x: placed.x, y: placed.y }, origin);
   }
 });
 
@@ -2538,7 +2492,7 @@ test("focusing a current shot inside a collapsed batch reveals the original node
   const nodes = [{ id: "batch", type: "image", batch_expanded: false, batch_child_ids: [child.id] }, child, { id: "history", url: "/old.png" }];
   const original = structuredClone(nodes), nodesRef = { current: nodes }, selections = [], viewports = [];
   const focus = pageHandler("page.tsx", "focusCanvasNode", {
-    nodesRef, canvasSize: { width: 390, height: 844 }, CANVAS_MIN_ZOOM: .05,
+    nodesRef, visibleCanvasNodes, canvasSize: { width: 390, height: 844 }, CANVAS_MIN_ZOOM: .05,
     replaceNodes: value => { nodesRef.current = value; },
     selectionChanged: value => selections.push([...value]),
     animateCanvasViewport: value => viewports.push(value),
@@ -2725,7 +2679,7 @@ function concurrentHistoryHarness(overrides = {}) {
   saveTimerRef: {current: null}, saveChangeVersionRef: {current: 2}, persistedChangeVersionRef: {current: 1}, saveRequestVersionRef: {current: 0}, saveQueueRef: {current: Promise.resolve()},
   historyRef: {current: [structuredClone(base)]}, redoRef: {current: []}, generationHistoryBaseRef: {current: null},
   captureDocument: () => structuredClone(documentRef.current), cloneDocument: structuredClone,
-  canvasSaveRequired, canvasHistoryStorageObjectIDs, canvasHistoryStorageObjectURLs, canvasHistoryLeaseExpired: () => false, expireCanvasHistoryLease() {},
+  canvasSaveRequired, canvasHistoryStorageReferences, canvasHistoryLeaseExpired: () => false, expireCanvasHistoryLease() {},
   mergeCanvasDocuments, mergeCanvasHistory: (_b, _l, snapshot) => snapshot, storedCanvasAgentSessions: doc => parseCanvasAgentSessions(doc.agent_sessions),
   titleRef: {current: 'Canvas'}, setTitle() {}, replaceNodes() {}, replaceConnections() {}, setAgentSessions() {}, setActiveAgentSessionID() {}, setBackendAgentRun() {},
   storedCanvasAgentConfig: () => null, defaultCanvasModelsRef: {current: {}}, setAgentConfig() {}, setImageModel() {}, setTextModel() {}, setVideoModel() {}, fitCanvasContent() {},
@@ -3032,6 +2986,31 @@ test('a late conflict-resolution read cannot alter the next canvas or display a 
  assert.equal(h.notices.length, 0);
 });
 
+test("an earlier save acknowledgement cannot reverse a later image batch toggle", async () => {
+  for (const expanded of [false, true]) {
+    let acknowledge;
+    const started = Promise.withResolvers();
+    const h = concurrentHistoryHarness({
+      saveCanvasDocument: payload => new Promise(resolve => {
+        acknowledge = () => resolve({ document: { ...payload, revision: 2 } });
+        started.resolve();
+      }),
+    });
+    const root = { id: "batch", type: "image", batch_child_ids: ["first", "second"], batch_expanded: expanded };
+    const children = root.batch_child_ids.map(id => ({ id, type: "image", batch_root_id: root.id }));
+    h.serverDocumentRef.current.nodes = [root, ...children];
+    h.documentRef.current.nodes = [{ ...root, batch_expanded: !expanded }, ...children];
+    const saved = h.persist();
+    await started.promise;
+    h.documentRef.current.nodes = [root, ...children];
+    h.deps.saveChangeVersionRef.current++;
+    acknowledge();
+    assert.equal(await saved, true);
+    assert.equal(h.serverDocumentRef.current.nodes[0].batch_expanded, !expanded);
+    assert.equal(h.documentRef.current.nodes[0].batch_expanded, expanded);
+  }
+});
+
 test('a successful rebased save receipt cannot put the old local transcript back over remote additions', async () => {
  const h = concurrentHistoryHarness();
  h.documentRef.current.agent_sessions[0].title = 'Local rename';
@@ -3064,10 +3043,9 @@ test('queued saves refresh the current snapshot while preserving immutable serve
  const second = h.persist();
  releaseQueue();
  assert.deepEqual(await Promise.all([first, second]), [true, true]);
- assert.equal(h.requests.length, 2);
+ assert.equal(h.requests.length, 1, 'a queued save skips an edit already acknowledged by the preceding request');
  assert.equal(h.requests[0].agent_session_updates[0].changes.title, 'Latest local title');
  assert.deepEqual(h.requests[0].agent_sessions, []);
- assert.deepEqual(h.requests[1].agent_sessions, [], 'the latest conversation was already acknowledged by the first queued save');
  assert.deepEqual(h.serverDocumentRef.current.agent_sessions[0].messages, h.remote.agent_sessions[0].messages);
  assert.deepEqual(h.serverDocumentRef.current.agent_sessions[0].protocolMessages, h.remote.agent_sessions[0].protocolMessages);
  assert.equal(h.documentRef.current.agent_sessions[0].title, 'Latest local title');
@@ -3075,6 +3053,19 @@ test('queued saves refresh the current snapshot while preserving immutable serve
  assert.equal(progressed.agent_sessions[0].title, 'Conversation');
  assert.deepEqual(progressed.agent_sessions[0].messages, h.remote.agent_sessions[0].messages);
  assert.equal(h.conflicts.length, 0);
+});
+
+test('a queued save retries the same edit when the first request fails', async () => {
+ const h = concurrentHistoryHarness();
+ h.documentRef.current.title = 'Pending edit';
+ h.deps.saveCanvasDocument = async payload => {
+  h.requests.push(structuredClone(payload));
+  if (h.requests.length === 1) throw new Error('Save failed');
+  return {document: {...structuredClone(payload), revision: payload.revision + 1}};
+ };
+ assert.deepEqual(await Promise.all([h.persist(), h.persist()]), [false, true]);
+ assert.deepEqual(h.requests.map(item => item.title), ['Pending edit', 'Pending edit']);
+ assert.equal(h.deps.persistedChangeVersionRef.current, h.deps.saveChangeVersionRef.current);
 });
 
 test('a queued save uses its original project baseline after another project opens', async () => {
@@ -3143,24 +3134,37 @@ test('node history commits retain independent geometry without copying the conve
  const message = {id: 'u', role: 'user', text: 'Complete long history'};
  Object.defineProperty(message, 'toJSON', {value() {throw new Error('Geometry history must not serialize chat');}});
  const canvas = {id: 'project', title: 'Canvas', background: 'dots', nodes: [{id: 'n', x: 10, prompt: 'original'}], connections: [], agent_sessions: [{id: 's', messages: [message]}]};
- const historyRef = {current: []}, redoRef = {current: [{nodes: []}]};
+ const historyRef = {current: []}, redoRef = {current: [{nodes: []}]}, generationHistoryBaseRef = {current: null};
  let saves = 0;
  const commit = pageHandler('page.tsx', 'pushHistory', {
   captureDocument: () => canvas, cloneDocument: value => JSON.parse(JSON.stringify(value)),
-  generationHistoryBaseRef: {current: null}, historyRef, redoRef, canvasHistoryKey, appendCanvasHistorySnapshot,
-  DEFAULT_DOCUMENT: {...canvas, nodes: []}, MAX_HISTORY: 50, setHistoryVersion() {}, scheduleSave: () => saves++,
+  generationHistoryBaseRef, historyRef, redoRef, appendCanvasHistorySnapshot,
+  MAX_HISTORY: 50, setHistoryVersion() {}, scheduleSave: () => saves++,
  });
  commit();
  assert.equal(saves, 1);
  assert.equal(historyRef.current.length, 1);
  assert.equal('agent_sessions' in historyRef.current[0], false);
+ assert.deepEqual(redoRef.current, []);
+ const redo = [{ nodes: [] }];
+ redoRef.current = redo;
+ commit();
+ assert.equal(redoRef.current, redo, 'an unchanged snapshot keeps redo available');
+ generationHistoryBaseRef.current = historyRef.current;
+ Object.defineProperty(canvas.nodes[0], 'intermediate', {enumerable: true, get() {throw new Error('Intermediate generation changes should not be snapshotted');}});
+ commit();
+ assert.equal(saves, 3);
+ assert.equal(historyRef.current.length, 1);
  canvas.nodes[0].prompt = 'edited later';
  assert.equal(historyRef.current[0].nodes[0].prompt, 'original');
- assert.deepEqual(redoRef.current, []);
 });
 
 test('server progress rebases every shared undo snapshot and removes an unset image-info preference', () => {
- const h = concurrentHistoryHarness();
+ const replacements = [];
+ const h = concurrentHistoryHarness({
+  replaceNodes: nodes => replacements.push(nodes),
+  replaceConnections: edges => replacements.push(edges),
+ });
  h.deps.mergeCanvasHistory = mergeCanvasHistory;
  const apply = pageHandler('page.tsx', 'applyBackendAgentDocument', h.deps);
  const run = {id: 'run', sessionId: 's', assistantId: 'a', status: 'running'};
@@ -3226,6 +3230,7 @@ test("unsaved canvas edits remain visible after failure and clear only after the
   assert.equal(h.deps.persistedChangeVersionRef.current, 1);
   assert.equal(errors.at(-1), "Injected database unavailable");
   assert.deepEqual(saving, [true, false]);
+  assert.deepEqual(h.notices, [], "the persistent save warning already reports this failure");
   h.deps.saveCanvasDocument = async payload => {
     h.deps.saveChangeVersionRef.current++;
     return { document: { ...payload, revision: payload.revision + 1 } };
@@ -3413,7 +3418,7 @@ test("archive import saves the source and opens the imported project URL only fo
   for (const stage of ["current", "parsing", "saving", "importing"]) {
     const h = concurrentHistoryHarness();
     const calls = [];
-    const imported = { id: "imported", title: "Archive", agent_sessions: [{ id: "retained" }] };
+    const imported = { id: "imported", title: "Archive", nodes: [], agent_sessions: [{ id: "retained" }] };
     const discard = at => { if (stage === at) h.deps.canvasDocumentEpochRef.current++; };
     const run = pageHandler("page.tsx", "importProjectArchive", {
       ...h.deps, persistCanvas: h.persist, enqueueWorkspaceMutation: operation => operation(),
@@ -3454,7 +3459,7 @@ test("create, activate and delete navigate after saving, with activation loaded 
       enqueueWorkspaceMutation: operation => operation(),
       flushCanvasSaves: async () => {calls.push("save"); return saved;},
       interruptGenerationForProjectChange() {}, cancelCanvasMediaOperations() {},
-      switchRevealTimerRef: {current: null}, setSwitchLabel() {}, setSwitchPhase: value => phases.push(value),
+      setSwitchLabel: value => phases.push(value),
       setProjectMenuOpen() {},
       window: {clearTimeout() {}, setTimeout: callback => {callback(); return 1;}},
       updateCanvasProject: async request => {calls.push(request); return target;},
@@ -3472,29 +3477,81 @@ test("create, activate and delete navigate after saving, with activation loaded 
       assert.deepEqual(applied, [target]);
     }
     assert.deepEqual(navigations, saved ? ["/canvas/other"] : []);
-    assert.deepEqual(phases, ["switching", "revealing", null]);
+    assert.deepEqual(phases, [{create:"正在创建画布…", activate:"正在切换画布…", delete:"正在删除画布…"}[input.action], ""]);
   }
 });
 
-test("draft refresh ignores a stale list after a newer cleanup refresh", async () => {
-  const lists = [], updates = [], cleaned = [];
-  const tick = () => new Promise(resolve => setTimeout(resolve, 0));
-  const refs = { current: 0 };
-  const refresh = pageHandler("page.tsx", "refreshCanvasDrafts", {
-    session: { subjectId: "account" }, mountedRef: { current: true }, canvasDocumentEpochRef: { current: 3 },
-    recoveryDraftRefreshRef: refs, serverDocumentRef: { current: { id: "canvas", revision: 5 } },
-    clearSavedCanvasRecoveryDrafts: async (scope, document) => { cleaned.push([scope, document.revision]); },
-    listCanvasRecoveryDrafts: () => new Promise(resolve => lists.push(resolve)),
-    setRecoveryDrafts: value => updates.push(value),
+test("Agent transcript progress leaves canvas undo and redo snapshots untouched", () => {
+ const replacements = [];
+ const h = concurrentHistoryHarness({
+  replaceNodes: nodes => replacements.push(nodes),
+  replaceConnections: edges => replacements.push(edges),
+ });
+ h.deps.mergeCanvasHistory = mergeCanvasHistory;
+ const apply = pageHandler("page.tsx", "applyBackendAgentDocument", h.deps);
+ const run = {id: "run", sessionId: "s", assistantId: "a", status: "running"};
+ h.serverDocumentRef.current.agent_run = run;
+ h.documentRef.current.agent_run = run;
+ const undo = createCanvasHistorySnapshot({...h.base, title: "Previous"});
+ const redo = createCanvasHistorySnapshot({...h.base, title: "Next"});
+ const oldNodes = undo.nodes, nextEdges = redo.connections;
+ h.deps.historyRef.current = [undo];
+ h.deps.redoRef.current = [redo];
+ apply({...structuredClone(h.remote), agent_run: run});
+ assert.equal(h.documentRef.current.agent_sessions[0].messages.at(-1).text, "Remote reply");
+ assert.equal(undo.nodes, oldNodes);
+ assert.equal(redo.connections, nextEdges);
+ assert.deepEqual(replacements, []);
+ const nodes = [{ id: "new", type: "text", prompt: "Agent output" }];
+ apply({...structuredClone(h.remote), revision: 3, agent_run: run, nodes});
+ assert.deepEqual(replacements[0], nodes);
+ assert.deepEqual(undo.nodes, nodes);
+ assert.deepEqual(redo.nodes, nodes);
+});
+
+test("library refresh keeps unchanged projects and applies only current Agent status", async () => {
+  let projects = [
+    { id: "one", revision: 5, agent_status: { status: "running", session_id: "s" } },
+    { id: "two", revision: 6 },
+  ];
+  const initial = projects;
+  const incoming = structuredClone(projects);
+  incoming[1].revision = 5;
+  incoming[1].agent_status = { status: "success", session_id: "stale" };
+  const refresh = pageHandler("library-page.tsx", "refreshAgentStatus", {
+    refreshing: false, document: { visibilityState: "visible" }, controller: new AbortController(),
+    fetchCanvasProjectList: async () => ({ projects: incoming }),
+    setProjects: update => { projects = update(projects); },
   });
-  refresh("canvas", 3);
-  await tick();
-  refresh("canvas", 3);
-  await tick();
-  lists[1]([]);
-  await tick();
-  lists[0]([{ id: "already-restored" }]);
-  await tick();
-  assert.deepEqual(updates, [[]]);
-  assert.equal(cleaned.length, 2);
+  await refresh();
+  assert.equal(projects, initial);
+  incoming[0].agent_status.session_id = "new";
+  await refresh();
+  assert.equal(projects[0].agent_status.session_id, "new");
+  assert.equal(projects[1], initial[1]);
+  delete incoming[0].agent_status;
+  await refresh();
+  assert.equal(projects[0].agent_status, undefined);
+});
+
+test("undo and redo refresh the history index without mutating previously rendered snapshots", () => {
+  const initial = [{ id: "canvas", title: "old" }, { id: "canvas", title: "new" }];
+  const historyRef = { current: initial };
+  const redoRef = { current: [] };
+  const applied = [];
+  const deps = {
+    historyRef, redoRef, generationHistoryBaseRef: { current: null },
+    expireCanvasHistoryLease: () => false, setHistoryVersion() {},
+    applyHistory: snapshot => applied.push(snapshot.title),
+  };
+  pageHandler("page.tsx", "undo", deps)();
+  assert.deepEqual(historyRef.current, [initial[0]]);
+  assert.deepEqual(redoRef.current, [initial[1]]);
+  const undone = historyRef.current, pending = redoRef.current;
+  pageHandler("page.tsx", "redo", deps)();
+  assert.deepEqual(historyRef.current, initial);
+  assert.deepEqual(redoRef.current, []);
+  assert.deepEqual(undone, [initial[0]]);
+  assert.deepEqual(pending, [initial[1]]);
+  assert.deepEqual(applied, ["old", "new"]);
 });

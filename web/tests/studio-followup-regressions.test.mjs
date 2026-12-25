@@ -360,12 +360,19 @@ test("first and last frame uploads keep the remaining slot busy", async () => {
   assert.equal(busy.at(-1), null);
 });
 
+const videoUploadDraft = {
+  videoModel: "isolated-video", videoWorkbenchReferenceLimitError: () => "", referenceImagesRef: { current: [] },
+  referenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
+  videoReferenceVideoURLs: [], videoReferenceImageURLs: [], videoReferenceAudioURLsRef: { current: [] },
+};
+
 test("an obsolete upload cannot decrement a new draft's pending count", async () => {
   const old = deferred();
   const epoch = { current: 0 };
   const count = { current: 0 };
   const busy = [];
   const upload = extract("handleVideoReferenceFileChange", {
+    ...videoUploadDraft,
     referenceUploadEpochRef: epoch, pageActiveRef: { current: true }, videoReferenceUploadPendingCountRef: count,
     setVideoReferenceUploading: value => busy.push(value), uploadVideoReference: () => old.promise,
     setVideoReferenceVideoURLs: () => assert.fail("Obsolete upload applied"), toast: { error: () => {}, success: () => {} },
@@ -385,7 +392,7 @@ for (const kind of ["video", "audio"]) {
     const busy = [];
     let next = 0;
     const context = {
-      videoModel: "isolated-video",
+      ...videoUploadDraft,
       pageActiveRef: { current: true }, referenceUploadEpochRef: { current: 0 },
       videoReferenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
       pendingAudioReferenceDurationMsRef: { current: 0 }, audioReferenceMetadataRef: { current: new Map() },
@@ -529,82 +536,80 @@ for (const mode of ["generate", "chat"]) {
   });
 }
 
-for (const name of ["handleRetryImage", "handleRegenerateTurn"]) {
-  test(`${name} rerenders the saved motion plan using the original text model`, async () => {
-    const fixture = retryFixture("video", "error");
-    const motion = { fps: 60, scenes: [{ shape: "bloom", camera: [-8, 14, 1.04], cues: [0, 0.5] }] };
-    Object.assign(fixture.turn, { videoRenderer: "hyperframes", motion, videoSeconds: 15, model: "director" });
-    const checked = [];
-    await extract(name, {
-      ...fixture.context,
-      isConfiguredCreationModel: () => assert.fail("Motion plans do not require a video model"),
-      normalizeRetryVideoTurnFields: () => assert.fail("Motion plans cannot use a provider video contract"),
-      requireRelayToken: (kind, model) => { checked.push([kind, model]); return true; },
-      relayTokenNameForKind: (kind, model) => `${kind}-${model}`,
-    })("conversation", "turn", 0);
-    assert.deepEqual(fixture.errors, []);
-    assert.deepEqual(checked, [["text", "director"]]);
-    const [saved] = fixture.saved.turns;
-    assert.equal(saved.model, "director");
-    assert.equal(saved.tokenName, "text-director");
-    assert.equal(saved.videoRenderer, "hyperframes");
-    assert.equal(saved.videoSeconds, 15);
-    assert.deepEqual(saved.motion, motion);
-    assert.equal(saved.images[0].status, "loading");
-  });
+test(`handleRetryImage rerenders the saved motion plan using the original text model`, async () => {
+  const fixture = retryFixture("video", "error");
+  const motion = { fps: 60, scenes: [{ shape: "bloom", camera: [-8, 14, 1.04], cues: [0, 0.5] }] };
+  Object.assign(fixture.turn, { videoRenderer: "hyperframes", motion, videoSeconds: 15, model: "director" });
+  const checked = [];
+  await extract("handleRetryImage", {
+    ...fixture.context,
+    isConfiguredCreationModel: () => assert.fail("Motion plans do not require a video model"),
+    normalizeRetryVideoTurnFields: () => assert.fail("Motion plans cannot use a provider video contract"),
+    requireRelayToken: (kind, model) => { checked.push([kind, model]); return true; },
+    relayTokenNameForKind: (kind, model) => `${kind}-${model}`,
+  })("conversation", "turn", 0);
+  assert.deepEqual(fixture.errors, []);
+  assert.deepEqual(checked, [["text", "director"]]);
+  const [saved] = fixture.saved.turns;
+  assert.equal(saved.model, "director");
+  assert.equal(saved.tokenName, "text-director");
+  assert.equal(saved.videoRenderer, "hyperframes");
+  assert.equal(saved.videoSeconds, 15);
+  assert.deepEqual(saved.motion, motion);
+  assert.equal(saved.images[0].status, "loading");
+});
 
-  for (const required of [false, true]) {
-    test(`${name} respects the selected video's prompt requirement (${required})`, async () => {
-      const previous = activeVideoModelContracts();
-      const contract = structuredClone(contractDocument.contracts[0]);
-      contract.models = ["new-video"];
-      contract.model_profiles = [];
-      contract.capability.prompt = { required, min_length: 0, max_length: 0 };
-      installVideoModelContracts([contract]);
-      try {
-        const fixture = retryFixture("video", "error");
-        fixture.turn.prompt = "";
-        const normalize = extract("normalizeRetryVideoTurnFields", { normalizeVideoRequest, videoTurnFieldsFromNormalizedRequest });
-        await extract(name, { ...fixture.context, normalizeRetryVideoTurnFields: normalize })("conversation", "turn", 0);
-        if (required) {
-          assert.deepEqual(fixture.errors, ["请输入提示词"]);
-          assert.equal(fixture.saved, undefined);
-        } else {
-          assert.deepEqual(fixture.errors, []);
-          assert.equal(fixture.saved.turns[0].prompt, "");
-          assert.equal(fixture.saved.turns[0].images[0].status, "loading");
-        }
-      } finally { installVideoModelContracts(previous); }
-    });
-  }
-  test(`${name} persists all normalized video references and clears hidden inputs`, async () => {
+for (const required of [false, true]) {
+  test(`handleRetryImage respects the selected video's prompt requirement (${required})`, async () => {
     const previous = activeVideoModelContracts();
     const contract = structuredClone(contractDocument.contracts[0]);
     contract.models = ["new-video"];
-    contract.rules = [{ when: { field: "first_frame", operator: "present" }, ui: { hide: ["reference_image", "reference_video", "reference_audio"] } }];
+    contract.model_profiles = [];
+    contract.capability.prompt = { required, min_length: 0, max_length: 0 };
     installVideoModelContracts([contract]);
     try {
       const fixture = retryFixture("video", "error");
-      Object.assign(fixture.turn, {
-        videoFirstFrameURL: "https://example.test/frame.png", videoReferenceMode: "first-frame",
-        videoReferenceImageURLs: ["https://example.test/image.png"],
-        referenceImages: [{ name: "local.png", dataUrl: "/assets/local.png" }],
-        videoReferenceVideoURLs: ["https://example.test/video.mp4"], videoReferenceAudioURLs: ["https://example.test/audio.mp3"],
-      });
+      fixture.turn.prompt = "";
       const normalize = extract("normalizeRetryVideoTurnFields", { normalizeVideoRequest, videoTurnFieldsFromNormalizedRequest });
-      await extract(name, { ...fixture.context, normalizeRetryVideoTurnFields: normalize })("conversation", "turn", 0);
-      assert.deepEqual(fixture.errors, []);
-      const saved = fixture.saved.turns[0];
-      assert.equal(saved.videoFirstFrameURL, "https://example.test/frame.png");
-      assert.deepEqual(saved.referenceImages, []);
-      assert.deepEqual(saved.videoReferenceImageURLs, []);
-      assert.deepEqual(saved.videoReferenceVideoURLs, []);
-      assert.deepEqual(saved.videoReferenceAudioURLs, []);
-    } finally {
-      installVideoModelContracts(previous);
-    }
+      await extract("handleRetryImage", { ...fixture.context, normalizeRetryVideoTurnFields: normalize })("conversation", "turn", 0);
+      if (required) {
+        assert.deepEqual(fixture.errors, ["请输入提示词"]);
+        assert.equal(fixture.saved, undefined);
+      } else {
+        assert.deepEqual(fixture.errors, []);
+        assert.equal(fixture.saved.turns[0].prompt, "");
+        assert.equal(fixture.saved.turns[0].images[0].status, "loading");
+      }
+    } finally { installVideoModelContracts(previous); }
   });
 }
+test(`handleRetryImage persists all normalized video references and clears hidden inputs`, async () => {
+  const previous = activeVideoModelContracts();
+  const contract = structuredClone(contractDocument.contracts[0]);
+  contract.models = ["new-video"];
+  contract.rules = [{ when: { field: "first_frame", operator: "present" }, ui: { hide: ["reference_image", "reference_video", "reference_audio"] } }];
+  installVideoModelContracts([contract]);
+  try {
+    const fixture = retryFixture("video", "error");
+    Object.assign(fixture.turn, {
+      videoFirstFrameURL: "https://example.test/frame.png", videoReferenceMode: "first-frame",
+      videoReferenceImageURLs: ["https://example.test/image.png"],
+      referenceImages: [{ name: "local.png", dataUrl: "/assets/local.png" }],
+      videoReferenceVideoURLs: ["https://example.test/video.mp4"], videoReferenceAudioURLs: ["https://example.test/audio.mp3"],
+    });
+    const normalize = extract("normalizeRetryVideoTurnFields", { normalizeVideoRequest, videoTurnFieldsFromNormalizedRequest });
+    await extract("handleRetryImage", { ...fixture.context, normalizeRetryVideoTurnFields: normalize })("conversation", "turn", 0);
+    assert.deepEqual(fixture.errors, []);
+    const saved = fixture.saved.turns[0];
+    assert.equal(saved.videoFirstFrameURL, "https://example.test/frame.png");
+    assert.deepEqual(saved.referenceImages, []);
+    assert.deepEqual(saved.videoReferenceImageURLs, []);
+    assert.deepEqual(saved.videoReferenceVideoURLs, []);
+    assert.deepEqual(saved.videoReferenceAudioURLs, []);
+  } finally {
+    installVideoModelContracts(previous);
+  }
+});
 
 test("video retry preserves uploadable local references without duplicating URL inputs", () => {
   const previous = activeVideoModelContracts();
@@ -654,9 +659,9 @@ for (const align of [false, true]) {
       assert.equal(queued.size, expected);
       assert.equal(queued.upstreamSize, expected);
     }
-    const preview = extract("editingDraftSizeRequest", { ...helpers, imageSnapToMultiple16: align,
-      editingTurnDraft: { ...selection, sizeMode: "custom", model: "image", quality: "auto" } })();
-    assert.equal(preview.size, expected);
+    const panel = ts.createSourceFile("image-settings-panel.tsx", readFileSync(new URL("../src/components/generation/image-settings-panel.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const preview = extract("computedSize", { ...helpers, value: { ...selection, snapToMultiple16: align } }, panel);
+    assert.equal(preview, expected);
   });
 }
 
@@ -746,4 +751,30 @@ test("a session change before retry discards the result and skips cancellation",
   });
   await assert.rejects(submit([{ taskId: "retry", count: 1 }]), ImageTaskDispatchAbortedError);
   assert.equal(requests, 1);
+});
+
+test("market image selection appends within model limits and ignores closed or switched drafts", async () => {
+  for (const state of ["append", "full", "closed", "switched"]) {
+    const refs = [{ name: "original" }];
+    const errors = [];
+    const preview = deferred();
+    const context = {
+      marketTarget: "reference", composerMode: "image", imageModel: "model", videoModel: "", videoReferenceImageURLs: [],
+      promptApplyRequestIdRef: { current: 0 }, referenceUploadEpochRef: { current: 0 }, referenceUploadPendingCountRef: { current: 0 },
+      referenceImagesRef: { current: refs }, fileInputRef: { current: null },
+      assertPageSessionCurrent() {}, toast: { loading() {}, dismiss() {}, error: error => errors.push(error) },
+      promptPreviewFile: () => preview.promise, setMarketTarget() {},
+      imageWorkbenchAcceptsReferenceImages: () => true, imageWorkbenchReferenceImageLimit: () => state === "full" ? 1 : 2,
+      imageConversationReferenceLimitMessage: (count, added, max) => count + added > max ? "full" : "",
+      setReferenceImages: update => update(refs), uploadReferenceFiles: async files => files,
+    };
+    context.appendReferenceImages = extract("appendReferenceImages", context);
+    const pending = extract("pickMarketImage", context)({ prompt: "do not replace" });
+    if (state === "closed") context.promptApplyRequestIdRef.current++;
+    if (state === "switched") context.referenceUploadEpochRef.current++;
+    preview.resolve({ name: "cover" });
+    await pending;
+    assert.deepEqual(context.referenceImagesRef.current.map(file => file.name), state === "append" ? ["original", "cover"] : ["original"]);
+    assert.deepEqual(errors, state === "full" ? ["full"] : []);
+  }
 });

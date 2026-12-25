@@ -7,7 +7,7 @@ export function ImageAttachments({ images, onRemove, disabled }: {
   images: TurnImage[]; onRemove?: (id: string) => void; disabled?: boolean;
 }) {
   return <AttachmentGroup aria-label={onRemove ? "待发送素材" : "消息素材"} className={onRemove ? "w-full gap-2 px-2 pt-2" : "w-fit max-w-[90%] gap-2"}>
-    {images.map(({ id, name, number }) => <Attachment key={id} size="xs" title={name} className="min-w-0 flex-nowrap">
+    {images.map(({ id, name, number }) => <Attachment key={id} size="xs" data-tooltip={name} className="min-w-0 flex-nowrap">
       <AttachmentMedia variant="image">
         <AuthenticatedImage loading="lazy" alt={name} src={`/api/files/${encodeURIComponent(id)}/content`} />
       </AttachmentMedia>

@@ -9,6 +9,7 @@ import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/dist/csr/Lis
 import { SquaresFourIcon } from "@phosphor-icons/react/dist/csr/SquaresFour";
 import { PaletteIcon as Palette } from "@phosphor-icons/react/dist/csr/Palette";
 import { ScrollIcon as ScrollText } from "@phosphor-icons/react/dist/csr/Scroll";
+import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
 import { UserCircleIcon as UserCircle2 } from "@phosphor-icons/react/dist/csr/UserCircle";
@@ -34,7 +35,7 @@ export const personalSettingsSections: SettingsNavigationItem[] = [
 ];
 
 const systemSettingsSections: SettingsNavigationItem[] = [
-  { id: "config", label: "站点与运行", icon: Settings2, group: "站点管理", href: "/settings#config", keywords: "网站 品牌 数据库 网络 代理 限制" },
+  { id: "config", label: "站点与运行", icon: GearSixIcon, group: "站点管理", href: "/settings#config", keywords: "网站 品牌 数据库 网络 代理 限制" },
   { id: "login-page-image", label: "登录页展示", icon: ImageIcon, group: "站点管理", href: "/settings#login-page-image", keywords: "登录 图片 展示 品牌" },
   { id: "announcements", label: "公告发布", icon: Bell, group: "站点管理", href: "/settings#announcements", keywords: "公告 通知 消息", adminOnly: true },
   { id: "model-config", label: "模型服务", icon: Sparkles, group: "模型与素材", href: "/settings#model-config", adminOnly: true, keywords: "全局 模型 渠道 文本 图片 视频 音频" },

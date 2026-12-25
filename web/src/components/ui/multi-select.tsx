@@ -241,7 +241,7 @@ export function MultiSelect({
         <ComboboxList>
           {(option: MultiSelectOption) => (
             <ComboboxItem key={option.value} value={option} disabled={disabled}>
-              <span className="min-w-0 flex-1 truncate" title={option.label}>{option.label}</span>
+              <span className="min-w-0 flex-1 truncate" data-tooltip={option.label}>{option.label}</span>
               {option.meta ? <span className="shrink-0 text-xs text-muted-foreground">{option.meta}</span> : null}
               {option.action ? <span className="flex shrink-0 items-center" onFocus={(event) => event.stopPropagation()} onPointerDown={(event) => event.stopPropagation()} onMouseDown={(event) => event.stopPropagation()} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") event.stopPropagation();

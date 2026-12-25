@@ -1,0 +1,10 @@
+{
+  "results": [
+    "Alt toggles alignment without pointer movement and pointer-up commits the unsnapped position",
+    "Alt temporarily suspends grid snapping and releasing it restores the configured grid",
+    "original and thumbnail modes switch on screen, report original dimensions, and export the original",
+    "group download is visible and actionable without exposing a group prompt editor",
+    "the profile selector saves thumbnail mode, survives reload, and remains usable at 390 pixels"
+  ],
+  "errors": []
+}

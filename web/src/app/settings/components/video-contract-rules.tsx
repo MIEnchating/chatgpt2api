@@ -42,7 +42,7 @@ function RuleAssignments({ kind, values, disabled, onChange }: {
   const options = kind === "force" ? FORCE_FIELDS : FIELDS;
   const available = options.filter((field) => values[field.value] === undefined);
   return <div className="space-y-2">
-    <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">{kind === "force" ? "自动设为指定值" : "资产数量上限"}</span><Button type="button" variant="ghost" size="sm" disabled={disabled || available.length === 0} onClick={() => {
+    <div className="flex items-center justify-between gap-2"><span className="text-xs font-medium">{kind === "force" ? "自动设为指定值" : "资产数量上限"}</span><Button type="button" variant="ghost" size="xs" className="h-7 px-0" disabled={disabled || available.length === 0} onClick={() => {
       const field = available[0]?.value;
       if (field) onChange({ ...values, [field]: kind === "limits" ? 1 : field === "duration" ? "5" : field === "size" ? "16:9" : field === "resolution" ? "720p" : "true" });
     }}><Plus  />添加</Button></div>

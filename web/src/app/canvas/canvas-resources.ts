@@ -1,6 +1,7 @@
+import { canvasImageBatchOwners } from "./canvas-batches";
 import type { CanvasConnection, CanvasNode } from "@/services/api/canvas";
-import { canCreateCanvasConnection } from "./canvas-connections.ts";
-import { buildCanvasInputIndex, canvasConfigInputLabel, canvasGenerationInputsFromIndex, type CanvasConfigInput } from "./canvas-config-inputs.ts";
+import { canvasConnectionSourceAllowed } from "./canvas-connections.ts";
+import { buildCanvasInputIndex, canvasConfigInputLabels, canvasGenerationInputsFromIndex, type CanvasConfigInput } from "./canvas-config-inputs.ts";
 
 export type CanvasResourceReference = {
   id: string;
@@ -29,18 +30,18 @@ export function buildAllCanvasResourceReferences(nodes: readonly CanvasNode[]) {
       title: node.title || label,
       previewURL: node.url,
       thumbnailURL: node.thumbnail_url,
-      text: kind === "text" ? node.prompt : undefined,
+      text: node.type === "document" ? node.document_source : kind === "text" ? node.prompt : undefined,
       active: true,
     }];
   });
 }
 
-function canvasInputReference(input: CanvasConfigInput, inputs: readonly CanvasConfigInput[]): CanvasResourceReference {
+function canvasInputReference(input: CanvasConfigInput, label: string): CanvasResourceReference {
   return {
     id: input.nodeID,
     nodeID: input.nodeID,
     kind: input.type,
-    label: canvasConfigInputLabel(input, inputs),
+    label,
     title: input.title,
     previewURL: input.url,
     text: input.text,
@@ -56,6 +57,7 @@ function canvasNodeInput(node: CanvasNode): CanvasConfigInput | null {
   if ((node.type === "video" || node.type === "audio") && url) {
     return { nodeID: node.id, type: node.type, title: node.title || (node.type === "video" ? "视频" : "音频"), url };
   }
+  if (node.type === "document" && node.document_source?.trim()) return { nodeID: node.id, type: "text", title: node.title || "内容", text: node.document_source };
   const text = String(node.prompt || "").trim();
   if ((node.type === "text" || node.type === "script") && text) {
     return { nodeID: node.id, type: "text", title: node.title || "文字", text };
@@ -69,23 +71,49 @@ function canvasResourceKind(node: CanvasNode): CanvasResourceReference["kind"] |
 
 // Existing inputs keep their numbering; a newly chosen resource takes the next slot.
 export function canvasNodeReferenceCandidates(nodeID: string, nodes: readonly CanvasNode[], connections: readonly CanvasConnection[]) {
-  const inputs = canvasGenerationInputsFromIndex(nodeID, buildCanvasInputIndex(nodes, connections));
-  const connected = inputs.filter((input) => input.nodeID !== nodeID);
-  const connectedIDs = new Set(connected.map((input) => input.nodeID));
-  const descendants = new Set([nodeID]);
-  const queue = [nodeID];
-  while (queue.length) {
-    const current = queue.pop();
-    connections.filter((edge) => edge.from_node_id === current).forEach((edge) => {
-      if (descendants.has(edge.to_node_id)) return;
-      descendants.add(edge.to_node_id);
-      queue.push(edge.to_node_id);
-    });
+  if (!nodeID) return [];
+  const index = buildCanvasInputIndex(nodes, connections);
+  const target = index.nodeByID.get(nodeID);
+  const connected = canvasGenerationInputsFromIndex(nodeID, index).filter(input => input.nodeID !== nodeID);
+  const { byID, labelFor } = canvasConfigInputLabels(connected);
+  const outgoing = new Map<string, string[]>();
+  const incoming = new Set<string>();
+  for (const { from_node_id: from, to_node_id: to } of connections) {
+    if (to === nodeID) incoming.add(from);
+    const children = outgoing.get(from);
+    if (children) children.push(to);
+    else outgoing.set(from, [to]);
   }
-  const available = nodes.flatMap((node) => {
-    if (connectedIDs.has(node.id) || descendants.has(node.id) || !canCreateCanvasConnection(node.id, nodeID, connections, nodes)) return [];
+  const descendants = new Set([nodeID]);
+  for (const current of descendants) {
+    for (const child of outgoing.get(current) || []) descendants.add(child);
+  }
+
+  const owners = canvasImageBatchOwners(nodes);
+  const references = connected.map(input => canvasInputReference(input, labelFor(input)));
+  for (const node of nodes) {
+    if (owners.has(node.id) || byID.has(node.id) || descendants.has(node.id) || incoming.has(node.id)) continue;
+    if (!canvasConnectionSourceAllowed(node.id, node.type, target)) continue;
     const input = canvasNodeInput(node);
-    return input ? [canvasInputReference(input, [...connected, input])] : [];
-  });
-  return [...connected.map((input) => canvasInputReference(input, connected)), ...available];
+    if (input) references.push(canvasInputReference(input, labelFor(input)));
+  }
+  return references;
+}
+
+// Keep the same ordering and cycle exclusions as the mention menu.
+export function canvasPickableReferenceIDs(targetID: string, nodes: readonly CanvasNode[], edges: readonly CanvasConnection[]) {
+  const inputs = canvasGenerationInputsFromIndex(targetID, buildCanvasInputIndex(nodes, edges));
+  const used = new Set(inputs.flatMap(input => [input.nodeID, input.groupID]));
+  const available = new Set(canvasNodeReferenceCandidates(targetID, nodes, edges)
+    .filter(item => !used.has(item.nodeID)).map(item => item.nodeID));
+  const groups = new Map<string, boolean>();
+  for (const node of nodes) {
+    if (!node.group_id || node.type === "image" && node.batch_root_id || !canvasNodeInput(node)) continue;
+    groups.set(node.group_id, groups.get(node.group_id) !== false && available.has(node.id));
+  }
+  const target = nodes.find(node => node.id === targetID);
+  for (const [id, allowed] of groups) {
+    if (allowed && !used.has(id) && canvasConnectionSourceAllowed(id, "group", target)) available.add(id);
+  }
+  return available;
 }

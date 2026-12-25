@@ -9,7 +9,7 @@ const stamp = "2026-12-01T00:00:00Z";
 const output = "可选择复制的文本内容\n保留换行和空格。\n" + "完整的生成结果。\n".repeat(40);
 const kinds = process.argv.includes("--text-only") ? ["text"] : ["text", "image", "video", "audio", "panorama", "script", "config"];
 
-async function fixture(kind) {
+async function fixture(kind, fields = {}) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 960 }, colorScheme: "dark", permissions: ["clipboard-read", "clipboard-write"] });
   await context.route(url => url.origin === new URL(baseURL).origin && !/^\/(api|auth)\//.test(url.pathname), async route => {
     const response = await route.fetch({ maxRetries: 2 });
@@ -19,7 +19,7 @@ async function fixture(kind) {
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
   const baseNode = { width: 280, height: 180, scale_x: 1, scale_y: 1, created_at: stamp };
-  const target = { ...baseNode, id: "target", type: kind, title: "当前节点", prompt: kind === "text" ? output : "", composer_content: "", x: 440, y: 100, generation_text_model: "text-model", generation_mode: "text" };
+  const target = { ...baseNode, id: "target", type: kind, title: "当前节点", prompt: kind === "text" ? output : "", composer_content: "", x: 440, y: 100, generation_text_model: "text-model", generation_mode: "text", ...fields };
   const session = { id: "session", title: "节点验证", createdAt: stamp, updatedAt: stamp, engine: "native", messages: [], protocolMessages: [], agentState: { phase: "intake", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [] } };
   const doc = { id: "node-fixture", version: 1, title: "节点验证", revision: 1, updated_at: stamp, viewport: { zoom: 1, x: 0, y: 0 }, nodes: [{ ...baseNode, id: "reference", type: "text", title: "参考说明", prompt: "沿用当前参考", x: 60, y: 100 }, target], connections: [{ id: "edge", from_node_id: "reference", to_node_id: "target" }], agent_sessions: [session], active_agent_session_id: session.id, agent_panel: { open: false, width: 420, mode: "docked" } };
   const submissions = [];
@@ -28,7 +28,10 @@ async function fixture(kind) {
     let body = { items: [], config: {}, preferences: {} };
     if (pathname === "/auth/session") body = { credential_id: "mock-node-fixture", role: "admin", subject_id: "node-fixture", name: "节点验证", menus: [] };
     if (pathname === "/api/model-config") body = { config: { image_models: ["image-model"], text_models: ["text-model"], audio_models: ["audio-model"], video_models: ["video-model"], video_model_contracts: [], image_model_definitions: [] } };
-    if (pathname === "/api/canvas") body = { document: doc, projects: [{ id: doc.id, title: doc.title, revision: doc.revision }], active_project_id: doc.id };
+    if (pathname === "/api/canvas") {
+      if (route.request().method() === "PUT") Object.assign(doc, route.request().postDataJSON(), { revision: doc.revision + 1 });
+      body = { document: doc, projects: [{ id: doc.id, title: doc.title, revision: doc.revision }], active_project_id: doc.id };
+    }
     if (route.request().method() === "POST") submissions.push(pathname);
     await route.fulfill({ json: body });
   });
@@ -37,9 +40,24 @@ async function fixture(kind) {
   return { context, page, errors, submissions: () => submissions };
 }
 
+async function checkActionBar(page, node, kind) {
+  const strip = page.locator('[data-toolbar-node-id="target"] [data-canvas-node-quick-actions]');
+  await strip.waitFor();
+  const box = await node.boundingBox();
+  const bar = await strip.boundingBox();
+  assert.ok(Math.abs(box.y - bar.y - bar.height - 12) < 1, `${kind} actions stay 12px above the node`);
+  assert.ok(Math.abs(bar.x + bar.width / 2 - box.x - box.width / 2) < 1, `${kind} actions stay centered`);
+  const centers = await strip.locator("button:visible").evaluateAll(buttons => buttons.map(button => {
+    const rect = button.getBoundingClientRect();
+    return rect.y + rect.height / 2;
+  }));
+  assert.ok(centers.length && centers.every(center => Math.abs(center - bar.y - bar.height / 2) < 1), `${kind} actions share a single row: ${centers}`);
+  return bar;
+}
+
 try {
   for (const kind of kinds) {
-    const { context, page, errors, submissions } = await fixture(kind);
+    const { context, page, errors, submissions } = await fixture(kind, kind === "script" ? { x: 20, y: 370 } : {});
     try {
       const node = page.locator('[data-node-id="target"]');
       if (kind === "text") {
@@ -105,9 +123,59 @@ try {
         assert.equal(await page.locator('path[stroke-dasharray="5,5"]').count(), 1, "Connection handles remain draggable outside the text");
         await page.mouse.up();
       }
+      if (kind === "text") await page.mouse.click(840, 360);
       await node.getByRole("button", { name: /当前节点，双击修改节点名称/ }).click();
       const editor = page.locator('[data-canvas-node-editor][data-expanded="false"]');
       await editor.waitFor();
+      const bar = kind === "config" ? null : await checkActionBar(page, node, kind);
+      if (kind === "script") {
+        const beforeDrag = await node.boundingBox();
+        const dragHandle = node.getByRole("button", { name: "拖动节点：当前节点" });
+        const grip = await dragHandle.boundingBox();
+        await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+        await page.mouse.down();
+        await page.mouse.move(grip.x + grip.width / 2 + 72, grip.y + grip.height / 2 + 48, { steps: 8 });
+        await page.mouse.up();
+        await page.waitForFunction(({ x, y }) => {
+          const rect = document.querySelector('[data-node-id="target"]').getBoundingClientRect();
+          return Math.abs(rect.x - x - 72) < 1 && Math.abs(rect.y - y - 48) < 1;
+        }, { x: beforeDrag.x, y: beforeDrag.y });
+        const afterDrag = await node.boundingBox();
+        assert.equal(afterDrag.x, beforeDrag.x + 72, "The script node can be dragged from its visible grip");
+        assert.equal(afterDrag.y, beforeDrag.y + 48, "Dragging the grip moves the node vertically");
+        await page.setViewportSize({ width: 320, height: 740 });
+        const narrow = await checkActionBar(page, node, kind);
+        assert.equal(narrow.height, bar.height, "Narrow screens must not push script actions up");
+        const scroll = page.locator("[data-canvas-node-toolbar] [data-radix-scroll-area-viewport]");
+        assert.ok(await scroll.evaluate(el => el.scrollWidth > el.clientWidth));
+        await scroll.hover();
+        await page.mouse.wheel(0, 100);
+        await page.waitForFunction(() => document.querySelector("[data-canvas-node-toolbar] [data-radix-scroll-area-viewport]").scrollLeft > 0);
+        assert.deepEqual(await checkActionBar(page, node, kind), narrow, "Scrolling the actions does not move the toolbar");
+        await page.setViewportSize({ width: 1440, height: 960 });
+      }
+      const uploadLabel = { image: "上传图片", video: "上传视频", audio: "上传音频", panorama: "上传全景图" }[kind];
+      if (uploadLabel) {
+        const actions = page.locator("[data-canvas-node-toolbar]");
+        const strip = actions.locator("[data-canvas-node-quick-actions]");
+        await editor.getByRole("button", { name: "放大输入框" }).press("Escape");
+        await editor.waitFor({ state: "hidden" });
+        assert.deepEqual(await strip.boundingBox(), bar, "Closing the input does not move the actions");
+        assert.equal(await actions.getByRole("button").count(), 2);
+        assert.equal(await strip.innerText(), "");
+        await strip.getByRole("button", { name: "节点详情" }).click();
+        const details = page.getByRole("dialog", { name: "节点详情" });
+        await details.waitFor();
+        await page.keyboard.press("Escape");
+        await details.waitFor({ state: "hidden" });
+        const filePicker = page.waitForEvent("filechooser");
+        await strip.getByRole("button", { name: uploadLabel }).click();
+        const chooser = await filePicker;
+        assert.equal(chooser.isMultiple(), false);
+        await chooser.setFiles([]);
+        await node.click();
+        await editor.waitFor();
+      }
       const input = editor.locator('textarea,[contenteditable="true"]').first();
       const measure = () => editor.evaluate(el => {
         const refs = el.querySelector("[data-canvas-reference-cards]");
@@ -125,6 +193,11 @@ try {
         await optimize.waitFor();
         assert.equal(await optimize.innerText(), "");
         assert.equal(await optimize.isDisabled(), true);
+        if (kind === "text") {
+          const agent = page.getByRole("button", { name: "打开 Agent", exact: true });
+          assert.equal(await agent.innerText(), "Agent");
+          assert.notEqual(await agent.locator("svg").innerHTML(), await optimize.locator("svg").innerHTML(), "Agent and prompt optimization must use distinct icons");
+        }
         const optimizeBounds = await optimize.boundingBox();
         const expandBounds = await editor.getByRole("button", { name: "放大输入框", exact: true }).boundingBox();
         assert.ok(optimizeBounds.x + optimizeBounds.width <= expandBounds.x, "Optimization sits left of fullscreen");
@@ -152,15 +225,23 @@ try {
       if (kind === "text") {
         for (const [width, height] of [[520, 740], [844, 390], [1440, 960]]) {
           await page.setViewportSize({ width, height });
-          await page.waitForFunction(() => {
+          await page.waitForFunction(expected => document.querySelector("[data-canvas-node-overlays]")?.clientWidth === expected, width);
+          const placement = await node.evaluate(el => {
             const bounds = selector => document.querySelector(selector)?.getBoundingClientRect();
             const box = bounds("[data-canvas-node-input-anchor]");
             const actions = bounds("[data-canvas-node-toolbar]");
-            const dock = bounds("[data-canvas-controls]");
-            return box?.width && actions?.width && dock && box.left >= 0 && box.right <= innerWidth
-              && box.top >= 0 && box.bottom <= dock.top && actions.top >= 0 && actions.bottom <= dock.top
-              && (actions.bottom <= box.top || actions.top >= box.bottom);
+            const node = el.getBoundingClientRect();
+            const center = rect => rect.left + rect.width / 2;
+            return {
+              actionGap: node.top - actions.bottom,
+              inputGap: box.top - node.bottom,
+              actionOffset: center(actions) - center(node),
+              inputOffset: center(box) - center(node),
+            };
           });
+          assert.ok(Math.abs(placement.actionGap - 12) < 1, `Toolbar stays above the node: ${JSON.stringify(placement)}`);
+          assert.ok(Math.abs(placement.inputGap - 12) < 1, `Input stays below the node: ${JSON.stringify(placement)}`);
+          assert.ok(Math.abs(placement.actionOffset) < 1 && Math.abs(placement.inputOffset) < 1, `Both controls stay centered on the node: ${JSON.stringify(placement)}`);
           assert.ok(await editor.isVisible(), "Selected node editor stays visible after resizing");
           assert.equal(await input.evaluate(el => el.value ?? el.textContent), "A".repeat(1000));
         }
@@ -177,7 +258,7 @@ try {
         await page.getByRole("button", { name: "打开 Agent", exact: true }).click();
         const panel = page.getByRole("complementary", { name: "Agent 对话面板" });
         await panel.waitFor();
-        await node.getByRole("button", { name: /当前节点，双击修改节点名称/ }).click();
+        await node.locator("[data-canvas-text-content]").click({ position: { x: 30, y: 10 } });
         const chip = panel.locator('[data-ref-node-id="target"] [data-slot="attachment"]');
         await chip.waitFor();
         const add = panel.getByRole("button", { name: "添加 Agent 资产", exact: true });
@@ -188,13 +269,26 @@ try {
       console.log(`PASS ${kind}: node selection, input spacing, long text, expand/restore${kind === "text" ? ", wheel scrolling, scrollbar drag, native copy, text preview and Agent alignment" : ""}`);
     } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
   }
-  const { context, page, errors } = await fixture("group");
-  try {
-    const group = page.locator('[data-node-id="target"]');
-    await group.locator("[data-canvas-group-node]").waitFor();
-    await group.click({ position: { x: 80, y: 60 } });
-    assert.equal(await group.getAttribute("aria-selected"), "true");
-    assert.deepEqual(errors, []);
-    console.log("PASS group: independent group surface and selection");
-  } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
+  if (!process.argv.includes("--text-only")) for (const [kind, fields] of [
+    ["group", {}], ["director", {}], ["document", { document_format: "markdown" }],
+    ["video", { url: "/fixture.webm" }], ["audio", { url: "/fixture.wav" }],
+    ["image", { url: "/presets/stellar-poster.webp" }], ["panorama", { url: "/presets/stellar-poster.webp" }],
+  ]) {
+    const { context, page, errors } = await fixture(kind, fields);
+    try {
+      const node = page.locator('[data-node-id="target"]');
+      if (kind === "group") {
+        await node.locator("[data-canvas-group-node]").waitFor();
+        await node.click({ position: { x: 80, y: 60 } });
+      } else {
+        await node.getByRole("button", { name: /双击修改节点名称/ }).click();
+      }
+      const bar = await checkActionBar(page, node, kind);
+      assert.equal(await node.getAttribute("aria-selected"), "true");
+      await page.setViewportSize({ width: 320, height: 740 });
+      assert.equal((await checkActionBar(page, node, kind)).height, bar.height);
+      assert.deepEqual(errors, []);
+      console.log(`PASS ${kind}: selected node actions keep their position and height`);
+    } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
+  }
 } finally { await browser.close(); }

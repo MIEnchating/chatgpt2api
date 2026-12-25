@@ -6,6 +6,7 @@ import { canvasTextGenerationPlan } from "../src/app/canvas/canvas-text-generati
 import { applyCanvasTaskImage } from "../src/app/canvas/canvas-task-results.ts";
 import { canvasGenerationNeedsRecovery, canvasGenerationRecoveryTaskID } from "../src/app/canvas/canvas-generation-context.ts";
 import * as videoModelCapabilities from "../src/lib/video-model-capabilities.ts";
+import { videoModelContract } from "../src/lib/video-model-contracts.ts";
 
 function callback(path, name, context) {
   const source = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -66,6 +67,7 @@ test("video sound defaults respect explicit node choices and model audio support
   for (const control of ["toggle", "always", "unsupported"]) {
     const parameters = callback("../src/app/canvas/canvas-video-parameters.ts", "canvasVideoParameters", {
       ...videoModelCapabilities,
+      videoModelContract,
       videoAudioControl: () => control,
     });
     assert.equal(parameters({}).generation_video_audio, control === "always");

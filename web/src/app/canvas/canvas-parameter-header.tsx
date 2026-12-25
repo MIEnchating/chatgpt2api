@@ -9,6 +9,6 @@ export function CanvasParameterTitle() {
 export function CanvasParameterHeader({ summary }: { summary?: ReactNode }) {
   return <div className="flex items-center justify-between gap-3">
     <CanvasParameterTitle />
-    {summary ? <span className="min-w-0 truncate text-[11px] text-muted-foreground">{summary}</span> : null}
+    {summary ? <span className="min-w-0 truncate text-xs text-muted-foreground">{summary}</span> : null}
   </div>;
 }

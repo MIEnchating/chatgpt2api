@@ -10,20 +10,22 @@ import { CanvasNodeInputContent } from "./canvas-node-input";
 import { CanvasNodeInputToolbar } from "@/app/canvas/canvas-node-input-toolbar";
 import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import type { CanvasNode } from "@/services/api/canvas";
+import type { ImageGenerationPreferences } from "@/lib/api";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { ImagePreview } from "@/components/image-preview";
 import { ItemMedia } from "@/components/ui/item";
 import { CanvasNodeGenerationError } from "./canvas-node-generation-error";
 
-export function CanvasImageNode({ node, exporting, onRetry, onMediaLoad }: {
+export function CanvasImageNode({ node, exporting, imageDisplay = "original", onRetry, onMediaLoad }: {
   node: CanvasNode;
   exporting: boolean;
+  imageDisplay?: ImageGenerationPreferences["canvas_image_display"];
   onRetry: () => void;
   onMediaLoad: (width: number, height: number, bytes?: number) => void;
 }) {
   if (node.generation_status === "error") return <CanvasNodeGenerationError node={node} onRetry={onRetry} />;
-  if (node.url) return exporting
-    ? <AuthenticatedImage key={node.url} src={node.url} alt={node.title || node.prompt || "画布图片"} draggable={false} className="pointer-events-none size-full rounded-[inherit] object-contain" />
+  if (node.url) return exporting || imageDisplay === "original"
+    ? <AuthenticatedImage key={node.url} src={node.url} alt={node.title || node.prompt || "画布图片"} draggable={false} className="pointer-events-none size-full rounded-[inherit] object-contain" onLoad={exporting ? undefined : (event) => onMediaLoad(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight)} />
     : <ImagePreview key={node.url} src={node.url} alt={node.title || node.prompt || "画布图片"} draggable={false} className="pointer-events-none size-full rounded-[inherit] object-contain" onMetadata={onMediaLoad} />;
   return <div className="flex size-full flex-col items-center justify-center gap-3 bg-muted/35 px-4 text-center text-muted-foreground">
     <ItemMedia variant="icon" className="flex size-12 items-center justify-center"><ImagePlus className="size-5" /></ItemMedia>
@@ -74,7 +76,7 @@ export function CanvasImagePromptPanel({ node, prompt, onDraftChange, mentionRef
           onGenerate={submit}
           onStop={onStop}
         />}>
-        <CanvasInlineModelSelect value={node.generation_model?.trim() || imageModel} models={imageModels} label="图片模型" onChange={(generation_model) => onParametersChange({ generation_model })} />
+        <CanvasInlineModelSelect priceKind="image" value={node.generation_model?.trim() || imageModel} models={imageModels} label="图片模型" onChange={(generation_model) => onParametersChange({ generation_model })} />
         <CanvasImageParameterPopover node={node} imageModel={imageModel} imageModels={imageModels} onChange={onParametersChange} showModel={false} />
         <CanvasCameraControl value={node.camera_control} onChange={(camera_control) => onParametersChange({ camera_control })} className="h-8 shrink-0" />
         <CanvasPromptLibrary onSelect={updatePrompt} />
@@ -88,7 +90,7 @@ export function CanvasImagePromptPanel({ node, prompt, onDraftChange, mentionRef
           onSubmit={submit}
           onBlur={(event) => { if (!editingExistingImage) onPromptChange(event.target.value, true); }}
           aria-label="图片生成要求"
-          placeholder={editingExistingImage ? "描述你想如何修改这张图，@ 引用画布节点" : "描述要生成的图片，@ 引用画布节点"}
+          placeholder={editingExistingImage ? "描述你想如何修改这张图" : "描述要生成的图片"}
           containerClassName="min-h-full"
           className="min-h-full resize-none overflow-hidden py-0"
         />

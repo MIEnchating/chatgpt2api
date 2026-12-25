@@ -42,10 +42,13 @@ export function AgentQuestionCard({ questions, reason, confirmation, busy = fals
   const draft = drafts[index];
   const value = draft.skipped ? "" : draft.text;
   const missing = drafts.findIndex(item => !item.skipped && !item.text.trim());
-  const options = new Map<string, { label: string; description?: string }>();
+  const options = new Map<string, { label: string; title?: string; description?: string }>();
   for (const option of current.options ?? []) {
     const label = (typeof option === "string" ? option : option.label).trim();
-    if (label) options.set(label, { label, description: typeof option === "string" ? undefined : option.description });
+    if (!label) continue;
+    const split = typeof option === "string" && label.match(/^([^：\n]{1,22})：(.{10,})$/u);
+    options.set(label, split ? { label, title: split[1], description: split[2] }
+      : { label, description: typeof option === "string" ? undefined : option.description });
   }
 
   function change(text: string, skipped = false) {
@@ -83,10 +86,10 @@ export function AgentQuestionCard({ questions, reason, confirmation, busy = fals
   }
 
   if (collapsed) return <Button type="button" variant="outline" size="sm" onClick={() => setCollapsed(false)}>继续回答（第 {index + 1} 题，共 {questions.length} 题）</Button>;
-  return <Confirmation className="grid max-h-[min(54cqh,32rem)] grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] [&>[data-slot=item-media]]:self-center" title={confirmation ? "需要确认" : "问题"} confirmation={confirmation} busy={sending} actions={<>
+  return <Confirmation className="grid w-full max-h-[min(62cqh,36rem)] min-w-0 gap-x-2 gap-y-3 p-3 grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_minmax(0,1fr)] [&>[data-slot=item-media]]:self-center" title={confirmation ? "需要确认" : "问题"} confirmation={confirmation} busy={sending} actions={<>
     {multiple ? <div className="flex items-center gap-1">
       <Button type="button" size="icon-xs" variant="ghost" aria-label="上一题" disabled={sending || index === 0} onClick={() => setIndex(index - 1)}><CaretLeftIcon /></Button>
-      <span role="status" className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">第 {index + 1} 题，共 {questions.length} 题</span>
+      <span role="status" aria-label={`第 ${index + 1} 题，共 ${questions.length} 题`} className="whitespace-nowrap text-xs text-muted-foreground tabular-nums">{index + 1} / {questions.length}</span>
       <Button type="button" size="icon-xs" variant="ghost" aria-label="下一题" disabled={sending || last} onClick={() => setIndex(index + 1)}><CaretRightIcon /></Button>
     </div> : null}
     {onCancel || multiple ? <Button type="button" size="icon-xs" variant="ghost" aria-label={onCancel ? "关闭问题" : "收起问题"} disabled={sending} onClick={onCancel ?? (() => setCollapsed(true))}><XIcon /></Button> : null}
@@ -94,8 +97,8 @@ export function AgentQuestionCard({ questions, reason, confirmation, busy = fals
     <AgentAnswerInput
       key={index}
       prompt={<div className="space-y-1.5 whitespace-pre-wrap wrap-anywhere">
-        {reason ? <p className="text-xs text-muted-foreground">{reason}</p> : null}
         <p className="text-sm font-medium leading-6" aria-live="polite">{current.question}</p>
+        {reason && reason !== current.question && <p className="text-xs leading-5 text-muted-foreground">{reason}</p>}
         {draft.skipped ? <p className="text-xs text-muted-foreground">已跳过，重新作答可更改</p> : null}
       </div>}
       options={[...options.values()]}
@@ -106,8 +109,8 @@ export function AgentQuestionCard({ questions, reason, confirmation, busy = fals
       disabled={sending}
       maxLength={maxLength}
       actions={<>
-        {multiple ? <Button type="button" variant="outline" size="sm" disabled={sending} onClick={toggleSkip}>{draft.skipped ? "撤销跳过" : "跳过"}</Button> : null}
-        <Button type="button" size="sm" onClick={() => respond(value)} aria-busy={sending} disabled={disabled}>
+        {multiple ? <Button type="button" variant="outline" size="sm" className="min-w-16" disabled={sending} onClick={toggleSkip}>{draft.skipped ? "撤销跳过" : "跳过"}</Button> : null}
+        <Button type="button" size="sm" className="min-w-16" onClick={() => respond(value)} aria-busy={sending} disabled={disabled}>
           {sending ? <Spinner aria-hidden="true" /> : null}
           {nextLabel}
         </Button>

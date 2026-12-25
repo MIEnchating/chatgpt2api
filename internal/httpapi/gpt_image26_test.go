@@ -30,6 +30,9 @@ func TestGPTImage26Contract(t *testing.T) {
 				if err := validateRelayImageRequest("/v1/images/generations", name, p, nil); err != nil {
 					t.Fatal(err)
 				}
+				if err := validateRelayImageRequest("/v1/images/edits", name, p, []protocol.UploadedImage{{ContentType: "image/png"}}); err != nil {
+					t.Fatal(err)
+				}
 				sanitizeRelayImagePayload(p)
 				if p["output_format"] != format {
 					t.Fatalf("lost format: %#v", p)
@@ -115,5 +118,30 @@ func TestGPTImage26PreservesGIFFrameSize(t *testing.T) {
 		if payload["size"] != tc.want {
 			t.Fatalf("size = %v, want %s", payload["size"], tc.want)
 		}
+	}
+}
+
+func TestGPTImage2Versions(t *testing.T) {
+	for _, name := range []string{"gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "gpt-image-2.6-sunburst"} {
+		t.Run(name, func(t *testing.T) {
+			quality := "max"
+			if name == "gpt-image-2" {
+				quality = "high"
+			}
+			p := map[string]any{"model": name, "size": "1024x640", "quality": quality, "response_format": "b64_json", "background": "transparent"}
+			if err := validateRelayImageRequest("/v1/images/generations", name, p, nil); err != nil {
+				t.Fatal(err)
+			}
+			sanitizeRelayImagePayload(p)
+			if p["response_format"] != nil || p["quality"] != quality || p["background"] != "transparent" {
+				t.Fatalf("incorrect parameters: %#v", p)
+			}
+			for _, invalid := range []map[string]any{{"size": "512x512"}, {"n": 11}, {"size": "6272x2688"}} {
+				invalid["model"] = name
+				if err := validateRelayImageRequest("/v1/images/generations", name, invalid, nil); err == nil {
+					t.Errorf("accepted invalid request: %#v", invalid)
+				}
+			}
+		})
 	}
 }

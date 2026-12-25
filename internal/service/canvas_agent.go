@@ -95,6 +95,10 @@ type CanvasAgentService struct {
 	skills        *AgentSkillService
 	model         AgentModel
 	media         CanvasAgentMedia
+	tasks         *ImageTaskService
+	history       *ImageConversationHistoryService
+	assets        *MyAssetService
+	assetOwners   func(Identity) []MyAssetOwner
 	promptCatalog CanvasAgentPromptCatalog
 	videoModels   func() []CanvasAgentVideoModel
 	videoMerger   func(context.Context, Identity, []CanvasNode, CanvasVideoMergeOptions) (CanvasMergedVideo, error)

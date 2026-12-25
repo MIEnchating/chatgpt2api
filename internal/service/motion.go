@@ -1,21 +1,12 @@
 package service
 
 import (
-	"bufio"
-	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
-	"syscall"
-	"time"
 	"unicode/utf8"
 )
 
@@ -111,7 +102,7 @@ func (l MotionLayer) valid() bool {
 }
 
 var motionColor = regexp.MustCompile("^#[0-9a-fA-F]{6}$")
-var motionSlot = make(chan struct{}, 1)
+
 var motionShapes = []string{
 	"wave", "orbit", "fan", "particles", "ribbon", "grid", "rings", "type", "coil", "knot", "bloom", "tunnel", "vector",
 	"voxelCloud", "voxelTunnel", "voxelWall", "voxelSphere", "voxelText", "voxelArt",
@@ -255,130 +246,4 @@ func validateMotionScenes(scenes []MotionScene, count int) error {
 		}
 	}
 	return nil
-}
-
-type motionPreparationDeadlineKey struct{}
-
-// MotionPreparationContext shares the submission deadline across asset loading,
-// model calls, preflight and queueing. Export keeps the task's cancellation signal.
-func MotionPreparationContext(ctx context.Context) (context.Context, context.CancelFunc) {
-	if deadline, ok := ctx.Value(motionPreparationDeadlineKey{}).(time.Time); ok {
-		return context.WithDeadline(ctx, deadline)
-	}
-	return context.WithCancel(ctx)
-}
-
-const motionRenderIdle = 15 * time.Minute
-
-var errMotionRenderStalled = errors.New("导出已连续 15 分钟没有新的画面或编码进度，请检查渲染负载后重试")
-
-func acquireMotionSlot(ctx context.Context) (func(), error) {
-	select {
-	case motionSlot <- struct{}{}:
-		release := func() { <-motionSlot }
-		if ctx.Err() == nil {
-			return release, nil
-		}
-		release()
-	case <-ctx.Done():
-	}
-	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-		return nil, errors.New("等待视频渲染队列超时，请稍后重试")
-	}
-	return nil, ctx.Err()
-}
-
-// HyperFrames can capture many frames without changing its rounded percentage.
-// Only forward progress counts, never repeated status lines or browser logs.
-func monitorMotionRender(parent context.Context, frames int, progress func(percent, captured int)) (context.Context, context.CancelFunc, func(string)) {
-	ctx, cancel := context.WithCancelCause(parent)
-	timer := time.AfterFunc(motionRenderIdle, func() { cancel(errMotionRenderStalled) })
-	stop := func() {
-		timer.Stop()
-		cancel(nil)
-	}
-	last := map[string]int{"progress": 0, "capture": 0, "encode": 0}
-	observe := func(line string) {
-		phase, value, ok := strings.Cut(line, "=")
-		previous, known := last[phase]
-		if !ok || !known {
-			return
-		}
-		limit := frames
-		if phase == "progress" {
-			limit = 100
-		}
-		n, err := strconv.Atoi(value)
-		if err != nil || n <= previous || n > limit || ctx.Err() != nil {
-			return
-		}
-		last[phase] = n
-		timer.Reset(motionRenderIdle)
-		if phase == "progress" {
-			progress(n, last["capture"])
-		}
-	}
-	return ctx, stop, observe
-}
-
-func RenderMotion(ctx context.Context, film MotionFilm, progress func(int), store func(*os.File) error) error {
-	queueCtx, leaveQueue := MotionPreparationContext(ctx)
-	release, err := acquireMotionSlot(queueCtx)
-	leaveQueue()
-	if err != nil {
-		return err
-	}
-	defer release()
-	ctx, cancel, observe := monitorMotionRender(ctx, film.Seconds*film.FPS, func(n, _ int) { progress(15 + n*80/100) })
-	defer cancel()
-	dir, err := os.MkdirTemp("", "motion-*")
-	if err != nil {
-		return err
-	}
-	defer os.RemoveAll(dir)
-	script, err := filepath.Abs("motion/render.mjs")
-	if err != nil {
-		return err
-	}
-	input, err := json.Marshal(film)
-	if err != nil {
-		return err
-	}
-	cmd := exec.CommandContext(ctx, "node", script)
-	cmd.Dir = dir
-	browser, err := exec.LookPath(firstNonEmpty(os.Getenv("PRODUCER_HEADLESS_SHELL_PATH"), "google-chrome"))
-	if err != nil {
-		return errors.New("动效渲染需要设置 PRODUCER_HEADLESS_SHELL_PATH 指向 Chrome 或 Chromium")
-	}
-	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + dir, "TMPDIR=" + dir, "PRODUCER_HEADLESS_SHELL_PATH=" + browser}
-	cmd.Stdin = bytes.NewReader(input)
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	if err := cmd.Start(); err != nil {
-		return fmt.Errorf("动效渲染器启动失败: %w", err)
-	}
-	scanner := bufio.NewScanner(out)
-	for scanner.Scan() {
-		observe(scanner.Text())
-	}
-	if scanner.Err() != nil {
-		cancel()
-	}
-	err = cmd.Wait()
-	if ctx.Err() != nil {
-		return context.Cause(ctx)
-	}
-	if err != nil {
-		return errors.New("动效渲染失败，请检查 Node.js、motion 依赖、浏览器路径和 FFmpeg")
-	}
-	file, err := os.Open(filepath.Join(dir, "film.mp4"))
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	return store(file)
 }

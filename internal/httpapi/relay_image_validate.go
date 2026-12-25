@@ -15,7 +15,7 @@ func validateRelayImageRequest(pathValue, model string, payload map[string]any, 
 	if err := validateGoogleImageOptions(payload, images); err != nil {
 		return err
 	}
-	if err := validateGPTImage26Request(pathValue, model, payload, images); err != nil {
+	if err := validateGPTImage2Request(pathValue, model, payload, images); err != nil {
 		return err
 	}
 	if err := validateConfiguredImageRequest(payload, images); err != nil {
@@ -29,6 +29,26 @@ func validateRelayImageRequest(pathValue, model string, payload map[string]any, 
 	}
 	if _, configured := configuredImageDefinition(payload); configured {
 		return validateRelayImageMask(pathValue, model, payload, images)
+	}
+	if util.IsOfficialXAIImageModel(model) {
+		if len(images) > 5 {
+			return protocol.HTTPError{Status: http.StatusBadRequest, Message: "Grok 生图最多支持 5 张参考图"}
+		}
+		if err := validateRelayImageIntegerParameter(payload, "n", 1, 10); err != nil {
+			return err
+		}
+		resolution := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]))
+		if _, valid := util.NormalizeXAIImageResolution(resolution); !valid {
+			return protocol.HTTPError{Status: http.StatusBadRequest, Message: "Grok 只支持 1K 或 2K 分辨率"}
+		}
+		ratio := firstNonEmpty(util.Clean(payload["aspect_ratio"]), util.Clean(payload["size"]))
+		if _, valid := util.NormalizeXAIImageAspectRatio(ratio); !valid {
+			return protocol.HTTPError{Status: http.StatusBadRequest, Message: "Grok 不支持此画幅比例"}
+		}
+		quality := strings.ToLower(util.Clean(payload["quality"]))
+		if quality != "" && quality != "auto" && (!strings.EqualFold(model, "grok-imagine-image-2.0") || (quality != "low" && quality != "medium")) {
+			return protocol.HTTPError{Status: http.StatusBadRequest, Message: "仅 Grok Image 2.0 支持 low 或 medium 质量"}
+		}
 	}
 	if err := validateKIEImageRequiredInput(model, payload, len(images)); err != nil {
 		return err

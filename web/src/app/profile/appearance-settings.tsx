@@ -33,10 +33,10 @@ export function AppearanceSettings() {
           saveColorTheme(value);
         }}>
           <ToggleGroupItem className="h-auto min-w-0 flex-col gap-3 p-3 @[32rem]/settings:p-5" value="light" aria-label="浅色模式">
-            <ThemePreview theme="light" /><span className="flex items-center gap-1.5 text-sm"><Sun />浅色</span>
+            <ThemePreview theme="light" /><span className="flex items-center gap-1.5 text-sm"><Sun /><span>浅色</span></span>
           </ToggleGroupItem>
           <ToggleGroupItem className="h-auto min-w-0 flex-col gap-3 p-3 @[32rem]/settings:p-5" value="dark" aria-label="深色模式">
-            <ThemePreview theme="dark" /><span className="flex items-center gap-1.5 text-sm"><MoonStar />深色</span>
+            <ThemePreview theme="dark" /><span className="flex items-center gap-1.5 text-sm"><MoonStar /><span>深色</span></span>
           </ToggleGroupItem>
         </ToggleGroup>
       </SettingsSection>

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { appendCanvasHistorySnapshot, canvasHistoryKey, canvasHistoryStorageObjectIDs, canvasHistoryStorageObjectURLs, canvasHistoryLeaseExpired, commitCanvasGenerationHistory, restoreCanvasHistoryDocument } from "../src/app/canvas/canvas-history.ts";
+import { canvasGenerationHistoryIndex, canvasGenerationResults, appendCanvasHistorySnapshot, sameCanvasHistory, canvasHistoryStorageReferences, canvasHistoryLeaseExpired, commitCanvasGenerationHistory, restoreCanvasHistoryDocument } from "../src/app/canvas/canvas-history.ts";
 import { mergeCanvasDocuments } from "../src/app/canvas/canvas-document-merge.ts";
 import { canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistoryStatsLabel, canvasAgentHistorySummaries } from "../src/app/canvas/agent/canvas-agent-history.ts";
 
@@ -79,7 +79,7 @@ test("metadata receipts restore the submitted conversation before merging newer 
 test("canvas history ignores viewport-only changes", () => {
   const before = document();
   const after = document({ viewport: { zoom: 2, x: -400, y: 120 } });
-  assert.equal(canvasHistoryKey(before), canvasHistoryKey(after));
+  assert.ok(sameCanvasHistory(before, after));
 });
 
 test("restoring history keeps the current viewport and server revision", () => {
@@ -174,8 +174,18 @@ test("generation completion keeps the configured history limit", () => {
 test("history retention includes redo and nested director or Agent references without inheriting stale claims", () => {
   const history = [document({ nodes: [{ url: "/api/files/video/content", director_project: { key: "server:director" } }], retained_storage_object_ids: ["stale"], agent_sessions: [{ messages: [{ image: "/api/files/agent/content" }] }] })];
   const redo = [document({ nodes: [{ storage_key: "server:redo", url: "/api/files/video/content" }] })];
-  assert.deepEqual(canvasHistoryStorageObjectIDs(history, redo), ["agent", "director", "redo", "video"]);
-  assert.deepEqual(canvasHistoryStorageObjectIDs([], redo), ["redo", "video"]);
+  assert.deepEqual(canvasHistoryStorageReferences(history, redo).retained_storage_object_ids, ["agent", "director", "redo", "video"]);
+  assert.deepEqual(canvasHistoryStorageReferences([], redo).retained_storage_object_ids, ["redo", "video"]);
+});
+
+test("shared generation and undo snapshots are scanned once for both file IDs and URLs", () => {
+  let reads = 0;
+  const snapshot = { get nodes() { reads++; return [{ url: "https://example.test/api/files/scene/content" }]; } };
+  assert.deepEqual(canvasHistoryStorageReferences([snapshot], [], [snapshot]), {
+    retained_storage_object_ids: ["scene"],
+    retained_storage_object_urls: ["https://example.test/api/files/scene/content"],
+  });
+  assert.equal(reads, 1);
 });
 
 test("expired browser history cannot renew an already elapsed lease", () => {
@@ -198,12 +208,12 @@ test("undo preserves the renewed server lease and never resurrects an old histor
 
 test("undo retains files referenced inside serialized tool results and Markdown messages", () => {
   const snapshot = document({ agent_sessions: [{ messages: [{ content: '{"url":"/api/files/tool/content"}' }, { content: "![picture](/api/files/markdown/content)" }, { content: '{"storage_key":"server:stored"}' }] }] });
-  assert.deepEqual(canvasHistoryStorageObjectIDs([snapshot]), ["markdown", "stored", "tool"]);
+  assert.deepEqual(canvasHistoryStorageReferences([snapshot]).retained_storage_object_ids, ["markdown", "stored", "tool"]);
 });
 
 test("history protects public storage links without inheriting expired URL leases", () => {
   const snapshot = document({ nodes: [{ url: "https://cdn.example.test/video.mp4" }], agent_sessions: [{ messages: [{ content: "[clip](https://cdn.example.test/audio.wav)" }] }], retained_storage_object_urls: ["https://cdn.example.test/expired.png"] });
-  assert.deepEqual(canvasHistoryStorageObjectURLs([snapshot]), ["https://cdn.example.test/audio.wav", "https://cdn.example.test/audio.wav)", "https://cdn.example.test/video.mp4"]);
+  assert.deepEqual(canvasHistoryStorageReferences([snapshot]).retained_storage_object_urls, ["https://cdn.example.test/audio.wav", "https://cdn.example.test/audio.wav)", "https://cdn.example.test/video.mp4"]);
   const restored = restoreCanvasHistoryDocument(document({ retained_storage_object_urls: ["https://cdn.example.test/current.png"] }), snapshot);
   assert.deepEqual(restored.retained_storage_object_urls, ["https://cdn.example.test/current.png"]);
   assert.equal(restoreCanvasHistoryDocument(document(), snapshot).retained_storage_object_urls, undefined);
@@ -212,9 +222,9 @@ test("history protects public storage links without inheriting expired URL lease
 test("history retains complete public URLs with legal trailing punctuation", () => {
   for (const suffix of [".", ")", "]", ";", "}"]) {
     const url = `https://cdn.example.test/file${suffix}`;
-    const urls = canvasHistoryStorageObjectURLs([document({ nodes: [{ url }] })]);
+    const urls = canvasHistoryStorageReferences([document({ nodes: [{ url }] })]).retained_storage_object_urls;
     assert.ok(urls.includes(url), `${url} must not be truncated`);
-    const markdown = canvasHistoryStorageObjectURLs([document({ nodes: [{ prompt: `[file](${url})` }] })]);
+    const markdown = canvasHistoryStorageReferences([document({ nodes: [{ prompt: `[file](${url})` }] })]).retained_storage_object_urls;
     assert.ok(markdown.includes(url), `Markdown ${url} must not lose URL punctuation`);
   }
 });
@@ -227,12 +237,12 @@ test("history snapshots copy only reversible canvas fields without reading or se
  Object.defineProperty(original, 'pending_agent_request', {enumerable: true, get() {throw new Error('Pending requests are not part of canvas undo');}});
  const snapshot = createCanvasHistorySnapshot(original);
  assert.deepEqual(Object.keys(snapshot).sort(), ['background', 'connections', 'id', 'nodes', 'title']);
- assert.equal(canvasHistoryKey(snapshot), canvasHistoryKey(original));
+ assert.ok(sameCanvasHistory(snapshot, original));
  original.nodes[0].director_project.reference = '/api/files/changed/content';
  original.connections[0].to_node_id = 'changed';
  assert.equal(snapshot.nodes[0].director_project.reference, '/api/files/director/content');
  assert.equal(snapshot.connections[0].to_node_id, 'n');
- assert.deepEqual(canvasHistoryStorageObjectIDs([snapshot]), ['director']);
+ assert.deepEqual(canvasHistoryStorageReferences([snapshot]).retained_storage_object_ids, ['director']);
  const current = document({agent_sessions: [{id: 's', messages: ['current']}], viewport: {x: 100, y: 50, zoom: 2}});
  const restored = restoreCanvasHistoryDocument(current, snapshot);
  assert.deepEqual(restored.agent_sessions, current.agent_sessions);
@@ -248,4 +258,33 @@ test("rebased undo snapshots never acquire runtime chat, settings or a live run 
  const snapshot = {id: base.id, title: base.title, background: base.background, nodes: [], connections: []};
  const rebased = mergeCanvasHistory(base, local, snapshot, remote);
  for (const key of ['agent_sessions','agent_config','agent_run','agent_session_summaries','viewport','retained_storage_object_ids']) assert.equal(key in rebased, false, `Undo snapshots must exclude ${key}`);
+});
+
+test("generation results stay in their project, retain overwritten outputs and skip uploads and duplicate covers", () => {
+  const result = { type: "image", task_id: "batch", generation_status: "success", generation_started_at: 20 };
+  const nodes = [
+    { ...result, id: "cover", url: "/a", batch_child_ids: ["a", "b"] },
+    { ...result, id: "a", url: "/a", batch_root_id: "cover" },
+    { ...result, id: "b", url: "/b", batch_root_id: "cover" },
+    { ...result, id: "copy", url: "/b" },
+    { ...result, id: "upload", task_id: "", url: "/upload" },
+    { ...result, id: "draft", generation_status: "loading", url: "/draft" },
+    { ...result, id: "error", generation_status: "error", url: "/failed" },
+    { ...result, id: "empty", url: "" },
+    { ...result, id: "sound", type: "audio", audio_task_id: "voice", task_id: "", url: "/audio", generation_started_at: 30 },
+    { ...result, id: "title", type: "text", task_id: "write", prompt: "成品", generation_started_at: 40 },
+  ];
+  const snapshots = [
+    document({ id: "another", nodes: [{ ...result, id: "foreign", url: "/foreign" }] }),
+    document({ nodes: [{ ...result, id: "a", type: "video", task_id: "prior", generation_started_at: 10, url: "/old" }] }),
+    document({ nodes }),
+  ];
+  const history = canvasGenerationHistoryIndex("canvas-1", snapshots);
+  const entries = canvasGenerationResults("canvas-1", nodes, history);
+  assert.deepEqual(entries.map(item => item.node.url || item.node.prompt), ["成品", "/audio", "/a", "/b", "/old"]);
+  assert.equal(new Set(entries.map(item => item.id)).size, entries.length);
+  assert.deepEqual(canvasGenerationResults("blank", [], canvasGenerationHistoryIndex("blank", snapshots)), []);
+  const latest = { ...result, id: "new", task_id: "current", url: "/new" };
+  assert.ok(canvasGenerationResults("canvas-1", [latest], history).some(item => item.node === latest));
+  assert.deepEqual(canvasGenerationResults("canvas-1", [], history), entries);
 });

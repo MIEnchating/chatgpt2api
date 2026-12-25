@@ -28,6 +28,10 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		if identity.Role != service.AuthRoleAdmin {
 			for key := range body {
+				if key == "prompt_sources" {
+					util.WriteError(w, http.StatusForbidden, "仅管理员可以配置提示词来源")
+					return
+				}
 				if isModelServiceSetting(key) {
 					util.WriteError(w, http.StatusForbidden, "仅管理员可以配置模型调用方式")
 					return

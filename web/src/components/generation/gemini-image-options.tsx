@@ -46,7 +46,7 @@ export function GeminiImageOptions({ model, value = {}, onChange, disabled = fal
         <SelectTrigger id={id} className="w-full"><SelectValue /></SelectTrigger>
         <SelectContent><SelectItem value="auto">生成或编辑</SelectItem>{capabilities.imageTasks.map((task) => <SelectItem key={task} value={task}>{task === "upscale" ? "放大参考图" : "分层 SVG"}</SelectItem>)}</SelectContent>
       </Select>}</LabeledField> : null}
-      {upscale ? <p className="text-xs text-muted-foreground">上传参考图后可直接放大，支持 2K、4K、8K；每张参考图返回一张结果。</p> : value.image_task === "svg_layering" ? <p className="text-xs text-muted-foreground">返回可编辑的分层 SVG 和图片预览。</p> : null}
+      {upscale ? <p className="text-xs text-muted-foreground">每张参考图返回一张结果。{model === "gemini-nano-banana-3" ? "放大到 8K 需要至少 2K 档的原图。" : null}</p> : value.image_task === "svg_layering" ? <p className="text-xs text-muted-foreground">返回可编辑的分层 SVG 和图片预览。</p> : null}
     </CardContent>
   </Card>;
 }

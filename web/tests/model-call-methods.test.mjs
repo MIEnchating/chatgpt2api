@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
 import { allCallMethods, exportCallMethods, importCallMethods, installModelCallMethods, textCallMethod } from "../src/lib/model-call-methods.ts";
 import { normalizeCanvasAgentConfig } from "../src/app/canvas/agent/canvas-agent-starter.ts";
-import { automaticEffortLabel, modelEffortLevels } from "../src/lib/reasoning-effort.ts";
+import { selectedReasoningEffort, modelEffortLevels } from "../src/lib/reasoning-effort.ts";
 import { canvasAgentModelSettings, canvasAgentTextCall } from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
 
 afterEach(() => installModelCallMethods());
@@ -37,8 +37,8 @@ test("custom configuration export imports without credentials or model bindings"
 
 test("the effective model binding decides whether a personal or explicit effort can be used", () => {
   const levels = modelEffortLevels({ claude: ["low", "high"] }, "claude");
-  assert.equal(automaticEffortLabel(levels, "high"), "偏好 · 高");
-  assert.equal(automaticEffortLabel(levels, "max"), "自动");
+  assert.equal(selectedReasoningEffort(levels, "high"), "high");
+  assert.equal(selectedReasoningEffort(levels, "max"), "auto");
   assert.deepEqual(modelEffortLevels({}, "constructor"), []);
   const saved = { modelSettings: { claude: { reasoningEffort: "low" } } };
   assert.equal(canvasAgentModelSettings(saved, "claude", { claude: levels }).reasoningEffort, "low");

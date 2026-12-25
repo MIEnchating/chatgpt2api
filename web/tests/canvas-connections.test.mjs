@@ -67,6 +67,17 @@ test("connection validation rejects only self and same-direction duplicates", ()
   assert.equal(canCreateCanvasConnection("b", "c", connections), true);
 });
 
+test("a batch cannot feed its own output, while other nodes can still reference that output", () => {
+  const nodes = [
+    { ...node("root", 0, 0), batch_child_ids: ["a", "b"] },
+    { ...node("a", 160, 0), batch_root_id: "root" },
+    node("outside", 320, 0),
+  ];
+  assert.equal(canCreateCanvasConnection("root", "a", [], nodes), false);
+  assert.equal(canCreateCanvasConnection("a", "outside", [], nodes), true);
+  assert.equal(canCreateCanvasConnection("outside", "a", [], nodes), true);
+});
+
 test("generation configuration nodes accept inputs but cannot connect to each other", () => {
   const nodes = [{ ...node("text", 0, 0), type: "text" }, { ...node("config-a", 200, 0), type: "config" }, { ...node("config-b", 400, 0), type: "config" }];
   const connections = [];
@@ -74,7 +85,7 @@ test("generation configuration nodes accept inputs but cannot connect to each ot
   assert.equal(canCreateCanvasConnection("config-a", "config-b", connections, nodes), false);
 });
 
-test("groups cannot connect and directors only connect to image-like nodes", () => {
+test("groups are sources only and directors only connect to image-like nodes", () => {
   const nodes = [
     { ...node("group", 0, 0), type: "group" },
     { ...node("director", 200, 0), type: "director" },
@@ -82,11 +93,13 @@ test("groups cannot connect and directors only connect to image-like nodes", () 
     { ...node("image", 600, 0), type: "image" },
     { ...node("panorama", 800, 0), type: "panorama" },
   ];
-  assert.equal(resolveCanvasConnection({ nodeID: "group", handleType: "source" }, "image", nodes), null);
+  assert.deepEqual(resolveCanvasConnection({ nodeID: "group", handleType: "source" }, "image", nodes), { sourceID: "group", targetID: "image" });
   assert.equal(resolveCanvasConnection({ nodeID: "director", handleType: "source" }, "text", nodes), null);
   assert.deepEqual(resolveCanvasConnection({ nodeID: "image", handleType: "source" }, "director", nodes), { sourceID: "image", targetID: "director" });
   assert.deepEqual(resolveCanvasConnection({ nodeID: "panorama", handleType: "target" }, "director", nodes), { sourceID: "director", targetID: "panorama" });
-  assert.equal(canCreateCanvasConnection("group", "image", [], nodes), false);
+  assert.equal(canCreateCanvasConnection("group", "image", [], nodes), true);
+  assert.equal(canCreateCanvasConnection("group", "director", [], nodes), false);
+  assert.equal(canCreateCanvasConnection("image", "group", [], nodes), false);
   assert.equal(canCreateCanvasConnection("text", "director", [], nodes), false);
   assert.equal(canCreateCanvasConnection("panorama", "director", [], nodes), true);
 });
@@ -140,4 +153,14 @@ test("connection hit regions scale with canvas zoom", () => {
   const canConnect = (_current, otherNodeID) => otherNodeID === "target";
   assert.equal(findCanvasConnectionDropTarget({ nodes, point: { x: 180, y: 50 }, zoom: 2, origin, canConnect }).nodeID, "target");
   assert.equal(findCanvasConnectionDropTarget({ nodes, point: { x: 170, y: 50 }, zoom: 2, origin, canConnect }).isNearNode, false);
+});
+
+test("inserting media uses the dragged port and rejects missing or invalid endpoints", async () => {
+  const { canvasInsertedAssetConnection } = await import("../src/app/canvas/canvas-connections.ts");
+  const asset = { id: "photo", type: "image" };
+  const edge = (handleType, nodes = [{ id: "a", type: "image" }]) => canvasInsertedAssetConnection({ nodeID: "a", handleType }, asset, nodes, []);
+  assert.deepEqual(edge("source"), { sourceID: "a", targetID: "photo" });
+  assert.deepEqual(edge("target"), { sourceID: "photo", targetID: "a" });
+  assert.equal(edge("target", []), null);
+  assert.equal(edge("target", [{ id: "a", type: "document" }]), null);
 });

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { assetGroupRows } from "@/lib/asset-group-tree";
 import { toast } from "sonner";
 import { fetchAssetGroups, mutateAssetGroup, type AssetGroup, type AssetGroupMutation } from "@/lib/asset-groups";
 
@@ -26,5 +27,6 @@ export function useAssetGroups(scope: string) {
     catch (reason) { if (!signal.aborted) toast.error(reason instanceof Error ? reason.message : "分组保存失败"); return false; }
     finally { busyRef.current = false; setBusy(false); }
   }
-  return { groups, loading, busy, error, mutate, reload: () => setRevision((value) => value + 1) };
+  const rows = useMemo(() => assetGroupRows(groups), [groups]);
+  return { groups, rows, loading, busy, error, mutate, reload: () => setRevision((value) => value + 1) };
 }

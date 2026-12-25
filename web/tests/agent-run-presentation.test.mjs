@@ -21,7 +21,7 @@ test("canvas generation reports elapsed time and known progress without covering
  const view = (node, exporting = false) => render(TooltipProvider, {}, createElement(CanvasEngine, {
   tool: "select", viewport: { x: 0, y: 0, zoom: 1 }, canvasSize: { width: 800, height: 600 }, exporting,
   nodes: [{ id: "output", x: 40, y: 40, width: 320, height: 180, generation_status: "loading", ...node }],
-  connections: [], selectedNodeIDs: new Set(), collapsingBatchRootIDs: new Set(), openingBatchRootIDs: new Set(),
+  connections: [], selectedNodeIDs: new Set(),
  }));
  for (const [type, label] of Object.entries({ image: "图片", video: "视频", panorama: "全景图", audio: "音频" })) {
   const html = view({ type });
@@ -68,7 +68,9 @@ test("video results preserve queued, saving, stopped and recoverable failure sta
   if (scenario.body) assert.ok(html.includes(scenario.body), scenario.body);
   if (scenario.status === "loading") assert.match(html, /终止生成/);
   else assert.doesNotMatch(html, />终止生成</);
-  assert.equal((html.match(/data-slot="spinner"/g) || []).length, scenario.runStatus === "running" ? 1 : 0, "Each video task has at most one loading spinner");
+  const activeIndicators = html.match(/<(?=[^>]*data-active="true")[^>]*generation-dots[^>]*>/g) || [];
+  assert.equal(activeIndicators.length, scenario.runStatus === "running" ? 1 : 0, "Only running video tasks animate");
+  if (scenario.status === "error") assert.match(html, /aria-label="复制脱敏报错信息"/);
   assert.equal(html.split(`>${scenario.title}<`).length - 1, 1, "The task status is shown once");
   const hasProgress = scenario.taskProgress !== undefined && scenario.taskProgress < 100;
   assert.equal(html.includes('data-slot="progress"'), hasProgress, "Only reported generation progress is shown");
@@ -207,15 +209,16 @@ test("failed canvas tasks expose retry even without response text", async () => 
  const { Conversation } = await import("../src/components/ai-elements/conversation.tsx");
  const { TooltipProvider } = await import("../src/components/ui/tooltip.tsx");
  const renderConversation = props => render(TooltipProvider, {}, createElement(Conversation, {}, createElement(CanvasAgentConversation, props)));
+ const retryButton = html => html.match(/<button\b[^>]*>[\s\S]*?<\/button>/g)?.find(button => button.replace(/<[^>]*>/g, "") === "重试");
  const props = { messages: [{ id: "user", role: "user", text: "继续生成" }, { id: "agent", role: "assistant", text: "", status: "running" }], nodes: [], onRetry() {}, onEdit() {}, editDisabled: false, busy: false };
  for (const status of ["error", "interrupted", "cancelled"]) {
   const html = renderConversation({ ...props, run: { assistantId: "agent", status }, resumable: true, onResume() {} });
   assert.match(html, /data-agent-retry-actions/);
-  assert.match(html, /<button[^>]*>.*重试<\/button>/);
+  assert.ok(retryButton(html));
   assert.doesNotMatch(html, /继续未完成任务/);
  }
  const busy = renderConversation({ ...props, run: { assistantId: "agent", status: "error" }, busy: true });
- assert.match(busy, /<button[^>]*disabled=""[^>]*>.*重试<\/button>/);
+ assert.match(retryButton(busy), /^<button[^>]*disabled=""/);
  const uncertain = renderConversation({ ...props, messages: [{ id: "user", role: "user", text: "继续" }, { id: "agent", role: "assistant", text: "执行状态待核实：工具任务已结束，但未返回执行结果。请先核对画布状态。", status: "error" }], resumable: true, onResume() {} });
  assert.match(uncertain, /data-agent-status-unknown="true"/);
  assert.match(uncertain, /执行状态待核实/);
@@ -239,6 +242,19 @@ function renderStudioImage(turn, agentRun) {
  })));
 }
 
+test("studio shows the original generation parameters beside prompt reuse", () => {
+ const prompt = turn => renderStudioImage(turn).split('data-message-role="assistant"')[0].replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
+ const single = prompt({ status: "success", images: [{ id: "one", status: "success", url: "/one.png" }] });
+ assert.match(single, /海报 image-model 自动 1:1 1 张 复用提示词/);
+ assert.doesNotMatch(single, /刚刚|文生图|你|编辑/);
+ const batch = prompt({ size: "3136x1344", sizeSelection: { mode: "ratio", aspectRatio: "21:9", resolution: "2k" }, quality: "high", count: 3 });
+ assert.match(batch, /image-model 高 21:9 2K 3 张 复用提示词/);
+ assert.match(prompt({ size: "1008x784", sizeSelection: { mode: "custom" } }), /1008×784 1 张/);
+ assert.match(prompt({ size: "auto" }), /自动 自动画幅 1 张/);
+ assert.match(prompt({ mode: "video", size: "16:9", videoResolution: "720p", videoSeconds: 5 }), /720p · 5 秒 16:9 1 个视频/);
+ assert.doesNotMatch(prompt({ mode: "chat" }), /1 张|1:1/);
+});
+
 test("studio planning, questions and submitted images use live Agent state instead of the original queue slot", () => {
  const turn = { studioAgent: { runId: "run", model: "planner" } };
  const run = { id: "run", status: "running", events: [{ stage: "generating" }], result: { tasks: [] } };
@@ -250,7 +266,8 @@ test("studio planning, questions and submitted images use live Agent state inste
  assert.doesNotMatch(waiting, /排队中|data-slot="spinner"|正在生成图片/);
  const submitted = renderStudioImage(turn, { ...run, events: [{ stage: "tool", status: "running", tool: "get_generation_task", message: "等待媒体任务完成" }],
   result: { tasks: [{ id: "a", settings: { size: "1536x1024" } }, { id: "b", settings: { size: "1024x1536" } }] } });
- assert.ok(submitted.includes("图片模型") && submitted.includes("image-model"));
+ assert.ok(submitted.includes("已返回 0 / 2 张") && submitted.includes("image-model"));
+ assert.match(submitted.split('data-message-role="assistant"')[0], /多尺寸[\s\S]*2 张/);
  assert.match(submitted, /aria-expanded="false"/);
  assert.ok(submitted.includes("1536×1024") && submitted.includes("1024×1536"));
  assert.equal((submitted.match(/data-slot="spinner"/g) || []).length, 1);
@@ -269,6 +286,7 @@ test("an out-of-order Agent result is actionable in its slot while the rest of t
   tasks: [{ id: "first", settings: { size: "1536x640" } }, { id: "second", settings: { size: "1088x640" } }],
  } });
  assert.match(html, /第 1 张 · 1536×640[\s\S]*data-image-result-card/);
+ assert.match(html, /已返回 1 \/ 2 张/);
  assert.equal(html.split("data-image-result-card").length - 1, 1);
  assert.match(html, /终止生成任务/);
  assert.match(html, />下载</);
@@ -290,7 +308,7 @@ test("completed studio results keep the collapsed process above the image and th
   ],
  };
  const html = renderStudioImage(turn, { id: "run", status: "success", events: [{ stage: "tool", status: "success", message: "生成图片" }] });
- assert.equal(html.split("已生成 1 张图片").length - 1, 1);
+ assert.doesNotMatch(html, /已生成 \d+ 张|data-result-header/);
  assert.doesNotMatch(html, /执行完成|结果已保存|>已完成<|Agent 回复|>模型回复</);
  assert.match(html, />下载</);
  assert.match(html, /查看生成详情/);
@@ -301,8 +319,68 @@ test("completed studio results keep the collapsed process above the image and th
  assert.match(html, /查看原图/);
  assert.match(html, /href="https:\/\/example.test\/guide"[^>]*>设计说明/);
  const direct = renderStudioImage({ status: "success", images: turn.images.slice(0, 1) });
- assert.match(direct, /已生成 1 张图片/);
+ assert.doesNotMatch(direct, /已生成 \d+ 张|data-result-header/);
  assert.doesNotMatch(direct, /data-agent-process-toggle|>已完成</);
+});
+
+test("smart generation identifies the historical mode and keeps downloads outside the collapsed steps", () => {
+ const turn = {
+  studioAgent: { runId: "run", model: "planner" }, status: "success", count: 2,
+  images: [
+   { id: "first", status: "success", url: "/one.png", width: 1536, height: 640 },
+   { id: "second", status: "success", url: "/two.png", width: 1088, height: 640 },
+  ],
+ };
+ const run = { id: "run", status: "success", events: [{ stage: "tool", status: "success", message: "生成图片" }] };
+ const html = renderStudioImage(turn, run);
+ const [prompt, reply] = html.split('data-message-role="assistant"');
+ assert.match(prompt, /智能生成[\s\S]*多尺寸[\s\S]*2 张/);
+ assert.doesNotMatch(reply, /多尺寸/);
+ assert.match(reply, /生成过程[\s\S]*1 步[\s\S]*<\/button>[\s\S]*下载全部[\s\S]*data-image-result-card/);
+ assert.match(renderStudioImage(turn), /下载全部/);
+ assert.doesNotMatch(renderStudioImage({ ...turn, studioAgent: undefined }), /智能生成/);
+});
+
+test("studio keeps image actions on each card and batch downloads in the header", () => {
+ const first = { id: "one", status: "success", url: "/one.png", width: 1536, height: 640 };
+ const second = { id: "two", status: "success", url: "/two.webp", width: 1088, height: 640 };
+ for (const images of [[first], [first, second]]) {
+  const html = renderStudioImage({ status: "success", count: images.length, images });
+  const [header, ...cards] = html.split("data-image-result-card");
+  assert.equal(cards.length, images.length);
+  assert.doesNotMatch(header, /已生成 \d+ 张|查看生成详情|>下载</);
+  assert.equal(header.includes("下载全部"), images.length > 1);
+  for (const card of cards) {
+   assert.match(card, /公开图片/);
+   assert.match(card, /查看生成详情/);
+   assert.match(card, />下载</);
+   assert.doesNotMatch(card, /下载全部|下载已选/);
+  }
+ }
+});
+
+test("studio video cards keep per-result metadata, references and actions separate from batch controls", () => {
+ const first = { id: "one", status: "success", mediaType: "video", videoUrl: "/one.mp4", resolution: "720p", width: 1280, height: 720, generationDurationMs: 31000 };
+ const second = { ...first, id: "two", videoUrl: "/two.mp4", width: 1920, height: 1080, generationDurationMs: 76000 };
+ for (const images of [[first], [first, second]]) {
+  const html = renderStudioImage({
+   mode: "video", status: "success", size: "16:9", count: images.length, images,
+   videoReferenceVideoURLs: ["/ref.mp4"], videoReferenceAudioURLs: ["/ref.wav"],
+  });
+  const [header, ...cards] = html.split("data-video-result-card");
+  assert.equal(cards.length, images.length);
+  assert.match(header, /预览参考视频 1/);
+  assert.match(header, /预览参考音频 1/);
+  assert.doesNotMatch(header, /移除参考|已生成|查看生成详情|>下载</);
+  if (images.length === 1) assert.doesNotMatch(header, /data-result-header|耗时/);
+  else assert.match(header, /最长耗时 01:16[\s\S]*下载全部/);
+  assert.match(cards[0], /1280 × 720[\s\S]*耗时 00:31/);
+  if (cards[1]) assert.match(cards[1], /1920 × 1080[\s\S]*耗时 01:16/);
+  for (const card of cards) {
+   assert.match(card, /draggable="true"[\s\S]*引用视频[\s\S]*查看生成详情[\s\S]*>下载</);
+   assert.doesNotMatch(card, /下载全部|下载已选|公开图片|局部重绘/);
+  }
+ }
 });
 
 test("studio captions avoid repeated previews without losing text-only replies or retry controls", () => {
@@ -335,7 +413,7 @@ test("studio keeps delivered images distinct from a failed Agent and explains gr
  ] });
  assert.match(html, /当前分组未开通生图/);
  assert.doesNotMatch(html, /继续任务/);
- assert.match(html, /已生成 1 张/);
+ assert.doesNotMatch(html, /已生成 \d+ 张/);
  assert.match(html, /data-image-result-card/);
  assert.doesNotMatch(html, />已完成<|排队中|正在生成图片/);
 });
@@ -349,12 +427,20 @@ test("studio times individual media tasks during generation and retains their re
  assert.doesNotMatch(renderStudioImage({ images: [{ ...image, taskStatus: "queued" }] }), /role="timer"|耗时/);
  const preview = renderStudioImage({ status: "generating", images: [{ ...image, url: "/preview.png" }] });
  assert.match(preview, /正在生成图片[\s\S]*role="timer"/);
- const result = { ...image, status: "success", taskStatus: "success", url: "/done.png", generationDurationMs: 31000 };
+ const result = { ...image, status: "success", taskStatus: "success", url: "/done.png", width: 5440, height: 3060, generationDurationMs: 31000 };
  const completed = renderStudioImage({ status: "success", images: [result] });
- assert.match(completed, /已生成 1 张图片[\s\S]*耗时 00:31/);
+ const [header, card] = completed.split("data-image-result-card");
+ assert.doesNotMatch(header, /data-result-header|5440 × 3060|耗时/);
+ assert.match(card, /5440 × 3060[\s\S]*耗时 00:31[\s\S]*查看生成详情/);
  assert.doesNotMatch(completed, /role="timer"/);
- const batch = renderStudioImage({ status: "success", count: 2, images: [result, { ...result, id: "second", generationDurationMs: 66000 }] });
- assert.match(batch, /最长耗时 01:06/);
+ const batch = renderStudioImage({ status: "success", count: 3, images: [
+  result, { ...result, id: "second", generationDurationMs: 66000 }, { ...result, id: "third", generationDurationMs: undefined },
+ ] });
+ const [summary, first, second, third] = batch.split("data-image-result-card");
+ assert.match(summary, /最长耗时 01:06/);
+ assert.match(first, /耗时 00:31/);
+ assert.match(second, /耗时 01:06/);
+ assert.doesNotMatch(third, /耗时/);
 });
 
 test("direct image loading distinguishes queueing from generation and uses only reported progress", () => {
@@ -369,4 +455,18 @@ test("direct image loading distinguishes queueing from generation and uses only 
  assert.match(preview, /正在生成图片 · 37%/);
  assert.doesNotMatch(preview, /查看原图|公开图片|已完成/);
  assert.doesNotMatch(running(100), />已完成<|data-slot="progress"/);
+});
+
+test("large Agent batches resolve completed images without rescanning slots", () => {
+  let reads = 0;
+  const tasks = Array.from({ length: 40 }, (_, i) => ({ id: "task" + i, settings: { size: "1024x1024" } }));
+  const images = tasks.map(({ id }) => ({
+    id: id + "-0", status: "success", url: "/images/" + id + ".png",
+    get taskId() { reads++; return id; },
+  })).reverse();
+  const html = renderStudioImage({ studioAgent: { runId: "run", model: "planner" }, images }, {
+    id: "run", status: "running", events: [], result: { tasks },
+  });
+  assert.equal(html.split("data-image-result-card").length - 1, tasks.length);
+  assert.ok(reads < tasks.length * 12, `read task IDs ${reads} times`);
 });

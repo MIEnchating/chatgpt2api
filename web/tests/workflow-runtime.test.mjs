@@ -653,3 +653,12 @@ for (const status of ["success", "running"]) {
     assert.equal(complete.error, undefined);
   });
 }
+
+test("workflow normalization and execution retain image quality, format and frame settings", () => {
+  const workflow = createBlankWorkflow(models, preferences);
+  Object.assign(workflow.config, { quality: "max", output_format: "gif", image_options: { frame_count: 12, frame_duration_ms: 100 } });
+  const runtime = resolveWorkflowRuntime(normalizeWorkflow(workflow, models, preferences), models, preferences);
+  assert.equal(runtime.quality, "max");
+  assert.equal(runtime.output_format, "gif");
+  assert.deepEqual(runtime.image_options, workflow.config.image_options);
+});

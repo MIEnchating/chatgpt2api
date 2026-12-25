@@ -15,7 +15,8 @@ test("all application icons use Phosphor, with custom SVG reserved for data grap
   assert.equal(JSON.parse(await readFile(path.join(webRoot, "components.json"), "utf8")).iconLibrary, "phosphor");
   const dataGraphics = new Set([
     "app/profile/appearance-settings.tsx", "app/users/page.tsx", "app/canvas/shared-page.tsx",
-    "app/canvas/canvas-engine.tsx", "app/canvas/canvas-connection-flow.tsx", "components/ai-elements/context.tsx",
+    "app/canvas/canvas-image-tools.tsx", // Camera orbit preview with live yaw and pitch markers.
+    "app/canvas/canvas-audio-player.tsx", "app/canvas/canvas-engine.tsx", "app/canvas/canvas-connection-flow.tsx", "components/ai-elements/context.tsx",
   ]);
   const violations = [];
   for (const filename of await sourceFiles(srcRoot)) {
@@ -337,6 +338,7 @@ function tooltipStateConflicts(source, filename) {
     const name = node.tagName.getText(sourceFile);
     return names.get(name) || name;
   };
+  const hintControls = new Set(["Button", "InputGroupButton", "Toggle", "SelectTrigger", "AttachmentAction", "AttachmentTrigger", "AttachmentTitle", "SortableHandle", "Badge", "DialogTitle", "DialogDescription", "ModelSelectorName"]);
   const checkAnchor = (node) => {
     if (ts.isJsxElement(node) || ts.isJsxSelfClosingElement(node)) {
       const opening = ts.isJsxElement(node) ? node.openingElement : node;
@@ -351,6 +353,15 @@ function tooltipStateConflicts(source, filename) {
     ts.forEachChild(node, checkAnchor);
   };
   const visit = (node) => {
+    if (ts.isJsxOpeningElement(node) || ts.isJsxSelfClosingElement(node)) {
+      const component = tagName(node);
+      const nativeHint = component !== "iframe" && (/^[a-z]/.test(component) || hintControls.has(component))
+        && node.attributes.properties.some(prop => ts.isJsxAttribute(prop) && prop.name.text === "title");
+      if (nativeHint) {
+        const line = sourceFile.getLineAndCharacterOfPosition(node.getStart(sourceFile)).line + 1;
+        conflicts.push({ filename, line, component, issue: "Use the shared tooltip for hover text" });
+      }
+    }
     if (ts.isJsxElement(node) && ["TooltipHint", "TooltipTrigger"].includes(tagName(node.openingElement))) {
       node.children.forEach(checkAnchor);
     }
@@ -377,13 +388,19 @@ test("tooltip state scanner follows aliases, fragments, and conditional anchors"
   assert.deepEqual(tooltipStateConflicts(isolated, "example.tsx"), []);
 });
 
-test("tooltip anchors preserve state owned by controls and popup triggers", async () => {
+test("tooltip checks distinguish browser hints from semantic titles", () => {
+  const source = `<><span title="Name" /><Button title="Save" /><iframe title="Preview" />
+    <ConfirmDialog title="Delete" /><Button data-tooltip="Save" /></>`;
+  assert.deepEqual(tooltipStateConflicts(source, "example.tsx").map(item => item.component), ["span", "Button"]);
+});
+
+test("application tooltips use shared hints and preserve control and popup state", async () => {
   const conflicts = [];
   for (const filename of await sourceFiles(srcRoot)) {
     if (!filename.endsWith(".tsx")) continue;
     conflicts.push(...tooltipStateConflicts(await readFile(filename, "utf8"), path.relative(srcRoot, filename)));
   }
-  assert.deepEqual(conflicts, [], "Tooltip state must not replace checked, pressed, or popup state on the same DOM element");
+  assert.deepEqual(conflicts, [], "Use shared tooltips without replacing checked, pressed, or popup state");
 });
 
 test("frontend boundary scanner covers static, dynamic, and relative imports", () => {

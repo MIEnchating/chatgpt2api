@@ -1,3 +1,5 @@
+import type { CanvasConnection, CanvasNode } from "@/services/api/canvas";
+import { canvasSnapshotInputIndex } from "../canvas-config-inputs.ts";
 import type { CanvasAssistantReference } from "./canvas-agent-types";
 import type { CanvasResourceReference } from "@/app/canvas/canvas-resources";
 
@@ -20,4 +22,20 @@ export function describeCanvasAgentReference(reference: CanvasAssistantReference
 
 export function canvasAgentAttachmentURLs(references: readonly CanvasAssistantReference[], type: CanvasAssistantReference["type"]) {
   return [...new Set(references.filter((item) => item.source === "attachment" && item.type === type).map((item) => item.url || "").filter(Boolean))];
+}
+
+export function canvasAgentUpstreamReferences(nodes: readonly CanvasNode[], connections: readonly CanvasConnection[], roots: readonly string[], explicit: readonly string[], excluded: ReadonlySet<string>, references: ReadonlyMap<string, CanvasResourceReference>) {
+  if (!roots.length) return [];
+  const { configInputsByNodeID } = canvasSnapshotInputIndex(nodes, connections);
+  const seen = new Set([...explicit, ...excluded, ...roots]);
+  const upstream: CanvasResourceReference[] = [];
+  for (const id of roots) {
+    for (const input of configInputsByNodeID.get(id) || []) {
+      const resource = references.get(input.nodeID);
+      if (!resource || seen.has(input.nodeID)) continue;
+      seen.add(input.nodeID);
+      upstream.push(resource);
+    }
+  }
+  return upstream;
 }

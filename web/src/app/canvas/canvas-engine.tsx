@@ -1,25 +1,22 @@
-import { CanvasImageNode } from "./canvas-image-node";
+import { CanvasNodeView, type NodeViewProps } from "./canvas-node-renderers";
+import { nodeMeta } from "./canvas-node-icons";
+import { canUploadCanvasMedia, nodeSpecs } from "./canvas-node-specs";
+import { CanvasDocumentPreview } from "./canvas-document-node";
+import { contentFormats, contentInputText } from "./canvas-content";
 import { CanvasGroupNode } from "./canvas-group-node";
-import { CanvasVideoNode } from "./canvas-video-node";
-import { CanvasConfigNode } from "./canvas-config-node";
-import { CanvasAudioNode } from "./canvas-audio-node";
-import { CanvasPanoramaNode } from "./canvas-panorama-node";
-import { CanvasTextNode } from "./canvas-text-node";
 import { Progress } from "@/components/ui/progress";
 
+import { AnimatePresence, motion, useIsPresent, useReducedMotion } from "motion/react";
 import { Badge } from "@/components/ui/badge";
+import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { createCanvasAlignmentContext, calculateCanvasAlignment, type CanvasAlignmentContext, type CanvasAlignmentGuides } from "./canvas-alignment";
-import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
-import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
 import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
-import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import { ImagesIcon as Images } from "@phosphor-icons/react/dist/csr/Images";
-import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
+import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { StarIcon as Star } from "@phosphor-icons/react/dist/csr/Star";
-import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
-import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import { useNow } from "@/lib/use-now";
 import { useStableCallback } from "@/lib/use-stable-callback";
@@ -39,22 +36,21 @@ import { buildCanvasConnectionIndex, canvasConnectionIndexMatchesGeometry, canva
 import { canvasExportTransform, type CanvasExportBounds } from "@/app/canvas/canvas-export";
 import { canvasNodeAspectRatio } from "@/app/canvas/canvas-node-geometry";
 import { expandCanvasGroupNodeIDs, findCanvasGroupDropTargetForNodes, findContainingCanvasGroupID, snapCanvasNodesIntoGroup } from "@/app/canvas/canvas-groups";
-import { buildCanvasInputIndex } from "@/app/canvas/canvas-config-inputs";
-import { canvasBatchMotion, expandCanvasBatchNodeIDs, visibleCanvasNodes } from "@/app/canvas/canvas-batches";
-import { CanvasScriptNode } from "@/app/canvas/canvas-script-node";
+import { canvasConfigPromptDisplay, canvasSnapshotInputIndex } from "@/app/canvas/canvas-config-inputs";
+import { canvasImageBatchOwners, canvasBatchDisplayConnections, expandCanvasBatchNodeIDs, visibleCanvasNodes } from "@/app/canvas/canvas-batches";
 import { scriptProductionSummary, scriptProgress } from "@/app/canvas/canvas-script";
 
-import { CanvasDirectorNodePanel } from "@/app/canvas/canvas-director-node-panel";
 
 import { TooltipButton } from "@/components/ui/tooltip";
 
 import type { CanvasConnection, CanvasDocument, CanvasNode } from "@/services/api/canvas";
+import type { ImageGenerationPreferences } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 type SelectionBox = { start: Point; current: Point; initialIDs: string[]; additive: boolean };
 
 // Shared fallback so nodes without config inputs keep a stable prop reference.
-const EMPTY_CONFIG_INPUT_SUMMARY = { text: 0, image: 0, video: 0, audio: 0 };
+const EMPTY_CONFIG_INPUT_SUMMARY = { text: 0, image: 0, video: 0, audio: 0, prompt: "" };
 
 function formatImageBytes(bytes?: number) {
   if (!bytes || !Number.isFinite(bytes) || bytes <= 0) return "";
@@ -71,11 +67,13 @@ function formatGenerationElapsed(milliseconds: number) {
 }
 
 type CanvasEngineProps = {
+  disabledModules?: readonly string[];
   tool: CanvasTool;
   nodes: CanvasNode[];
   connections: CanvasConnection[];
   showConnections: boolean;
   snapToGrid: boolean;
+  imageDisplay?: ImageGenerationPreferences["canvas_image_display"];
   viewport: CanvasDocument["viewport"];
   background: CanvasDocument["background"];
   showImageInfo: boolean;
@@ -85,10 +83,9 @@ type CanvasEngineProps = {
   selectedNodeIDs: Set<string>;
   selectedConnectionID: string;
   panelNodeID: string;
+  pickableIDs?: ReadonlySet<string> | null;
   loadingNodeID: string;
   pendingConnectionActive: boolean;
-  collapsingBatchRootIDs: Set<string>;
-  openingBatchRootIDs: Set<string>;
   onNodeGeometryChange: (nodes: CanvasNode[]) => void;
   onNodesCommit: () => void;
   onViewportChange: (viewport: CanvasDocument["viewport"], commit?: boolean) => void;
@@ -107,6 +104,8 @@ type CanvasEngineProps = {
   onNodeActivate: (nodeID: string) => void;
   onToggleBatch: (nodeID: string) => void;
   onSetBatchPrimary: (nodeID: string) => void;
+  onDownloadImage: (nodeID: string) => void;
+  onCopyBatchImage: (nodeID: string) => void;
   onNodeContextMenu: (event: ReactMouseEvent, nodeID: string) => void;
   onConnectionContextMenu: (event: ReactMouseEvent<SVGPathElement>, connectionID: string) => void;
   onCanvasContextMenu: (event: ReactMouseEvent, position: Point) => void;
@@ -118,11 +117,13 @@ type CanvasEngineProps = {
 };
 
 export function CanvasEngine({
+  disabledModules = [],
   tool,
   nodes,
-  connections,
+  connections: referenceConnections,
   showConnections,
   snapToGrid,
+  imageDisplay = "original",
   viewport,
   background,
   showImageInfo,
@@ -132,10 +133,9 @@ export function CanvasEngine({
   selectedNodeIDs,
   selectedConnectionID,
   panelNodeID,
+  pickableIDs,
   loadingNodeID,
   pendingConnectionActive,
-  collapsingBatchRootIDs,
-  openingBatchRootIDs,
   onNodeGeometryChange: onNodeGeometryChangeProp,
   onNodesCommit: onNodesCommitProp,
   onViewportChange: onViewportChangeProp,
@@ -154,6 +154,8 @@ export function CanvasEngine({
   onNodeActivate: onNodeActivateProp,
   onToggleBatch: onToggleBatchProp,
   onSetBatchPrimary: onSetBatchPrimaryProp,
+  onDownloadImage,
+  onCopyBatchImage,
   onNodeContextMenu: onNodeContextMenuProp,
   onConnectionContextMenu,
   onCanvasContextMenu,
@@ -231,13 +233,34 @@ export function CanvasEngine({
     frameRef.current = null;
   }, []);
 
-  const configSummaryCacheRef = useRef(new Map<string, { text: number; image: number; video: number; audio: number }>());
+  const configSummaryCacheRef = useRef(new Map<string, typeof EMPTY_CONFIG_INPUT_SUMMARY>());
   const connectionIndexRef = useRef<CanvasConnectionIndex | null>(null);
-  const canvasInputIndex = useMemo(() => buildCanvasInputIndex(contentStableNodes, connections), [connections, contentStableNodes]);
+  const canvasInputIndex = useMemo(() => canvasSnapshotInputIndex(contentStableNodes, referenceConnections), [referenceConnections, contentStableNodes]);
+  const connections = useMemo(() => canvasBatchDisplayConnections(contentStableNodes, referenceConnections), [contentStableNodes, referenceConnections]);
   const nodeByID = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
-  const batchVisibleNodes = useMemo(() => visibleCanvasNodes(nodes, collapsingBatchRootIDs), [collapsingBatchRootIDs, nodes]);
-  const renderedNodes = useMemo(() => exporting ? batchVisibleNodes : canvasNodesInViewport(batchVisibleNodes, viewport, canvasSize), [batchVisibleNodes, canvasSize, exporting, viewport]);
-  const connectionNodeIDs = useMemo(() => new Set(batchVisibleNodes.map((node) => node.id)), [batchVisibleNodes]);
+  const reducedMotion = useReducedMotion();
+  const animateBatches = !exporting && !reducedMotion;
+  const batchVisibleNodes = useMemo(() => visibleCanvasNodes(nodes), [nodes]);
+  const imageOwners = useMemo(() => canvasImageBatchOwners(nodes), [nodes]);
+  const imageSlots = useMemo(() => {
+    const slots = new Map<string, CanvasNode[]>();
+    for (const image of batchVisibleNodes) {
+      const owner = imageOwners.get(image.id);
+      if (!owner) continue;
+      const images = slots.get(owner);
+      if (images) images.push(image);
+      else slots.set(owner, [image]);
+    }
+    return slots;
+  }, [batchVisibleNodes, imageOwners]);
+  const renderedNodes = useMemo(() => {
+    const inView = exporting ? batchVisibleNodes : canvasNodesInViewport(batchVisibleNodes, viewport, canvasSize);
+    if (!imageSlots.size) return inView;
+    // Keep the owner mounted when only a result at the edge of the group is visible.
+    const ids = new Set(inView.map(node => imageOwners.get(node.id) || node.id));
+    return batchVisibleNodes.filter(node => ids.has(node.id));
+  }, [batchVisibleNodes, canvasSize, exporting, viewport, imageSlots, imageOwners]);
+  const connectionNodeIDs = useMemo(() => new Set(batchVisibleNodes.filter(node => !imageOwners.has(node.id)).map(node => node.id)), [batchVisibleNodes, imageOwners]);
   const connectionNodeIDsRef = useRef(connectionNodeIDs);
   connectionNodeIDsRef.current = connectionNodeIDs;
   const renderedNodeIDs = useMemo(() => new Set(renderedNodes.map((node) => node.id)), [renderedNodes]);
@@ -262,11 +285,12 @@ export function CanvasEngine({
   )), [canvasInputIndex, contentStableNodes]);
   const scriptProductionSummaries = useMemo(() => new Map(contentStableNodes.flatMap(node => node.type === "script" && node.script_project ? [[node.id, scriptProductionSummary(node.script_project, contentStableNodes)] as const] : [])), [contentStableNodes]);
   const configInputSummaries = useMemo(() => {
-    const summaries = new Map<string, { text: number; image: number; video: number; audio: number }>();
+    const summaries = new Map<string, typeof EMPTY_CONFIG_INPUT_SUMMARY>();
     contentStableNodes.forEach((node) => {
       if (node.type !== "config") return;
       const inputs = canvasInputIndex.configInputsByNodeID.get(node.id) || [];
       summaries.set(node.id, {
+        prompt: canvasConfigPromptDisplay(node.composer_content ?? node.prompt ?? "", inputs),
         text: inputs.filter((input) => input.type === "text").length,
         image: inputs.filter((input) => input.type === "image").length,
         video: inputs.filter((input) => input.type === "video").length,
@@ -277,7 +301,7 @@ export function CanvasEngine({
     const previous = configSummaryCacheRef.current;
     summaries.forEach((summary, id) => {
       const earlier = previous.get(id);
-      if (earlier && earlier.text === summary.text && earlier.image === summary.image && earlier.video === summary.video && earlier.audio === summary.audio) summaries.set(id, earlier);
+      if (earlier && earlier.prompt === summary.prompt && earlier.text === summary.text && earlier.image === summary.image && earlier.video === summary.video && earlier.audio === summary.audio) summaries.set(id, earlier);
     });
     configSummaryCacheRef.current = summaries;
     return summaries;
@@ -307,7 +331,7 @@ export function CanvasEngine({
 
   const connectionTargetAt = useCallback((point: Point, origin: ConnectionOrigin) => {
     return findCanvasConnectionDropTarget({
-      nodes: visibleCanvasNodes(nodesRef.current),
+      nodes: nodesRef.current.filter(node => connectionNodeIDsRef.current.has(node.id)),
       point,
       zoom: viewportRef.current.zoom,
       origin,
@@ -315,7 +339,7 @@ export function CanvasEngine({
     });
   }, [connectionFor]);
 
-  function selectNode(event: ReactPointerEvent, nodeID: string) {
+  function selectNode(event: ReactMouseEvent, nodeID: string) {
     const next = new Set(selectedRef.current);
     if (event.shiftKey || event.ctrlKey || event.metaKey) {
       if (next.has(nodeID)) next.delete(nodeID);
@@ -347,7 +371,7 @@ export function CanvasEngine({
     event.currentTarget.setPointerCapture(event.pointerId);
     interactionPointerRef.current = event.pointerId;
     const selected = pendingSelectionRef.current ?? selectNode(event, nodeID);
-    const draggedIDs = expandCanvasGroupNodeIDs(expandCanvasBatchNodeIDs(selected, nodesRef.current), nodesRef.current);
+    const draggedIDs = expandCanvasBatchNodeIDs(expandCanvasGroupNodeIDs(selected, nodesRef.current), nodesRef.current);
     pendingSelectionRef.current = null;
     alignmentRef.current = createCanvasAlignmentContext(batchVisibleNodes, draggedIDs);
     setAlignmentGuides({});
@@ -402,7 +426,8 @@ export function CanvasEngine({
     if (event.button === 0 && !overNodeOrConnection && document.activeElement instanceof HTMLElement && (document.activeElement.isContentEditable || document.activeElement instanceof HTMLMediaElement)) {
       document.activeElement.blur();
     }
-    const pan = toolRef.current === "pan" || spacePressedRef.current || event.button === 1;
+    const pan = toolRef.current === "pan" || spacePressedRef.current || event.button === 1 || Boolean(pickableIDs && !target?.closest("[data-pick-reference]"));
+    if (pickableIDs && !pan) return;
     if (overCanvasControl && (!pan || !overNodeOrConnection)) return;
     if (!pan && overNodeOrConnection) return;
     if (event.button !== 0 && event.button !== 1) return;
@@ -533,19 +558,20 @@ export function CanvasEngine({
         callback();
       });
     };
-    const draggedNodesAt = (clientX: number, clientY: number) => {
+    let dragPointer: { clientX: number; clientY: number; altKey: boolean } | null = null;
+    const draggedNodesAt = (clientX: number, clientY: number, disableSnapping: boolean) => {
       const drag = dragRef.current;
       let dx = (clientX - drag.startX) / viewportRef.current.zoom;
       let dy = (clientY - drag.startY) / viewportRef.current.zoom;
       const anchor = drag.initial.find((node) => node.id === drag.clickedNodeID);
       const initialByID = new Map(drag.initial.map((item) => [item.id, item]));
-      if (snapToGrid && anchor) {
+      if (snapToGrid && !disableSnapping && anchor) {
         // Snap the dragged anchor while preserving group and multi-selection offsets.
         const gridSize = canvasGridMetrics(viewportRef.current).size / viewportRef.current.zoom;
         dx = Math.round((anchor.x + dx) / gridSize) * gridSize - anchor.x;
         dy = Math.round((anchor.y + dy) / gridSize) * gridSize - anchor.y;
       }
-      if (!snapToGrid) {
+      if (!snapToGrid && !disableSnapping) {
         if (drag.nodesSnapshot !== nodesRef.current) {
           // Rebuild after external edits, keeping drag bounds in their original coordinate space.
           const alignmentNodes = nodesRef.current.filter((node) => connectionNodeIDsRef.current.has(node.id)).map((node) => {
@@ -558,6 +584,8 @@ export function CanvasEngine({
         dx = aligned.offset.x;
         dy = aligned.offset.y;
         setAlignmentGuides(aligned.guides);
+      } else {
+        setAlignmentGuides({});
       }
       const changedGeometry = new Map<string, CanvasNode | undefined>(drag.initial.map((item) => [item.id, undefined]));
       const movingNodes: CanvasNode[] = [];
@@ -567,12 +595,12 @@ export function CanvasEngine({
         const next = initial ? { ...node, x: initial.x + dx, y: initial.y + dy } : node;
         if (initial) {
           changedGeometry.set(node.id, next);
-          if (next.type !== "group") movingNodes.push(next);
+          if (next.type !== "group" && !(next.type === "image" && next.batch_root_id)) movingNodes.push(next);
         }
         if (next.type === "group" && connectionNodeIDsRef.current.has(next.id)) groups.push(next);
         return next;
       });
-      if (!snapToGrid) drag.nodesSnapshot = nodes;
+      if (!snapToGrid && !disableSnapping) drag.nodesSnapshot = nodes;
       return { nodes, movingNodes, groups, changedGeometry };
     };
     const updateDraggedConnectionIndex = (changedGeometry: ReadonlyMap<string, { x: number; y: number; width: number; height: number } | undefined>, nodesSnapshot: CanvasNode[]) => {
@@ -580,9 +608,9 @@ export function CanvasEngine({
       if (!index || index.connections !== connections) return;
       updateCanvasConnectionGeometry(index, changedGeometry, nodesSnapshot);
     };
-    const applyNodeDrag = (clientX: number, clientY: number) => {
+    const applyNodeDrag = (clientX: number, clientY: number, disableSnapping: boolean) => {
       if (!dragRef.current.active) return;
-      const dragged = draggedNodesAt(clientX, clientY);
+      const dragged = draggedNodesAt(clientX, clientY, disableSnapping);
       setDropTargetGroupID(findCanvasGroupDropTargetForNodes(dragged.movingNodes, dragged.groups, dragRef.current.movingIDs)?.id || "");
       updateDraggedConnectionIndex(dragged.changedGeometry, dragged.nodes);
       onNodeGeometryChange(dragged.nodes);
@@ -638,8 +666,9 @@ export function CanvasEngine({
       const right = Math.max(current.start.x, point.x);
       const bottom = Math.max(current.start.y, point.y);
       const ids = new Set(current.additive ? current.initialIDs : []);
+      const owners = canvasImageBatchOwners(nodesRef.current);
       visibleCanvasNodes(nodesRef.current).forEach((node) => {
-        if (left < node.x + node.width && right > node.x && top < node.y + node.height && bottom > node.y) ids.add(node.id);
+        if (left < node.x + node.width && right > node.x && top < node.y + node.height && bottom > node.y) ids.add(owners.get(node.id) || node.id);
       });
       onSelectionChange(ids, "");
     };
@@ -658,10 +687,11 @@ export function CanvasEngine({
         return;
       }
       if (dragRef.current.active) {
+        dragPointer = { clientX: event.clientX, clientY: event.clientY, altKey: event.altKey };
         if (Math.abs(event.clientX - dragRef.current.startX) > 3 || Math.abs(event.clientY - dragRef.current.startY) > 3) dragRef.current.moved = true;
         if (!dragRef.current.moved) return;
-        const { clientX, clientY } = event;
-        scheduleFrame(() => applyNodeDrag(clientX, clientY));
+        const { clientX, clientY, altKey } = event;
+        scheduleFrame(() => applyNodeDrag(clientX, clientY, altKey));
         return;
       }
       if (resizeRef.current.active && resizeRef.current.node && resizeRef.current.pointerID === event.pointerId) {
@@ -681,6 +711,7 @@ export function CanvasEngine({
     const handleUp = (event: PointerEvent) => {
       if (event.pointerId !== interactionPointerRef.current) return;
       interactionPointerRef.current = null;
+      dragPointer = null;
       if (panRef.current.active) {
         const wasMoved = panRef.current.moved;
         const wasCancelled = event.type === "pointercancel";
@@ -706,14 +737,14 @@ export function CanvasEngine({
         cancelPendingFrame();
         if (event.type !== "pointercancel" && moved) {
           const movedIDs = new Set(dragRef.current.initial.map((item) => item.id));
-          const dragged = draggedNodesAt(event.clientX, event.clientY);
+          const dragged = draggedNodesAt(event.clientX, event.clientY, event.altKey);
           updateDraggedConnectionIndex(dragged.changedGeometry, dragged.nodes);
           const movedNodes = dragged.nodes;
           const targetGroup = findCanvasGroupDropTargetForNodes(dragged.movingNodes, dragged.groups, movedIDs);
           onNodeGeometryChange(targetGroup
             ? snapCanvasNodesIntoGroup(movedIDs, movedNodes, targetGroup)
             : movedNodes.map((node) => {
-              if (!movedIDs.has(node.id) || node.type === "group") return node;
+              if (!movedIDs.has(node.id) || node.type === "group" || node.type === "image" && node.batch_root_id) return node;
               const groupID = findContainingCanvasGroupID(node, dragged.groups);
               return node.group_id === groupID ? node : { ...node, group_id: groupID };
             }));
@@ -770,7 +801,16 @@ export function CanvasEngine({
       syncToolCursor();
     };
 
+    const handleAlt = (event: KeyboardEvent) => {
+      if (event.key !== "Alt" || event.repeat || event.isComposing || !dragRef.current.active || !dragRef.current.moved || !dragPointer) return;
+      event.preventDefault();
+      const pointer = { ...dragPointer, altKey: event.type === "keydown" };
+      dragPointer = pointer;
+      scheduleFrame(() => applyNodeDrag(pointer.clientX, pointer.clientY, pointer.altKey));
+    };
+
     const handleBlur = () => {
+      dragPointer = null;
       interactionPointerRef.current = null;
       cancelPendingFrame();
       if (panRef.current.active && panRef.current.moved) onViewportChange(viewportRef.current, true);
@@ -801,15 +841,20 @@ export function CanvasEngine({
     window.addEventListener("pointermove", handleMove);
     window.addEventListener("pointerup", handleUp);
     window.addEventListener("pointercancel", handleUp);
+    window.addEventListener("keydown", handleAlt);
+    window.addEventListener("keyup", handleAlt);
     window.addEventListener("blur", handleBlur);
     return () => {
       window.removeEventListener("pointermove", handleMove);
       window.removeEventListener("pointerup", handleUp);
       window.removeEventListener("pointercancel", handleUp);
+      window.removeEventListener("keydown", handleAlt);
+      window.removeEventListener("keyup", handleAlt);
       window.removeEventListener("blur", handleBlur);
     };
   }, [connectionFor, connectionTargetAt, connections, onConnect, onConnectionDropEmpty, onNodeActivate, onNodeGeometryChange, onNodesCommit, onSelectionChange, onViewportChange, snapToGrid, syncToolCursor]);
 
+  const selectTitle = useStableCallback(selectNode);
   const nodeHandlers = {
     onPointerDown: useStableCallback(startNodeDrag),
     onSelectCapture: useStableCallback(captureNodeSelection),
@@ -824,6 +869,8 @@ export function CanvasEngine({
     onRetry: onNodeRetry,
     onToggleBatch,
     onSetBatchPrimary,
+    onDownloadImage: useStableCallback(onDownloadImage),
+    onCopyBatchImage: useStableCallback(onCopyBatchImage),
     onContextMenu: onNodeContextMenu,
     onMediaLoad: onNodeMediaLoad,
     onHoverStart: setHoveredNodeID,
@@ -846,8 +893,13 @@ export function CanvasEngine({
     backgroundSize: background === "plain" ? undefined : `${grid.size}px ${grid.size}px`,
     backgroundPosition: background === "plain" ? undefined : `${grid.x}px ${grid.y}px`,
   } satisfies CSSProperties;
-  const actionNode = !exporting && tool === "select" && selectedNodeIDs.size === 1 ? nodeByID.get([...selectedNodeIDs][0]) : null;
-  const editorOpen = Boolean(actionNode && actionNode.type !== "director" && panelNodeID === actionNode.id);
+  const selectedNode = !exporting && tool === "select" && selectedNodeIDs.size === 1 ? nodeByID.get([...selectedNodeIDs][0]) : null;
+  const actionNode = selectedNode && !disabledModules.includes(selectedNode.type) ? selectedNode : null;
+  const spec = actionNode && nodeSpecs[actionNode.type];
+  const editorOpen = Boolean(actionNode && spec?.editor && panelNodeID === actionNode.id);
+  const pickedSources = useMemo(() => pickableIDs
+    ? new Set(connections.filter(edge => edge.to_node_id === panelNodeID).map(edge => edge.from_node_id))
+    : null, [pickableIDs, connections, panelNodeID]);
 
   return (
     <div
@@ -855,7 +907,7 @@ export function CanvasEngine({
       data-canvas-export-root
       data-canvas-tool={tool}
       tabIndex={-1}
-      className="canvas-grid absolute inset-0 cursor-default touch-none select-none overflow-hidden"
+      className="canvas-grid absolute inset-0 cursor-default touch-none select-none overflow-clip"
       style={{
         ...canvasBackgroundStyle,
         ...(exporting && exportBounds ? { width: exportBounds.width, height: exportBounds.height, right: "auto", bottom: "auto" } : {}),
@@ -863,12 +915,13 @@ export function CanvasEngine({
       onPointerDown={handlePointerDown}
       onPointerDownCapture={(event) => { if (toolRef.current === "pan" || spacePressedRef.current || event.button === 1) handlePointerDown(event); }}
       onContextMenu={(event) => {
+        if (pickableIDs) { event.preventDefault(); event.stopPropagation(); return; }
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("[data-canvas-node],[data-connection-id],[data-canvas-no-pan]")) return;
         onCanvasContextMenu(event, screenToWorld(event.clientX, event.clientY));
       }}
       onDoubleClickCapture={(event) => {
-        if (toolRef.current !== "pan" && !spacePressedRef.current) return;
+        if (!pickableIDs && toolRef.current !== "pan" && !spacePressedRef.current) return;
         const target = event.target instanceof Element ? event.target : null;
         if (target?.closest("[data-canvas-no-pan]")) return;
         event.preventDefault();
@@ -884,7 +937,7 @@ export function CanvasEngine({
       onDragOver={(event) => event.preventDefault()}
       onDrop={(event) => onDrop?.(event, screenToWorld(event.clientX, event.clientY))}
     >
-      <div className="absolute origin-top-left" style={{
+      <div inert={!!pickableIDs} className="absolute origin-top-left" style={{
         transform: exporting && exportBounds ? canvasExportTransform(exportBounds) : `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})`,
       }}>
         <svg data-canvas-connections className="pointer-events-none absolute top-0 left-0 z-[6] overflow-visible" style={{ width: exporting && exportBounds ? exportBounds.width : 10000, height: exporting && exportBounds ? exportBounds.height : 10000 }}>
@@ -936,14 +989,26 @@ export function CanvasEngine({
           {preview ? <path d={activeCanvasConnectionPath(preview.start, preview.end)} stroke="var(--canvas-connection-active)" strokeWidth="2" strokeDasharray="5,5" fill="none" /> : null}
         </svg>
 
-        {renderedNodes.map((node) => (
-          <CanvasDOMNode
+        {renderedNodes.flatMap((node) => {
+          const batchRoot = animateBatches && node.batch_root_id ? nodeByID.get(node.batch_root_id) : undefined;
+          const view = <CanvasDOMNode
             key={node.id}
             node={node}
+            batchRoot={batchRoot}
+            batchImages={imageSlots.get(node.id)}
+            animateBatches={animateBatches}
+            onTitleSelect={renderNodeQuickActions ? selectTitle : undefined}
+            showToolbar={Boolean(renderNodeQuickActions) && !pickableIDs && actionNode?.id === node.id}
+            readOnly={disabledModules.includes(node.type)}
+            referenceImage={node.type === "text" && !node.prompt && node.composer_content
+              ? canvasInputIndex.configInputsByNodeID.get(node.id)?.find(input => input.type === "image")?.url
+              : undefined}
+            documentInput={node.type === "document" ? contentInputText(canvasInputIndex.configInputsByNodeID.get(node.id)) : undefined}
             scriptCompletedSteps={scriptCompletedSteps.get(node.id)}
             scriptSummary={scriptProductionSummaries.get(node.id)}
             showImageInfo={showImageInfo}
             exporting={exporting}
+            imageDisplay={imageDisplay}
             selected={!exporting && selectedNodeIDs.has(node.id)}
             related={!exporting && related.nodeIDs.has(node.id)}
             focusRelated={!exporting && activeNodeID === node.id}
@@ -954,27 +1019,45 @@ export function CanvasEngine({
             configInputSummary={configInputSummaries.get(node.id) || EMPTY_CONFIG_INPUT_SUMMARY}
             groupChildCount={groupChildCounts.get(node.id) || 0}
             groupDropTarget={dropTargetGroupID === node.id}
-            batchClosing={Boolean(node.batch_root_id && collapsingBatchRootIDs.has(node.batch_root_id))}
-            batchOpening={openingBatchRootIDs.has(node.id)}
-            batchRecovering={collapsingBatchRootIDs.has(node.id)}
-            batchMotion={canvasBatchMotion(node, nodeByID)}
             {...nodeHandlers}
-          />
-        ))}
+          />;
+          const layer = batchRoot ? <AnimatePresence initial={false} key={node.id}>{view}</AnimatePresence> : view;
+          if (!animateBatches || node.type === "image" || node.batch_expanded || !node.batch_child_ids?.length) return layer;
+          // Keep only the presence boundaries while folded. Viewport changes and primary swaps skip the transition.
+          return [layer, ...node.batch_child_ids.map(id => <AnimatePresence initial={false} key={id} />)];
+        })}
 
         {!exporting && selectionBox ? (
           <div className="pointer-events-none absolute border border-primary bg-muted" style={selectionBoxStyle(selectionBox)} />
         ) : null}
       </div>
-      {actionNode && actionNode.type !== "group" && renderNodeQuickActions ? <CanvasNodeToolbar key={actionNode.id} node={actionNode} viewport={viewport} expanded={editorOpen} editor={
-        actionNode.type !== "director" ? <CanvasNodeEditor headerActions={renderNodeEditorActions?.(actionNode)} open={editorOpen} title={actionNode.title || NODE_TYPE_BADGE[actionNode.type].label} onClose={() => onNodePanelToggle(actionNode.id)}>
+      {pickableIDs && !exporting && renderedNodes.map(node => {
+        const available = pickableIDs.has(node.id);
+        const target = node.id === panelNodeID;
+        const picked = pickedSources?.has(node.id);
+        return <button key={node.id} type="button" data-pick-reference={node.id}
+          aria-label={`${target ? "引用目标" : picked ? "已引用" : "引用"} ${node.title || nodeMeta[node.type].label}`}
+          aria-disabled={!available}
+          className={cn("absolute grid place-items-center overflow-hidden rounded-xl", node.type === "group" ? "z-10" : "z-20",
+            available ? "cursor-pointer hover:ring-2 hover:ring-primary focus-visible:ring-2" : "cursor-not-allowed bg-background/60")}
+          style={{ left: node.x * viewport.zoom + viewport.x, top: node.y * viewport.zoom + viewport.y,
+            width: node.width * viewport.zoom, height: node.height * viewport.zoom }}
+          onClick={event => {
+            event.stopPropagation();
+            if (available && !spacePressedRef.current) onConnect(node.id, panelNodeID);
+          }}>
+          {(target || picked) && <Badge className="absolute top-2 right-2" variant="secondary">{target ? "引用目标" : "已引用"}</Badge>}
+        </button>;
+      })}
+      {!pickableIDs && actionNode && renderedNodeIDs.has(actionNode.id) && renderNodeQuickActions ? <CanvasNodeToolbar key={actionNode.id} node={actionNode} viewport={viewport} expanded={editorOpen} editor={
+        spec?.editor ? <CanvasNodeEditor
+          subtitle={actionNode.document_format && contentFormats[actionNode.document_format]}
+          preview={actionNode.type === "document" ? <CanvasDocumentPreview expanded format={actionNode.document_format} source={actionNode.document_source} input={contentInputText(canvasInputIndex.configInputsByNodeID.get(actionNode.id))} /> : null}
+          headerActions={renderNodeEditorActions?.(actionNode)} open={editorOpen} title={actionNode.title || nodeMeta[actionNode.type].label} onClose={() => onNodePanelToggle(actionNode.id)}>
           {renderNodePanel(actionNode)}
         </CanvasNodeEditor> : null
       }>
-        <div className="flex max-w-full items-center gap-2">
-          <div className="min-w-0">{renderNodeQuickActions(actionNode)}</div>
-          {!editorOpen && actionNode.type !== "director" ? <TooltipButton tooltip="输入与参数" aria-label="展开节点输入" className="grid shrink-0 place-items-center" onClick={() => onNodePanelToggle(actionNode.id)}><Settings2  /></TooltipButton> : null}
-        </div>
+        {renderNodeQuickActions(actionNode)}
       </CanvasNodeToolbar> : null}
     </div>
   );
@@ -982,56 +1065,34 @@ export function CanvasEngine({
 
 type ResizeCorner = "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
-const NODE_TYPE_BADGE: Record<CanvasNode["type"], { label: string; icon: typeof ImagePlus }> = {
-  image: { label: "图片", icon: ImagePlus },
-  video: { label: "视频", icon: Video },
-  audio: { label: "音频", icon: AudioLines },
-  panorama: { label: "全景图", icon: Images },
-  script: { label: "脚本", icon: Type },
-  director: { label: "导演台", icon: Camera },
-  text: { label: "文字", icon: Type },
-  config: { label: "生成配置", icon: Settings2 },
-  group: { label: "组", icon: Images },
-};
-
-const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, scriptSummary, showImageInfo, exporting, selected, related, focusRelated, showPanel, loading, connecting, connectionTarget, configInputSummary, groupChildCount, groupDropTarget, batchClosing, batchOpening, batchRecovering, batchMotion, onPointerDown, onSelectCapture, onResize, onConnect, onTitleChange, onActivate, onViewImage, onFocusNode, onDirectorOpen, onScriptOpen, onRetry, onToggleBatch, onSetBatchPrimary, onContextMenu, onMediaLoad, onHoverStart, onHoverEnd }: {
-  node: CanvasNode;
-  scriptCompletedSteps?: readonly boolean[];
-  scriptSummary?: ReturnType<typeof scriptProductionSummary>;
+const CanvasDOMNode = memo(function CanvasDOMNode(props: NodeViewProps & {
+  batchRoot?: CanvasNode;
+  batchImages?: CanvasNode[];
+  animateBatches: boolean;
   showImageInfo: boolean;
-  exporting: boolean;
-  selected: boolean;
   related: boolean;
   focusRelated: boolean;
   showPanel: boolean;
   loading: boolean;
   connecting: boolean;
   connectionTarget: boolean;
-  configInputSummary: { text: number; image: number; video: number; audio: number };
   groupChildCount: number;
   groupDropTarget: boolean;
-  batchClosing: boolean;
-  batchOpening: boolean;
-  batchRecovering: boolean;
-  batchMotion?: { x: number; y: number; index: number };
-  onPointerDown: (event: ReactPointerEvent, nodeID: string) => void;
+  showToolbar: boolean;
+  onTitleSelect?: (event: ReactMouseEvent, nodeID: string) => void;
   onSelectCapture: (event: ReactPointerEvent, nodeID: string) => void;
   onResize: (event: ReactPointerEvent<HTMLDivElement>, node: CanvasNode, corner: ResizeCorner) => void;
   onConnect: (event: ReactPointerEvent, nodeID: string, handleType: HandleType) => void;
   onTitleChange: (nodeID: string, title: string) => void;
-  onActivate: (nodeID: string) => void;
-  onViewImage: (nodeID: string) => void;
-  onFocusNode: (nodeID: string) => void;
-  onDirectorOpen: (nodeID: string) => void;
-  onScriptOpen: (nodeID: string) => void;
-  onRetry: (nodeID: string) => void;
   onToggleBatch: (nodeID: string) => void;
   onSetBatchPrimary: (nodeID: string) => void;
+  onDownloadImage: (nodeID: string) => void;
+  onCopyBatchImage: (nodeID: string) => void;
   onContextMenu: (event: ReactMouseEvent, nodeID: string) => void;
-  onMediaLoad: (nodeID: string, width: number, height: number, bytes?: number, sourceURL?: string, durationMS?: number) => void;
   onHoverStart: (nodeID: string) => void;
   onHoverEnd: (nodeID: string) => void;
 }) {
+  const { node, showImageInfo, exporting, selected, related, focusRelated, showPanel, loading, connecting, connectionTarget, groupChildCount, groupDropTarget, onPointerDown, onSelectCapture, onResize, onConnect, onTitleChange, onActivate, onFocusNode, onToggleBatch, onSetBatchPrimary, onContextMenu, onHoverStart, onHoverEnd, readOnly } = props;
   const [hovered, setHovered] = useState(false);
   const [editingTitle, setEditingTitle] = useState(false);
   const [titleDraft, setTitleDraft] = useState(node.title || "");
@@ -1039,8 +1100,8 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
   const titleActivationTimerRef = useRef<number | null>(null);
   const active = selected || connectionTarget || focusRelated;
   const batchCount = node.batch_child_ids?.length || 0;
-  const isBatchRoot = (node.type === "image" || node.type === "panorama") && batchCount > 1;
-  const isBatchChild = Boolean(node.batch_root_id);
+  const isBatchRoot = (node.type === "image" || node.type === "panorama" || node.type === "text") && batchCount > 1;
+  const isBatchChild = node.type !== "image" && Boolean(node.batch_root_id);
   const isGroup = node.type === "group";
   const showGeneration = loading && node.type !== "config" && (!isBatchRoot || !node.url);
   const showImagePreview = showGeneration && node.type === "image" && Boolean(node.url);
@@ -1059,7 +1120,7 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
   useEffect(() => cancelTitleActivation, [cancelTitleActivation]);
 
   const finishTitleEditing = useCallback(() => {
-    const title = titleDraft.trim() || NODE_TYPE_BADGE[node.type].label;
+    const title = titleDraft.trim() || nodeMeta[node.type].label;
     setTitleDraft(title);
     setEditingTitle(false);
     if (title !== node.title) onTitleChange(node.id, title);
@@ -1082,13 +1143,32 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
     return () => window.removeEventListener("pointerdown", handleOutsidePointerDown, true);
   }, [editingTitle, finishTitleEditing]);
 
-  const mediaNode = node.type === "image" || node.type === "video" || node.type === "audio" || node.type === "panorama" || node.type === "director" || node.type === "script";
+  const mediaNode = canUploadCanvasMedia(node) || node.type === "director" || node.type === "script";
+  const compactToolbar = (canUploadCanvasMedia(node) && !node.url) || (node.type === "text" && !node.prompt);
   const NodeSurface = isGroup ? CanvasGroupNode : "div";
 
+  const present = useIsPresent();
+  const { batchRoot } = props;
+  const Frame = batchRoot ? motion.div : "div";
+  const folded = batchRoot && {
+    x: batchRoot.x - node.x + (batchRoot.width - node.width) / 2 + 16,
+    y: batchRoot.y - node.y + (batchRoot.height - node.height) / 2 + 6,
+    scale: 0.88,
+    rotate: 4,
+    opacity: 0,
+  };
+
   return (
-    <div
-      data-canvas-node
-      data-node-id={node.id}
+    <Frame
+      {...(folded && {
+        initial: folded,
+        animate: { x: 0, y: 0, scale: 1, rotate: 0, opacity: 1 },
+        exit: folded,
+        transition: { duration: 0.28, ease: [0.22, 0.75, 0.2, 1] as const },
+      })}
+      inert={!present}
+      data-canvas-node={present || undefined}
+      data-node-id={present ? node.id : undefined}
       data-canvas-node-type={node.type}
       aria-selected={selected || undefined}
       className="group absolute overflow-visible"
@@ -1098,22 +1178,27 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
         width: node.width,
         height: node.height,
         zIndex: isGroup ? 5 : selected || showPanel ? 50 : 10,
-        ...(isBatchChild ? {
-          "--batch-from-x": `${batchMotion?.x || 0}px`,
-          "--batch-from-y": `${batchMotion?.y || 0}px`,
-          "--batch-from-rotate": `${6 + (batchMotion?.index || 0) * 4}deg`,
-          animation: batchClosing ? "canvas-batch-child-out 260ms cubic-bezier(.4,0,.2,1) both" : "canvas-batch-child-in 340ms cubic-bezier(.2,.85,.18,1) both",
-          animationDelay: batchClosing ? "0ms" : `${45 + (batchMotion?.index || 0) * 24}ms`,
-        } as CSSProperties : {}),
       }}
       onMouseEnter={() => { setHovered(true); onHoverStart(node.id); }}
       onMouseLeave={() => { setHovered(false); onHoverEnd(node.id); }}
-      onPointerDownCapture={(event) => onSelectCapture(event, node.id)}
+      onPointerDownCapture={(event) => {
+        // Keep the title under the pointer until a double click can start renaming.
+        if (props.onTitleSelect && event.target instanceof Element && event.target.closest("[data-canvas-node-title]")) return;
+        onSelectCapture(event, node.id);
+      }}
       onContextMenu={(event) => onContextMenu(event, node.id)}
     >
+      {isBatchRoot && !node.batch_expanded && !exporting ? (
+        <div aria-hidden="true" data-canvas-batch-stack className="pointer-events-none absolute inset-0 -z-10 motion-safe:animate-in motion-safe:fade-in motion-safe:duration-200">
+          {batchCount > 2 ? <Card className="absolute inset-0 translate-x-[4%] translate-y-[1%] rotate-1 p-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out group-hover:translate-x-[10%] group-hover:translate-y-[2%] group-hover:rotate-4" /> : null}
+          <Card className="absolute inset-0 translate-x-[2%] translate-y-[0.5%] rotate-[0.5deg] p-0 motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out group-hover:translate-x-[5%] group-hover:translate-y-[1%] group-hover:rotate-2" />
+        </div>
+      ) : null}
       <div
         data-canvas-no-pan
-        className="absolute -top-9 inset-x-0 z-30 flex h-7 min-w-0 items-center justify-start gap-2"
+        data-canvas-node-title
+        hidden={props.showToolbar && !compactToolbar && node.type !== "config"}
+        className={cn("absolute -top-9 inset-x-0 z-30 flex h-7 min-w-0 items-center justify-start gap-2", props.showToolbar && compactToolbar && "max-w-[32%]")}
         onMouseDown={(event) => event.stopPropagation()}
       >
         {editingTitle ? (
@@ -1139,7 +1224,7 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
             type="button"
             size="sm"
             tooltip="双击修改节点名称"
-            aria-label={`${node.title || NODE_TYPE_BADGE[node.type].label}，双击修改节点名称`}
+            aria-label={`${node.title || nodeMeta[node.type].label}，双击修改节点名称`}
             className="flex min-w-0 max-w-full items-center overflow-hidden text-left transition"
             onClick={(event) => {
               event.stopPropagation();
@@ -1149,6 +1234,7 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
               window.addEventListener("keydown", cancelTitleActivation, true);
               titleActivationTimerRef.current = window.setTimeout(() => {
                 cancelTitleActivation();
+                props.onTitleSelect?.(event, node.id);
                 onActivate(node.id);
               }, 220);
             }}
@@ -1159,13 +1245,13 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
             }}
           >
             <CanvasNodeTypeBadge node={node} />
-            <OverflowMarqueeText text={node.title || NODE_TYPE_BADGE[node.type].label} />
+            <OverflowMarqueeText text={node.title || nodeMeta[node.type].label} />
           </TooltipButton>
         )}
         {isGroup ? <Badge variant="secondary" className="shrink-0 tabular-nums">{groupChildCount} 个节点</Badge> : null}
       </div>
       <NodeSurface
-        className={cn("relative size-full transition-[border-color,box-shadow,transform]", !isGroup && "rounded-xl border-2", isBatchRoot ? "overflow-visible" : "overflow-hidden", !isGroup && (mediaNode && node.url ? "bg-transparent" : "bg-card"), groupDropTarget
+        className={cn("relative size-full overflow-hidden transition-[border-color,box-shadow,transform]", !isGroup && "rounded-xl border-2", !isGroup && (mediaNode && node.url ? "bg-transparent" : "bg-card"), groupDropTarget
     ? "border-primary ring-2 ring-primary/40" : active
     ? "border-primary ring-1 ring-primary/35" : related
     ? "border-[var(--canvas-connection-muted)] shadow-[0_0_0_1px_var(--canvas-connection-shadow)]" : mediaNode && node.url ? "border-transparent" : "border-border")}
@@ -1175,27 +1261,99 @@ const CanvasDOMNode = memo(function CanvasDOMNode({ node, scriptCompletedSteps, 
           onFocusNode(node.id);
         }}
       >
-        {isBatchRoot ? <CanvasBatchStack count={batchCount} expanded={Boolean(node.batch_expanded)} opening={batchOpening} recovering={batchRecovering} /> : null}
-        {isGroup || (showGeneration && !showImagePreview) ? null : node.type === "config" ? <CanvasConfigNode inputs={configInputSummary} />
-          : node.type === "script" ? <CanvasScriptNode node={node} completedSteps={scriptCompletedSteps} summary={scriptSummary} onOpen={() => onScriptOpen(node.id)} onFocusMovie={onFocusNode} />
-          : node.type === "director" ? <CanvasDirectorNodePanel onOpen={() => onDirectorOpen(node.id)} />
-          : node.type === "audio" ? <CanvasAudioNode node={node} />
-          : node.type === "panorama" ? <CanvasPanoramaNode node={node} onOpen={node.url ? () => onViewImage(node.id) : undefined} onMoveStart={event => onPointerDown(event, node.id)} />
-          : node.type === "image" ? <CanvasImageNode node={node} exporting={exporting} onRetry={() => onRetry(node.id)} onMediaLoad={(width, height, bytes) => onMediaLoad(node.id, width, height, bytes, node.url)} />
-          : node.type === "video" ? <CanvasVideoNode node={node} selected={selected} onOpen={() => onViewImage(node.id)} onRetry={() => onRetry(node.id)} onMediaLoad={(width, height, durationMS) => onMediaLoad(node.id, width, height, undefined, node.url, durationMS)} />
-          : <CanvasTextNode node={node} onActivate={() => onActivate(node.id)} onRetry={() => onRetry(node.id)} />}
+        {!isGroup && (!showGeneration || showImagePreview) && <CanvasNodeView {...props} />}
 
         {showImageInfo && !showImagePreview && node.type === "image" && node.url ? <div data-canvas-image-info className="pointer-events-none absolute bottom-2 right-2 z-20 flex max-w-[calc(100%-16px)] items-center justify-end gap-1.5 text-[10px] leading-none text-white drop-shadow-[0_1px_3px_rgba(0,0,0,.9)]"><span className="shrink-0 tabular-nums">{node.natural_width && node.natural_height ? `${node.natural_width} × ${node.natural_height}` : `${Math.round(node.width)} × ${Math.round(node.height)}`}</span>{formatImageBytes(node.bytes) ? <span className="shrink-0 tabular-nums">{formatImageBytes(node.bytes)}</span> : null}</div> : null}
         {showGeneration ? <CanvasGenerationLoading node={node} preview={showImagePreview} /> : null}
-        {isBatchRoot ? <Button variant="outline" data-canvas-no-pan type="button" aria-label={node.batch_expanded ? "收起图片组" : "展开图片组"} className="absolute top-2.5 right-2.5 z-40 flex items-center" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onToggleBatch(node.id); }}><span className="text-primary">{batchCount}</span><ChevronRight className={cn("size-3.5 transition-transform", node.batch_expanded && "rotate-90")} /></Button> : null}
-        {isBatchChild && node.url ? <Button variant="outline" data-canvas-no-pan type="button" className="absolute top-2.5 right-2.5 z-40 flex items-center opacity-100 sm:opacity-0 sm:group-hover:opacity-100" onMouseDown={(event) => event.stopPropagation()} onClick={(event) => { event.stopPropagation(); onSetBatchPrimary(node.id); }}><Star className="text-primary" />设为主图</Button> : null}
       </NodeSurface>
-      {!isGroup ? <ConnectionHandle side="left" visible={hovered || selected || connecting} onPointerDown={(event) => onConnect(event, node.id, "target")} /> : null}
-      {!isGroup ? <ConnectionHandle side="right" visible={node.type !== "config" && (hovered || selected || connecting)} onPointerDown={(event) => onConnect(event, node.id, "source")} /> : null}
+      {node.type === "image" && isBatchRoot && <>
+        <AnimatePresence initial={false}>
+          {/* Animate positions, not output IDs. Swapping the cover must not start an exit. */}
+          {props.batchImages?.map((image, slot) => <CanvasBatchImage key={slot} image={image} owner={node} animate={props.animateBatches}
+            onDrag={onPointerDown} onPreview={props.onViewImage} onPrimary={onSetBatchPrimary}
+            onDownload={props.onDownloadImage} onCopy={props.onCopyBatchImage} readOnly={readOnly || exporting}>
+            {image.generation_status === "loading" && !image.url
+              ? <CanvasGenerationLoading node={image} preview={false} />
+              : <CanvasNodeView {...props} node={image} />}
+          </CanvasBatchImage>)}
+        </AnimatePresence>
+        {node.url && !readOnly && !exporting && <Button type="button" variant="secondary" size="sm" data-canvas-no-pan
+          className="absolute left-3 top-3 z-40 sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-visible:opacity-100"
+          onClick={event => { event.stopPropagation(); props.onDownloadImage(node.id); }}><DownloadSimpleIcon />下载</Button>}
+      </>}
+      {!readOnly && isBatchRoot && !exporting ? (
+        <Button
+          variant="secondary"
+          data-canvas-no-pan
+          type="button"
+          aria-label={(node.batch_expanded ? "收起" : "展开") + (node.type === "text" ? "文本版本" : "图片组")}
+          aria-expanded={Boolean(node.batch_expanded)}
+          size={node.type === "text" ? "sm" : "default"}
+          className={cn("absolute z-40 tabular-nums", node.type === "text" ? "top-1.5 right-20" : "top-3 right-3")}
+          onClick={(event) => { event.stopPropagation(); onToggleBatch(node.id); }}
+        >
+          {node.type === "text" ? batchCount + " 版" : <><Images /><span>{batchCount} 张</span></>}
+          <ChevronRight className={cn("size-3.5 motion-safe:transition-transform", node.batch_expanded && "rotate-90")} />
+        </Button>
+      ) : null}
+      {!readOnly && isBatchChild && !isBatchRoot && (node.type === "text" ? node.prompt && node.generation_status === "success" : node.url) && !exporting ? (
+        <Button
+          variant="secondary"
+          data-canvas-no-pan
+          type="button"
+          size="sm"
+          className={cn("absolute z-40", node.type === "text" ? "top-1.5 right-20" : "top-3 right-3 sm:opacity-0 sm:group-hover:opacity-100 sm:focus-visible:opacity-100")}
+          onClick={(event) => { event.stopPropagation(); onSetBatchPrimary(node.id); }}
+        >
+          <Star />{node.type === "text" ? "设为主版本" : "设为主图"}
+        </Button>
+      ) : null}
+      {!isGroup && !readOnly ? <ConnectionHandle side="left" visible={hovered || selected || connecting} onPointerDown={(event) => onConnect(event, node.id, "target")} /> : null}
+      <ConnectionHandle side="right" visible={node.type !== "config" && (hovered || selected || connecting)} onPointerDown={(event) => onConnect(event, node.id, "source")} />
       {(["top-left", "top-right", "bottom-left", "bottom-right"] as ResizeCorner[]).map((corner) => <ResizeHandle key={corner} corner={corner} visible={selected || hovered} onPointerDown={(event) => onResize(event, node, corner)} />)}
-    </div>
+    </Frame>
   );
 });
+
+function CanvasBatchImage({ image, owner, animate, readOnly, children, onDrag, onPreview, onPrimary, onDownload, onCopy }: {
+  image: CanvasNode;
+  owner: CanvasNode;
+  animate: boolean;
+  readOnly: boolean;
+  children: ReactNode;
+  onDrag: NodeViewProps["onPointerDown"];
+  onPreview: (id: string) => void;
+  onPrimary: (id: string) => void;
+  onDownload: (id: string) => void;
+  onCopy: (id: string) => void;
+}) {
+  const present = useIsPresent();
+  const left = image.x - owner.x, top = image.y - owner.y;
+  const folded = { x: -left + 12, y: -top + 4, rotate: 4, scale: 0.9, opacity: 0 };
+  const Frame = animate ? motion.div : "div";
+  return <Frame data-canvas-batch-image={image.id} inert={!present}
+    {...(animate && { initial: folded, exit: folded, animate: { x: 0, y: 0, rotate: 0, scale: 1, opacity: 1 },
+      transition: { duration: 0.28, ease: [0.22, 0.75, 0.2, 1] as const } })}
+    className="absolute z-20 size-full overflow-hidden rounded-xl bg-card @container"
+    style={{ left, top }} onPointerDown={event => onDrag(event, owner.id)}
+    onDoubleClick={event => {
+      event.stopPropagation();
+      if (image.url && !(event.target as Element).closest("button")) onPreview(image.id);
+    }}>
+    {children}
+    {image.url && image.generation_status !== "loading" && !readOnly && <div data-canvas-no-pan
+      className="absolute inset-x-2 top-3 flex justify-center gap-1 transition-opacity sm:pointer-events-none sm:opacity-0 sm:group-hover:pointer-events-auto sm:group-hover:opacity-100 sm:focus-within:opacity-100">
+      {[
+        { label: "下载", icon: DownloadSimpleIcon, action: onDownload },
+        { label: "创建副本", icon: CopyIcon, action: onCopy },
+        { label: "设为主图", icon: Star, action: onPrimary },
+      ].map(({ label, icon: Icon, action }) => <TooltipButton key={label} type="button" variant="secondary" size="sm"
+        tooltip={label} className="min-w-0 flex-1 px-1" onClick={() => action(image.id)}>
+        <Icon /><span className="hidden truncate @[190px]:inline">{label}</span>
+      </TooltipButton>)}
+    </div>}
+  </Frame>;
+}
 
 function CanvasGenerationLoading({ node, preview }: { node: CanvasNode; preview: boolean }) {
   const now = useNow();
@@ -1204,7 +1362,7 @@ function CanvasGenerationLoading({ node, preview }: { node: CanvasNode; preview:
   const progress = normalizeGenerationProgress(node.generation_progress);
   const showProgress = progress !== undefined && (node.type === "video" || progress > 0);
   const timing = [formatGenerationElapsed(now - startedAt), showProgress && `${progress}%`].filter(Boolean).join(node.width < 104 ? " " : " · ");
-  const { icon: Icon, label } = NODE_TYPE_BADGE[node.type];
+  const { icon: Icon, label } = nodeMeta[node.type];
   const compact = node.height < 132 || node.width < 144;
 
   if (preview) {
@@ -1222,7 +1380,7 @@ function CanvasGenerationLoading({ node, preview }: { node: CanvasNode; preview:
     <div className="pointer-events-none absolute inset-0 z-30 grid place-items-center overflow-hidden rounded-[inherit] bg-card">
       <GenerationDots active />
       <div className={cn("relative flex w-full max-w-48 flex-col items-center px-3", compact ? "gap-1" : "gap-2")}>
-        {compact ? null : <Icon className="size-8" weight="duotone" aria-hidden="true" />}
+        {compact ? null : <Icon className="size-8" aria-hidden="true" />}
         <span role="status" className="text-center text-sm font-medium">{compact ? "生成中" : `正在生成${label}`}</span>
         <span className="text-center text-xs tabular-nums text-muted-foreground">{timing}</span>
         {showProgress ? <Progress value={progress} aria-label="当前创作进度" /> : null}
@@ -1232,7 +1390,7 @@ function CanvasGenerationLoading({ node, preview }: { node: CanvasNode; preview:
 }
 
 function CanvasNodeTypeBadge({ node }: { node: CanvasNode }) {
-  const meta = NODE_TYPE_BADGE[node.type];
+  const meta = nodeMeta[node.type];
   const Icon = meta.icon;
   return (
     <span
@@ -1241,25 +1399,6 @@ function CanvasNodeTypeBadge({ node }: { node: CanvasNode }) {
     >
       <Icon className="size-3.5" />
     </span>
-  );
-}
-
-function CanvasBatchStack({ count, expanded, opening, recovering }: { count: number; expanded: boolean; opening: boolean; recovering: boolean }) {
-  return (
-    <div className="pointer-events-none absolute inset-0 -z-10 overflow-visible">
-      {Array.from({ length: Math.min(Math.max(0, count - 1), 5) }, (_, index) => (
-        <span
-          key={index}
-          className="absolute inset-0 rounded-xl border border-border bg-card transition-transform duration-300"
-          style={{
-            opacity: expanded && !opening ? 0.34 : 1,
-            transform: opening || recovering
-              ? `translate(${54 + index * 22}px, ${20 + index * 12}px) rotate(${8 + index * 5}deg) scale(.98)`
-              : `translate(${34 + index * 18}px, ${14 + index * 10}px) rotate(${6 + index * 4}deg)`,
-          }}
-        />
-      ))}
-    </div>
   );
 }
 

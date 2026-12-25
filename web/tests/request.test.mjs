@@ -45,3 +45,30 @@ test("unauthorized requests with redirects disabled still reject without navigat
   }), (error) => error.status === 401);
   assert.deepEqual(calls, []);
 });
+
+test("gateway errors explain the failure without exposing Axios or HTML", async () => {
+  for (const data of ["<html>Bad Gateway</html>", { message: "Request failed with status code 502" }, { detail: "Bad Gateway" }]) {
+    await assert.rejects(rejectRequestError({
+      message: "Request failed with status code 502",
+      response: { status: 502, data },
+    }), (error) => {
+      assert.match(error.message, /服务.*502/);
+      assert.doesNotMatch(error.message, /Request failed|<html>|Bad Gateway/);
+      assert.equal(error.status, 502);
+      assert.equal(error.payload, data);
+      return true;
+    });
+  }
+});
+
+test("specific server errors keep their message and metadata even on gateway failures", async () => {
+  const error = { message: "模型暂时不可用，请切换模型", type: "upstream", code: "unavailable" };
+  await assert.rejects(rejectRequestError({ response: { status: 502, data: { error } } }),
+    { message: error.message, code: error.code, errorType: error.type, status: 502 });
+});
+
+test("transport failures distinguish timeout and offline errors from cancellations", async () => {
+  await assert.rejects(rejectRequestError({ code: "ECONNABORTED", message: "timeout of 30000ms exceeded" }), /超时/);
+  await assert.rejects(rejectRequestError({ code: "ERR_NETWORK", message: "Network Error" }), /网络/);
+  await assert.rejects(rejectRequestError({ code: "ERR_CANCELED", message: "canceled" }), { message: "canceled" });
+});

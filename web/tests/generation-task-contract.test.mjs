@@ -1,7 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { isRetryableTaskPollError, normalizeGenerationProgress } from "../src/lib/generation-task-contract.ts";
+import { generationOutputBytes, isRetryableTaskPollError, normalizeGenerationProgress } from "../src/lib/generation-task-contract.ts";
+
+test("generation output byte counts are positive integers, never resolution strings", () => {
+  assert.equal(generationOutputBytes({ bytes: 512, size: "1536x864" }), 512);
+  assert.equal(generationOutputBytes({ bytes: 128, size: 256 }), 128);
+  assert.equal(generationOutputBytes({ size: 256 }), 256);
+  for (const value of [undefined, "1536x864", "2048", 0, -1, 1.5, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.equal(generationOutputBytes({ size: value }), undefined);
+    assert.equal(generationOutputBytes({ bytes: value }), undefined);
+  }
+});
 
 test("retries transient task polling failures", () => {
   for (const status of [408, 425, 429, 500, 503, "503"]) {

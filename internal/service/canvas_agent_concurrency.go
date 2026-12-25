@@ -146,6 +146,11 @@ func canvasAgentGenerationContext(doc CanvasDocument, id string) CanvasDocument 
 			return
 		}
 		ids[id] = true
+		for _, member := range doc.Nodes {
+			if member.GroupID == id && id != "" {
+				visit(member.ID)
+			}
+		}
 		for _, c := range doc.Connections {
 			if c.ToNodeID == id {
 				visit(c.FromNodeID)

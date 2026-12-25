@@ -1,6 +1,4 @@
 import { canvasVideoSettingsValue, canvasVideoSettingsPatch, canvasVideoParameters, canvasVideoModelPatch } from "./canvas-video-parameters";
-import { Toggle } from "@/components/ui/toggle";
-import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/dist/csr/Paperclip";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -13,7 +11,7 @@ import { CanvasParameterPopover } from "@/app/canvas/canvas-parameter-popover";
 import { CanvasResourceMentionTextarea } from "@/app/canvas/canvas-resource-mention-textarea";
 import type { CanvasResourceReference } from "@/app/canvas/canvas-resources";
 import { PromptTextareaFrame } from "@/components/generation/prompt-textarea-frame";
-import { VideoSettingsPanel, type VideoSettingsValue } from "@/components/generation/video-settings-panel";
+import { VideoSettingsPanel, VideoSettingsSections, type VideoSettingsSection, type VideoSettingsValue } from "@/components/generation/video-settings-panel";
 import { CanvasNodeInputContent } from "./canvas-node-input";
 import { CanvasNodeInputToolbar } from "@/app/canvas/canvas-node-input-toolbar";
 import { uploadAudioReference, uploadVideoReference } from "@/lib/api";
@@ -45,13 +43,18 @@ export function CanvasVideoNode({ node, selected, onOpen, onRetry, onMediaLoad }
 
 export function CanvasVideoPromptPanel({ node, mentionReferences = [], onReferenceSelect, relayTokenName, inputs, running, generationBusy, optimization, showPromptEditor = true, showGenerateFooter = true, videoModels, onPromptChange, onParametersChange, onGenerate, onStop }: { node: CanvasNode; mentionReferences?: readonly CanvasResourceReference[]; onReferenceSelect?: (reference: CanvasResourceReference) => void; relayTokenName: string; inputs: readonly CanvasConfigInput[]; running: boolean; generationBusy: boolean; optimization?: CanvasPromptOptimizationAction; uploading?: boolean; showPromptEditor?: boolean; showGenerateFooter?: boolean; videoModels: string[]; onPromptChange: (value: string, commit?: boolean) => void; onParametersChange: (patch: Partial<CanvasNode>) => void; onGenerate: (prompt: string) => void; onStop: () => void; onUpload?: () => void }) {
   const prompt = node.prompt || "";
-  const [parameterSection, setParameterSection] = useState<"output" | "references">("output");
+  const [parameterSection, setParameterSection] = useState<VideoSettingsSection>("parameters");
   const connectedPromptAvailable = inputs.some((input) => input.type === "text" && Boolean(input.text?.trim()));
-  const params = canvasVideoParameters(node);
+  const contract = videoModelContract(node.generation_video_model || "");
+  const params = canvasVideoParameters(node, contract);
+  const source = contract ?? params.generation_video_model;
+  const limits = videoMultimodalReferenceLimits(source);
+  const supportsFrames = supportsVideoFrameReferences(source);
+  const supportsLastFrame = Boolean(contract?.generation.modes.some(mode => mode.materials.last_frame.max > 0));
   const modelOptions = videoModels;
   const modelAvailable = modelOptions.includes(params.generation_video_model);
-  const videoReferenceSupported = supportsVideoMultimodalReferences(params.generation_video_model);
-  const audioReferenceSupported = videoMultimodalReferenceLimits(params.generation_video_model).audio > 0;
+  const videoReferenceSupported = supportsVideoMultimodalReferences(source);
+  const audioReferenceSupported = limits.audio > 0;
   const referenceImageURL = params.generation_video_reference_image_urls[0] || "";
   const referenceVideoURL = params.generation_video_reference_urls[0] || "";
   const referenceAudioURL = params.generation_video_reference_audio_urls[0] || "";
@@ -67,13 +70,13 @@ export function CanvasVideoPromptPanel({ node, mentionReferences = [], onReferen
     duration: params.generation_video_seconds,
     watermark: params.generation_video_watermark,
   };
-  const videoContractUI = videoContractUIState(videoModelContract(params.generation_video_model), videoRuleValues);
+  const videoContractUI = videoContractUIState(contract, videoRuleValues);
   const videoFieldVisible = (field: "first_frame" | "last_frame" | "reference_image" | "reference_video" | "reference_audio") => !videoContractUI.hidden.has(field);
   const videoFieldDisabled = (field: "first_frame" | "last_frame" | "reference_image" | "reference_video" | "reference_audio") => videoContractUI.disabled.has(field);
   const imageRuleField = params.generation_video_reference_mode === "reference" ? "reference_image" : "first_frame";
   const visibleReferenceMaterials = videoFieldVisible(imageRuleField) || videoFieldVisible("reference_video") || videoFieldVisible("reference_audio");
   const [referenceUploading, setReferenceUploading] = useState<VideoReferenceSlot | "" >("");
-  const videoSettingsValue = canvasVideoSettingsValue(node);
+  const videoSettingsValue = canvasVideoSettingsValue(params);
   function updateVideoSettings(patch: Partial<VideoSettingsValue>) {
     onParametersChange(canvasVideoSettingsPatch(params.generation_video_model, patch));
   }
@@ -124,7 +127,7 @@ export function CanvasVideoPromptPanel({ node, mentionReferences = [], onReferen
       setReferenceUploading("");
     }
   }
-  const referenceFrameVisible = supportsVideoFrameReferences(params.generation_video_model) && (videoFieldVisible("first_frame") || videoFieldVisible("last_frame"));
+  const referenceFrameVisible = supportsFrames && (videoFieldVisible("first_frame") || videoFieldVisible("last_frame"));
   const referencePanelVisible = visibleReferenceMaterials || referenceFrameVisible;
   const durationLabel = params.generation_video_seconds < 0 ? "智能时长" : `${params.generation_video_seconds} 秒`;
   const parameterSummary = params.generation_video_size ? `${durationLabel} · ${videoSizeLabel(params.generation_video_size)}` : durationLabel;
@@ -132,30 +135,27 @@ export function CanvasVideoPromptPanel({ node, mentionReferences = [], onReferen
   return <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar action={showGenerateFooter ? <CanvasGenerationFooter
       running={running}
       optimization={optimization}
-      disabled={!running && (generationBusy || !modelAvailable || (!prompt.trim() && !connectedPromptAvailable && videoModelContract(params.generation_video_model)?.capability.prompt?.required !== false) || !videoSecondsIsValid(params.generation_video_model, params.generation_video_seconds))}
+      disabled={!running && (generationBusy || !modelAvailable || (!prompt.trim() && !connectedPromptAvailable && contract?.capability.prompt?.required !== false) || !videoSecondsIsValid(source, params.generation_video_seconds))}
       onGenerate={() => onGenerate(prompt.trim())}
       onStop={onStop}
     /> : undefined}>
-      {showPromptEditor ? <CanvasInlineModelSelect value={params.generation_video_model} models={modelOptions} label="视频模型" onChange={(model) => onParametersChange(canvasVideoModelPatch(model))} /> : null}
+      {showPromptEditor ? <CanvasInlineModelSelect priceKind="video" value={params.generation_video_model} models={modelOptions} label="视频模型" onChange={(model) => onParametersChange(canvasVideoModelPatch(model))} /> : null}
       <CanvasParameterPopover icon={<SlidersHorizontal />} label="视频参数" summary={parameterSummary} width={440}>
-        {referencePanelVisible ? <div role="group" aria-label="视频设置分类" className="mb-4 grid grid-cols-2 gap-1 p-1">
-          <Toggle  type="button" pressed={parameterSection === "output"} className="flex items-center justify-center" onClick={() => setParameterSection("output")}><Video  />视频参数</Toggle>
-          <Toggle  type="button" pressed={parameterSection === "references"} className="flex items-center justify-center" onClick={() => setParameterSection("references")}><Paperclip  />参考资产</Toggle>
-        </div> : null}
-        <div hidden={referencePanelVisible && parameterSection !== "output"} className="space-y-4 text-xs">
+        {referencePanelVisible && <div className="mb-4"><VideoSettingsSections value={parameterSection} onChange={setParameterSection} /></div>}
+        <div hidden={referencePanelVisible && parameterSection !== "parameters"} className="space-y-4 text-xs">
           {workflowFields}
-          <VideoSettingsPanel model={params.generation_video_model} value={videoSettingsValue} ruleValues={videoRuleValues} onChange={updateVideoSettings} showTaskCount={false} />
+          <VideoSettingsPanel contract={contract} model={params.generation_video_model} value={videoSettingsValue} ruleValues={videoRuleValues} onChange={updateVideoSettings} showTaskCount={false} />
         </div>
-        {referencePanelVisible ? <div hidden={parameterSection !== "references"}>
-          <CanvasVideoReferences node={node} inputs={inputs} mode={params.generation_video_reference_mode} supportsFrames={supportsVideoFrameReferences(params.generation_video_model)} supportsMultimodal={videoReferenceSupported}
-            supportsLastFrame={Boolean(videoModelContract(params.generation_video_model)?.generation.modes.some(mode => mode.materials.last_frame.max > 0))}
-            supportsText={Boolean(videoModelContract(params.generation_video_model)?.generation.modes.some(mode => mode.kind === "text"))}
+        {referencePanelVisible ? <div hidden={parameterSection !== "materials"}>
+          <CanvasVideoReferences node={node} inputs={inputs} mode={params.generation_video_reference_mode} supportsFrames={supportsFrames} supportsMultimodal={videoReferenceSupported}
+            supportsLastFrame={supportsLastFrame}
+            supportsText={Boolean(contract?.generation.modes.some(mode => mode.kind === "text"))}
             uploading={referenceUploading} onChange={onParametersChange}
             onUpload={async (slot, file) => { if (slot === "video") await uploadReferenceVideo(file); else if (slot === "audio") await uploadReferenceAudio(file); else await uploadReferenceImage(file, slot); }}
             materials={[
               { slot: "image", label: params.generation_video_reference_mode === "reference" ? "参考图" : "首帧", hint: "PNG / JPG / WebP", help: "首帧确定开场画面，参考图用于提供主体和风格依据。", accept: "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", url: referenceImageURL, nodeID: params.generation_video_reference_mode === "first-frame" ? params.generation_video_first_frame_node_id : undefined, visible: videoFieldVisible(imageRuleField), disabled: videoFieldDisabled(imageRuleField) },
-              { slot: "last-frame", label: "尾帧", hint: "PNG / JPG / WebP", help: "确定视频结束时的画面；需要成对提供首尾帧时，请同时添加两张图片。", accept: "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", url: params.generation_video_last_frame_url, nodeID: params.generation_video_last_frame_node_id, visible: params.generation_video_reference_mode === "first-frame" && videoFieldVisible("last_frame") && Boolean(videoModelContract(params.generation_video_model)?.generation.modes.some(mode => mode.materials.last_frame.max > 0)), disabled: videoFieldDisabled("last_frame") },
-              { slot: "video", label: "参考视频", hint: "MP4 / MOV", help: "提供动作或镜头参考，具体能力由模型决定。", accept: "video/mp4,video/quicktime,.mp4,.mov", url: referenceVideoURL, visible: params.generation_video_reference_mode === "reference" && videoFieldVisible("reference_video") && videoMultimodalReferenceLimits(params.generation_video_model).video > 0, disabled: videoFieldDisabled("reference_video") },
+              { slot: "last-frame", label: "尾帧", hint: "PNG / JPG / WebP", help: "确定视频结束时的画面；需要成对提供首尾帧时，请同时添加两张图片。", accept: "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", url: params.generation_video_last_frame_url, nodeID: params.generation_video_last_frame_node_id, visible: params.generation_video_reference_mode === "first-frame" && videoFieldVisible("last_frame") && supportsLastFrame, disabled: videoFieldDisabled("last_frame") },
+              { slot: "video", label: "参考视频", hint: "MP4 / MOV", help: "提供动作或镜头参考，具体能力由模型决定。", accept: "video/mp4,video/quicktime,.mp4,.mov", url: referenceVideoURL, visible: params.generation_video_reference_mode === "reference" && videoFieldVisible("reference_video") && limits.video > 0, disabled: videoFieldDisabled("reference_video") },
               { slot: "audio", label: "参考音频", hint: "MP3 / WAV", help: "提供声音参考，能否驱动口型由模型决定。", accept: "audio/mpeg,audio/wav,.mp3,.wav", url: referenceAudioURL, visible: params.generation_video_reference_mode === "reference" && videoFieldVisible("reference_audio") && audioReferenceSupported, disabled: videoFieldDisabled("reference_audio") },
             ]} />
         </div> : null}

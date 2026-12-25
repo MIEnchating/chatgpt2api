@@ -3,7 +3,7 @@
 import { normalizeImageGenerationOptions } from "@/lib/image-generation-options";
 import { normalizeGeminiImageContext } from "@/lib/gemini-image-conversation";
 
-import { normalizeGenerationProgress } from "@/lib/generation-task-contract";
+import { generationOutputBytes, normalizeGenerationProgress } from "@/lib/generation-task-contract";
 
 import {
   clearImageConversationHistory,
@@ -111,6 +111,20 @@ export type ImageConversationHistoryPageRequestOptions = Omit<
 export const IMAGE_CONVERSATIONS_CHANGED_EVENT = "chatgpt2api:image-conversations-changed";
 export const ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY = "chatgpt2api:image_active_conversation_id";
 export const IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT = "chatgpt2api:image-open-conversation";
+
+export function requestStudioConversation(conversationId: string) {
+  try {
+    window.localStorage.setItem(ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY, conversationId);
+  } catch {
+    // Navigation and the active-conversation event still work without browser storage.
+  }
+  window.dispatchEvent(
+    new CustomEvent(IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT, {
+      detail: { conversationId },
+    }),
+  );
+}
+
 class ImageConversationHistoryRequestStaleError extends Error {
   readonly code = "IMAGE_CONVERSATION_HISTORY_REQUEST_STALE";
 
@@ -547,6 +561,7 @@ function normalizeStoredImage(image: StoredImage): StoredImage {
     videoContract: normalizeVideoTaskContractReference(image.videoContract),
     mediaType: image.mediaType === "video" || image.videoUrl || image.mimeType?.startsWith("video/") ? "video" as const : "image" as const,
     videoUrl: typeof image.videoUrl === "string" && image.videoUrl ? image.videoUrl : undefined,
+    bytes: generationOutputBytes(image),
     mimeType: typeof image.mimeType === "string" && image.mimeType ? image.mimeType : undefined,
     taskId: typeof image.taskId === "string" && image.taskId ? image.taskId : undefined,
     taskRevision:

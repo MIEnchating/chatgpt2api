@@ -38,6 +38,7 @@ function userSession(menuPaths = []) {
     creationRpmLimit: 1,
     menuPaths,
     apiPermissions: [],
+    disabledModules: [],
     menus: [],
   };
 }
@@ -117,4 +118,12 @@ test("a failed speculative import is handled and lazy navigation retries success
   await flush();
   assert.deepEqual(importedPages, ["@/app/settings/page", "@/app/settings/page"]);
   assert.equal(renderToStaticMarkup(element), "<p>@/app/settings/page</p>");
+});
+
+test("disabled animation cannot preload through the studio permission", async () => {
+  const { preloadRoute, importedPages } = loadRoutes({ ...userSession(["/studio"]), disabledModules: ["motion"] });
+  preloadRoute("/motion");
+  preloadRoute("/studio");
+  await flush();
+  assert.deepEqual(importedPages, ["@/app/image/page"]);
 });

@@ -1,79 +1,66 @@
+import { AspectRatioGlyph, AspectRatioOptionButton } from "@/components/generation/aspect-ratio-option";
 import { ImageParameterLabel } from "@/components/generation/image-parameter-ui";
-import {
-  IMAGE_ASPECT_RATIO_PRESET_OPTIONS,
-  type ImageAspectRatio,
-  type ImageResolution,
-  type ImageSizeMode,
-} from "@/lib/image-options";
-import { AspectRatioOptionButton } from "@/components/generation/aspect-ratio-option";
-import { GenerationSizeBadge } from "@/components/generation/generation-size-badge";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Toggle } from "@/components/ui/toggle";
-import { cn } from "@/lib/utils";
+import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { isImageAspectRatio, type ImageResolution, type ImageSizeSelection } from "@/lib/image-options";
 
-const IMAGE_PRESET_GROUPS = [
-  { resolution: "auto", label: "常用比例" },
-  { resolution: "2k", label: "2K 预设" },
-  { resolution: "4k", label: "4K 预设" },
-] as const;
-
-type ImageSizePresetValue = {
-  mode: ImageSizeMode;
-  aspectRatio: ImageAspectRatio;
-  resolution: ImageResolution;
-};
-
-export function ImageSizePresetControls({
-  value,
-  previewLabel,
-  highResolution = false,
-  disabled = false,
-  ariaLabelPrefix = "图片",
-  className,
-  onChange,
-}: {
-  value: ImageSizePresetValue;
-  previewLabel?: string;
-  highResolution?: boolean;
-  disabled?: boolean;
-  ariaLabelPrefix?: string;
-  className?: string;
-  onChange: (patch: Partial<ImageSizePresetValue>) => void;
+export function ImageSizePresetControls({ value, ratios, resolutions, nativeRatio, summary, upscale, disabled, onChange }: {
+  value: ImageSizeSelection;
+  ratios: readonly string[];
+  resolutions: readonly ImageResolution[];
+  nativeRatio: boolean;
+  summary: string;
+  upscale: boolean;
+  disabled: boolean;
+  onChange: (patch: Partial<ImageSizeSelection>) => void;
 }) {
-  return (
-    <section className={cn("@container min-w-0 space-y-2", className)}>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <ImageParameterLabel help="常用比例由模型决定像素尺寸；2K、4K 预设指定尺寸档位，也可以在下方手动输入宽高。">宽高比</ImageParameterLabel>
-        <div className="flex min-w-0 items-center gap-2">
-          {previewLabel && value.mode !== "auto" ? <GenerationSizeBadge highResolution={highResolution}>{previewLabel}</GenerationSizeBadge> : null}
-          <Toggle size="sm" variant="outline" pressed={value.mode === "auto"} disabled={disabled} aria-label={`${ariaLabelPrefix}自动尺寸`} onClick={() => onChange({ mode: "auto", aspectRatio: "", resolution: "auto" })}>自动</Toggle>
-        </div>
+  const ratio = value.mode === "ratio" ? value.aspectRatio === "custom" ? value.customRatio : value.aspectRatio : "";
+  const resolution = value.mode === "ratio" || upscale ? value.resolution : "auto";
+  const fixedRatio = !nativeRatio && resolution !== "auto";
+  const selectRatio = (next: string) => {
+    if (next === "auto") {
+      if (fixedRatio) return;
+      onChange({ mode: resolution === "auto" ? "auto" : "ratio", aspectRatio: "", resolution });
+      return;
+    }
+    onChange({ mode: "ratio", aspectRatio: isImageAspectRatio(next) ? next : "custom", customRatio: next, resolution });
+  };
+  const selectResolution = (next: string) => {
+    if (!next) return;
+    const aspectRatio = ratio || (nativeRatio || next === "auto" ? "" : "1:1");
+    onChange({
+      mode: !aspectRatio && next === "auto" ? "auto" : "ratio",
+      aspectRatio: isImageAspectRatio(aspectRatio) ? aspectRatio : "custom",
+      resolution: next as ImageResolution,
+    });
+  };
+
+  return <>
+    {resolutions.length > 0 && <section className="grid min-w-0 gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <ImageParameterLabel>分辨率</ImageParameterLabel>
+        <output aria-label="生效尺寸" className="text-xs text-muted-foreground tabular-nums">{summary}</output>
       </div>
-      {IMAGE_PRESET_GROUPS.map((group) => (
-        <div key={group.resolution} className="grid min-w-0 gap-1.5" role="group" aria-label={`${ariaLabelPrefix}${group.label}`}>
-          {group.resolution !== "auto" ? <p className="text-xs text-muted-foreground">{group.label}</p> : null}
-          <div className="grid grid-cols-4 gap-1.5">
-            {IMAGE_ASPECT_RATIO_PRESET_OPTIONS.filter((option) => option.aspectRatio && option.resolution === group.resolution).map((option) => {
-              const active = value.mode === "ratio" && value.aspectRatio === option.aspectRatio && value.resolution === option.resolution;
-              return (
-                <AspectRatioOptionButton
-                  key={option.value}
-                  active={active}
-                  disabled={disabled}
-                  label={option.aspectRatio}
-                  aria-label={`${ariaLabelPrefix} ${option.label}`}
-                  ratio={option.aspectRatio}
-                  layout="preview"
-                  onClick={() => onChange({
-                    mode: "ratio",
-                    aspectRatio: option.aspectRatio,
-                    resolution: option.resolution,
-                  })}
-                />
-              );
-            })}
-          </div>
-        </div>
-      ))}
-    </section>
-  );
+      <ToggleGroup type="single" size="sm" variant="outline" spacing={0} value={value.mode === "custom" ? "" : resolution}
+        disabled={disabled} aria-label="图片分辨率" className="grid w-full auto-cols-fr grid-flow-col" onValueChange={selectResolution}>
+        {!upscale && <ToggleGroupItem className="h-8 min-w-0 px-1" value="auto">自动</ToggleGroupItem>}
+        {resolutions.map(level => <ToggleGroupItem key={level} className="h-8 min-w-0 px-1" value={level}>{level.toUpperCase()}</ToggleGroupItem>)}
+      </ToggleGroup>
+    </section>}
+    {ratios.length > 0 && <section className="grid min-w-0 gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <ImageParameterLabel>宽高比</ImageParameterLabel>
+        {ratios.length <= 8 && <Toggle size="sm" pressed={!ratio && value.mode !== "custom"} disabled={disabled || upscale || fixedRatio}
+          aria-label="图片自动尺寸" onClick={() => selectRatio("auto")}>自动</Toggle>}
+      </div>
+      {ratios.length > 8 ? <Select disabled={disabled || upscale} value={value.mode === "custom" ? "" : ratio || "auto"} onValueChange={selectRatio}>
+        <SelectTrigger className="w-full" aria-label="图片画幅比例"><SelectValue placeholder="自定义尺寸" /></SelectTrigger>
+        <SelectContent><SelectItem value="auto" disabled={fixedRatio}>自动</SelectItem>{ratios.map(item => <SelectItem key={item} value={item} aria-label={item} textValue={item}><AspectRatioGlyph ratio={item} />{item}</SelectItem>)}</SelectContent>
+      </Select> : <div className="grid grid-cols-4 gap-1.5" role="group" aria-label="图片常用比例">
+        {ratios.map(item => <AspectRatioOptionButton key={item} active={ratio === item} disabled={disabled || upscale}
+          aria-label={`图片 ${item}`} label={item} ratio={item} layout="preview" onClick={() => selectRatio(item)} />)}
+      </div>}
+    </section>}
+  </>;
 }

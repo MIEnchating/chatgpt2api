@@ -1,9 +1,11 @@
+import { reusedImageSettings, reusedVideoSettings } from "../src/app/image/studio-reuse.ts";
+import { ReusedWorkbenchSettings } from "../src/lib/workbench-preferences.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { canDispatchImageTurn, imageConversationHasActiveTurn } from "../src/lib/image-task-state.ts";
-import { storedImageVisibilityPath } from "../src/app/image/studio-task-results.ts";
+import { imageSelectionKey, isStoredVideo, storedImageVisibilityPath } from "../src/app/image/studio-task-results.ts";
 import { studioRetryRoute } from "../src/app/image/video-task-state.ts";
 
 const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/image/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
@@ -22,6 +24,70 @@ function callback(name, context) {
   const compiled = ts.transpile(`const handler = ${expression};`, { target: ts.ScriptTarget.ES2022 });
   return new Function(...Object.keys(context), `${compiled}\nreturn handler;`)(...Object.values(context));
 }
+
+test("reusing the original prompt replaces the draft references without submitting a turn", () => {
+  const references = [{ name: "one", source: "upload" }, { name: "two", source: "conversation" }];
+  const draft = { prompt: "old", references: [] };
+  const pending = { current: 0 };
+  const errors = [];
+  const reuse = callback("handleReusePrompt", {
+    referenceUploadPendingCountRef: pending, videoFrameUploadsRef: { current: new Map() },
+    videoReferenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
+    promptApplyRequestIdRef: { current: 0 }, textareaRef: { current: null },
+    workbenchPreferencesReady:true, workbenchBaselinePendingRef:{current:false}, imageModel: "current", imageModelSettingsRef: { current: { current: {} } }, reusedImageRef: { current: null },
+    restoreImageSizeSelection: () => ({mode:"auto", resolution:"auto"}), reusedImageSettings, ReusedWorkbenchSettings,
+    applyImageWorkbenchSettings: value => assert.equal(value.image_count, 1),
+    setComposerMode: mode => assert.equal(mode, "image"),
+    setImagePrompt: value => { draft.prompt = value; }, replaceReferenceImages: value => { draft.references = value; },
+    toast: { error: message => errors.push(message) },
+  });
+  reuse({ prompt: "original", promptContext: { preparedPrompt: "optimized" }, mode: "edit", referenceImages: references });
+  assert.deepEqual(draft, { prompt: "original", references });
+  pending.current = 1;
+  reuse({ prompt: "busy", mode: "generate", referenceImages: [] });
+  assert.deepEqual(draft, { prompt: "original", references });
+  assert.equal(errors.length, 1);
+  pending.current = 0;
+  reuse({ prompt: "text only", mode: "generate", referenceImages: [] });
+  assert.deepEqual(draft, { prompt: "text only", references: [] });
+});
+
+test("dropping a result requires a finished item of the displayed conversation and a usable media source", () => {
+  const ready = { id: "done", status: "success", url: "/original.png" };
+  const displayedConversation = { id: "current", turns: [{ id: "turn", images: [
+    { id: "preview", status: "error", url: "/preview.png" }, { id: "pending", status: "loading" },
+    { id: "video", status: "success", mediaType: "video" }, ready,
+  ] }] };
+  const added = [];
+  const drop = callback("handleResultDrop", { displayedConversation, imageSelectionKey, isStoredVideo, handleContinueEdit: image => added.push(image) });
+  for (const key of ["other:turn:done", "current:turn:preview", "current:turn:pending", "current:turn:video", "https://example.test/file.png"]) drop(key);
+  assert.deepEqual(added, []);
+  drop("current:turn:done");
+  assert.deepEqual(added, [ready]);
+});
+
+test("video references reserve a slot during reads and skip uploads when the draft changes", async () => {
+  const epoch = { current: 0 }, pending = { current: 0 }, errors = [];
+  let release;
+  const read = new Promise(resolve => { release = resolve; });
+  const add = callback("handleVideoReferenceFileChange", {
+    referenceUploadEpochRef: epoch, pageActiveRef: { current: true }, videoReferenceUploadPendingCountRef: pending,
+    videoModel: "fixture", videoWorkbenchReferenceLimitError: (_, images, count) => count > 1 ? "full" : "",
+    referenceImagesRef: { current: [] }, referenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
+    videoReferenceVideoURLs: [], videoReferenceImageURLs: [], videoReferenceAudioURLsRef: { current: [] },
+    setVideoReferenceUploading: () => {}, resolveMediaURL: () => read, toast: { error: message => errors.push(message) },
+    uploadVideoReference: () => assert.fail("stale video upload"), setVideoReferenceVideoURLs: () => assert.fail("stale reference"),
+  });
+  const image = { id: "done", status: "success", storageKey: "server:fixture" };
+  const first = add(image);
+  await add(image);
+  assert.equal(pending.current, 1);
+  assert.deepEqual(errors, ["full"]);
+  epoch.current++;
+  release("/fixture.mp4");
+  await first;
+  assert.deepEqual(errors, ["full"]);
+});
 
 test("early Agent images keep the queue active and ignore duplicates and late deliveries", () => {
   const pending = { id: "slot", taskId: "queue-task", status: "loading" };
@@ -137,6 +203,9 @@ for (const name of ["handleVideoFrameFileChange", "handleVideoReferenceFileChang
     const context = {
       referenceUploadEpochRef: epoch, pageActiveRef: { current: true },
       videoFrameUploadsRef: { current: new Map() }, videoReferenceUploadPendingCountRef: { current: 0 },
+      videoModel: "fixture", videoWorkbenchReferenceLimitError: () => "", referenceImagesRef: { current: [] },
+      referenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
+      videoReferenceVideoURLs: [], videoReferenceImageURLs: [], videoReferenceAudioURLsRef: { current: [] },
       session: { key: "session-a" }, getCachedAuthSession: () => ({ key: "session-a" }),
       setVideoFrameUploading: () => {}, setVideoReferenceUploading: () => {},
       uploadVideoImageReference: () => upload, uploadVideoReference: () => upload,
@@ -215,15 +284,13 @@ test("IME confirmation does not submit a generation request", () => {
   assert.equal(submitted, 1);
 });
 
-for (const name of ["handleRetryImage", "handleRegenerateTurn"]) {
-  test(`${name} refuses to queue an old result while another turn is generating`, async () => {
-    const fixture = turnContext();
-    fixture.context.conversationsRef.current[0].turns.push({ id: "other", status: "generating", images: [{ status: "loading" }] });
-    await callback(name, fixture.context)("conversation", "turn", 0);
-    assert.match(fixture.messages[0], /当前会话正在生成/);
-    assert.equal(fixture.saved, undefined);
-  });
-}
+test(`handleRetryImage refuses to queue an old result while another turn is generating`, async () => {
+  const fixture = turnContext();
+  fixture.context.conversationsRef.current[0].turns.push({ id: "other", status: "generating", images: [{ status: "loading" }] });
+  await callback("handleRetryImage", fixture.context)("conversation", "turn", 0);
+  assert.match(fixture.messages[0], /当前会话正在生成/);
+  assert.equal(fixture.saved, undefined);
+});
 
 test("top media tabs change the composer in place and retain reference upload guards", () => {
   let tabs;
@@ -322,4 +389,47 @@ test("conversation media mode restores after preferences and detail are ready", 
   context.selectedConversationNeedsDetail = false;
   syncConversationComposerMode(context);
   assert.equal(mode, "video");
+});
+
+test("reuse carries only supported output controls to the selected image model and isolates its preferences", () => {
+  const size = {mode:"ratio", aspectRatio:"16:9", resolution:"2k"};
+  const turn = {model:"previous", referenceImages:[], count:3, quality:"high", outputFormat:"webp", outputCompression:0};
+  const saved = {image_count:1, image_quality:"low", image_resolution:"auto", image_aspect_ratio:"1:1"};
+  const draft = reusedImageSettings(turn, "gpt-image-2", size, saved);
+  assert.deepEqual([draft.image_count,draft.image_quality,draft.image_resolution,draft.image_aspect_ratio,draft.image_output_format,draft.image_output_compression], [3,"high","2k","16:9","webp","0"]);
+  const temporary = new ReusedWorkbenchSettings("gpt-image-2");
+  assert.equal(temporary.preferences(draft, saved).image_count, 1);
+  const edited = temporary.preferences({...draft,image_count:2}, saved);
+  assert.deepEqual([edited.image_count,edited.image_quality,edited.image_resolution],[2,"low","auto"]);
+  const other = reusedImageSettings({...turn,outputFormat:"gif"}, "gpt-image-2", size, saved);
+  assert.equal(other.image_output_format,"png");
+  assert.throws(()=>reusedImageSettings({...turn,referenceImages:Array(99).fill({})},"gpt-image-2",size,saved),/参考图/);
+});
+
+test("reuse validates video settings against the selected contract", async () => {
+  const {activeVideoModelContracts, installVideoModelContracts} = await import("../src/lib/video-model-contracts.ts");
+  const previous = activeVideoModelContracts();
+  const contract = JSON.parse(readFileSync(new URL("../../internal/protocol/video_model_contracts.json",import.meta.url))).contracts[0];
+  contract.models = ["target"];
+  contract.model_profiles = [];
+  contract.capability.audio_control = "toggle";
+  contract.capability.parameters = [{name:"seed",type:"integer",minimum:0}];
+  installVideoModelContracts([contract]);
+  try {
+    const turn = {referenceImages:[],size:"9:16",count:2,videoSeconds:8,videoResolution:"768p",videoGenerateAudio:true,videoWatermark:true,videoParameters:{seed:0,unknown:true}};
+    assert.deepEqual(reusedVideoSettings(turn,"target"),{video_size:"9:16",video_task_count:2,video_seconds:"8",video_resolution:"768p",video_generate_audio:true,video_watermark:true,video_parameters:{seed:0}});
+    const other = reusedVideoSettings({...turn,videoSeconds:90,videoResolution:"8k",videoParameters:{seed:-1}},"target");
+    assert.deepEqual([other.video_seconds,other.video_resolution,other.video_parameters],["5","768p",{}]);
+  } finally { installVideoModelContracts(previous); }
+});
+
+test("generation reports never copy raw errors, prompts, credentials, request options, or signed URLs", async () => {
+  const { generationErrorReport } = await import("../src/components/generation/generation-error-report.ts");
+  const error = "HTTP 429 sk-secret https://example.invalid/download?sig=secret channel=internal request=private";
+  const time = "2026-01-01T01:01:01.000Z";
+  const report = generationErrorReport({turn:{createdAt:time,model:"image-2",prompt:"private",size:"16:9",count:2,sizeSelection:{resolution:"2k"},tokenName:"secret"},image:{error,taskId:"job-1"}});
+  assert.equal(report, "任务 ID job-1\n时间 " + time + "\n模型 image-2\n尺寸 16:9\n分辨率 2k\n数量 2\n错误摘要 请求频率受限");
+  const video = generationErrorReport({node:{type:"video",task_id:"job-2",generation_video_seconds:5,generation_video_model:"video",generation_video_resolution:"720p",generation_video_parameters:{token:"secret"},generation_error:"timeout secret"}});
+  assert.equal(video,"任务 ID job-2\n模型 video\n分辨率 720p\n时长 5 秒\n错误摘要 任务超时");
+  assert.equal(generationErrorReport({agentID:"https://example.invalid?secret",model:"sk-secret",error:"data:image/png;base64,secret"}), "错误摘要 执行失败，未识别到具体原因");
 });

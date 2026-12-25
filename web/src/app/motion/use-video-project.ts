@@ -5,11 +5,12 @@ import { cancelCreationTask, createVideoGenerationTask, fetchCreationTasks, type
 import { waitForCreationTask } from "@/lib/creation-task-events";
 import { getCachedAuthSession } from "@/lib/session";
 import { mergeImageConversationHistory, fetchImageConversationHistoryItem } from "@/services/api/image-conversations";
-import { resolveMediaURL } from "@/services/file-storage";
-import { persistCreationTaskOutputs } from "@/services/generation-result-storage";
-import { addedImages, reviewHistory, revisionFiles, directorReply, projectRequest, recordProduction, type ProductionEvent, type Project, type ProjectImage, type ProjectSummary } from "./project";
+import { resolveMediaURL, uploadMediaBlob } from "@/services/file-storage";
+import { ensureGeneratedMediaAsset } from "@/services/generation-result-storage";
+import { addedImages, projectUserTurn, reviewHistory, revisionFiles, directorReply, projectRequest, recordProduction, type ProductionEvent, type Project, type ProjectImage, type ProjectSummary } from "./project";
+import type { RenderSample } from "./browser-render";
 import type { ReasoningEffort } from "@/lib/reasoning-effort";
-import { rendererLabels, type MotionRenderer, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
+import { rendererLabels, type MotionRenderer, type MotionInspection, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
 
 export function useVideoProject(id: string, sessionKey: string, onSaved: (project: ProjectSummary) => void) {
   const [project, setProject] = useState<Project>();
@@ -17,12 +18,15 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
   const [saving, setSaving] = useState(false);
   const [issue, setIssue] = useState("");
   const [events, setEvents] = useState<ProductionEvent[]>([]);
+  const [planningText, setPlanningText] = useState("");
+  const [renderSample, setRenderSample] = useState<RenderSample>();
   const [phase, setPhase] = useState("");
   const [workingShot, setWorkingShot] = useState<number>();
   const [frames, setFrames] = useState<MotionSnapshot[]>([]);
   const [progress, setProgress] = useState(0);
   const [queued, setQueued] = useState(false);
   const [stopping, setStopping] = useState(false);
+  const cancel = useRef<(() => Promise<void>) | undefined>(undefined);
   const mounted = useRef(false);
   const restoredTask = useRef("");
   const current = useCallback(() => mounted.current && getCachedAuthSession()?.key === sessionKey, [sessionKey]);
@@ -59,6 +63,8 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
       if (!current()) return;
       setProgress(0);
       setPhase("");
+      setPlanningText("");
+      setRenderSample(undefined);
       setWorkingShot(undefined);
       setEvents([]);
       setFrames([]);
@@ -81,76 +87,189 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     const stage = project.stage === "planning" ? "planning" : "rendering";
     let activePhase = "";
     let history: ProductionEvent[] = [];
-    function record(phase: string, detail = "") {
+    let latest = project;
+    let pending = "";
+    function guard() {
+      signal.throwIfAborted();
+      if (!current()) throw new DOMException("会话已变更", "AbortError");
+    }
+    function change(phase: string, detail = "", shot?: number) {
+      guard();
+      activePhase = phase;
+      setPhase(phase);
+      setWorkingShot(shot);
       history = recordProduction(history, phase, detail);
       setEvents(history);
     }
     function update(task: CreationTask) {
-      if (signal.aborted) return;
+      guard();
       setQueued(task.status === "queued");
-      if (stage === "rendering") {
-        if (task.status === "queued" || task.status === "success") return;
-        activePhase = task.upstream_status || activePhase || (project?.brief ? "" : "rendering");
-        setPhase(activePhase);
-        setWorkingShot(task.motion_shot);
-        const snapshots = task.data?.[0]?.motion_frames ?? [];
-        if (task.status !== "running") return;
-        setFrames(snapshots);
-        const detail = activePhase === "reviewing" && snapshots.length ? `${snapshots.length} 张抽帧`
-          : activePhase === "rendering" && typeof task.progress === "number" ? `${task.progress}%` : task.data?.[0]?.motion_activity;
-        record(activePhase, detail);
-      }
-      if (typeof task.progress === "number") setProgress(task.progress);
+      if (task.status !== "running") return;
+      const data = task.data?.[0];
+      if (stage === "planning") setPlanningText(data?.text_response ?? "");
+      else if (task.upstream_status) change(task.upstream_status, data?.motion_activity, data?.motion_shot);
     }
+    const interrupt = (cancelled: boolean, error?: string) => save({
+      ...latest, stage: cancelled ? "cancelled" : "failed", failedStage: stage,
+      events: history, failedPhase: activePhase, error,
+    });
+    cancel.current = async () => {
+      controller.abort();
+      if (pending) {
+        try {
+          await cancelCreationTask(pending);
+        } catch {
+          toast.warning("已停止浏览器制作，未能确认模型任务是否停止");
+        }
+      }
+      await interrupt(true);
+    };
 
-    async function execute(active: Project) {
-      // Resume existing work. A reload can also land between the durable save and dispatch.
-      const existing = restoredTask.current === active.taskId
-        ? (await fetchCreationTasks([active.taskId], { signal })).items.find(task => task.id === active.taskId)
+    async function request(input: ReturnType<typeof projectRequest>) {
+      guard();
+      pending = input.clientTaskId;
+      const existing = restoredTask.current === latest.taskId
+        ? (await fetchCreationTasks([pending], { signal })).items.find(task => task.id === pending)
         : undefined;
-      if (!current() || signal.aborted) return;
-      const task = existing ?? await createVideoGenerationTask({ ...projectRequest(active), requestOptions: { signal } });
+      guard();
+      const task = existing ?? await createVideoGenerationTask({ ...input, requestOptions: { signal } });
       update(task);
       const result = task.status === "queued" || task.status === "running"
         ? await waitForCreationTask(task.id, { signal, timeoutMs: null, onProgress: update }) : task;
-      if (signal.aborted || !current()) return;
-      if (result.status === "cancelled") {
-        await save({ ...active, stage: "cancelled", failedStage: stage, events: history, failedPhase: activePhase });
-        return;
-      }
+      guard();
+      pending = "";
+      setQueued(false);
+      const item = result.data?.[0];
       if (result.status !== "success") {
-        await save({
-          ...active, stage: "failed", failedStage: stage, events: history,
-          failedPhase: result.upstream_status || activePhase, error: result.error || "任务失败，请重试",
-          draftRevisions: reviewHistory(active, result.data?.[0]?.motion_revisions),
-          draftFiles: result.data?.[0]?.motion_draft ?? active.draftFiles,
-        });
-        return;
+        if (item?.motion_draft) latest = { ...latest, draftFiles: item.motion_draft, draftRevisions: reviewHistory(latest, item.motion_revisions) };
+        if (result.status === "cancelled") {
+          controller.abort();
+          await interrupt(true);
+          signal.throwIfAborted();
+        }
+        throw new Error(result.error || "任务失败，请重试");
       }
+      if (!item) throw new Error("没有收到任务结果");
+      return item;
+    }
+
+    async function execute(active: Project) {
+      const input = projectRequest(active);
       if (stage === "planning") {
-        await save(directorReply(active, result.data?.[0]?.text_response || ""));
+        const result = await request(input);
+        await save(directorReply(active, result.text_response || ""));
         return;
       }
-      activePhase = "saving";
-      setPhase(activePhase);
-      record(activePhase);
+      const { prepareBrowser } = await import("./browser-render");
+      guard();
+      const browser = await prepareBrowser(active.brief ?? active.plan!, active.images ?? [], signal);
+      guard();
+      function progress(value: number, shot?: number, sample?: RenderSample, muxing = false) {
+        guard();
+        setProgress(value);
+        setRenderSample(sample);
+        if (muxing) change("muxing");
+        else change("rendering", value + "%", shot);
+      }
+      let blob: Blob;
+      if (active.brief) {
+        const brief = active.brief;
+        let artifact = active.artifact;
+        if (!artifact) {
+          change(active.draftFiles ? "checking" : "authoring");
+          let source = (await request(input)).motion_artifact;
+          for (let pass = 1; pass <= 4; pass++) {
+            if (!source?.files) throw new Error("未收到动画工程");
+            latest = { ...latest, draftFiles: source.files, draftRevisions: reviewHistory(latest, source.revisions) };
+            change("checking", "第 " + pass + " 版");
+            setFrames([]);
+            let inspection: MotionInspection;
+            try {
+              const film = await browser.open(source);
+              try {
+                inspection = await browser.inspect(film, (shot, samples) => {
+                  change("checking", "", shot);
+                  setFrames(samples);
+                });
+              } finally {
+                film.close();
+              }
+            } catch (error) {
+              guard();
+              setFrames([]);
+              inspection = { feedback: String(error).slice(0, 900) };
+            }
+            const revision = latest.draftRevisions?.at(-1);
+            if (revision?.state === "pending") {
+              latest = { ...latest, draftRevisions: [...latest.draftRevisions!.slice(0, -1),
+                { ...revision, state: "feedback" in inspection ? "failed" : "checked" }] };
+            }
+            if ("frames" in inspection) {
+              setFrames(inspection.frames);
+              change("reviewing", inspection.frames.length + " 张抽帧");
+            } else {
+              if (pass === 4) throw new Error(inspection.feedback);
+              change("repairing");
+            }
+            const reviewed = await request({
+              ...input, clientTaskId: active.taskId + "-" + pass,
+              production: { brief, files: source.files, resume: true, inspection },
+            });
+            source = reviewed.motion_artifact;
+            if (source?.review && "frames" in inspection) {
+              artifact = { ...source, frames: inspection.frames, passes: pass, revisions: latest.draftRevisions };
+              break;
+            }
+          }
+          if (!artifact) {
+            latest = { ...latest, draftFiles: source?.files ?? latest.draftFiles, draftRevisions: reviewHistory(latest, source?.revisions) };
+            throw new Error("已完成四轮检查，最后的修改已保存。可从草稿继续复检。");
+          }
+          // Persist approval before encoding so reopening never repeats a paid review.
+          latest = { ...latest, artifact, draftFiles: undefined, draftRevisions: undefined, previousFiles: undefined, revision: latest.revision + 1 };
+          await mergeImageConversationHistory([latest], { workspace: "motion" });
+        }
+        guard();
+        setFrames(artifact.frames);
+        progress(0);
+        const film = await browser.open(artifact);
+        try {
+          blob = await browser.encode(film, progress);
+        } finally {
+          film.close();
+        }
+      } else {
+        const plan = (await request(input)).motion_plan;
+        if (!plan) throw new Error("未收到已校验的分镜");
+        progress(0);
+        blob = await browser.encodePlan(plan, progress);
+      }
+      change("saving", (blob.size / 1048576).toFixed(1) + " MB");
       setProgress(100);
-      const stored = await persistCreationTaskOutputs(result, {
-        expectedSessionKey: sessionKey, signal,
-        assetContext: { prompt: active.title, source: "代码动画" },
-        onError: () => toast.warning("视频已生成，但未能保存到资产库，请及时下载"),
-      });
-      const output = stored.data?.[0];
-      if (!output?.video_url) throw new Error("未收到可播放的视频");
+      const uploaded = await uploadMediaBlob(blob, "motion-" + active.taskId + ".mp4", signal);
+      guard();
+      if (!uploaded.storageKey || !uploaded.url || uploaded.url.startsWith("blob:")) throw new Error("上传成片失败，请重新导出");
       const video: Project["video"] = {
-        kind: "video", title: active.title, url: output.video_url, mimeType: "video/mp4",
-        storageKey: output.storageKey || output.storage_key,
+        kind: "video", title: active.title, url: uploaded.url, mimeType: "video/mp4", storageKey: uploaded.storageKey,
+        renderer: active.renderer, seconds: (active.brief ?? active.plan!).seconds, resolution: (active.brief ?? active.plan!).resolution,
       };
-      const artifact = result.data?.[0]?.motion_artifact;
-      if (active.brief && !artifact) throw new Error("未收到动画工程，请检查任务结果");
-      if (!signal.aborted) await save({
-        ...active, stage: "complete", video, events: history, previousFiles: undefined, draftFiles: undefined, draftRevisions: undefined,
-        artifact: artifact && { ...artifact, revisions: reviewHistory(active, artifact.revisions) },
+      try {
+        await ensureGeneratedMediaAsset({
+          id: active.taskId, status: "success", mode: "video", model: active.model,
+          created_at: active.createdAt, updated_at: new Date().toISOString(),
+        }, {
+          type: "video", video_url: uploaded.url, mime_type: video.mimeType, storageKey: video.storageKey,
+          bytes: uploaded.bytes, width: uploaded.width, height: uploaded.height, duration_ms: uploaded.durationMs,
+        }, 0, {
+          expectedSessionKey: sessionKey, signal, assetContext: { prompt: active.title, source: "代码动画" },
+        });
+      } catch {
+        guard();
+        toast.warning("成片已保存到项目，但未能加入资产库");
+      }
+      guard();
+      await save({
+        ...latest, stage: "complete", video, events: history,
         turns: [...active.turns, { id: active.taskId, role: "assistant", content: rendererLabels[active.renderer ?? "hyperframes"] + " 成片已生成。你可以预览、下载，或告诉我想改哪里。", video }],
       });
     }
@@ -158,12 +277,15 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     void execute(project).catch(error => {
       if (signal.aborted || !current()) return;
       const message = error instanceof SyntaxError ? "模型未返回可用的制作方案，请重试" : error.message;
-      void save({ ...project, stage: "failed", failedStage: stage, events: history, failedPhase: activePhase, error: message });
+      void interrupt(false, message);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      cancel.current = undefined;
+    };
   }, [current, project, running, save, sessionKey]);
 
-  async function send(prompt: string, model: string, tokenName: string, reasoningEffort: ReasoningEffort, images: ProjectImage[], renderer: MotionRenderer) {
+  async function send(prompt: string, model: string, tokenName: string, reasoningEffort: ReasoningEffort, images: ProjectImage[], renderer: MotionRenderer, answers?: string[]) {
     if (running || saving || !prompt.trim()) return;
     const now = new Date().toISOString();
     const taskId = nanoid();
@@ -175,7 +297,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
       brief: project?.brief, previousFiles: revisionFiles(project, renderer),
       plan: project?.plan, descriptions: project?.descriptions, summary: project?.summary,
       concept: project?.concept, direction: project?.direction,
-      turns: [...(project?.turns ?? []), { role: "user", id: nanoid(), content: prompt, images: added.length ? added : undefined }],
+      turns: [...(project?.turns ?? []), projectUserTurn(project, nanoid(), prompt, added, answers)],
     });
   }
 
@@ -186,19 +308,14 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
       ...project, ...director, renderer, ...("shots" in plan ? { brief: plan, previousFiles: revisionFiles(project, renderer) } : { plan }),
       artifact: undefined, draftFiles: undefined, draftRevisions: undefined, stage: confirmed ? "rendering" : "review", taskId: nanoid(),
       error: undefined, failedStage: undefined, failedPhase: undefined, events: undefined, video: undefined, choices: undefined,
-      turns: [...project.turns, { role: "user", id: nanoid(), content: confirmed ? "确认计划，使用 " + rendererLabels[renderer] + " 制作" : "已调整分镜与参数" }],
+      turns: [...project.turns, { role: "user", action: true, id: nanoid(), content: confirmed ? "确认计划，使用 " + rendererLabels[renderer] + " 制作" : "已调整分镜与参数" }],
     });
   }
 
   async function stop() {
     if (!project || stopping) return;
     setStopping(true);
-    try {
-      await cancelCreationTask(project.taskId);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : "停止任务失败");
-      setStopping(false);
-    }
+    await cancel.current?.();
   }
 
   function retry() {
@@ -206,5 +323,5 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     void save({ ...project, stage: project.failedStage, taskId: nanoid(), failedStage: undefined, failedPhase: undefined, events: undefined, error: undefined });
   }
 
-  return { project, loading, saving, running, issue, events: project?.events ?? events, phase, workingShot, frames, progress, queued, stopping, send, render, stop, retry };
+  return { project, loading, saving, running, issue, events: project?.events ?? events, planningText, renderSample, phase, workingShot, frames, progress, queued, stopping, send, render, stop, retry };
 }

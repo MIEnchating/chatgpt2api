@@ -19,6 +19,7 @@ import { createRequire } from "node:module";
 import { CONTEXT_COMPACTION_RATIO, contextTokenBudget, DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS, estimateCanvasAgentTokens } from "../src/app/canvas/agent/canvas-agent-memory.ts";
 import { canvasAgentHistorySummaries } from "../src/app/canvas/agent/canvas-agent-history.ts";
 import { canvasAgentAutoTitle, parseCanvasAgentSessions } from "../src/app/canvas/agent/canvas-agent-sessions.ts";
+import { prepareCanvasMediaFiles } from "../src/app/canvas/canvas-media-import.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const panelSource = read("../src/app/canvas/canvas-agent-panel.tsx");
@@ -50,14 +51,6 @@ test("历史会话接受合法的画布改动摘要并拒绝不一致计数", ()
   };
   assert.equal(parseCanvasAgentSessions([base])[0].messages[0].canvasChangeSummary.total, 3);
   assert.throws(() => parseCanvasAgentSessions([{ ...base, messages: [{ ...base.messages[0], canvasChangeSummary: { added: 1, updated: 2, removed: 0, total: 2 } }] }]), /对话记录数据无效/);
-});
-
-test("Agent 草稿按画布和会话保存在浏览器本地并恢复引用", () => {
-  assert.match(panelSource, /canvas-agent-draft:\$\{canvasId\}:\$\{activeSession\.id\}/);
-  assert.match(panelSource, /localStorage\.getItem\([^)]*canvas-agent-draft/);
-  assert.match(panelSource, /referenceNodeIDs/);
-  assert.match(panelSource, /localStorage\.setItem\([^,]+, JSON\.stringify\(\{ text: input, referenceNodeIDs: composerReferenceNodeIDs \}\)\)/);
-  assert.match(panelSource, /localStorage\.removeItem\(key\)/);
 });
 
 test("external MCP reads and confirms scripts through the authoritative backend tool chain", async () => {
@@ -117,7 +110,7 @@ test("context estimates run outside render and draft edits reuse the current est
   const memo = [];
   let cursor = 0, contextReads = 0, requested, result = {}, submissions = 0;
   const render = new Function("useMemo", "useCanvasAgentTokenEstimate", "estimateCanvasAgentTokens", "CONTEXT_COMPACTION_RATIO", "contextTokenBudget", "DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS", "props", "canvasAgentModelSettings", `
-    const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, canvasEfforts, mediaModels, agentConfig, busy, input, agentMode, codex, composerReferenceNodeIDs, draftAttachments} = props;
+    const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, canvasEfforts, mediaModels, agentConfig, busy, input, agentMode, codex, draftNodeIDs, draftAttachments} = props;
     ${code}
     return contextInfo;
   `);
@@ -125,7 +118,7 @@ test("context estimates run outside render and draft edits reuse the current est
     open: true, activeSession: { agentState: {}, protocolMessages: [{ role: "user", content: "历史消息".repeat(10000) }], messages: [] },
     getAgentContext: () => { contextReads++; return { project: { nodeCount: props.nodes.length }, nodes: props.nodes }; },
     nodes: [{ id: "text", prompt: "原始文本" }], selectedNodeIDs: [], model: "test-model", mediaModels: { image: {}, video: {} },
-    agentConfig: {}, busy: false, input: "", agentMode: "native", codex: {}, composerReferenceNodeIDs: [], draftAttachments: { attachments: [] },
+    agentConfig: {}, busy: false, input: "", agentMode: "native", codex: {}, draftNodeIDs: [], draftAttachments: { attachments: [] },
   };
   const budget = () => {
     cursor = 0;
@@ -145,6 +138,9 @@ test("context estimates run outside render and draft edits reuse the current est
   assert.equal(submissions, 1);
   result = { tokens: estimateCanvasAgentTokens(requested) };
   const initial = budget().tokens;
+  props.draftNodeIDs = ["target", "upstream"];
+  props.draftAttachments.attachments = [{ id: "upload" }];
+  assert.equal(budget().rows.find(row => row.label === "引用资产").value, "3 个");
   for (const input of ["第", "第一", "第一条补充要求"]) {
     props.input = input;
     assert.ok(budget().tokens > initial);
@@ -392,7 +388,9 @@ test("sending an answer keeps the question controls and puts loading in its send
   const html = renderToStaticMarkup(createElement(CanvasAgentQuestionCard, { question, busy: true, active: true, onAnswer() { return true; } }));
   assert.match(html, /采用哪种方案/);
   assert.match(html, /使用现有方案/);
-  assert.match(html, /<button[^>]*aria-busy="true"[^>]*>[\s\S]*animate-spin[\s\S]*发送<\/button>/);
+  const send = html.match(/<button[^>]*aria-busy="true"[^>]*>([\s\S]*?)<\/button>/)?.[1];
+  assert.match(send, /animate-spin/);
+  assert.equal(send.replace(/<[^>]*>/g, ""), "发送");
   assert.doesNotMatch(html, /正在继续|已回答：|正在发送/);
 });
 
@@ -626,6 +624,7 @@ test("starter batch uploads preserve order and continue after one image fails", 
   const gate = new Promise(resolve => { release = resolve; });
   const dependencies = {
     uploadingAssetsRef, setUploadingAsset: value => busy.push(value),
+    prepareCanvasMediaFiles,
     uploadImage: async file => { uploaded.push(file.name); if (file.name === "first.png") await gate; if (file.name === "failed.png") throw new Error("模拟失败"); return { url: `/${file.name}` }; },
     uploadAssetMediaFile: () => assert.fail("Image paste must not upload a video"),
     addPendingAsset: value => added.push(value), toast: { error: value => errors.push(value) },

@@ -15,6 +15,7 @@ jshook/responses/local/
 docs/*
 !docs/architecture.md
 !docs/creation-task-events.md
+!docs/creation-modules.md
 !docs/image-generation-api.md
 !docs/grok-gemini-image-api.md
 !docs/video-generation-api.md
@@ -31,6 +32,7 @@ docs/examples/*
 !docs/windows-desktop.md
 !docs/ui-component-audit.md
 !docs/canvas-alignment.md
+!docs/canvas-content-node-design.md
 !docs/canvas-agent-kernel.md
 !docs/canvas-production-review.md
 !docs/channel-parameter-translation.md

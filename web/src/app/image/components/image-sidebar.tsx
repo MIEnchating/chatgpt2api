@@ -9,7 +9,7 @@ import { Item } from "@/components/ui/item";
 import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
-import { ChatCircleDotsIcon as SquarePen } from "@phosphor-icons/react/dist/csr/ChatCircleDots";
+import { NotePencilIcon } from "@phosphor-icons/react/dist/csr/NotePencil";
 import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { PushPinIcon as Pin } from "@phosphor-icons/react/dist/csr/PushPin";
@@ -98,7 +98,7 @@ export function ImageSidebar({
         </div>
         {!hideActionButtons && (
           <Button variant="outline" className="mb-1 w-full justify-start" onClick={onCreateDraft}>
-            <SquarePen />
+            <NotePencilIcon />
             新建对话
           </Button>
         )}
@@ -189,7 +189,7 @@ export function ImageSidebar({
                       aria-current={active ? "true" : undefined}
                       className="h-9 min-w-0 flex-1 justify-start gap-1.5 px-2 text-left font-normal"
                     >
-                      <span className="min-w-0 flex-1 truncate" title={conversation.title}>{conversation.title}</span>
+                      <span className="min-w-0 flex-1 truncate" data-tooltip={conversation.title}>{conversation.title}</span>
                     </Button>
                     {busy || unread ? <span className="pointer-events-none flex shrink-0 items-center">
                       {busy ? <Spinner aria-label="任务处理中" className="size-3.5 motion-reduce:animate-none" /> : <span role="status" aria-label="任务已完成，未查看" className="size-2 rounded-full bg-current" />}

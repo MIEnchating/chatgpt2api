@@ -1,3 +1,4 @@
+import { validContentFields } from "./canvas-content";
 import { createZip, MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, readZip } from "@/lib/zip";
 import { deleteStoredMedia, getMediaBlob, uploadMediaBlob, type UploadedFile } from "@/services/file-storage";
 import { uploadImage, type UploadedImage } from "@/services/image-storage";
@@ -49,6 +50,7 @@ export async function readCanvasProjectArchive(file: Blob, maxProjects = 24) {
 
   const assets = new Map<string, { asset: CanvasExportAsset; blob: Blob }>();
   for (const item of data.projects) {
+    if (item.project.nodes.some(node => !node || !validContentFields(node))) throw new Error("画布中的内容节点格式、源码或大小无效");
     const referencedKeys = new Set<string>();
     for (const asset of item.files) {
       const blob = zip.get(asset.path);
@@ -111,7 +113,7 @@ function collectStorageKeys(value: unknown) {
     } else if (current && typeof current === "object") {
       if ("storage_key" in current && typeof current.storage_key === "string" && current.storage_key) keys.add(current.storage_key);
       if ("storageKey" in current && typeof current.storageKey === "string" && current.storageKey) keys.add(current.storageKey);
-      for (const child of Object.values(current)) pending.push(child);
+      for (const [key, child] of Object.entries(current)) if (key !== "document_source") pending.push(child);
     }
   }
   return [...keys];
@@ -182,7 +184,7 @@ function replaceImportedValue(value: unknown, mapping: ReadonlyMap<string, Uploa
     ? source.storage_key
     : typeof source.storageKey === "string" ? source.storageKey : "";
   const uploaded = mapping.get(currentKey);
-  const result: Record<string, unknown> = Object.fromEntries(Object.entries(source).map(([key, child]) => [key, replaceImportedValue(child, mapping, urls)]));
+  const result: Record<string, unknown> = Object.fromEntries(Object.entries(source).map(([key, child]) => [key, key === "document_source" ? child : replaceImportedValue(child, mapping, urls)]));
   if (!uploaded) return result;
   if ("storage_key" in source) result.storage_key = uploaded.storageKey;
   if ("storageKey" in source) result.storageKey = uploaded.storageKey;

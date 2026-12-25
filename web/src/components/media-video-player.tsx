@@ -14,6 +14,7 @@ export function MediaVideoPlayer({
   embedded = false,
   videoRef,
   onPositionChange,
+  onLoadedMetadata,
   src,
   title = "视频",
 }: {
@@ -21,6 +22,7 @@ export function MediaVideoPlayer({
   className?: string;
   embedded?: boolean;
   videoRef?: React.Ref<HTMLVideoElement>;
+  onLoadedMetadata?: React.ReactEventHandler<HTMLVideoElement>;
   onPositionChange?: (time: number) => void;
   src: string;
   title?: string;
@@ -36,7 +38,7 @@ export function MediaVideoPlayer({
       <I18nProvider locale="zh-CN" translations={zhCN}>
         <VideoPlayer>
           <VideoSkin className={cn("absolute inset-0 h-full w-full", embedded && "rounded-none")}>
-            <Video ref={videoRef} onTimeUpdate={event => onPositionChange?.(event.currentTarget.currentTime)} src={src} preload="metadata" playsInline />
+            <Video ref={videoRef} onLoadedMetadata={onLoadedMetadata} onTimeUpdate={event => onPositionChange?.(event.currentTarget.currentTime)} src={src} preload="metadata" playsInline />
           </VideoSkin>
         </VideoPlayer>
       </I18nProvider>

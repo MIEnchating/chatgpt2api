@@ -11,6 +11,7 @@ import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/Uploa
 import { PromptInput, PromptInputFooter } from "@/components/ai-elements/prompt-input";
 import { EditorWorkspace } from "@/components/editor-workspace";
 import { LabeledField as Field } from "@/components/labeled-field";
+import { ErrorAlert } from "@/components/error-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -121,10 +122,11 @@ export function WorkflowEditor({
   const imageSettings = workflowImageSettings(workflow.config);
   const patchImageSettings = (value: Partial<ImageSettingsValue>) => {
     const next = { ...imageSettings, ...value };
-    const size = buildImageSize(next, { preserveAspectRatio: true, snapToMultiple16: true });
+    const size = buildImageSize(next, { model: imageModel, preserveAspectRatio: true, snapToMultiple16: true });
     patchConfig({
       quality: next.quality || "auto",
       image_options: next.imageOptions,
+      output_format: next.outputFormat,
       image_resolution: next.resolution,
       size: size || "auto",
       count: String(Math.max(1, Math.min(10, Math.round(Number(next.count) || 1)))),
@@ -137,7 +139,7 @@ export function WorkflowEditor({
       backLabel="返回工作流"
       onBack={onClose}
       busy={saving}
-      status={saveError ? <Alert variant="destructive"><AlertDescription className="break-all">{saveError}</AlertDescription></Alert> : null}
+      status={saveError ? <ErrorAlert><AlertDescription className="break-all">{saveError}</AlertDescription></ErrorAlert> : null}
       actions={
         <Button
           aria-label="保存工作流"
@@ -208,7 +210,7 @@ export function WorkflowEditor({
             <div className="min-w-0">
               <h2 className="flex items-center gap-2 text-sm font-semibold">
                 <ImageIcon className="size-4" />
-                风格模板图 <Badge variant="outline">{workflow.template_references.length}</Badge>
+                <span>风格模板图</span> <Badge variant="outline">{workflow.template_references.length}</Badge>
               </h2>
               <p className="mt-1 text-xs text-muted-foreground">
                 按生成顺序排列模板。生成时以模板为版式参考，以运行时上传的实拍图为商品参考。
@@ -312,16 +314,16 @@ export function WorkflowEditor({
                       onChange={(event) => patchConfig({ prompt_template: event.target.value })}
                       placeholder="例如：为 {{product_name}} 生成一张……"
                     />
-                    <PromptInputFooter className="flex-wrap">
+                    <PromptInputFooter className="flex-wrap justify-start">
                       <span className="inline-flex items-center gap-1">
                         <Braces className="size-3.5" />
-                        使用双大括号插入变量
+                        <span>使用双大括号插入变量</span>
                       </span>
                       <span>空变量会替换为空文本</span>
                       {undefinedTemplateVariables.length ? (
                         <span className={cn("inline-flex items-center gap-1", "text-muted-foreground")}>
                           <CircleAlert className="size-3.5" />
-                          未定义：{undefinedTemplateVariables.join("、")}
+                          <span>未定义：{undefinedTemplateVariables.join("、")}</span>
                         </span>
                       ) : null}
                     </PromptInputFooter>
@@ -371,7 +373,7 @@ export function WorkflowEditor({
               <section>
                 <h2 className="mb-4 flex items-center gap-2 text-sm font-semibold">
                   <Layers3 className="size-4" />
-                  多图提示词规划
+                  <span>多图提示词规划</span>
                 </h2>
                 <Card className="grid gap-4 p-4 @min-[68rem]/editor:grid-cols-[240px_minmax(0,1fr)]">
                   <div className="space-y-4">

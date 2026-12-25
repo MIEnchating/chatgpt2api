@@ -63,7 +63,6 @@ const (
 type ImageTaskHandler func(context.Context, Identity, map[string]any) (map[string]any, error)
 
 type VideoTaskProgressUpdate struct {
-	MotionFrames   []MotionSnapshot
 	MotionActivity string
 	MotionShot     int
 	Status         string
@@ -831,12 +830,6 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 			}
 		}
 		if mode == "video" {
-			if IsMotionRenderer(payload["renderer"]) {
-				// Local exports monitor actual frames. Keep the original deadline for
-				// model calls, and the task cancellation signal for the entire render.
-				deadline, _ := runCtx.Deadline()
-				runCtx = context.WithValue(ctx, motionPreparationDeadlineKey{}, deadline)
-			}
 			payload[VideoTaskProgressCallbackPayloadKey] = func(update VideoTaskProgressUpdate) {
 				s.updateVideoTaskProgress(key, update, videoAttempt)
 			}
@@ -1314,26 +1307,16 @@ func (s *ImageTaskService) updateVideoTaskProgress(key string, update VideoTaskP
 		task["error"] = ""
 		changed = true
 	}
-	if update.MotionShot > 0 {
-		if util.ToInt(task["motion_shot"], 0) != update.MotionShot {
-			task["motion_shot"] = update.MotionShot
-			changed = true
-		}
-	} else if task["motion_shot"] != nil {
-		delete(task, "motion_shot")
-		changed = true
-	}
 	if update.MotionActivity != "" {
-		task["data"] = []map[string]any{{"motion_activity": update.MotionActivity}}
-		changed = true
-	} else if len(update.MotionFrames) > 0 {
-		task["data"] = []map[string]any{{"motion_frames": update.MotionFrames}}
-		changed = true
-	} else if update.MotionFrames != nil {
-		task["data"] = []any{}
+		task["data"] = []map[string]any{{"motion_activity": update.MotionActivity, "motion_shot": update.MotionShot}}
 		changed = true
 	}
 	if upstreamStatus := strings.TrimSpace(update.UpstreamStatus); upstreamStatus != "" && util.Clean(task["upstream_status"]) != upstreamStatus {
+		if update.MotionActivity == "" {
+			if data := util.AsMapSlice(task["data"]); len(data) == 1 && data[0]["motion_activity"] != nil {
+				delete(task, "data")
+			}
+		}
 		task["upstream_status"] = upstreamStatus
 		changed = true
 	}
@@ -2023,9 +2006,6 @@ func mergeMediaTaskFields(target, source map[string]any, mode string) {
 			if source[key] != nil {
 				target[key] = source[key]
 			}
-		}
-		if shot := util.ToInt(source["motion_shot"], 0); shot > 0 && isActiveTaskStatus(util.Clean(source["status"])) {
-			target["motion_shot"] = shot
 		}
 		if upstreamStatus := strings.TrimSpace(util.Clean(source["upstream_status"])); upstreamStatus != "" {
 			target["upstream_status"] = upstreamStatus

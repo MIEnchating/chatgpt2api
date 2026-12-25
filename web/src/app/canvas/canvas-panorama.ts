@@ -1,3 +1,6 @@
+import type { ImageQuality } from "@/lib/api";
+import { supportsImageQualityValue } from "@/lib/image-model-capabilities";
+
 export const PANORAMA_IMAGE_SIZE = "2:1";
 export const PANORAMA_NODE_SIZE = { width: 340, height: 170 } as const;
 
@@ -53,9 +56,9 @@ export function panoramaRetryReferenceURLs(
   return [...new Set((referenceURLs || []).map((url) => url.trim()).filter(Boolean))];
 }
 
-export function panoramaGenerationQuality(value: string | undefined) {
-  const quality = String(value || "").trim().toLowerCase();
-  return quality && quality !== "auto" ? quality : "medium";
+export function panoramaGenerationQuality(model: string, value: ImageQuality | "auto" | undefined) {
+  const quality = value && value !== "auto" ? value : "medium";
+  return supportsImageQualityValue(model, quality) ? quality : undefined;
 }
 
 export function panoramaGenerationCount(value: number | undefined) {

@@ -38,11 +38,11 @@ export function CanvasAgentWorkflowProgress({ run, onFocus }: {
               {run.members.map(member => {
                 const progress = member.status === "running" && member.progress !== undefined ? Math.round(member.progress) : undefined;
                 const stepStatus = member.status === "skipped" ? "interrupted" : member.status;
-                return <li key={member.nodeId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1">
+                return <li key={member.nodeId} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 text-xs">
                   {onFocus ? <Button type="button" size="sm" variant="ghost" className="h-auto min-h-8 min-w-0 justify-start whitespace-normal px-0 text-left font-normal wrap-anywhere" onClick={() => onFocus(member.nodeId)}>{member.title}</Button> : <span className="min-w-0 py-1.5 wrap-anywhere">{member.title}</span>}
-                  <span className={`inline-flex items-center gap-1 text-xs ${member.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>
+                  <span className={`inline-flex items-center gap-1 ${member.status === "error" ? "text-destructive" : "text-muted-foreground"}`}>
                     <AgentStepIcon icon={AGENT_STEP_STATUS[stepStatus].icon} status={stepStatus} className="size-3.5 shrink-0" />
-                    {member.status === "running" ? (progress === undefined ? "生成中" : `生成中 ${progress}%`) : labels[member.status]}
+                    <span>{member.status === "running" ? (progress === undefined ? "生成中" : `生成中 ${progress}%`) : labels[member.status]}</span>
                   </span>
                   {progress !== undefined ? <Progress className="col-span-2" value={progress} aria-label={`${member.title}生成进度`} /> : null}
                 </li>;

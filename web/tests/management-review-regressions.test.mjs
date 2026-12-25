@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
+import { isImageQuality } from "../src/lib/api.ts";
 import { createSettingsStore } from "../src/app/settings/store.ts";
 import { ALL_MUTATIONS_SCOPE, ScopedMutationLifecycle } from "../src/lib/scoped-mutation-lifecycle.ts";
 import { selectPersistedAssets, settleAssetOperations } from "../src/app/assets/asset-library.ts";
@@ -369,13 +370,18 @@ test("workflow image batches retain successful results and attribute failures to
   const workflow = { id: "workflow", name: "Workflow", config: {}, template_references: [] };
   const execute = handler("workflows/creative-workflow-workspace.tsx", "executeImageTask", {
     workspaceActiveRef: { current: true }, getCachedAuthSession: () => ({ key: "session" }), sessionKey: "session",
-    taskWaitAbortControllerRef: { current: controller }, resolveWorkflowRuntime: () => ({ model: "model", count: 3, timeout: 30 }),
+    isImageQuality, taskWaitAbortControllerRef: { current: controller }, resolveWorkflowRuntime: () => ({ model: "model", count: 3, timeout: 30, quality: "xhigh", output_format: "webp" }),
     models: { image_models: ["model"] }, preferences: {}, isWorkflowModelConfigured: () => true,
     nextTokenNameForModel: () => "", taskID: () => "batch", workflowReferencesRef: { current: [] },
     freezeWorkflowReferences: (value) => value, imageReferenceImageLimit: () => 8,
     composeWorkflowReferencePrompt: (prompt) => prompt, values: {}, beginWorkflowTaskSubmission: () => {},
     updateTasks: (update) => { tasks = update(tasks); }, prependWorkflowTask, creationTaskImages, settleWorkflowTaskUnits,
-    createImageGenerationTask: async (id) => { submitted.push(id); return { id }; },
+    createImageGenerationTask: async (id, _prompt, _model, _size, _requested, quality, _count, _visibility, _resolution, format) => {
+      assert.equal(quality, "xhigh");
+      assert.equal(format, "webp");
+      submitted.push(id);
+      return { id };
+    },
     waitForOwnedTask: async (id) => {
       if (id === "batch-2") throw new Error("quota reached");
       return { data: id === "batch-1" ? [{ url: "/images/success.png" }] : [] };

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 
 import { fetchVideoModelContractVersions, type ManagedVideoModelContract, type VideoModelContractVersion } from "@/lib/api";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -109,7 +110,7 @@ export function VideoContractVersionsDialog({ item, formatDateTime, onClose, onR
           onOpenChange={(open) => { if (!open && !rollingBackRef.current) setPendingVersion(null); }}
           onConfirm={() => void confirmRollback()}
         >
-          {rollbackError ? <Alert variant="destructive" role="alert"><AlertDescription>{rollbackError}</AlertDescription></Alert> : null}
+          {rollbackError ? <ErrorAlert role="alert"><AlertDescription>{rollbackError}</AlertDescription></ErrorAlert> : null}
         </ConfirmDialog>
       </DialogContent>
     </Dialog>

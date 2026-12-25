@@ -1,0 +1,51 @@
+@media (prefers-reduced-motion: no-preference) {
+  .motion-scan, .motion-lens {
+    position: absolute;
+    pointer-events: none;
+    inset: 0;
+    background: linear-gradient(0deg, #22d3ee42, transparent 30%);
+    border-bottom: 2px solid #38bdf8;
+    animation: motion-scan 1.25s ease-in-out infinite alternate;
+  }
+  .motion-lens {
+    background: linear-gradient(90deg, transparent, #a78bfa40 49%, #a78bfa 50%, transparent 51%) no-repeat;
+    background-size: 45% 100%;
+    border: none;
+    animation: motion-lens 3.5s ease-in-out infinite;
+  }
+  .motion-still { animation: motion-still .28s ease-out backwards; }
+  .motion-cut { transform-origin: left; animation: motion-grow .4s ease-out; }
+  .motion-track::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, #ffffffab, transparent);
+    animation: motion-glint 1.5s ease-in-out infinite;
+  }
+  .motion-playhead { transition: left .15s ease; }
+  .motion-pen { animation: motion-caret 1s step-end infinite; }
+  .motion-hourglass { animation: motion-turn 2.5s ease-in-out infinite; }
+  .motion-fold { animation: motion-fold 2.4s ease-in-out infinite both; }
+  .motion-packet { animation: motion-packet 1.6s ease-in-out infinite both; }
+  .motion-upload { animation: motion-upload 1.6s ease-in-out infinite; }
+}
+@keyframes motion-scan { from { transform: translateY(-100%); } to { transform: translateY(0); } }
+@keyframes motion-lens {
+  0% { background-position: -82% 0; }
+  78%, 100% { background-position: 182% 0; }
+}
+@keyframes motion-glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+@keyframes motion-still { from { transform: translateY(6px); opacity: 0; } }
+@keyframes motion-grow { from { transform: scaleX(0); } }
+@keyframes motion-caret { 50% { opacity: 0; } }
+@keyframes motion-turn { 0%, 60% { transform: rotate(0deg); } 100% { transform: rotate(180deg); } }
+@keyframes motion-fold {
+  0% { transform: translate(-28%, -12%) rotate(-8deg) scale(.85); opacity: 0; }
+  25%, 68% { transform: translate(0); opacity: 1; }
+  100% { transform: translateX(24%) scale(.6); opacity: 0; }
+}
+@keyframes motion-packet {
+  0%, 80%, 100% { transform: translateX(-8px) scale(.6); opacity: .25; }
+  40% { transform: translateX(6px) scale(1); opacity: 1; }
+}
+@keyframes motion-upload { 50% { transform: translateY(-10px); opacity: .6; } }

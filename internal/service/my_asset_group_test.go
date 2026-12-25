@@ -3,11 +3,14 @@ package service
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"chatgpt2api/internal/storage"
+
+	"github.com/google/uuid"
 )
 
 func TestMyAssetGroupsPersistMembershipWithoutDeletingAssets(t *testing.T) {
@@ -117,5 +120,63 @@ func TestMyAssetGroupRenameDeleteAndRetryUseOneTagRelation(t *testing.T) {
 	items, err := assets.List("owner")
 	if err != nil || len(items) != 1 || len(items[0].Tags) != 0 {
 		t.Fatalf("deleted label remained on asset: %#v, %v", items, err)
+	}
+}
+
+func TestMyAssetGroupHierarchy(t *testing.T) {
+	for _, db := range []struct{ name, url string }{
+		{"sqlite", "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "tree.db"))},
+		{"postgres", os.Getenv("TEST_POSTGRES_DATABASE_URL")},
+		{"mysql", os.Getenv("TEST_MYSQL_DATABASE_URL")},
+	} {
+		t.Run(db.name, func(t *testing.T) {
+			if db.url == "" {
+				t.Skip("test database not configured")
+			}
+			backend, err := storage.NewDatabaseBackend(db.url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer backend.Close()
+			assets := NewMyAssetService(backend, nil)
+			owner := "tree-" + uuid.NewString()
+			root, child, leaf, foreign := "root", "child", "leaf", "foreign"
+			for _, input := range []MyAssetGroupMutation{
+				{ID: root, Name: &root, Add: []string{"self:one"}},
+				{ID: child, Name: &child, ParentID: &root},
+				{ID: leaf, Name: &leaf, ParentID: &child, Add: []string{"self:one"}},
+			} {
+				if _, err := assets.MutateGroup(owner, "create", input); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := assets.MutateGroup(owner+"-other", "create", MyAssetGroupMutation{ID: foreign, Name: &foreign}); err != nil {
+				t.Fatal(err)
+			}
+			for _, parent := range []string{root, leaf, foreign} {
+				if _, err := assets.MutateGroup(owner, "update", MyAssetGroupMutation{ID: root, ParentID: &parent, Remove: []string{"self:one"}}); err == nil {
+					t.Fatalf("accepted invalid parent %q", parent)
+				}
+			}
+			if _, err := assets.MutateGroup(owner, "create", MyAssetGroupMutation{ID: foreign, Name: &foreign, ParentID: &foreign}); err == nil {
+				t.Fatal("accepted self-parent on creation")
+			}
+			if _, err := assets.MutateGroup(owner, "update", MyAssetGroupMutation{ID: leaf, Add: []string{"shared:two"}}); err != nil {
+				t.Fatal(err)
+			}
+			stored, err := NewMyAssetService(backend, nil).ListGroups(owner)
+			if err != nil || len(stored) != 3 || stored[0].ParentID != "" || stored[1].ParentID != root || stored[2].ParentID != child || !slices.Equal(myAssetLabelNames(stored, "self:one"), []string{root, leaf}) {
+				t.Fatalf("stored hierarchy = %#v, %v", stored, err)
+			}
+			promoted, err := assets.MutateGroup(owner, "delete", MyAssetGroupMutation{ID: child})
+			if err != nil || len(promoted) != 2 || promoted[1].ParentID != root || !slices.Equal(promoted[1].AssetKeys, []string{"self:one", "shared:two"}) {
+				t.Fatalf("promoted groups = %#v, %v", promoted, err)
+			}
+			top := ""
+			moved, err := assets.MutateGroup(owner, "update", MyAssetGroupMutation{ID: leaf, ParentID: &top})
+			if err != nil || moved[1].ParentID != "" {
+				t.Fatalf("move to top = %#v, %v", moved, err)
+			}
+		})
 	}
 }

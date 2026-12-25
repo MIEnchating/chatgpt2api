@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { parseCanvasAgentSessions } from "../src/app/canvas/agent/canvas-agent-sessions.ts";
 import { canvasAgentManualMediaNodeIDs } from "../src/app/canvas/agent/canvas-agent-execution.ts";
-import { canvasVideoSettingsValue, canvasVideoSettingsPatch } from "../src/app/canvas/canvas-video-parameters.ts";
+import { canvasVideoParameters, canvasVideoSettingsValue, canvasVideoSettingsPatch } from "../src/app/canvas/canvas-video-parameters.ts";
 
 test("regeneration copies submitted settings into a clean draft without reusing paid tasks or result URLs", async () => {
   const { canvasAgentRegenerationDraft } = await import("../src/app/canvas/agent/canvas-agent-generation-review.ts");
@@ -118,7 +118,7 @@ test("manual confirmation contains only this turn's unsubmitted media nodes with
 
 test("shared video review settings preserve explicit false and reject invalid duration", () => {
   const node = { generation_video_model: "sora-2", generation_video_seconds: 10, generation_video_audio: false, generation_video_watermark: false };
-  const current = canvasVideoSettingsValue(node);
+  const current = canvasVideoSettingsValue(canvasVideoParameters(node));
   assert.equal(current.taskCount, 1);
   const patch = canvasVideoSettingsPatch(node.generation_video_model, { generateAudio: false, watermark: false, seconds: "not-a-number", parameters: { seed: 12 } });
   assert.deepEqual(patch, { generation_video_audio: false, generation_video_watermark: false, generation_video_parameters: { seed: 12 } });
@@ -389,4 +389,23 @@ test("video submission uncertainty remains unverified until a query reports a de
   assert.equal(canvasAgentRegenerationDraft(failed, "new").id, "new");
   const completed = canvasAgentQueriedResult(pending, { ...unknown, status: "success", submission_status: "confirmed", error: undefined, data: [{ video_url: "/original.mp4" }] });
   assert.equal(canvasAgentReviewedStatus({ ...review, items: [completed] }, []), "已完成");
+});
+
+test("Agent keeps library groups, scoped references and task snapshots through tool dispatch", async () => {
+  const { normalizeCanvasAgentAction } = await import("../src/app/canvas/agent/canvas-agent-tools.ts");
+  const { canvasAgentActionTrace } = await import("../src/app/canvas/agent/canvas-agent-trace.ts");
+  const search = normalizeCanvasAgentAction("search_assets", { keyword: "香氛", kind: "image", group: "海报" });
+  assert.equal(search.arguments.group, "海报");
+  assert.throws(() => normalizeCanvasAgentAction("create_asset_node", { url: "/other" }));
+  assert.equal(normalizeCanvasAgentAction("save_node_asset", { nodeId: "one", group: "成品" }).arguments.group, "成品");
+  const references = normalizeCanvasAgentAction("list_references", { scope: "canvas", sessionId: "previous" });
+  assert.equal(references.arguments.sessionId, "previous");
+  assert.throws(() => normalizeCanvasAgentAction("list_references", { scope: "other" }));
+  const tasks = normalizeCanvasAgentAction("list_generation_tasks", { scope: "video", status: "error", page: 2 });
+  assert.throws(() => normalizeCanvasAgentAction("list_generation_tasks", { pageSize: 21 }));
+  const result = { ok: true, total: 1, counts: { error: 1 } };
+  const trace = canvasAgentActionTrace(tasks, result);
+  assert.equal(trace.kind, "read");
+  assert.equal(trace.tool.input.page, 2);
+  assert.equal(trace.tool.output, result);
 });

@@ -1,11 +1,12 @@
 import { motionTimeline } from "../../../../motion/animation.js";
+import { questionResponses, type QuestionResponse } from "@/lib/agent-questions";
 import type { PlanStep } from "@/components/ai-elements/plan";
 import { validMotionBrief, type MotionPlan, type MotionBrief, type MotionArtifact, type MotionRevision, type MotionRenderer } from "@/lib/motion";
 import type { VideoGenerationTaskRequestInput } from "@/lib/video-request-normalizer";
 
 type Stage = "planning" | "question" | "review" | "rendering" | "complete" | "failed" | "cancelled";
-type Video = { kind: "video"; title: string; url: string; storageKey?: string; mimeType: "video/mp4" };
-type Turn = { id: string; role: "user" | "assistant"; content: string; video?: Video; images?: TurnImage[] };
+type Video = { seconds?: number; resolution?: string; renderer?: MotionRenderer; kind: "video"; title: string; url: string; storageKey?: string; mimeType: "video/mp4" };
+type Turn = { responses?: QuestionResponse[]; action?: boolean; id: string; role: "user" | "assistant"; content: string; video?: Video; images?: TurnImage[] };
 export type ProjectImage = { id: string; name: string };
 export type TurnImage = ProjectImage & { number: number };
 
@@ -79,9 +80,20 @@ export function directorReply(project: Project, text: string): Project {
   };
 }
 
+export function projectUserTurn(project: Project | undefined, id: string, content: string, images: TurnImage[], answers?: string[]): Turn {
+  const turn: Turn = { id, role: "user", content };
+  if (images.length) turn.images = images;
+  const pending = project?.turns.at(-1);
+  if (project?.stage === "question" && pending && answers) {
+    const questions = project.questions ?? [{ question: pending.content, options: project.choices }];
+    turn.responses = questionResponses(questions, answers.map(answer => answer || content));
+  }
+  return turn;
+}
+
 export function projectMessages(project: Project, selection?: { task: string; version: number }) {
   const pending = project.stage === "question" ? project.turns.at(-1) : undefined;
-  const records: Turn[] = [];
+  const records: (Turn & { version?: number; current?: boolean })[] = [];
   const history: Video[] = [];
   const summary = project.brief?.summary ?? project.summary;
   const planIndex = summary && !pending && project.stage !== "planning"
@@ -89,14 +101,16 @@ export function projectMessages(project: Project, selection?: { task: string; ve
     : -1;
   for (const [index, turn] of project.turns.entries()) {
     if (turn === pending || index === planIndex) continue;
+    if (turn.action) continue;
+    if (turn.role === "assistant" && !turn.video && project.turns[index + 1]?.responses?.length) continue;
     if (!turn.video) {
       records.push(turn);
       continue;
     }
-    const current = project.stage === "complete" && project.video?.url && turn.id === project.taskId;
+    const current = project.stage === "complete" && !!project.video?.url && turn.id === project.taskId;
     const version = history.length + 1;
     if (!current) history.push(turn.video);
-    records.push({ ...turn, content: current && version === 1 ? "成片已生成。" : `第 ${version} 版成片已生成。` });
+    records.push({ ...turn, version, current, content: current && version === 1 ? "成片已生成。" : `第 ${version} 版成片已生成。` });
   }
   const video = selection?.task === project.taskId && history[selection.version - 1];
   const preview = video ? { version: selection.version, video } : undefined;
@@ -146,10 +160,20 @@ export function shotName(chapter: string, index: number) {
   return name.slice(prefix[0].length) || name;
 }
 
+// Prefer sentence and clause boundaries. Decimal points are not sentence breaks.
+export function motionPreviewText(value: string, limit: number) {
+  const first = value.trim().split(/(?<=[。！？!?])|(?<=\.)\s+|[\r\n]/u, 1)[0];
+  const chars = Array.from(first);
+  if (chars.length <= limit) return first;
+  const prefix = chars.slice(0, limit).join("");
+  const end = prefix.search(/[，,；;][^，,；;]*$/u);
+  return end >= 6 ? prefix.slice(0, end) : prefix.trimEnd() + "…";
+}
+
 export const productionPhases: Record<string, string> = {
-  authoring: "正在编写动画工程", checking: "正在运行工程、检查并抽帧",
+  authoring: "正在编写动画工程", checking: "正在浏览器中抽帧",
   reviewing: "正在审阅关键帧", repairing: "正在修正动画工程",
-  rendering: "正在渲染成片", saving: "正在保存成片",
+  rendering: "正在浏览器中渲染", muxing: "正在封装 MP4", saving: "正在保存成片",
 };
 
 export function projectSteps(project: Project, phase: string): PlanStep[] {
@@ -158,7 +182,7 @@ export function projectSteps(project: Project, phase: string): PlanStep[] {
   const labels = ["设计分镜", "制作动画", "检查画面", "导出成片"];
   const current = stage === "complete" ? labels.length
     : stage !== "rendering" ? 0
-    : phase === "saving" || phase === "rendering" ? 3
+    : ["rendering", "muxing", "saving"].includes(phase) ? 3
     : ["checking", "reviewing", "repairing"].includes(phase) ? 2 : 1;
   return labels.map((title, index) => ({
     id: String(index), title,
@@ -177,40 +201,47 @@ export function recordProduction(events: ProductionEvent[], phase: string, detai
   return [...events.slice(0, -1), { phase, detail }];
 }
 
-export function projectFlow(project: Project, phase: string, frameCount: number, progress: number, queued: boolean, stopping: boolean, shot?: number) {
+export function projectFlow(project: Project, phase: string, frameCount: number, progress: number, queued: boolean, stopping: boolean, shot?: number, planningText = "") {
   const { stage, brief } = project;
   const producing = stage === "rendering";
   const completed = stage === "complete" && !!project.video?.url;
   const hasPlan = !!(brief || project.plan) && stage !== "planning" && stage !== "question";
   const hasFrames = !!brief && frameCount === brief.shots.length * 2 && (completed ||
-    (producing && !queued && ["reviewing", "rendering", "saving"].includes(phase)));
-  const hasProcess = hasPlan && !!brief && (producing || project.failedStage === "rendering" || completed);
+    (project.failedStage === "rendering" && !!project.artifact) ||
+    (producing && !queued && ["reviewing", "rendering", "muxing", "saving"].includes(phase)));
+  const hasProcess = hasPlan && !!brief && (producing || hasFrames || !!project.artifact ||
+    !!project.events?.length || !!project.draftRevisions?.length);
   const hasVideo = hasPlan && (completed || hasFrames || !brief);
   const tab: BoardTab = hasProcess && !completed ? "process" : hasVideo && (completed || producing) ? "video" : "plan";
-  const rendering = producing && phase === "rendering" && !queued && !stopping;
-  const workingShot = producing && !queued && !stopping && (phase === "checking" || rendering) &&
+  const activePhase = queued || stopping ? undefined
+    : stage === "planning" ? "planning" : producing && phase ? phase : undefined;
+  const draft = stage === "planning" ? planningPreview(activePhase ? planningText : "") : undefined;
+  const rendering = activePhase === "rendering";
+  const workingShot = activePhase && ["authoring", "checking", "reviewing", "repairing", "rendering"].includes(activePhase) &&
     brief && shot && Number.isInteger(shot) && shot > 0 && shot <= brief.shots.length ? shot - 1 : undefined;
   const steps = projectSteps(project, phase);
   const current = steps.findIndex(s => s.status === "in_progress" || s.status === "deferred");
   const labels = {
-    question: "等待补充", planning: "正在设计分镜", review: "等待确认计划",
+    question: "等待补充", planning: draft?.status ?? "正在规划创意", review: "等待确认计划",
     rendering: productionPhases[phase] || "正在准备制作", complete: "已完成",
     cancelled: "已停止", failed: "执行失败",
   };
   let title = labels[stage];
   if (queued) title = "任务排队中";
   if (stopping) title = "正在停止";
-  if (current >= 0 && !project.failedStage) steps[current].title = title;
+  if (current >= 0 && !project.failedStage && !activePhase) steps[current].title = title;
   const progressLabel = current < 0 ? "已完成" : `第 ${current + 1}/${steps.length} 步`;
   const status = rendering ? `渲染中 · ${progress}%` : title;
   const targets: (BoardTab | undefined)[] = steps.map((step, i) => {
+    if (i === current && stage === "planning") return "plan";
     if (!hasPlan || step.status === "pending") return undefined;
+    if (producing && i === current && hasProcess) return "process";
     if (i === 0) return "plan";
     if (i === 1 && hasProcess) return "process";
     if (hasVideo) return "video";
     return hasProcess ? "process" : undefined;
   });
-  return { title, status, rendering, workingShot, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
+  return { title, status, activePhase, draft, rendering, workingShot, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
 }
 
 export type ProjectFlow = ReturnType<typeof projectFlow>;
@@ -225,4 +256,50 @@ export function storyboardFrames(plan: MotionPlan) {
     return cuts[i] + (cuts[i+1] - cuts[i]) * position;
   });
   return { cuts, stills };
+}
+
+// Read only display fields from the incomplete director reply. Final validation stays in directorReply.
+export function planningPreview(text: string) {
+  const shots: { chapter: string; description: string; start?: number }[] = [];
+  let title = "", concept = "", summary = "", direction = "", key = "", inShots = false, writing = false;
+  for (const token of text.slice(0, 64000).matchAll(/"(?:[^"\\]|\\.)*(?:"|$)|true|false|null|[{}[\]:]|\d+(?:\.\d+)?/g)) {
+    const part = token[0];
+    if (part === "[") {
+      inShots = key === "shots";
+      key = "";
+    } else if (part === "]") {
+      inShots = false;
+    } else if (part === "{") {
+      if (inShots && shots.length < 12) {
+        shots.push({ chapter: "", description: "" });
+        writing = true;
+      }
+    } else if (part === "}") {
+      writing = false;
+    } else if (part !== ":") {
+      let value: string;
+      try {
+        value = part.startsWith('"') ? JSON.parse(part.endsWith('"') && part.length > 1 ? part : part + '"') : part;
+      } catch {
+        break;
+      }
+      if (!key) {
+        key = value;
+        continue;
+      }
+      const shot = shots.at(-1);
+      if (writing && shot) {
+        if (key === "chapter") shot.chapter = value.trim().slice(0, 48);
+        if (key === "description") shot.description = value.trim().slice(0, 600);
+        if (key === "start" && Number.isFinite(Number(value))) shot.start = Number(value);
+      } else if (key === "title") title = value.slice(0, 60);
+      else if (key === "concept") concept = value.slice(0, 160);
+      else if (key === "summary") summary = value.slice(0, 1600);
+      else if (key === "direction") direction = value.slice(0, 2000);
+      key = "";
+    }
+  }
+  const status = writing ? `正在写第 ${shots.length} 镜` : shots.length ? "正在整理分镜"
+    : direction ? "正在设计画面风格" : title || concept ? "正在构思影片" : "正在规划创意";
+  return { title, concept, summary, direction, shots, writing, status };
 }

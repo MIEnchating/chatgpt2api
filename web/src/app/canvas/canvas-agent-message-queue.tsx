@@ -45,7 +45,7 @@ export function CanvasAgentQueuedMessages({
           <div key={message.id} className="flex min-w-0 items-center gap-1">
             <span
               className="min-w-0 flex-1 truncate text-sm"
-              title={message.text}
+              data-tooltip={message.text}
             >
               {message.text}
             </span>

@@ -22,6 +22,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
@@ -49,25 +50,35 @@ export function AssetGroupMenu({
   group?: AssetGroup;
 }) {
   const formID = useId();
-  const [dialog, setDialog] = useState<"create" | "rename" | "delete" | null>(null);
+  const [dialog, setDialog] = useState<"create" | "edit" | "delete" | null>(null);
   const [name, setName] = useState("");
   const [groupID, setGroupID] = useState("");
+  const [parentID, setParentID] = useState("");
   const [creatingKeys, setCreatingKeys] = useState<string[]>([]);
   const current = state.groups.find((group) => group.id === filter);
   const target = state.groups.find((group) => group.id === groupID);
   const disabled = state.loading || state.busy || Boolean(state.error);
+
+  function startCreate(parent: string) {
+    setName("");
+    setGroupID("");
+    setParentID(parent);
+    setCreatingKeys([...selectedKeys]);
+    setDialog("create");
+  }
 
   async function save() {
     const id = dialog === "create" ? createMyAssetId() : groupID;
     const ok = await state.mutate(dialog === "create" ? "POST" : dialog === "delete" ? "DELETE" : "PATCH", {
       id,
       ...(dialog !== "delete" ? { name: name.trim() } : {}),
+      ...(dialog !== "delete" && parentID !== (target?.parentId || "") ? { parentId: parentID } : {}),
       ...(dialog === "create" ? { add: creatingKeys } : {}),
     });
     if (!ok) return;
     if (dialog === "create") onFilterChange(id);
-    else if (dialog === "delete" && filter === id) onFilterChange("all");
-    toast.success(dialog === "delete" ? "标签已删除，资产已保留" : dialog === "create" ? "标签已创建" : "标签已重命名");
+    else if (dialog === "delete" && filter === id) onFilterChange(target?.parentId || "all");
+    toast.success(dialog === "delete" ? "标签已删除，资产已保留" : dialog === "create" ? "标签已创建" : "标签已更新");
     setDialog(null);
   }
 
@@ -78,11 +89,7 @@ export function AssetGroupMenu({
           <Button
             variant="outline"
             disabled={disabled}
-            onClick={() => {
-              setName("");
-              setCreatingKeys([...selectedKeys]);
-              setDialog("create");
-            }}
+            onClick={() => startCreate("")}
           >
             <FolderPlus />
             新建标签
@@ -96,7 +103,7 @@ export function AssetGroupMenu({
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-64 max-w-[calc(100vw-2rem)]">
-              {state.groups.map((group) => (
+              {state.rows.map(({ group, path }) => (
                 <DropdownMenuItem
                   key={group.id}
                   disabled={disabled}
@@ -106,7 +113,7 @@ export function AssetGroupMenu({
                     });
                   }}
                 >
-                  <span className="min-w-0 flex-1 break-words">{group.name}</span>
+                  <span className="min-w-0 flex-1 truncate" data-tooltip={path}>{path}</span>
                   <span className="shrink-0 tabular-nums">
                     {group.assetKeys.filter((key) => availableKeys.has(key)).length}
                   </span>
@@ -149,16 +156,21 @@ export function AssetGroupMenu({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="start" className="w-48" data-asset-group-toolbar>
+            <DropdownMenuItem disabled={disabled} onSelect={() => startCreate(group.id)}>
+              <FolderPlus />
+              新建子标签
+            </DropdownMenuItem>
             <DropdownMenuItem
               disabled={disabled}
               onSelect={() => {
                 setGroupID(group.id);
                 setName(group.name);
-                setDialog("rename");
+                setParentID(group.parentId || "");
+                setDialog("edit");
               }}
             >
               <Pencil />
-              重命名标签
+              编辑标签
             </DropdownMenuItem>
             <DropdownMenuItem
               variant="destructive"
@@ -179,11 +191,7 @@ export function AssetGroupMenu({
           size="icon-sm"
           aria-label="新建标签"
           disabled={disabled}
-          onClick={() => {
-            setName("");
-            setCreatingKeys([]);
-            setDialog("create");
-          }}
+          onClick={() => startCreate("")}
         >
           <Plus />
         </Button>
@@ -191,7 +199,7 @@ export function AssetGroupMenu({
       <ConfirmDialog
         open={dialog === "delete"}
         title={`删除标签“${target?.name ?? ""}”？`}
-        description="仅删除这个标签，所有资产和其他标签都会保留。"
+        description={dialog === "delete" && state.groups.some(item => item.parentId === groupID) ? "子标签会移至上一级，所有资产和其他标签都会保留。" : "仅删除这个标签，所有资产和其他标签都会保留。"}
         confirmLabel="删除此标签"
         destructive
         busy={state.busy}
@@ -199,7 +207,7 @@ export function AssetGroupMenu({
         onConfirm={() => { if (!disabled && target) void save(); }}
       />
       <Dialog
-        open={dialog === "create" || dialog === "rename"}
+        open={dialog === "create" || dialog === "edit"}
         onOpenChange={(open) => {
           if (!open && !state.busy) setDialog(null);
         }}
@@ -207,9 +215,9 @@ export function AssetGroupMenu({
         <DialogContent className="w-[min(92vw,420px)] sm:max-w-none">
           <DialogHeader>
             <DialogTitle>
-              {dialog === "create" ? "新建标签" : "重命名标签"}
+              {dialog === "create" ? "新建标签" : "编辑标签"}
             </DialogTitle>
-            <DialogDescription className={dialog === "rename" ? "sr-only" : undefined}>
+            <DialogDescription className={dialog === "create" && creatingKeys.length ? undefined : "sr-only"}>
               {dialog === "create"
                   ? `已选择 ${creatingKeys.length} 个资产`
                   : "标签名称"}
@@ -218,6 +226,7 @@ export function AssetGroupMenu({
           <ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
             <form
               id={formID}
+              className="grid min-w-0 gap-4"
               onSubmit={(event) => {
                 event.preventDefault();
                 if (name.trim() && !disabled) void save();
@@ -230,6 +239,21 @@ export function AssetGroupMenu({
                   onChange={(event) => setName(event.target.value)}
                   placeholder="输入标签名称"
                 /></>}</LabeledField>
+              {dialog && dialog !== "delete" && state.groups.length > 0 && (
+                <LabeledField label="上级标签">{(fieldId) => (
+                  <Select value={parentID ? `group:${parentID}` : "root"} disabled={state.busy}
+                    onValueChange={value => setParentID(value === "root" ? "" : value.slice(6))}>
+                    <SelectTrigger id={fieldId}><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="root">顶层</SelectItem>
+                      {state.rows.filter(({ group, ancestors }) => group.id !== groupID && !ancestors.includes(groupID))
+                        .map(({ group, path }) => (
+                          <SelectItem key={group.id} value={`group:${group.id}`}>{path}</SelectItem>
+                        ))}
+                    </SelectContent>
+                  </Select>
+                )}</LabeledField>
+              )}
             </form>
           </ScrollArea>
           <DialogFooter>

@@ -27,6 +27,15 @@ test("non-base64 data URLs report an invalid reference", async () => {
   );
 });
 
+test("inline references require base64 image content and preserve binary bytes", async () => {
+  const file = await imageSourceToFile("data:image/webp;base64,AP+A", "a.webp", undefined, unusedLoader);
+  assert.equal(file.type, "image/webp");
+  assert.deepEqual(new Uint8Array(await file.arrayBuffer()), new Uint8Array([0, 255, 128]));
+  for (const source of ["data:text/plain;base64,YQ==", "data:image/png,YQ==", "data:image/png;base64,"]) {
+    await assert.rejects(imageSourceToFile(source, "a.png", undefined, unusedLoader), { message: "参考图数据无效" });
+  }
+});
+
 test("remote sources are loaded through the injected loader", async () => {
   const file = await imageSourceToFile(" /images/a.png ", "a.png", "image/png", async (source) => {
     assert.equal(source, "/images/a.png");

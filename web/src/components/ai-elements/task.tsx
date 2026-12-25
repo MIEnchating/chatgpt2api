@@ -23,6 +23,8 @@ export function Task({
   defaultOpen,
   timing,
   timingLabel,
+  actions,
+  onExpand,
   children,
 }: {
   status: AgentRunStatus;
@@ -30,6 +32,8 @@ export function Task({
   defaultOpen?: boolean;
   timing?: ReactNode;
   timingLabel?: string;
+  actions?: ReactNode;
+  onExpand?: () => void;
   children: ReactNode;
 }) {
   const complete = status === "success";
@@ -47,18 +51,31 @@ export function Task({
       </TraceDescription> : null}
     </TraceLine>
   );
+  const hasContent = Children.toArray(children).length > 0;
+  const trigger = hasContent ? (
+    <TraceCollapsibleTrigger data-agent-process-toggle aria-label={label} className="min-h-8">
+      {line}
+    </TraceCollapsibleTrigger>
+  ) : line;
+  const header = actions ? (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+      {trigger}
+      {actions}
+    </div>
+  ) : trigger;
   return (
     <Trace data-ai-element="task" data-status={status}>
-      {Children.toArray(children).length ? (
-        <TraceCollapsible open={expanded} onOpenChange={setExpanded}>
-          <TraceCollapsibleTrigger data-agent-process-toggle aria-label={label}>
-            {line}
-          </TraceCollapsibleTrigger>
+      {hasContent ? (
+        <TraceCollapsible open={expanded} onOpenChange={open => {
+          if (open) onExpand?.();
+          setExpanded(open);
+        }}>
+          {header}
           <TraceCollapsibleContent data-agent-process-content>
             <Trace>{children}</Trace>
           </TraceCollapsibleContent>
         </TraceCollapsible>
-      ) : line}
+      ) : header}
     </Trace>
   );
 }

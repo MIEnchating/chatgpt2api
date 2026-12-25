@@ -136,3 +136,52 @@ test("custom interface saves identify the changed key and ignore late responses 
   await oldSettings;
   assert.deepEqual(changes, ["custom-key"]);
 });
+
+test("concurrent media URL lookups share metadata only within one account and request lifetime", async () => {
+  const events = new EventTarget();
+  const pending = [];
+  const storage = loadSource("../src/services/api/storage.ts", {
+    "@/lib/request": { httpRequest: () => new Promise((resolve, reject) => pending.push({ resolve, reject })) },
+    "@/lib/auth-session": { AUTH_SESSION_CHANGE_EVENT },
+  }, { window: events });
+  const read = value => storage.resolveStorageObjectURL("server:item", value);
+  const first = [read("A"), read("B")];
+  assert.equal(pending.length, 1);
+  events.dispatchEvent(new Event(AUTH_SESSION_CHANGE_EVENT));
+  const second = read("C");
+  assert.equal(pending.length, 2);
+  pending[0].resolve({ object: { publicUrl: "old" } });
+  assert.deepEqual(await Promise.all(first), ["A", "B"]);
+  const parallel = read("D");
+  assert.equal(pending.length, 2);
+  pending[1].resolve({ object: { publicUrl: "new" } });
+  assert.deepEqual(await Promise.all([second, parallel]), ["new", "new"]);
+  const failed = [read("E"), read("F")];
+  assert.equal(pending.length, 3);
+  pending[2].reject(new Error("offline"));
+  assert.deepEqual(await Promise.all(failed), ["E", "F"]);
+  const retry = read("G");
+  pending[3].resolve({ object: { publicUrl: "" } });
+  assert.equal(await retry, "/api/files/item/content");
+});
+
+test("cancelling an individual media request leaves shared readers active", async () => {
+  const pending = [];
+  const storage = loadSource("../src/services/api/storage.ts", {
+    "@/lib/request": { httpRequest: (_, { signal }) => new Promise((resolve, reject) => {
+      pending.push(resolve);
+      signal?.addEventListener("abort", () => reject(signal.reason));
+    }) },
+    "@/lib/auth-session": { AUTH_SESSION_CHANGE_EVENT },
+  });
+  const controller = new AbortController();
+  const shared = storage.resolveStorageObjectURL("server:item");
+  const cancel = storage.resolveStorageObjectURL("server:item", "", controller.signal);
+  assert.equal(pending.length, 2);
+  controller.abort();
+  await assert.rejects(cancel, { name: "AbortError" });
+  const second = storage.resolveStorageObjectURL("server:item");
+  assert.equal(pending.length, 2);
+  pending[0]({ object: { publicUrl: "/item" } });
+  assert.deepEqual(await Promise.all([shared, second]), ["/item", "/item"]);
+});

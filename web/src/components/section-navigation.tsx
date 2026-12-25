@@ -46,7 +46,7 @@ export function SectionNavigation({ items, activeId, title }: { items: SettingsN
                 const Icon = item.icon;
                 const active = item.id === activeId;
                 return <Button asChild key={item.id} variant={active ? "secondary" : "ghost"} className={cn("h-10 w-full min-w-0 justify-start gap-2.5 px-2.5 md:h-9", active ? "font-semibold" : "font-normal")}>
-                  <Link to={item.href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}><Icon weight={active ? "fill" : "regular"} className="size-[18px] shrink-0" /><span className="min-w-0 truncate">{item.label}</span></Link>
+                  <Link to={item.href} aria-current={active ? "page" : undefined} onClick={() => setOpen(false)}><Icon className="size-[18px] shrink-0" /><span className="min-w-0 truncate">{item.label}</span></Link>
                 </Button>;
               })}
             </div>)}

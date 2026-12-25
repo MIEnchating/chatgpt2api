@@ -70,19 +70,32 @@ export function triggerAssetDownload(href: string, fileName: string) {
   link.remove();
 }
 
-function safeFileName(value: string) {
+export function safeFileName(value: string) {
   return value.replace(/[\\/:*?"<>|]/g, "_").trim() || "asset";
 }
 
-function assetExtension(asset: DownloadableAsset) {
+export function assetExtension(asset: DownloadableAsset) {
   const mime = String(asset.mimeType || "").toLowerCase();
   if (mime.includes("jpeg")) return "jpg";
   if (mime.includes("png")) return "png";
   if (mime.includes("webp")) return "webp";
   if (mime.includes("quicktime")) return "mov";
+  if (mime === "audio/mp4") return "m4a";
   if (mime.includes("mp4")) return "mp4";
   if (mime.includes("wav")) return "wav";
   if (mime.includes("mpeg")) return "mp3";
+  if (mime === "image/svg+xml") return "svg";
+  const subtype = mime.split("/")[1];
+  if (subtype && /^[a-z0-9]{2,6}$/.test(subtype)) return subtype;
   const pathExtension = asset.url?.split(/[?#]/)[0].match(/\.([a-z0-9]{2,5})$/i)?.[1];
   return pathExtension || (asset.kind === "image" ? "png" : asset.kind === "video" ? "mp4" : "mp3");
+}
+
+export function readFileAsDataURL(file: Blob) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ""));
+    reader.onerror = () => reject(new Error("读取封面失败"));
+    reader.readAsDataURL(file);
+  });
 }

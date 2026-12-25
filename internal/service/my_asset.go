@@ -246,6 +246,11 @@ func (s *MyAssetService) ReadStorageObjectForIdentity(viewerID string, admin boo
 // Upsert applies one asset mutation to the latest stored document. Retrying the
 // item-level intent after a document CAS conflict preserves unrelated writes.
 func (s *MyAssetService) Upsert(ctx context.Context, ownerID string, admin bool, input MyAsset) (MyAsset, error) {
+	return s.upsert(ctx, ownerID, admin, input, false)
+}
+
+// Saving a canvas result can add labels but must never replace an existing asset.
+func (s *MyAssetService) upsert(ctx context.Context, ownerID string, admin bool, input MyAsset, preserveExisting bool) (MyAsset, error) {
 	releaseReferences, err := protectStorageReferences(s.fileReferences, input)
 	if err != nil {
 		return MyAsset{}, err
@@ -278,6 +283,18 @@ func (s *MyAssetService) Upsert(ctx context.Context, ownerID string, admin bool,
 		items := document.items
 		matched := myAssetIndex(items, item)
 		candidate := item
+		if preserveExisting {
+			for i, existing := range items {
+				if existing.Kind == item.Kind && (item.Kind == "text" && existing.Content == item.Content || item.Kind != "text" && existing.URL == item.URL) {
+					matched = i
+					break
+				}
+			}
+			if matched >= 0 {
+				candidate = items[matched]
+				candidate.Tags = item.Tags
+			}
+		}
 		var previous MyAsset
 		if matched >= 0 {
 			previous = items[matched]

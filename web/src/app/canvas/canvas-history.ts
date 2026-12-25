@@ -1,6 +1,41 @@
-import type { CanvasDocument } from "@/services/api/canvas";
+import { canvasDocumentValuesEqual } from "./canvas-document-equality";
+import { canvasGenerationRecoveryTaskID, canvasURLIsStaleBlob } from "./canvas-generation-context";
+import type { CanvasDocument, CanvasNode } from "@/services/api/canvas";
 
 export type CanvasHistorySnapshot = Pick<CanvasDocument, "id" | "title" | "background" | "show_image_info" | "nodes" | "connections">;
+
+export type CanvasGenerationResult = { id: string; node: CanvasNode; generatedAt: number };
+
+function collectGenerationResults(projectID: string, items: readonly CanvasNode[], results: Map<string, CanvasGenerationResult>) {
+  for (const node of items) {
+    if (node.generation_status !== "success" || node.batch_child_ids?.length) continue;
+    const taskID = canvasGenerationRecoveryTaskID(node);
+    if (!taskID) continue;
+    if (node.type === "text") {
+      if (!node.prompt?.trim()) continue;
+    } else if (!node.url || canvasURLIsStaleBlob(node.url) || !["image", "video", "audio", "panorama"].includes(node.type)) continue;
+
+    // A task may have several outputs. Copies and repeated undo snapshots share the same output.
+    const key = JSON.stringify([taskID, node.storage_key || node.url]);
+    if (results.has(key)) continue;
+    const generatedAt = node.generation_started_at || Date.parse(node.created_at || "") || 0;
+    results.set(key, { id: JSON.stringify([projectID, taskID, node.id]), node, generatedAt });
+  }
+}
+
+export function canvasGenerationHistoryIndex(projectID: string, snapshots: readonly CanvasHistorySnapshot[]) {
+  const results = new Map<string, CanvasGenerationResult>();
+  for (const snapshot of snapshots) {
+    if (snapshot.id === projectID) collectGenerationResults(projectID, snapshot.nodes, results);
+  }
+  return results;
+}
+
+export function canvasGenerationResults(projectID: string, nodes: readonly CanvasNode[], history: ReadonlyMap<string, CanvasGenerationResult>) {
+  const results = new Map(history);
+  collectGenerationResults(projectID, nodes, results);
+  return [...results.values()].sort((a, b) => b.generatedAt - a.generatedAt);
+}
 
 export function createCanvasHistorySnapshot(document: CanvasHistorySnapshot): CanvasHistorySnapshot {
   const snapshot = {
@@ -14,18 +49,16 @@ export function createCanvasHistorySnapshot(document: CanvasHistorySnapshot): Ca
   return JSON.parse(JSON.stringify(snapshot)) as CanvasHistorySnapshot;
 }
 
-export function canvasHistoryKey(document: CanvasHistorySnapshot) {
-  return JSON.stringify({
-    title: document.title,
-    background: document.background,
-    show_image_info: document.show_image_info,
-    nodes: document.nodes,
-    connections: document.connections,
-  });
+export function sameCanvasHistory(left: CanvasHistorySnapshot, right: CanvasHistorySnapshot) {
+  return left.title === right.title
+    && left.background === right.background
+    && left.show_image_info === right.show_image_info
+    && canvasDocumentValuesEqual(left.nodes, right.nodes)
+    && canvasDocumentValuesEqual(left.connections, right.connections);
 }
 
 export function restoreCanvasHistoryDocument(current: CanvasDocument, snapshot: CanvasHistorySnapshot): CanvasDocument {
-  // Canvas undo restores only fields covered by canvasHistoryKey.
+  // Canvas undo restores only fields compared by sameCanvasHistory.
   const restored = {
     ...current,
     id: current.id || snapshot.id,
@@ -46,7 +79,7 @@ export function appendCanvasHistorySnapshot(
 ) {
   const limit = Math.max(2, maximum);
   if (!history.length) return [snapshot];
-  if (canvasHistoryKey(history.at(-1)!) === canvasHistoryKey(snapshot)) return history.slice(-limit);
+  if (sameCanvasHistory(history.at(-1)!, snapshot)) return history.slice(-limit);
   return [...history.slice(-(limit - 1)), snapshot];
 }
 
@@ -59,10 +92,15 @@ export function commitCanvasGenerationHistory(
 }
 
 // History snapshots retain file references only while their browser lease lives.
-export function canvasHistoryStorageObjectIDs(...histories: readonly (readonly CanvasHistorySnapshot[])[]) {
+export function canvasHistoryStorageReferences(...histories: readonly (readonly CanvasHistorySnapshot[])[]) {
   const ids = new Set<string>();
+  const urls = new Set<string>();
+  const scanned = new Set<string>();
   const visit = (value: unknown): void => {
     if (typeof value === "string") {
+      // Consecutive undo snapshots often contain the same media and prompts.
+      if (!/[:/\\]/.test(value) || scanned.has(value)) return;
+      scanned.add(value);
       for (const match of value.matchAll(/\/api\/files\/([a-zA-Z0-9._~%-]+)\/content(?:[?#\s"'<>)]|$)/g)) {
         try { ids.add(decodeURIComponent(match[1])); } catch { /* Ignore malformed encoded IDs. */ }
       }
@@ -72,22 +110,6 @@ export function canvasHistoryStorageObjectIDs(...histories: readonly (readonly C
         const match = /^\/api\/files\/([^/]+)\/content$/.exec(parsed.pathname);
         if (match) ids.add(decodeURIComponent(match[1]));
       } catch { /* Invalid URLs cannot reference a stored file. */ }
-    } else if (Array.isArray(value)) {
-      value.forEach(visit);
-    } else if (value && typeof value === "object") {
-      for (const [key, item] of Object.entries(value)) {
-        if (!key.startsWith("retained_storage_object")) visit(item);
-      }
-    }
-  };
-  histories.forEach((history) => history.forEach(visit));
-  return [...ids].sort();
-}
-
-export function canvasHistoryStorageObjectURLs(...histories: readonly (readonly CanvasHistorySnapshot[])[]) {
-  const urls = new Set<string>();
-  const visit = (value: unknown): void => {
-    if (typeof value === "string") {
       for (const match of value.matchAll(/https?:\/\/[^\s"'<>\\]+/g)) {
         for (let candidate = match[0]; candidate; candidate = candidate.slice(0, -1)) {
           urls.add(candidate);
@@ -102,8 +124,12 @@ export function canvasHistoryStorageObjectURLs(...histories: readonly (readonly 
       }
     }
   };
-  histories.forEach((history) => history.forEach(visit));
-  return [...urls].sort();
+  // A pending generation can share snapshots with the undo stack.
+  new Set(histories.flat()).forEach(visit);
+  return {
+    retained_storage_object_ids: [...ids].sort(),
+    retained_storage_object_urls: [...urls].sort(),
+  };
 }
 
 export function canvasHistoryLeaseExpired(document: CanvasDocument, now = Date.now()) {

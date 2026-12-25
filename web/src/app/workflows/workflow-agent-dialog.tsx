@@ -1,15 +1,17 @@
 import { useRef } from "react";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
-import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import { FlowArrowIcon as WorkflowIcon } from "@phosphor-icons/react/dist/csr/FlowArrow";
 
 import { AgentExecutionRecovery } from "@/components/agent/agent-execution-recovery";
+import { AgentIcon } from "@/components/agent/agent-icon";
 import { AgentNotice } from "@/components/agent/agent-notice";
 import { PromptInput, PromptInputFooter, PromptInputSubmit } from "@/components/ai-elements/prompt-input";
-import { ModelPicker } from "@/components/model-picker";
+import { ReasoningEffortPicker, type ReasoningChoice } from "@/components/reasoning-effort-picker";
 import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -29,7 +31,7 @@ type WorkflowAgentDialogProps = {
   prompt: string;
   scope: "private" | "public";
   model: string;
-  reasoningPicker: React.ReactNode;
+  reasoning: ReasoningChoice;
   models: ModelConfig | null;
   references: WorkflowReference[];
   draft: CreativeWorkflow | null;
@@ -54,7 +56,7 @@ export function WorkflowAgentDialog({
   prompt,
   scope,
   model,
-  reasoningPicker,
+  reasoning,
   models,
   references,
   draft,
@@ -80,29 +82,26 @@ export function WorkflowAgentDialog({
     <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogContent className="@container/draft w-[min(96vw,980px)] sm:max-w-none">
         <DialogHeader>
-          <DialogTitle>Agent</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><AgentIcon className="size-5" /><span>Agent</span></DialogTitle>
           <DialogDescription>描述创作目标与需要填写的变量，生成草稿后可继续编辑。</DialogDescription>
         </DialogHeader>
         <ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
           <AgentExecutionRecovery domain="workflow" busy={busy} activeID={activeID} onResult={onRecovered} />
-          {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+          {error ? <ErrorAlert><AlertDescription>{error}</AlertDescription></ErrorAlert> : null}
           <div className="grid items-start gap-4 @min-[50rem]/draft:grid-cols-[minmax(0,1fr)_340px]">
             <div className="min-w-0 space-y-3">
-              <div className="grid gap-3 @min-[22rem]/draft:grid-cols-2">
-                <Select disabled={busy} value={scope} onValueChange={onScopeChange}>
-                  <SelectTrigger aria-label="工作流可见范围"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="private">个人工作流</SelectItem>
-                    <SelectItem value="public">公开工作流</SelectItem>
-                  </SelectContent>
-                </Select>
-                <ModelPicker label="Agent 文本模型" value={model} options={textModelOptions} disabled={busy} onValueChange={onModelChange} placeholder="暂无可用文本模型" />
-              </div>
+              <Select disabled={busy} value={scope} onValueChange={onScopeChange}>
+                <SelectTrigger aria-label="工作流可见范围"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="private">个人工作流</SelectItem>
+                  <SelectItem value="public">公开工作流</SelectItem>
+                </SelectContent>
+              </Select>
               <PromptInput>
                 <InputGroupTextarea aria-label="创作需求" className="min-h-36 @min-[50rem]/draft:min-h-56 [@media(max-height:540px)]:h-20 [@media(max-height:540px)]:min-h-20" rows={6} required disabled={busy} value={prompt} onChange={(event) => onPromptChange(event.target.value)} placeholder="例如：创建一个电商海报工作流，输入产品名称、核心卖点和活动信息，生成摄影方案与营销文案。" />
                 <PromptInputFooter>
-                  {reasoningPicker}
-                  <PromptInputSubmit disabled={busy || !prompt.trim() || !modelAvailable} aria-label="生成工作流草稿" onClick={onRun}>{busy ? <Spinner /> : <Sparkles />}</PromptInputSubmit>
+                  <ReasoningEffortPicker label="Agent 文本模型" model={model} choice={reasoning} selection={{ models: textModelOptions, onModelChange }} disabled={busy} />
+                  <PromptInputSubmit disabled={busy || !prompt.trim() || !modelAvailable} aria-label="生成工作流草稿" onClick={onRun}>{busy ? <Spinner /> : <ArrowUpIcon />}</PromptInputSubmit>
                 </PromptInputFooter>
               </PromptInput>
               <Card className="p-3 gap-0">

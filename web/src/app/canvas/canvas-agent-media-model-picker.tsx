@@ -27,7 +27,7 @@ export function CanvasAgentMediaModelPicker({ models, disabled }: { models: Canv
           const label = kind === "image" ? "图片模型" : "视频模型";
           return <div key={kind} className="space-y-1.5">
             <Label htmlFor={`canvas-agent-${kind}-model`} className="text-xs font-medium">{label}</Label>
-            <ModelPicker className="h-7" id={`canvas-agent-${kind}-model`} label={label} value={config.value} options={config.options} onValueChange={config.onChange} disabled={disabled} placeholder={`暂无可用${label}`} />
+            <ModelPicker priceKind={kind} className="h-8" id={`canvas-agent-${kind}-model`} label={label} value={config.value} options={config.options} onValueChange={config.onChange} disabled={disabled} placeholder={`暂无可用${label}`} />
           </div>;
         })}
       </div>

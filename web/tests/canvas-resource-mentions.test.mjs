@@ -53,13 +53,13 @@ test("adding a reference preserves user text around the mention and its cursor",
 });
 
 test("removing a reference clears its label and renumbers remaining mentions in one pass", () => {
-  const before = [{ nodeID: "a", label: "图片1" }, { nodeID: "b", label: "图片2" }, { nodeID: "c", label: "图片10" }];
-  const after = [{ nodeID: "b", label: "图片1" }, { nodeID: "c", label: "图片2" }];
+  const before = new Map([["a", "图片1"], ["b", "图片2"], ["c", "图片10"]]);
+  const after = new Map([["b", "图片1"], ["c", "图片2"]]);
   assert.equal(remapCanvasResourceLabels("图片1 图片2 图片10 图片100", before, after), " 图片1 图片2 图片100");
 });
 
 test("reference removal preserves stable IDs and strips only detached tokens", () => {
-  const before = [{ nodeID: "图片1-a", label: "图片1" }, { nodeID: "图片2-b", label: "图片2" }];
-  const after = [{ nodeID: "图片2-b", label: "图片1" }];
+  const before = new Map([["图片1-a", "图片1"], ["图片2-b", "图片2"]]);
+  const after = new Map([["图片2-b", "图片1"]]);
   assert.equal(remapCanvasResourceLabels("@[node:图片1-a] @[node:图片2-b] 图片2", before, after), " @[node:图片2-b] 图片1");
 });

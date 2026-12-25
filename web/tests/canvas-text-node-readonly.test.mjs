@@ -3,11 +3,12 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 const engineSource = readFileSync(new URL("../src/app/canvas/canvas-engine.tsx", import.meta.url), "utf8");
+const renderersSource = readFileSync(new URL("../src/app/canvas/canvas-node-renderers.tsx", import.meta.url), "utf8");
 const textNodeSource = readFileSync(new URL("../src/app/canvas/canvas-text-node.tsx", import.meta.url), "utf8");
 const pageSource = readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8");
 
 test("text nodes render content without an inline editor", () => {
-  assert.match(engineSource, /<CanvasTextNode/);
+  assert.match(renderersSource, /<CanvasTextNode/);
   assert.match(textNodeSource, /text \|\| <span[^>]*>等待生成结果/);
   assert.doesNotMatch(engineSource, /CanvasResourceMentionTextarea/);
   assert.doesNotMatch(engineSource, /contentEditable/);

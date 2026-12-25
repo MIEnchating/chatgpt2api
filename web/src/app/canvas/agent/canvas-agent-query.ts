@@ -7,7 +7,7 @@ export function queryCanvasAgentNodes(nodes: CanvasNode[], query: Record<string,
   const pageSize = typeof query.pageSize === "number" ? query.pageSize : 30;
   const matched = nodes.filter((node) => (!query.nodeId || query.nodeId === node.id)
     && (!query.type || query.type === node.type)
-    && (!keyword || [node.id, node.title, node.prompt].some((value) => value?.toLocaleLowerCase().includes(keyword))));
+    && (!keyword || [node.id, node.title, node.prompt, node.document_source].some((value) => value?.toLocaleLowerCase().includes(keyword))));
   return {
     ok: true,
     total: matched.length,

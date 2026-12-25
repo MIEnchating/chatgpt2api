@@ -63,10 +63,11 @@ export async function createZip(files: ZipFile[], signal?: AbortSignal) {
   return new Blob([data], { type: "application/zip" });
 }
 
-export async function readZip(file: Blob) {
+export async function readZip(file: Blob, signal?: AbortSignal) {
+  signal?.throwIfAborted();
   if (file.size > MAX_ZIP_BYTES) throw new Error("项目压缩包大小不能超过 1 GiB");
   const data = new Uint8Array(await file.arrayBuffer());
-  const entries = await runZipWorker<[string, Uint8Array<ArrayBuffer>][]>({ operation: "read", data }, [data.buffer]);
+  const entries = await runZipWorker<[string, Uint8Array<ArrayBuffer>][]>({ operation: "read", data }, [data.buffer], signal);
   return new Map(entries.map(([name, data]) => [name, new Blob([data])]));
 }
 import { MAX_ZIP_BYTES, MAX_ZIP_ENTRIES, type ZipWorkerRequest } from "./zip-worker-contract";

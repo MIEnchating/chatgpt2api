@@ -1,4 +1,5 @@
 import type { CreationTask } from "@/lib/api";
+import { generationOutputBytes } from "@/lib/generation-task-contract";
 import type {
   WorkflowExecutionSnapshot,
   WorkflowGenerationConfig,
@@ -198,7 +199,7 @@ export function creationTaskImages(task: CreationTask): WorkflowTaskImage[] {
     if (!resolvedURL) return [];
     const width = Number(item.width) || undefined;
     const height = Number(item.height) || undefined;
-    const bytes = Number(item.bytes || item.size) || undefined;
+    const bytes = generationOutputBytes(item);
     return [{ url: resolvedURL, width, height, bytes }];
   });
 }

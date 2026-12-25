@@ -1,4 +1,4 @@
-import { configuredImageModel, imageProtocolLabels, type ImageModelDefinition } from "./image-model-definitions";
+import { imageAdapterDefaults, type ImageAdapterProtocol, configuredImageModel, imageProtocolLabels, type ImageModelDefinition } from "./image-model-definitions";
 
 export type ImageModelRoute = "openai-image" | "google-gemini-image" | "xai-image" | "zhipu-image" | "agnes-image" | "kie-image" | "apimart-image";
 
@@ -12,6 +12,7 @@ const GOOGLE_GEMINI_IMAGE_MODELS = new Set([
   "gemini-3.1-flash-image",
   "gemini-3.1-flash-image-preview",
   "gemini-3-pro-image",
+  "gemini-3-pro-image-preview",
   "gemini-nano-banana-2.1",
   "gemini-nano-banana-3",
   "gemini-2.5-flash-image",
@@ -203,7 +204,7 @@ function isOfficialXAIImageModelName(model: string) {
 
 function isKIEImageModelName(model: string) {
   const value = model.trim().toLowerCase();
-  if (isGoogleGeminiImageModelName(value)) return false;
+  if (isGoogleGeminiImageModelName(value) || isGPTImage2(value)) return false;
   if (!value.includes("/")) {
     return value === "z-image" ||
       value.includes("nano-banana") ||
@@ -246,7 +247,7 @@ function isGoogleGemini3ImageModel(model: string) {
   return value === "gemini-3.1-flash-lite-image" ||
     isGoogleGemini31FlashImageModel(value) ||
     value === "gemini-nano-banana-2.1" || value === "gemini-nano-banana-3" ||
-    value === "gemini-3-pro-image";
+    value === "gemini-3-pro-image" || value === "gemini-3-pro-image-preview";
 }
 
 function isGoogleGeminiFlashLiteImageModel(model: string) {
@@ -259,7 +260,7 @@ function isGoogleGemini31FlashImageModel(model: string) {
 }
 
 function supportsGoogleGeminiExtendedAspectRatios(model: string) {
-	return isGoogleGemini31FlashImageModel(model) || ["gemini-nano-banana-2.1", "gemini-nano-banana-3"].includes(model.trim().toLowerCase());
+  return isGoogleGemini31FlashImageModel(model) || ["gemini-nano-banana-2.1", "gemini-nano-banana-3"].includes(model.trim().toLowerCase());
 }
 
 export function imageModelRoute(model: string): ImageModelRoute {
@@ -308,7 +309,7 @@ export function supportsImageMask(model: string) {
 
 export function imageReferenceImageLimit(model: string) {
   const configured = configuredImageModel(model);
-  if (isGPTImage26(model)) return Math.min(configured?.max_reference_images ?? 16, 16);
+  if (isGPTImage2(model) && imageModelRoute(model) === "openai-image") return Math.min(configured?.max_reference_images ?? 16, 16);
   if (configured) return configured.max_reference_images;
   const value = model.trim().toLowerCase();
   const route = imageModelRoute(model);
@@ -317,7 +318,7 @@ export function imageReferenceImageLimit(model: string) {
     return capabilities?.hasReferences ? capabilities.maxReferences : 0;
   }
   if (route === "xai-image") {
-    return 4;
+    return isOfficialXAIImageModelName(model) ? 5 : 4;
   }
   if (route === "zhipu-image") return 0;
   if (route === "kie-image") {
@@ -341,7 +342,8 @@ export function imageReferenceImageLimit(model: string) {
 
 export function imageOutputCountLimit(model: string) {
   const configured = configuredImageModel(model);
-  if (isGPTImage26(model)) return Math.min(configured?.max_output_count ?? 10, 10);
+  if (isGPTImage2(model) && imageModelRoute(model) === "openai-image") return Math.min(configured?.max_output_count ?? 10, 10);
+  if (!configured && isOfficialXAIImageModelName(model)) return 10;
   if (configured) return configured.max_output_count;
   const capabilities = apimartImageCapabilities(model);
   return capabilities && !capabilities.hasCount ? 1 : 15;
@@ -352,7 +354,7 @@ export function supportsImageStreaming(model: string) {
   if (configured) return configured.streaming;
   if (imageModelRoute(model) === "apimart-image") return false;
   const route = imageModelRoute(model);
-  return route === "openai-image" || route === "xai-image";
+  return route === "openai-image";
 }
 
 export function supportsImageSize(model: string) {
@@ -364,7 +366,7 @@ export function supportsImageSize(model: string) {
 export function supportsImageExactDimensions(model: string) {
   const configured = configuredImageModel(model);
   if (configured) return configured.exact_dimensions;
-  return model.trim().toLowerCase() === "gpt-image-2" || isGPTImage26(model);
+  return isGPTImage2(model);
 }
 
 export function supportsImageAspectRatio(model: string, aspectRatio: string) {
@@ -421,21 +423,14 @@ export function supportsImageResolution(model: string, resolution: string) {
   if (route !== "google-gemini-image") {
     return ["auto", "1080p", "2k", "4k"].includes(resolution);
   }
-  if (value === "gemini-nano-banana-3") return ["auto", "1k", "2k", "4k", "8k"].includes(resolution);
-  if (isGoogleGeminiFlashLiteImageModel(value) || !isGoogleGemini3ImageModel(value)) {
-    return resolution === "auto";
-  }
-  if (isGoogleGemini31FlashImageModel(value)) {
-    return ["auto", "512", "1k", "2k", "4k"].includes(resolution);
-  }
-  return ["auto", "1k", "2k", "4k"].includes(resolution);
+  return resolution === "auto" || imageModelDefaults(model, route).resolutions.includes(resolution);
 }
 
 export function supportsStructuredImageParameters(model: string) {
   if (configuredImageModel(model)) return true;
   const value = model.trim().toLowerCase();
   const route = imageModelRoute(model);
-  return value === "gpt-image-2" || isGPTImage26(model) || route === "google-gemini-image" || route === "agnes-image" || route === "kie-image" || route === "apimart-image" || isOfficialXAIImageModelName(value);
+  return isGPTImage2(model) || route === "google-gemini-image" || route === "agnes-image" || route === "kie-image" || route === "apimart-image" || isOfficialXAIImageModelName(value);
 }
 
 export function supportsImageOutputControls(model: string) {
@@ -460,7 +455,7 @@ export function supportsImageQuality(model: string) {
 export function supportsImageQualityValue(model: string, quality: string) {
   const configured = configuredImageModel(model);
   if (configured) return quality === "" || configured.quality_values.includes(quality);
-  if (isGPTImage26(model)) return ["", "low", "medium", "high", "xhigh", "max"].includes(quality);
+  if (isGPTImage25Or26(model)) return ["", "low", "medium", "high", "xhigh", "max"].includes(quality);
   if (!quality) {
     return true;
   }
@@ -479,6 +474,35 @@ export function isGPTImage26(model: string) {
   return ["gpt-image-2.6-sunburst", "gpt-image-2.6-flare"].includes(model.trim().toLowerCase());
 }
 
+export function isGPTImage25Or26(model: string) {
+  return isGPTImage26(model) || /^gpt-image-2\.5-(sunburst|flare)(-2026-09-08)?$/.test(model.trim().toLowerCase());
+}
+
+export function isGPTImage2(model: string) {
+  return isGPTImage25Or26(model) || ["gpt-image-2", "gpt-image-2-2026-04-21"].includes(model.trim().toLowerCase());
+}
+
+export function imageModelDefaults(model: string, protocol: ImageAdapterProtocol): ImageModelDefinition {
+  const defaults = imageAdapterDefaults(protocol);
+  const name = model.trim().toLowerCase();
+  if (protocol === "google-gemini-image" && isGoogleGeminiImageModelName(name)) {
+    if (supportsGoogleGeminiExtendedAspectRatios(name)) defaults.aspect_ratios = [...GOOGLE_GEMINI_IMAGE_ASPECT_RATIOS];
+    if (isGoogleGemini31FlashImageModel(name)) defaults.resolutions.unshift("512");
+    if (name === "gemini-nano-banana-3") defaults.resolutions.push("8k");
+    if (isGoogleGeminiFlashLiteImageModel(name)) defaults.resolutions = ["1k"];
+    if (name === "gemini-2.5-flash-image") {
+      defaults.resolutions = [];
+      defaults.max_reference_images = 3;
+    }
+  }
+  if (protocol === "xai-image" && isXAIImage20Model(name)) defaults.quality_values = ["low", "medium"];
+  if (protocol === "openai-image" && isGPTImage2(name)) {
+    defaults.resolutions = ["1080p", "2k", "4k"];
+    if (isGPTImage25Or26(name)) defaults.quality_values.push("xhigh", "max");
+  }
+  return defaults;
+}
+
 export function googleImageCapabilities(model: string, definition: ImageModelDefinition | undefined = configuredImageModel(model)) {
   const value = model.trim().toLowerCase();
   const enabled = (definition?.protocol || defaultImageModelRoute(model)) === "google-gemini-image";
@@ -494,7 +518,7 @@ export function googleImageCapabilities(model: string, definition: ImageModelDef
     } else if (["gemini-3.1-flash-image", "gemini-3.1-flash-image-preview", "gemini-3.1-flash-lite-image"].includes(value)) {
       thinkingLevels = ["minimal", "high"];
       webSearch = imageSearch = value !== "gemini-3.1-flash-lite-image";
-    } else if (value === "gemini-3-pro-image") webSearch = true;
+    } else if (value === "gemini-3-pro-image" || value === "gemini-3-pro-image-preview") webSearch = true;
     if (value === "gemini-nano-banana-3") { transparentBackground = true; imageTasks = ["upscale", "svg_layering"]; }
     thinkingLevels = definition?.thinking_levels ?? thinkingLevels;
     webSearch = definition?.web_search ?? webSearch;

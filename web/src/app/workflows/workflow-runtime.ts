@@ -1,5 +1,5 @@
 import { normalizeImageGenerationOptions } from "@/lib/image-generation-options";
-import type { ImageGenerationPreferences, ModelConfig } from "@/lib/api";
+import { isImageOutputFormat, type ImageGenerationPreferences, type ModelConfig } from "@/lib/api";
 import { configuredModelNames, resolveConfiguredModel } from "@/lib/model-config-selection";
 import type {
   CreativeWorkflow,
@@ -265,6 +265,7 @@ export function normalizeWorkflow(
     models?.default_image_model,
   );
   const config: WorkflowGenerationConfig = {
+    ...(isImageOutputFormat(workflowConfig.output_format) ? { output_format: workflowConfig.output_format } : {}),
     ...(workflowConfig.image_options ? { image_options: normalizeImageGenerationOptions(workflowConfig.image_options) } : {}),
     ...(typeof workflowConfig.image_resolution === "string" ? { image_resolution: workflowConfig.image_resolution } : {}),
     model: imageModel,
@@ -376,6 +377,7 @@ export function resolveWorkflowRuntime(
     system_prompt: workflow.config.system_prompt || preferences.system_prompt,
     quality: workflow.config.quality || "auto",
     size: workflow.config.size || "auto",
+    ...(workflow.config.output_format ? { output_format: workflow.config.output_format } : {}),
     ...(workflow.config.image_options ? { image_options: workflow.config.image_options } : {}),
     ...(workflow.config.image_resolution ? { image_resolution: workflow.config.image_resolution } : {}),
     count,

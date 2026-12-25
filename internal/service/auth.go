@@ -46,21 +46,22 @@ func (e AuthPersistenceError) Unwrap() error {
 }
 
 type Identity struct {
-	SSOReference   string `json:"-"`
-	SSOIssuer      string `json:"-"`
-	ID             string
-	Username       string
-	Name           string
-	Role           string
-	RoleID         string
-	RoleName       string
-	Provider       string
-	OwnerID        string
-	CredentialID   string
-	CredentialName string
-	Kind           string
-	MenuPaths      []string
-	APIPermissions []string
+	SSOReference    string `json:"-"`
+	SSOIssuer       string `json:"-"`
+	ID              string
+	Username        string
+	Name            string
+	Role            string
+	RoleID          string
+	RoleName        string
+	Provider        string
+	OwnerID         string
+	CredentialID    string
+	CredentialName  string
+	Kind            string
+	MenuPaths       []string
+	APIPermissions  []string
+	DisabledModules []string
 }
 
 type AuthOwner struct {
@@ -71,20 +72,22 @@ type AuthOwner struct {
 }
 
 type ManagedRole struct {
-	ID             string
-	Name           string
-	Description    string
-	Builtin        bool
-	MenuPaths      []string
-	APIPermissions []string
-	CreatedAt      string
-	UpdatedAt      string
+	ID              string
+	Name            string
+	Description     string
+	Builtin         bool
+	MenuPaths       []string
+	APIPermissions  []string
+	DisabledModules []string
+	CreatedAt       string
+	UpdatedAt       string
 }
 
 func (r ManagedRole) PermissionSet() PermissionSet {
 	return PermissionSet{
-		MenuPaths:      NormalizeMenuPermissions(r.MenuPaths),
-		APIPermissions: NormalizeAPIPermissions(r.APIPermissions),
+		MenuPaths:       NormalizeMenuPermissions(r.MenuPaths),
+		APIPermissions:  NormalizeAPIPermissions(r.APIPermissions),
+		DisabledModules: r.DisabledModules,
 	}
 }
 
@@ -162,15 +165,23 @@ func (s *AuthService) CreateRole(updates map[string]any) (map[string]any, error)
 	if value, ok := updates["api_permissions"]; ok {
 		permissions.APIPermissions = NormalizeAPIPermissions(util.AsStringSlice(value))
 	}
+	if value, ok := updates["disabled_modules"]; ok {
+		modules, err := parseDisabledModules(value)
+		if err != nil {
+			return nil, err
+		}
+		permissions.DisabledModules = modules
+	}
 	now := util.NowISO()
 	role := ManagedRole{
-		ID:             "role_" + util.NewHex(10),
-		Name:           name,
-		Description:    util.Clean(updates["description"]),
-		MenuPaths:      permissions.MenuPaths,
-		APIPermissions: permissions.APIPermissions,
-		CreatedAt:      now,
-		UpdatedAt:      now,
+		ID:              "role_" + util.NewHex(10),
+		Name:            name,
+		Description:     util.Clean(updates["description"]),
+		MenuPaths:       permissions.MenuPaths,
+		APIPermissions:  permissions.APIPermissions,
+		DisabledModules: permissions.DisabledModules,
+		CreatedAt:       now,
+		UpdatedAt:       now,
 	}
 
 	s.mu.Lock()
@@ -199,7 +210,8 @@ func (s *AuthService) UpdateRole(id string, updates map[string]any) (map[string]
 	_, hasDescription := updates["description"]
 	_, hasMenuPaths := updates["menu_paths"]
 	_, hasAPIPermissions := updates["api_permissions"]
-	if !hasName && !hasDescription && !hasMenuPaths && !hasAPIPermissions {
+	_, hasModules := updates["disabled_modules"]
+	if !hasName && !hasDescription && !hasMenuPaths && !hasAPIPermissions && !hasModules {
 		return nil, authError("no updates provided")
 	}
 
@@ -230,6 +242,13 @@ func (s *AuthService) UpdateRole(id string, updates map[string]any) (map[string]
 		}
 		if hasAPIPermissions {
 			next.APIPermissions = NormalizeAPIPermissions(util.AsStringSlice(updates["api_permissions"]))
+		}
+		if hasModules {
+			modules, err := parseDisabledModules(updates["disabled_modules"])
+			if err != nil {
+				return nil, err
+			}
+			next.DisabledModules = modules
 		}
 		next.Builtin = role.Builtin
 		next.UpdatedAt = util.NowISO()
@@ -1191,6 +1210,7 @@ func normalizeAuthItem(raw map[string]any) map[string]any {
 	if _, ok := raw["api_permissions"]; ok {
 		permissions.APIPermissions = NormalizeAPIPermissions(util.AsStringSlice(raw["api_permissions"]))
 	}
+	permissions.DisabledModules = util.AsStringSlice(raw["disabled_modules"])
 	applyPermissionSet(out, permissions)
 	if updated := util.Clean(raw["updated_at"]); updated != "" {
 		out["updated_at"] = updated
@@ -1211,34 +1231,38 @@ func identityForAuthItem(item map[string]any) *Identity {
 	if name == "" {
 		name = credentialName
 	}
+	permissions := authItemPermissions(item)
 	return &Identity{
-		SSOReference:   util.Clean(item["sso_reference"]),
-		SSOIssuer:      util.Clean(item["sso_issuer"]),
-		ID:             id,
-		Username:       util.Clean(item["username"]),
-		Name:           name,
-		Role:           util.Clean(item["role"]),
-		RoleID:         util.Clean(item["role_id"]),
-		RoleName:       util.Clean(item["role_name"]),
-		Provider:       util.Clean(item["provider"]),
-		OwnerID:        ownerID,
-		CredentialID:   credentialID,
-		CredentialName: credentialName,
-		Kind:           util.Clean(item["kind"]),
-		MenuPaths:      authItemPermissions(item).MenuPaths,
-		APIPermissions: authItemPermissions(item).APIPermissions,
+		SSOReference:    util.Clean(item["sso_reference"]),
+		SSOIssuer:       util.Clean(item["sso_issuer"]),
+		ID:              id,
+		Username:        util.Clean(item["username"]),
+		Name:            name,
+		Role:            util.Clean(item["role"]),
+		RoleID:          util.Clean(item["role_id"]),
+		RoleName:        util.Clean(item["role_name"]),
+		Provider:        util.Clean(item["provider"]),
+		OwnerID:         ownerID,
+		CredentialID:    credentialID,
+		CredentialName:  credentialName,
+		Kind:            util.Clean(item["kind"]),
+		MenuPaths:       permissions.MenuPaths,
+		APIPermissions:  permissions.APIPermissions,
+		DisabledModules: permissions.DisabledModules,
 	}
 }
 
 func authItemPermissions(item map[string]any) PermissionSet {
 	return PermissionSet{
-		MenuPaths:      NormalizeMenuPermissions(util.AsStringSlice(item["menu_paths"])),
-		APIPermissions: NormalizeAPIPermissions(util.AsStringSlice(item["api_permissions"])),
+		DisabledModules: util.AsStringSlice(item["disabled_modules"]),
+		MenuPaths:       NormalizeMenuPermissions(util.AsStringSlice(item["menu_paths"])),
+		APIPermissions:  NormalizeAPIPermissions(util.AsStringSlice(item["api_permissions"])),
 	}
 }
 
 func applyPermissionSet(item map[string]any, permissions PermissionSet) {
 	item["menu_paths"] = append([]string(nil), NormalizeMenuPermissions(permissions.MenuPaths)...)
+	item["disabled_modules"] = append([]string{}, permissions.DisabledModules...)
 	item["api_permissions"] = append([]string(nil), NormalizeAPIPermissions(permissions.APIPermissions)...)
 }
 
@@ -1498,14 +1522,15 @@ func normalizeManagedRole(raw map[string]any) ManagedRole {
 		return ManagedRole{}
 	}
 	return ManagedRole{
-		ID:             id,
-		Name:           name,
-		Description:    util.Clean(raw["description"]),
-		Builtin:        util.ToBool(raw["builtin"]) && id == DefaultManagedRoleID,
-		MenuPaths:      NormalizeMenuPermissions(util.AsStringSlice(raw["menu_paths"])),
-		APIPermissions: NormalizeAPIPermissions(util.AsStringSlice(raw["api_permissions"])),
-		CreatedAt:      util.Clean(raw["created_at"]),
-		UpdatedAt:      util.Clean(raw["updated_at"]),
+		ID:              id,
+		Name:            name,
+		Description:     util.Clean(raw["description"]),
+		Builtin:         util.ToBool(raw["builtin"]) && id == DefaultManagedRoleID,
+		MenuPaths:       NormalizeMenuPermissions(util.AsStringSlice(raw["menu_paths"])),
+		APIPermissions:  NormalizeAPIPermissions(util.AsStringSlice(raw["api_permissions"])),
+		DisabledModules: util.AsStringSlice(raw["disabled_modules"]),
+		CreatedAt:       util.Clean(raw["created_at"]),
+		UpdatedAt:       util.Clean(raw["updated_at"]),
 	}
 }
 
@@ -1543,12 +1568,13 @@ func mergeDefaultManagedRole(roles []ManagedRole) []ManagedRole {
 func defaultManagedRole() ManagedRole {
 	permissions := DefaultPermissionSetForRole(AuthRoleUser)
 	return ManagedRole{
-		ID:             DefaultManagedRoleID,
-		Name:           "普通用户",
-		Description:    "默认用户角色，适合基础创作和个人资产管理。",
-		Builtin:        true,
-		MenuPaths:      permissions.MenuPaths,
-		APIPermissions: permissions.APIPermissions,
+		ID:              DefaultManagedRoleID,
+		Name:            "普通用户",
+		Description:     "默认用户角色，适合基础创作和个人资产管理。",
+		Builtin:         true,
+		MenuPaths:       permissions.MenuPaths,
+		APIPermissions:  permissions.APIPermissions,
+		DisabledModules: permissions.DisabledModules,
 	}
 }
 
@@ -1646,28 +1672,30 @@ func publicManagedRolesLocked(roles []ManagedRole, items []map[string]any, accou
 
 func publicManagedRole(role ManagedRole, userCount int) map[string]any {
 	return map[string]any{
-		"id":              role.ID,
-		"name":            role.Name,
-		"description":     role.Description,
-		"builtin":         role.Builtin,
-		"user_count":      userCount,
-		"created_at":      role.CreatedAt,
-		"updated_at":      role.UpdatedAt,
-		"menu_paths":      append([]string(nil), role.PermissionSet().MenuPaths...),
-		"api_permissions": append([]string(nil), role.PermissionSet().APIPermissions...),
+		"id":               role.ID,
+		"name":             role.Name,
+		"description":      role.Description,
+		"builtin":          role.Builtin,
+		"user_count":       userCount,
+		"created_at":       role.CreatedAt,
+		"updated_at":       role.UpdatedAt,
+		"menu_paths":       append([]string(nil), role.PermissionSet().MenuPaths...),
+		"api_permissions":  append([]string(nil), role.PermissionSet().APIPermissions...),
+		"disabled_modules": append([]string{}, role.DisabledModules...),
 	}
 }
 
 func storedManagedRole(role ManagedRole) map[string]any {
 	return map[string]any{
-		"id":              role.ID,
-		"name":            role.Name,
-		"description":     role.Description,
-		"builtin":         role.Builtin,
-		"created_at":      role.CreatedAt,
-		"updated_at":      role.UpdatedAt,
-		"menu_paths":      append([]string(nil), role.PermissionSet().MenuPaths...),
-		"api_permissions": append([]string(nil), role.PermissionSet().APIPermissions...),
+		"id":               role.ID,
+		"name":             role.Name,
+		"description":      role.Description,
+		"builtin":          role.Builtin,
+		"created_at":       role.CreatedAt,
+		"updated_at":       role.UpdatedAt,
+		"menu_paths":       append([]string(nil), role.PermissionSet().MenuPaths...),
+		"api_permissions":  append([]string(nil), role.PermissionSet().APIPermissions...),
+		"disabled_modules": append([]string{}, role.DisabledModules...),
 	}
 }
 

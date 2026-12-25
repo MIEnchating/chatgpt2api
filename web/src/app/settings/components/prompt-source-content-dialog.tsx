@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaretLeftIcon as ChevronLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { ArrowCounterClockwiseIcon as RefreshCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 
 import type { BananaPrompt, PromptMarketSourceConfig } from "@/app/image/banana-prompts";
 import { Badge } from "@/components/ui/badge";
@@ -121,7 +121,7 @@ export function PromptSourceContentDialog({ source, open, onOpenChange, onPull }
               <DialogDescription className="mt-1">{isLoading && prompts.length === 0 ? "正在读取..." : `共 ${prompts.length} 条`}</DialogDescription>
             </div>
             <Button type="button" variant="outline" size="sm" disabled={isLoading || !source} onClick={() => void loadPrompts(false)}>
-              {isLoading ? <Spinner /> : <RefreshCcw  />}
+              {isLoading ? <Spinner /> : <ArrowClockwiseIcon  />}
               立即更新
             </Button>
           </div>

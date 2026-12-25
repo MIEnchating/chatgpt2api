@@ -7,7 +7,7 @@ import { ImageAttachments } from "./image-attachments";
 import { Spinner } from "@/components/ui/spinner";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { uploadImage } from "@/services/image-storage";
-import { ImagesSquareIcon } from "@phosphor-icons/react/dist/csr/ImagesSquare";
+import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Button } from "@/components/ui/button";
 import { Item, ItemContent } from "@/components/ui/item";
@@ -70,7 +70,7 @@ export function useProjectImages(saved: ProjectImage[] = [], disabled: boolean) 
       void add(Array.from(event.target.files ?? []));
       event.target.value = "";
     }} />
-    <TooltipButton type="button" tooltip="上传图片 · 可多选、粘贴或拖入" aria-label="上传图片"
+    <TooltipButton size="icon" type="button" tooltip="上传图片 · 可多选、粘贴或拖入" aria-label="上传图片"
       disabled={disabled || uploading} onClick={() => input.current?.click()}>
       {uploading ? <Spinner aria-label="正在上传图片" /> : <PaperclipIcon />}
     </TooltipButton>
@@ -89,7 +89,7 @@ export function useProjectImages(saved: ProjectImage[] = [], disabled: boolean) 
   const library = saved.length > 0 && <Popover>
     <PopoverTrigger asChild>
       <Button variant="outline" aria-label={`项目素材，${images.length} 张`}>
-        <ImagesSquareIcon /><span className="hidden sm:inline">素材</span>{images.length}
+        <ImagesIcon /><span className="hidden sm:inline">素材</span>{images.length}
       </Button>
     </PopoverTrigger>
     <PopoverContent align="end">
@@ -100,7 +100,7 @@ export function useProjectImages(saved: ProjectImage[] = [], disabled: boolean) 
           <AuthenticatedImage loading="lazy" alt={name} className="size-12 shrink-0 object-contain" src={`/api/files/${encodeURIComponent(id)}/content`} />
           <ItemContent className="min-w-0">
             <span>图{index + 1}</span>
-            <span className="truncate text-xs text-muted-foreground" title={name}>{name}</span>
+            <span className="truncate text-xs text-muted-foreground" data-tooltip={name}>{name}</span>
           </ItemContent>
           <TooltipButton tooltip={`移除图${index+1}`} disabled={disabled || uploading} onClick={() => remove(id)}><XIcon /></TooltipButton>
         </Item>)}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canvasSaveRequired, flushCanvasSaves } from "../src/app/canvas/canvas-save.ts";
+import { canvasRecoveryCopy, canvasSaveRequired, flushCanvasSaves } from "../src/app/canvas/canvas-save.ts";
 
 test("skips a full save when the server already has the latest change", () => {
   assert.equal(canvasSaveRequired(4, 4), false);
@@ -55,4 +55,19 @@ test("does not continue after a failed save", async () => {
 
   assert.equal(result, false);
   assert.equal(saves, 1);
+});
+
+test("save as keeps local edits and unloaded sessions without restoring deleted conversations", () => {
+  const session = id => ({ id, title: id, createdAt: "", updatedAt: "", messages: [], protocolMessages: [],
+    agentState: { phase: "intake", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [] } });
+  const local = { id: "p", title: "图".repeat(66), nodes:[{id:"local"}], agent_history_partial:true,
+    agent_sessions: [{...session("edited"), title: "new"}], deleted_agent_session_ids:["gone"] };
+  const remote = { id:"p", nodes:[], agent_sessions: ["old","edited","gone"].map(session) };
+  const copy = canvasRecoveryCopy(local,remote);
+  assert.deepEqual(copy.nodes,local.nodes);
+  assert.deepEqual(copy.agent_sessions.map(s=>s.title),["old","new"]);
+  assert.equal(copy.agent_history_partial,undefined);
+  assert.ok(new TextEncoder().encode(copy.title).length<=200);
+  assert.throws(()=>canvasRecoveryCopy(local,{...remote,id:"other"}));
+  assert.throws(()=>canvasRecoveryCopy(local,{...remote,agent_sessions:[{}]}));
 });

@@ -1,3 +1,4 @@
+import { canvasDocumentValuesEqual } from "./canvas-document-equality";
 import { nanoid } from "nanoid";
 import { canvasGenerationNeedsRecovery } from "./canvas-generation-context";
 import type {
@@ -64,21 +65,29 @@ export function scriptMediaCanRetry(node: CanvasNode | undefined) {
 
 export function reconcileScriptProject(project: CanvasScriptProject, previous?: CanvasScriptProject): CanvasScriptProject {
   if (!previous) return project;
-  const changedAssets = new Set(project.assets.filter((asset) => {
-    const old = previous.assets.find((item) => item.id === asset.id);
-    return !old || asset.name !== old.name || asset.kind !== old.kind || asset.description !== old.description || asset.image_node_id !== old.image_node_id;
-  }).map((asset) => asset.id));
-  for (const asset of previous.assets) if (!project.assets.some((item) => item.id === asset.id)) changedAssets.add(asset.id);
+  const previousAssets = new Map(previous.assets.map(asset => [asset.id, asset]));
+  const previousShots = new Map(previous.shots.map(shot => [shot.id, shot]));
+  const changedAssets = new Set<string>();
+  for (const asset of project.assets) {
+    const old = previousAssets.get(asset.id);
+    previousAssets.delete(asset.id);
+    if (!old || asset.name !== old.name || asset.kind !== old.kind || asset.description !== old.description || asset.image_node_id !== old.image_node_id) {
+      changedAssets.add(asset.id);
+    }
+  }
+  for (const id of previousAssets.keys()) changedAssets.add(id);
   let contentChanged = project.shots.length !== previous.shots.length || project.shots.some((shot, index) => previous.shots[index]?.id !== shot.id);
   const shots = project.shots.map((shot) => {
-    const old = previous.shots.find((item) => item.id === shot.id);
+    const old = previousShots.get(shot.id);
     if (!old) return shot;
-    const changed = ["seconds", "description", "framing", "lighting", "sound", "camera", "asset_ids"].some((key) =>
-      JSON.stringify(shot[key as keyof CanvasScriptShot]) !== JSON.stringify(old[key as keyof CanvasScriptShot]))
+    const changed = shot.seconds !== old.seconds || shot.description !== old.description
+      || shot.framing !== old.framing || shot.lighting !== old.lighting
+      || shot.sound !== old.sound || shot.camera !== old.camera
+      || !canvasDocumentValuesEqual(shot.asset_ids, old.asset_ids)
       || shot.dialogue.length !== old.dialogue.length
       || shot.dialogue.some((line, index) => line.kind !== old.dialogue[index].kind
         || line.asset_id !== old.dialogue[index].asset_id || line.text !== old.dialogue[index].text)
-      || [...scriptShotAssetIDs(shot), ...scriptShotAssetIDs(old)].some((id) => changedAssets.has(id));
+      || (changedAssets.size > 0 && scriptShotAssetIDs(shot).some(id => changedAssets.has(id)));
     contentChanged ||= changed;
     const frameChanged = shot.image_prompt !== old.image_prompt || shot.image_node_id !== old.image_node_id;
     return {
@@ -97,9 +106,9 @@ export function reconcileScriptProject(project: CanvasScriptProject, previous?: 
 
 // Media can be replaced in place without changing its node ID.
 export function reconcileScriptMediaDependencies(nodes: CanvasNode[], previous: readonly CanvasNode[]): CanvasNode[] {
-  nodes = reconcileScriptMediaReferences(nodes, previous);
   const before = new Map(previous.map(node => [node.id, node]));
   const after = new Map(nodes.map(node => [node.id, node]));
+  nodes = reconcileScriptMediaReferences(nodes, before, after);
   const changed = (id: string | undefined) => {
     const old = id ? before.get(id) : undefined;
     const next = id ? after.get(id) : undefined;
@@ -112,13 +121,14 @@ export function reconcileScriptMediaDependencies(nodes: CanvasNode[], previous: 
   const unsubmitted = (id: string | undefined) => !consumed(id) && !scriptMediaHasExistingResult(id ? after.get(id) : undefined);
   return nodes.map(node => {
     const oldMedia=before.get(node.id);
-    if (oldMedia && changed(node.id) && (oldMedia.url!==node.url || oldMedia.storage_key!==node.storage_key) && JSON.stringify(oldMedia.media_metadata)===JSON.stringify(node.media_metadata)) node={...node,media_metadata:undefined,media_probe_error:undefined,media_silent_clips:undefined};
+    if (oldMedia && changed(node.id) && (oldMedia.url!==node.url || oldMedia.storage_key!==node.storage_key) && canvasDocumentValuesEqual(oldMedia.media_metadata, node.media_metadata)) node={...node,media_metadata:undefined,media_probe_error:undefined,media_silent_clips:undefined};
     const project = node.script_project;
     const old = before.get(node.id)?.script_project;
     if (!project || !old) return node;
     let movieOutdated = Boolean(project.merged_video_outdated);
+    const changedAssets = new Set(project.assets.filter(asset => changed(asset.image_node_id)).map(asset => asset.id));
     const shots = project.shots.map(shot => {
-      const assetChanged = project.assets.some(asset => scriptShotAssetIDs(shot).includes(asset.id) && changed(asset.image_node_id));
+      const assetChanged = changedAssets.size > 0 && scriptShotAssetIDs(shot).some(id => changedAssets.has(id));
       const imageOutdated = !unsubmitted(shot.image_node_id) && Boolean(shot.image_outdated || assetChanged && consumed(shot.image_node_id));
       const videoOutdated = !unsubmitted(shot.video_node_id) && Boolean(shot.video_outdated || (assetChanged || changed(shot.image_node_id)) && consumed(shot.video_node_id));
       movieOutdated ||= videoOutdated || changed(shot.video_node_id);
@@ -131,9 +141,7 @@ export function reconcileScriptMediaDependencies(nodes: CanvasNode[], previous: 
 }
 
 // Replace script-owned reference slots while preserving independently added references.
-function reconcileScriptMediaReferences(nodes: CanvasNode[], previous: readonly CanvasNode[]): CanvasNode[] {
-  const before = new Map(previous.map(node => [node.id, node]));
-  const after = new Map(nodes.map(node => [node.id, node]));
+function reconcileScriptMediaReferences(nodes: CanvasNode[], before: ReadonlyMap<string, CanvasNode>, after: ReadonlyMap<string, CanvasNode>): CanvasNode[] {
   const replacements = new Map<string, Map<string, Set<string>>>();
   const frameReplacements = new Map<string, Map<string, Set<string>>>();
   const add = (target: Map<string, Map<string, Set<string>>>, output: string, old: string, next: string) => {
@@ -147,14 +155,22 @@ function reconcileScriptMediaReferences(nodes: CanvasNode[], previous: readonly 
   for (const node of nodes) {
     const project = node.script_project, old = before.get(node.id)?.script_project;
     if (!project || !old) continue;
+    const previousShots = new Map(old.shots.map(shot => [shot.id, shot]));
+    const previousAssets = new Map(old.assets.map((asset, index) => [asset.id, { asset, index }]));
+    const assetsByID = new Map(project.assets.map(asset => [asset.id, asset]));
     for (const shot of project.shots) {
-      const oldShot = old.shots.find(item => item.id === shot.id);
+      if (!shot.image_node_id && !shot.video_node_id) continue;
+      const oldShot = previousShots.get(shot.id);
       if (!oldShot) continue;
-      for (const output of [shot.image_node_id, shot.video_node_id].filter((id): id is string => Boolean(id))) {
-        const oldAssets = new Set(scriptShotAssetIDs(oldShot));
-        const nextAssets = new Set(scriptShotAssetIDs(shot));
-        const pairs = old.assets.filter(asset => oldAssets.has(asset.id)).map(asset => [asset.image_node_id,
-          nextAssets.has(asset.id) ? project.assets.find(item => item.id === asset.id)?.image_node_id || "" : ""]);
+      const nextAssets = new Set(scriptShotAssetIDs(shot));
+      // Shared source URLs must expand in project order, including dialogue references.
+      const pairs = scriptShotAssetIDs(oldShot)
+        .map(id => previousAssets.get(id))
+        .filter(entry => entry !== undefined)
+        .sort((a, b) => a.index - b.index)
+        .map(({ asset }) => [asset.image_node_id, nextAssets.has(asset.id) ? assetsByID.get(asset.id)?.image_node_id || "" : ""]);
+      for (const output of [shot.image_node_id, shot.video_node_id]) {
+        if (!output) continue;
         if (output === shot.video_node_id) pairs.unshift([oldShot.image_node_id || "", shot.image_node_id || ""]);
         for (const [oldID, nextID] of pairs) {
           add(replacements, output, before.get(oldID)?.url?.trim() || "", after.get(nextID)?.url?.trim() || "");
@@ -181,7 +197,7 @@ function reconcileScriptMediaReferences(nodes: CanvasNode[], previous: readonly 
       generation_video_last_frame_node_id: frame(node.generation_video_last_frame_node_id),
       generation_video_last_frame_url: replace(node.generation_video_last_frame_url ? [node.generation_video_last_frame_url] : undefined)?.[0],
     } : { ...node, generation_reference_urls: replace(node.generation_reference_urls) };
-    return JSON.stringify(updated) === JSON.stringify(node) ? node : updated;
+    return canvasDocumentValuesEqual(updated, node) ? node : updated;
   });
 }
 

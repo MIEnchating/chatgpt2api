@@ -13,7 +13,8 @@ export type ImageTurnProgress = {
 
 const IMAGE_TURN_PROGRESS_CHANGED_EVENT = "chatgpt2api:image-turn-progress-changed";
 
-let imageTurnProgressByKey: Record<string, ImageTurnProgress> = {};
+const emptyProgress: Record<string, ImageTurnProgress> = Object.freeze({});
+const progressByConversation = new Map<string, Record<string, ImageTurnProgress>>();
 
 export function imageTurnProgressKey(conversationId: string, turnId: string) {
   return `${conversationId}:${turnId}`;
@@ -24,8 +25,8 @@ export function imageTurnStartedAtTimestamp(processingStartedAt: string | undefi
   return Number.isFinite(timestamp) ? timestamp : Date.now();
 }
 
-export function getImageTurnProgressSnapshot() {
-  return imageTurnProgressByKey;
+export function getImageTurnProgressSnapshot(conversationId: string | null) {
+  return conversationId ? progressByConversation.get(conversationId) ?? emptyProgress : emptyProgress;
 }
 
 function dispatchImageTurnProgressChanged() {
@@ -52,34 +53,37 @@ export function setImageTurnProgress(
   updates: Omit<ImageTurnProgress, "startedAt"> & { startedAt?: number },
 ) {
   const key = imageTurnProgressKey(conversationId, turnId);
-  imageTurnProgressByKey = {
-    ...imageTurnProgressByKey,
+  const current = getImageTurnProgressSnapshot(conversationId);
+  progressByConversation.set(conversationId, {
+    ...current,
     [key]: {
       ...updates,
-      startedAt: updates.startedAt ?? imageTurnProgressByKey[key]?.startedAt ?? Date.now(),
+      startedAt: updates.startedAt ?? current[key]?.startedAt ?? Date.now(),
     },
-  };
+  });
   dispatchImageTurnProgressChanged();
 }
 
 export function clearImageTurnProgress(conversationId: string, turnId: string) {
   const key = imageTurnProgressKey(conversationId, turnId);
-  if (!imageTurnProgressByKey[key]) {
+  const current = getImageTurnProgressSnapshot(conversationId);
+  if (!current[key]) {
     return;
   }
 
-  const nextProgress = { ...imageTurnProgressByKey };
+  const nextProgress = { ...current };
   delete nextProgress[key];
-  imageTurnProgressByKey = nextProgress;
+  if (Object.keys(nextProgress).length) progressByConversation.set(conversationId, nextProgress);
+  else progressByConversation.delete(conversationId);
   dispatchImageTurnProgressChanged();
 }
 
 function clearAllImageTurnProgress() {
-  if (Object.keys(imageTurnProgressByKey).length === 0) {
+  if (!progressByConversation.size) {
     return;
   }
 
-  imageTurnProgressByKey = {};
+  progressByConversation.clear();
   dispatchImageTurnProgressChanged();
 }
 

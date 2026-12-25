@@ -1,3 +1,4 @@
+import { AUTH_SESSION_CHANGE_EVENT } from "@/lib/auth-session";
 import { httpRequest } from "@/lib/request";
 
 type StorageObjectInfo = {
@@ -14,9 +15,24 @@ type StorageObjectResponse<T> = {
   detail?: string | { error?: string };
 };
 
-async function getStorageObjectInfo(id: string, signal?: AbortSignal) {
-  const response = await httpRequest<{ object: StorageObjectInfo }>(`/api/files/${encodeURIComponent(id)}`, { signal });
-  return response.object;
+// Share pending reads only. Requests with a caller-owned signal must cancel independently.
+let metadataRequests = new Map<string, Promise<StorageObjectInfo>>();
+
+if (typeof window !== "undefined") window.addEventListener(AUTH_SESSION_CHANGE_EVENT, () => {
+  metadataRequests = new Map();
+});
+
+function getStorageObjectInfo(id: string, signal?: AbortSignal) {
+  const requests = metadataRequests;
+  const pending = !signal && requests.get(id);
+  if (pending) return pending;
+  const request = httpRequest<{ object: StorageObjectInfo }>(`/api/files/${encodeURIComponent(id)}`, { signal })
+    .then(response => response.object)
+    .finally(() => {
+      if (requests.get(id) === request) requests.delete(id);
+    });
+  if (!signal) requests.set(id, request);
+  return request;
 }
 
 export async function uploadStorageObject<T>(
@@ -41,11 +57,13 @@ export async function resolveStorageObjectURL(storageKey?: string, fallback = ""
   if (!storageKey?.startsWith("server:")) return fallback;
   const id = storageKey.slice("server:".length);
   if (!id) return fallback;
+  const requests = metadataRequests;
   const info = await getStorageObjectInfo(id, signal).catch(() => {
     signal?.throwIfAborted();
     return null;
   });
-  if (!info) return fallback;
+  signal?.throwIfAborted();
+  if (!info || requests !== metadataRequests) return fallback;
   return info.publicUrl || `/api/files/${encodeURIComponent(id)}/content`;
 }
 
@@ -61,6 +79,7 @@ export async function deleteStorageObjects(keys: Iterable<string>, fallbackMessa
     if (!storageKey.startsWith("server:")) return;
     const id = storageKey.slice("server:".length);
     if (!id) return;
+    metadataRequests.delete(id);
     const response = await fetch(`/api/files/${encodeURIComponent(id)}`, {
       method: "DELETE",
       credentials: "include",

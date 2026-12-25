@@ -51,10 +51,13 @@ test("panorama retry reuses the saved final prompt and original edit references"
   assert.deepEqual(panoramaRetryReferenceURLs("generation", ["/images/a.png"]), []);
 });
 
-test("panorama maps automatic quality to the reference project's medium request", () => {
-  assert.equal(panoramaGenerationQuality(undefined), "medium");
-  assert.equal(panoramaGenerationQuality("auto"), "medium");
-  assert.equal(panoramaGenerationQuality("high"), "high");
+test("panorama only requests quality supported by the selected model", () => {
+  assert.equal(panoramaGenerationQuality("gpt-image-2", undefined), "medium");
+  assert.equal(panoramaGenerationQuality("gpt-image-2", "auto"), "medium");
+  assert.equal(panoramaGenerationQuality("gpt-image-2", "high"), "high");
+  assert.equal(panoramaGenerationQuality("grok-imagine-image", undefined), undefined);
+  assert.equal(panoramaGenerationQuality("grok-imagine-image-2.0", "high"), undefined);
+  assert.equal(panoramaGenerationQuality("gemini-nano-banana-3", "medium"), undefined);
 });
 
 test("panorama generation count follows the reference project's fixed 1 to 15 range", () => {

@@ -18,7 +18,8 @@ test("GPT Image 2.6 models expose the Images contract", () => {
     const options = { complexity: "low", frame_count: 9, frame_duration_ms: 200 };
     assert.deepEqual(imageGenerationRequestOptions(model, "gif", options, false), options);
     assert.deepEqual(imageGenerationRequestOptions(model, "png", options, false), { complexity: "low" });
-    assert.throws(() => imageGenerationRequestOptions(model, "gif", options, true));
+    assert.deepEqual(imageGenerationRequestOptions(model, "gif", options, true), options);
+    assert.deepEqual(imageGenerationRequestOptions(model, "svg", {}, true), {});
     assert.throws(() => imageGenerationRequestOptions(model, "jpeg", { background: "transparent" }, false));
     assert.throws(() => imageGenerationRequestOptions(model, "png", { markup: "data:image/png;base64,aA==" }, false));
   }
@@ -31,4 +32,14 @@ test("GPT Image 2.6 models expose the Images contract", () => {
 
 test("saved options retain supported values without carrying arbitrary fields", () => {
   assert.deepEqual(normalizeImageGenerationOptions({ complexity: "medium", background: "transparent", injected: "x", frame_count: 17, frame_duration_ms: 0, markup: "https://example.com/private" }), { complexity: "medium", background: "transparent" });
+});
+
+test("GPT Image 2.5 supports high rendering quality but not 2.6 generation controls", () => {
+  for (const model of ["gpt-image-2.5-sunburst", "gpt-image-2.5-flare"]) {
+    assert.deepEqual(imageWorkbenchQualityOptions(model).map(item => item.value), ["", "low", "medium", "high", "xhigh", "max"]);
+    assert.equal(imageOutputCountLimit(model), 10);
+    assert.equal(supportsImageExactDimensions(model), true);
+    assert.deepEqual(imageGenerationRequestOptions(model, "png", { background: "transparent", complexity: "high" }, true), { background: "transparent" });
+    assert.throws(() => imageGenerationRequestOptions(model, "gif", {}, false));
+  }
 });

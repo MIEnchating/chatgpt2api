@@ -54,7 +54,7 @@ func canvasAgentReadOnlyRequest(text string) bool {
 var canvasAgentReadOnlyTools = []string{
 	"get_canvas_summary", "query_canvas_nodes", "list_references", "get_reference", "get_selected_nodes",
 	"get_node", "get_upstream_nodes", "get_downstream_nodes", "get_connected_nodes", "get_media_task_status", "get_generation_task",
-	"search_prompts", "search_agent_history", "get_agent_history_message",
+	"list_generation_tasks", "search_assets", "search_prompts", "search_agent_history", "get_agent_history_message",
 	"review_canvas_nodes",
 }
 

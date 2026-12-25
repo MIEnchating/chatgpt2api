@@ -116,3 +116,37 @@ func TestCanvasAgentCanFindAndViewHistoricalReferenceWithoutAskingUserForID(t *t
 		t.Fatal("lookup added a visible user message")
 	}
 }
+
+func TestCanvasAgentReferenceSearchScopesIDsToProjectAndSession(t *testing.T) {
+	w := memoryWorker(t, nil)
+	ref := func(url string) map[string]any {
+		return map[string]any{"id": "same", "role": "user", "references": []map[string]any{{"id": "photo", "source": "attachment", "type": "image", "title": "湖面", "url": url}, {"id": "text", "source": "attachment", "type": "text", "text": "secret"}}}
+	}
+	w.session["messages"] = []map[string]any{ref("/current")}
+	old := map[string]any{"id": "old", "title": "湖边夜景", "updatedAt": "2026-12-01", "messages": []map[string]any{ref("/old"), ref("/old")}}
+	w.doc.AgentSessions, _ = json.Marshal([]map[string]any{w.session, old})
+	if got := w.referenceIndex(nil); len(got) != 2 {
+		t.Fatal(got)
+	}
+	refs := w.referenceIndex(map[string]any{"scope": "canvas", "keyword": "夜景"})
+	if len(refs) != 1 || refs[0]["url"] != nil || refs[0]["sessionId"] != "old" {
+		t.Fatal(refs)
+	}
+	id := util.Clean(refs[0]["id"])
+	result, err := w.tool(map[string]any{"name": "get_reference", "arguments": map[string]any{"referenceId": id}})
+	if err != nil || agentMap(result["reference"])["url"] != "/old" {
+		t.Fatal(result, err)
+	}
+	media, err := w.resolveMediaReferences(nil, []string{"photo", id})
+	if err != nil || strings.Join(media.Images, ",") != "/current,/old" {
+		t.Fatal(media, err)
+	}
+	w.doc.ID = "different"
+	if _, err := w.attachmentResolver()(id); err == nil {
+		t.Fatal("cross-project ID accepted")
+	}
+	w.doc.AgentSessions = nil
+	if _, err := w.resolveMediaReferences(nil, []string{id}); err == nil {
+		t.Fatal("removed image accepted")
+	}
+}

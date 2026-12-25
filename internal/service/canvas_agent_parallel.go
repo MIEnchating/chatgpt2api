@@ -15,7 +15,7 @@ import (
 const canvasAgentGenerationConcurrency = 4
 
 func canvasAgentWorkflowNodeReady(node CanvasNode) bool {
-	return node.Type == "text" || node.Type == "script" || node.URL != "" && node.GenerationStatus != "loading" && node.GenerationStatus != "error"
+	return node.Type == "text" || node.Type == "document" || node.Type == "script" || node.URL != "" && node.GenerationStatus != "loading" && node.GenerationStatus != "error"
 }
 
 // Only media I/O is concurrent. The worker owns all document and session writes.
@@ -240,29 +240,13 @@ func (w *canvasAgentWorker) bindWorkflowReferences(id string) error {
 		if source == nil {
 			return fmt.Errorf("来源节点已被移除")
 		}
-		if source.Type == "text" || source.Type == "script" {
+		if source.Type == "group" || source.Type == "text" || source.Type == "document" || source.Type == "script" {
 			continue
 		}
 		if source.URL == "" {
 			return fmt.Errorf("上游 %s 尚未完成，停止执行下游", source.Title)
 		}
-		var refs *[]string
-		if n.Type == "image" && source.Type == "image" {
-			refs = &n.GenerationReferenceURLs
-		}
-		if n.Type == "video" {
-			switch source.Type {
-			case "image":
-				refs = &n.GenerationVideoReferenceImages
-			case "video":
-				refs = &n.GenerationVideoReferenceURLs
-			case "audio":
-				refs = &n.GenerationVideoReferenceAudio
-			}
-		}
-		if refs != nil && !slices.Contains(*refs, source.URL) {
-			*refs = append(*refs, source.URL)
-		}
+		appendCanvasMediaSource(n, *source)
 	}
 	if err := w.validateMedia(*n); err != nil {
 		return err
@@ -300,4 +284,27 @@ func (w *canvasAgentWorker) deletionFingerprint(id string) string {
 	}
 	slices.SortFunc(nodes, func(a, b CanvasNode) int { return strings.Compare(a.ID, b.ID) })
 	return fmt.Sprintf("%x", sha256.Sum256([]byte(agentJSON(nodes))))
+}
+
+func appendCanvasMediaSource(n *CanvasNode, source CanvasNode) {
+	if source.URL == "" {
+		return
+	}
+	var refs *[]string
+	if n.Type == "image" && (source.Type == "image" || source.Type == "panorama") {
+		refs = &n.GenerationReferenceURLs
+	}
+	if n.Type == "video" {
+		switch source.Type {
+		case "image", "panorama":
+			refs = &n.GenerationVideoReferenceImages
+		case "video":
+			refs = &n.GenerationVideoReferenceURLs
+		case "audio":
+			refs = &n.GenerationVideoReferenceAudio
+		}
+	}
+	if refs != nil && !slices.Contains(*refs, source.URL) {
+		*refs = append(*refs, source.URL)
+	}
 }

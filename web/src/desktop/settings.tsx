@@ -6,7 +6,8 @@ import { HardDrivesIcon as Server } from "@phosphor-icons/react/dist/csr/HardDri
 
 import { LabeledField } from "@/components/labeled-field";
 import { PasswordInput } from "@/components/password-input";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -111,11 +112,11 @@ export function DesktopConnectionSettings() {
               <RadioGroup name="mode" value={mode} disabled={loading || busy || !settings} onValueChange={(value) => setMode(value as ConnectionMode)}>
                 <FieldLabel htmlFor="mode-local"><Field orientation="horizontal">
                   <RadioGroupItem id="mode-local" value="local" />
-                  <FieldContent><FieldTitle><Monitor aria-hidden="true" className="size-4" />本机空间</FieldTitle><FieldDescription>{settings?.development ? "复用现有 Vite 8002 和 Go 8090 源码服务。" : "数据保存在这台电脑，关闭应用后服务随之停止。"}</FieldDescription></FieldContent>
+                  <FieldContent><FieldTitle><Monitor aria-hidden="true" className="size-4" /><span>本机空间</span></FieldTitle><FieldDescription>{settings?.development ? "复用现有 Vite 8002 和 Go 8090 源码服务。" : "数据保存在这台电脑，关闭应用后服务随之停止。"}</FieldDescription></FieldContent>
                 </Field></FieldLabel>
                 <FieldLabel htmlFor="mode-remote"><Field orientation="horizontal">
                   <RadioGroupItem id="mode-remote" value="remote" />
-                  <FieldContent><FieldTitle><Server aria-hidden="true" className="size-4" />远程服务器</FieldTitle><FieldDescription>连接现有服务，使用服务器上的账号和数据。</FieldDescription></FieldContent>
+                  <FieldContent><FieldTitle><Server aria-hidden="true" className="size-4" /><span>远程服务器</span></FieldTitle><FieldDescription>连接现有服务，使用服务器上的账号和数据。</FieldDescription></FieldContent>
                 </Field></FieldLabel>
               </RadioGroup>
             </FieldSet>
@@ -125,14 +126,14 @@ export function DesktopConnectionSettings() {
             <Button id="connect" type="submit" disabled={loading || busy || !settings} aria-busy={busy} className="w-full">{busy ? <Spinner /> : null}{busy ? "正在连接" : attempted ? "重试连接" : "打开创作空间"}{!busy ? <ArrowRight aria-hidden="true" /> : null}</Button>
           </FieldSet>
           {loading ? <LoadingState compact label="正在读取连接设置…" className="mt-4" /> : busy ? <LoadingState compact className="mt-4" label={local && !settings?.development ? "正在启动本地空间，首次启动可能需要一些时间…" : "正在连接服务器…"} /> : null}
-          {error ? <Alert variant="destructive" role="alert" className="mt-2">
+          {error ? <ErrorAlert role="alert" className="mt-2">
             <AlertDescription className="min-w-0 whitespace-pre-wrap wrap-anywhere">{error}</AlertDescription>
             {!settings && !loading ? <Button type="button" variant="outline" size="sm" className="w-fit" onClick={() => {
               setError("");
               setLoading(true);
               setSettingsAttempt((attempt) => attempt + 1);
             }}><RotateCw />重试读取</Button> : null}
-          </Alert> : null}
+          </ErrorAlert> : null}
         </form>
       </CardContent>
     </Card>

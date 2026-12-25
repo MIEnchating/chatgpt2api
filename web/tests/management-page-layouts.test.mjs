@@ -33,7 +33,7 @@ test("management pages share one page and panel layout contract", () => {
 
 test("session changes remount stateful management pages", () => {
   assert.match(usersSource, /<UsersContent key=\{session\.key\} \/>/);
-  assert.match(rbacSource, /<RBACContent key=\{session\.key\} \/>/);
+  assert.match(rbacSource, /<RBACContent [^>]*key=\{session\.key\} \/>/);
   assert.match(logsSource, /<LogsContent key=\{session\.key\} \/>/);
 });
 

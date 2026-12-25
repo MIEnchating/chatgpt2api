@@ -1,3 +1,4 @@
+import type { QuestionResponse } from "@/lib/agent-questions";
 import type { CanvasNode } from "@/services/api/canvas";
 import type { CanvasAgentFeedbackInput, CanvasAssistantReference } from "@/services/api/canvas";
 
@@ -83,7 +84,7 @@ export type CanvasAgentMessageFeedback = CanvasAgentFeedbackInput & {
 export type CanvasAgentTraceEntry =
   | { id: string; type: "text"; text: string }
   | { id: string; type: "reasoning"; text: string; isStreaming: boolean }
-  | { id: string; type: "question"; question: string; answer?: string; cancelled?: boolean }
+  | { id: string; type: "question"; question: string; answer?: string; responses?: QuestionResponse[]; cancelled?: boolean }
   | {
     id: string;
     type: "operation";

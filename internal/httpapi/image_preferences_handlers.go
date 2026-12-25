@@ -44,6 +44,15 @@ func (a *App) handleImageGenerationPreferences(w http.ResponseWriter, r *http.Re
 			util.WriteError(w, http.StatusBadRequest, "invalid json body")
 			return
 		}
+		canvasImageDisplay := "original"
+		if value, present := body["canvas_image_display"]; present {
+			var valid bool
+			canvasImageDisplay, valid = value.(string)
+			if !valid || (canvasImageDisplay != "original" && canvasImageDisplay != "thumbnail") {
+				util.WriteError(w, http.StatusBadRequest, "canvas_image_display must be original or thumbnail")
+				return
+			}
+		}
 		partialImages, valid := imagePreferencePartialImages(body["partial_images"])
 		if !valid {
 			util.WriteError(w, http.StatusBadRequest, "partial_images must be an integer between 0 and 3")
@@ -111,6 +120,7 @@ func (a *App) handleImageGenerationPreferences(w http.ResponseWriter, r *http.Re
 			return
 		}
 		preferences, err := a.imagePreferences.UpdateProfile(ownerID, service.ImageGenerationPreferences{
+			CanvasImageDisplay:         canvasImageDisplay,
 			WorkbenchGenerateAudio:     workbenchGenerateAudio,
 			APIMode:                    util.Clean(body["api_mode"]),
 			Stream:                     util.ToBool(body["stream"]),

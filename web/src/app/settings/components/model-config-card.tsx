@@ -478,7 +478,7 @@ function AddModelDialog({
     }}>
       <DialogContent className="w-full max-w-[calc(100vw-2rem)] overflow-x-hidden sm:max-w-[680px]">
         <DialogHeader>
-          <DialogTitle className="flex items-center"><ListPlus className="size-5 text-primary" />添加全局模型</DialogTitle>
+          <DialogTitle className="flex items-center"><ListPlus className="size-5 text-primary" /><span>添加全局模型</span></DialogTitle>
           <DialogDescription>添加后的模型会在创作台、无限画布和任务接口中统一可用。</DialogDescription>
         </DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
 
@@ -515,7 +515,7 @@ function AddModelDialog({
                 {(Object.keys(modelKindMetadata) as ModelKind[]).map((modelKind) => {
                   const metadata = modelKindMetadata[modelKind];
                   const Icon = metadata.icon;
-                  return <SelectItem key={modelKind} value={modelKind}><span className="flex items-center gap-2"><Icon  />{metadata.title}</span></SelectItem>;
+                  return <SelectItem key={modelKind} value={modelKind}><span className="flex items-center gap-2"><Icon  /><span>{metadata.title}</span></span></SelectItem>;
                 })}
               </SelectContent>
             </Select></>}</LabeledField>
@@ -766,7 +766,7 @@ export function ModelConfigCard({ session }: { session: StoredAuthSession }) {
             <TooltipHint content="更新价格"><Button type="button" size="sm" variant="outline" aria-label="更新价格" onClick={() => void refreshPrices()} disabled={isRefreshingPrices}>
               {isRefreshingPrices ? <Spinner /> : <RefreshCw />}<span className="@max-[24rem]/settings:sr-only">更新价格</span>
             </Button></TooltipHint>
-            <Button asChild size="sm" variant="outline"><Link to="/settings#model-groups"><Settings2 />模型分组</Link></Button>
+            <Button asChild size="sm" variant="outline"><Link to="/settings#model-groups"><Settings2 /><span>模型分组</span></Link></Button>
             <Button type="button" size="sm" aria-label="保存模型配置" onClick={() => void saveConfig()} disabled={isSavingConfig}>
               {isSavingConfig ? <Spinner /> : <Save />}保存
             </Button>

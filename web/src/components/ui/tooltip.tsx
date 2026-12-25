@@ -11,41 +11,69 @@ const TOOLTIP_DELAY = 300;
 const TOOLTIP_NAVIGATION_KEYS = new Set(["Tab", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Home", "End"]);
 const TooltipSideContext = React.createContext<"top" | "right" | "bottom" | "left">("top");
 const TooltipSideProvider = TooltipSideContext.Provider;
-const TooltipFocusContext = React.createContext<React.RefObject<boolean>>({ current: false });
 
-function TooltipProvider({ delayDuration = TOOLTIP_DELAY, ...props }: React.ComponentProps<typeof TooltipPrimitive.Provider>) {
-  const keyboardNavigation = React.useRef(false);
-  React.useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => { keyboardNavigation.current = TOOLTIP_NAVIGATION_KEYS.has(event.key); };
-    const onPointerDown = () => { keyboardNavigation.current = false; };
-    document.addEventListener("keydown", onKeyDown, true);
-    document.addEventListener("pointerdown", onPointerDown, true);
+type TooltipInteraction = {
+  keyboard: boolean;
+  // Suppress a delayed Radix open after the user has already acted.
+  dismissed: boolean;
+  close?: () => void;
+};
+const TooltipInteractionContext = React.createContext<React.RefObject<TooltipInteraction>>({ current: { keyboard: false, dismissed: false } });
+
+function TooltipProvider({ children, delayDuration = TOOLTIP_DELAY }: React.PropsWithChildren<{ delayDuration?: number }>) {
+  const interaction = React.useRef<TooltipInteraction>({ keyboard: false, dismissed: false });
+  return (
+    <TooltipInteractionContext.Provider value={interaction}>
+      <TooltipPrimitive.Provider delayDuration={delayDuration} skipDelayDuration={0} disableHoverableContent>
+        <TooltipDomBridge delayDuration={delayDuration} />
+        {children}
+      </TooltipPrimitive.Provider>
+    </TooltipInteractionContext.Provider>
+  );
+}
+
+function Tooltip({ children }: { children: React.ReactNode }) {
+  const interaction = React.useContext(TooltipInteractionContext);
+  const [open, setOpen] = React.useState(false);
+
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const state = interaction.current;
+    const close = () => setOpen(false);
+    state.close = close;
     return () => {
-      document.removeEventListener("keydown", onKeyDown, true);
-      document.removeEventListener("pointerdown", onPointerDown, true);
+      if (state.close === close) state.close = undefined;
     };
-  }, []);
-  return <TooltipFocusContext.Provider value={keyboardNavigation}><TooltipPrimitive.Provider delayDuration={delayDuration} {...props} /></TooltipFocusContext.Provider>;
+  }, [interaction, open]);
+
+  return (
+    <TooltipPrimitive.Root open={open} onOpenChange={next => setOpen(next && !interaction.current.dismissed)}>
+      {children}
+    </TooltipPrimitive.Root>
+  );
 }
 
-function Tooltip({
-  ...props
-}: React.ComponentProps<typeof TooltipPrimitive.Root>) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
-}
-
-function TooltipTrigger({ onFocus, ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
-  const keyboardNavigation = React.useContext(TooltipFocusContext);
-  return <TooltipPrimitive.Trigger data-slot="tooltip-trigger" {...props} onFocus={(event) => {
-    onFocus?.(event);
-    // Restoring focus after a dialog closes must not reopen the trigger tooltip.
-    if (!keyboardNavigation.current) event.preventDefault();
-  }} />;
+function TooltipTrigger({ onFocus, onPointerMove, ...props }: React.ComponentProps<typeof TooltipPrimitive.Trigger>) {
+  const interaction = React.useContext(TooltipInteractionContext);
+  return <TooltipPrimitive.Trigger
+    data-tooltip-trigger=""
+    {...props}
+    onPointerMove={event => {
+      onPointerMove?.(event);
+      if (event.buttons) event.preventDefault();
+    }}
+    onFocus={event => {
+      onFocus?.(event);
+      // Restoring focus after a dialog closes must not reopen the trigger tooltip.
+      if (!interaction.current.keyboard) event.preventDefault();
+    }}
+  />;
 }
 
 function TooltipContent({
   className,
   sideOffset = 4,
+  collisionPadding = 8,
   side,
   children,
   style,
@@ -53,21 +81,24 @@ function TooltipContent({
 }: React.ComponentProps<typeof TooltipPrimitive.Content>) {
   const layer = useOverlayLayer("tooltip");
   const inheritedSide = React.useContext(TooltipSideContext);
+  if (children == null || children === false || (typeof children === "string" && !children.trim())) return null;
   return (
     <TooltipPrimitive.Portal>
       <TooltipPrimitive.Content
         data-slot="tooltip-content"
         data-overlay-layer={layer}
-        style={{ ...style, zIndex: layer }}
+        style={{ ...style, zIndex: layer, pointerEvents: "none" }}
+        collisionPadding={collisionPadding}
+        hideWhenDetached
         sideOffset={sideOffset}
         side={side ?? inheritedSide}
         className={cn(
-          "z-50 inline-flex w-fit max-w-xs origin-(--radix-tooltip-content-transform-origin) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-[state=delayed-open]:animate-in data-[state=delayed-open]:fade-in-0 data-[state=delayed-open]:zoom-in-95 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+          "z-50 inline-flex w-fit max-w-[min(20rem,var(--radix-tooltip-content-available-width))] wrap-anywhere whitespace-normal origin-(--radix-tooltip-content-transform-origin) items-center gap-1.5 rounded-md bg-foreground px-3 py-1.5 text-xs text-background has-data-[slot=kbd]:pr-1.5 data-[side=bottom]:slide-in-from-top-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 **:data-[slot=kbd]:relative **:data-[slot=kbd]:isolate **:data-[slot=kbd]:z-50 **:data-[slot=kbd]:rounded-sm data-[state$=open]:animate-in data-[state$=open]:fade-in-0 data-[state$=open]:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
           className
         )}
         {...props}
       >
-        {children}
+        <div className="min-w-0 line-clamp-8 max-h-[max(1rem,calc(var(--radix-tooltip-content-available-height)-0.75rem))]">{children}</div>
         <TooltipPrimitive.Arrow className="z-50 size-2.5 translate-y-[calc(-50%_-_2px)] rotate-45 rounded-[2px] bg-foreground fill-foreground" />
       </TooltipPrimitive.Content>
     </TooltipPrimitive.Portal>
@@ -81,17 +112,9 @@ type TooltipHintProps = Omit<React.ComponentProps<typeof TooltipContent>, "child
 };
 
 function TooltipHint({ children, content, ...contentProps }: TooltipHintProps) {
-  const [open, setOpen] = React.useState(false);
-
   return (
-    <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger
-        asChild
-        onPointerDown={() => setOpen(false)}
-        onClick={() => setOpen(false)}
-      >
-        {children}
-      </TooltipTrigger>
+    <Tooltip>
+      <TooltipTrigger asChild>{children}</TooltipTrigger>
       <TooltipContent {...contentProps}>{content}</TooltipContent>
     </Tooltip>
   );
@@ -115,139 +138,133 @@ const TooltipButton = React.forwardRef<HTMLButtonElement, TooltipButtonProps>(
 
 TooltipButton.displayName = "TooltipButton";
 
-type TooltipAnchorRect = {
-  height: number;
-  left: number;
-  top: number;
-  width: number;
-};
+// Point Radix at the actual element, including chips created by contenteditable.
+function TooltipDomAnchor({ target, ref, "aria-describedby": id }: {
+  target: HTMLElement;
+  ref?: React.Ref<HTMLElement>;
+  "aria-describedby"?: string;
+}) {
+  React.useImperativeHandle(ref, () => target, [target]);
+  React.useLayoutEffect(() => {
+    if (!id) return;
+    const previous = target.getAttribute("aria-describedby");
+    target.setAttribute("aria-describedby", previous ? `${previous} ${id}` : id);
+    return () => {
+      const remaining = target.getAttribute("aria-describedby")?.split(/\s+/).filter(value => value !== id).join(" ");
+      if (remaining) target.setAttribute("aria-describedby", remaining);
+      else target.removeAttribute("aria-describedby");
+    };
+  }, [id, target]);
+  return null;
+}
 
-function TooltipDomBridge() {
-  const keyboardNavigation = React.useContext(TooltipFocusContext);
+function tooltipTarget(node: EventTarget | null) {
+  if (!(node instanceof Element) || node.closest("[data-tooltip-trigger]")) return null;
+  const target = node.closest<HTMLElement>("[data-tooltip], button, a, input, [role=button]");
+  if (!target?.dataset.tooltip?.trim() || target.matches('[aria-expanded="true"][aria-haspopup]')) return null;
+  return target;
+}
+
+function TooltipDomBridge({ delayDuration }: { delayDuration: number }) {
+  const interaction = React.useContext(TooltipInteractionContext);
   const [target, setTarget] = React.useState<HTMLElement | null>(null);
-  const [anchorRect, setAnchorRect] = React.useState<TooltipAnchorRect | null>(null);
-  const [open, setOpen] = React.useState(false);
-  const targetRef = React.useRef<HTMLElement | null>(null);
-  const openTimerRef = React.useRef<number | null>(null);
+  const [text, setText] = React.useState("");
 
   React.useEffect(() => {
-    function clearOpenTimer() {
-      if (openTimerRef.current === null) return;
-      window.clearTimeout(openTimerRef.current);
-      openTimerRef.current = null;
+    const state = interaction.current;
+    let timer: number | undefined;
+    function dismiss() {
+      window.clearTimeout(timer);
+      state.dismissed = true;
+      state.close?.();
+      setTarget(null);
     }
-
-    function updateTarget(nextTarget: HTMLElement | null) {
-      if (targetRef.current === nextTarget) return;
-      clearOpenTimer();
-      targetRef.current = nextTarget;
-      setTarget(nextTarget);
-      setOpen(false);
-      if (!nextTarget) return;
-      openTimerRef.current = window.setTimeout(() => {
-        if (targetRef.current === nextTarget) setOpen(true);
-      }, TOOLTIP_DELAY);
+    function handlePointerDown() {
+      state.keyboard = false;
+      dismiss();
     }
-
-    function tooltipTarget(eventTarget: EventTarget | null) {
-      if (!(eventTarget instanceof Element)) return null;
-      const nextTarget = eventTarget.closest<HTMLElement>("[data-tooltip]");
-      return nextTarget?.dataset.tooltip?.trim() ? nextTarget : null;
-    }
-
     function handlePointerOver(event: PointerEvent) {
-      updateTarget(tooltipTarget(event.target));
+      if (event.pointerType === "touch" || event.buttons) return;
+      const next = tooltipTarget(event.target);
+      state.dismissed = false;
+      if (!next || next === tooltipTarget(event.relatedTarget)) return;
+      state.close?.();
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        if (next.isConnected && tooltipTarget(next) === next) setTarget(next);
+      }, delayDuration);
     }
-
     function handlePointerOut(event: PointerEvent) {
-      const currentTarget = targetRef.current;
-      if (currentTarget && event.relatedTarget instanceof Node && currentTarget.contains(event.relatedTarget)) return;
-      updateTarget(tooltipTarget(event.relatedTarget));
+      if (tooltipTarget(event.target) !== tooltipTarget(event.relatedTarget)) {
+        window.clearTimeout(timer);
+        setTarget(null);
+      }
     }
-
     function handleFocusIn(event: FocusEvent) {
-      if (!keyboardNavigation.current) return;
-      const nextTarget = tooltipTarget(event.target);
-      if (nextTarget) updateTarget(nextTarget);
+      if (!state.keyboard) return;
+      dismiss();
+      state.dismissed = false;
+      setTarget(tooltipTarget(event.target));
     }
-
     function handleFocusOut(event: FocusEvent) {
-      const currentTarget = targetRef.current;
-      if (currentTarget && event.relatedTarget instanceof Node && currentTarget.contains(event.relatedTarget)) return;
-      updateTarget(keyboardNavigation.current ? tooltipTarget(event.relatedTarget) : null);
+      // Moving over a menu item shifts focus after pointerover. Keep its timer.
+      setTarget(current => current === event.target ? null : current);
     }
-    function dismiss() { updateTarget(null); }
-    function handleKeyDown(event: KeyboardEvent) { if (event.key === "Escape" || event.key === "Enter" || event.key === " ") dismiss(); }
+    function handleKeyDown(event: KeyboardEvent) {
+      state.keyboard = TOOLTIP_NAVIGATION_KEYS.has(event.key);
+      if (event.key === "Escape" || event.key === "Enter" || event.key === " ") dismiss();
+    }
 
-    document.addEventListener("pointerdown", dismiss, true);
-    document.addEventListener("keydown", handleKeyDown, true);
-    window.addEventListener("blur", dismiss);
-    document.addEventListener("pointerover", handlePointerOver, true);
-    document.addEventListener("pointerout", handlePointerOut, true);
-    document.addEventListener("focusin", handleFocusIn, true);
-    document.addEventListener("focusout", handleFocusOut, true);
+    const controller = new AbortController();
+    const options = { capture: true, signal: controller.signal };
+    document.addEventListener("pointerover", handlePointerOver, options);
+    document.addEventListener("pointerout", handlePointerOut, options);
+    document.addEventListener("pointerdown", handlePointerDown, options);
+    document.addEventListener("pointercancel", dismiss, options);
+    document.addEventListener("click", dismiss, options);
+    document.addEventListener("keydown", handleKeyDown, options);
+    document.addEventListener("focusin", handleFocusIn, options);
+    document.addEventListener("focusout", handleFocusOut, options);
+    window.addEventListener("blur", dismiss, { signal: controller.signal });
     return () => {
-      clearOpenTimer();
-      document.removeEventListener("pointerdown", dismiss, true);
-      document.removeEventListener("keydown", handleKeyDown, true);
-      window.removeEventListener("blur", dismiss);
-      document.removeEventListener("pointerover", handlePointerOver, true);
-      document.removeEventListener("pointerout", handlePointerOut, true);
-      document.removeEventListener("focusin", handleFocusIn, true);
-      document.removeEventListener("focusout", handleFocusOut, true);
+      window.clearTimeout(timer);
+      controller.abort();
     };
-  }, [keyboardNavigation]);
+  }, [delayDuration, interaction]);
 
   React.useLayoutEffect(() => {
-    if (!target) {
-      setAnchorRect(null);
-      return;
-    }
-
-    function updateAnchorRect() {
-      if (!target?.isConnected) {
-        targetRef.current = null;
+    if (!target) return;
+    const refresh = () => {
+      if (!target.isConnected || !target.getClientRects().length || tooltipTarget(target) !== target) {
         setTarget(null);
-        setOpen(false);
         return;
       }
-      const rect = target.getBoundingClientRect();
-      setAnchorRect({ height: rect.height, left: rect.left, top: rect.top, width: rect.width });
-    }
-
-    updateAnchorRect();
-    const resizeObserver = new ResizeObserver(updateAnchorRect);
-    resizeObserver.observe(target);
-    window.addEventListener("resize", updateAnchorRect);
-    window.addEventListener("scroll", updateAnchorRect, true);
+      setText(target.dataset.tooltip || "");
+    };
+    refresh();
+    const mutation = new MutationObserver(refresh);
+    mutation.observe(target, { attributeFilter: ["data-tooltip", "aria-expanded"] });
+    const resize = new ResizeObserver(refresh);
+    resize.observe(target);
     return () => {
-      resizeObserver.disconnect();
-      window.removeEventListener("resize", updateAnchorRect);
-      window.removeEventListener("scroll", updateAnchorRect, true);
+      mutation.disconnect();
+      resize.disconnect();
     };
   }, [target]);
 
-  if (!target || !anchorRect) return null;
-
+  if (!target) return null;
   return (
     <OverlayLayerProvider value={Number(target.closest<HTMLElement>("[data-overlay-layer]")?.dataset.overlayLayer || 0)}>
-    <Tooltip open={open} onOpenChange={setOpen}>
-      <TooltipTrigger asChild>
-        <span
-          aria-hidden="true"
-          className="pointer-events-none fixed"
-          style={{
-            height: Math.max(anchorRect.height, 1),
-            left: anchorRect.left,
-            top: anchorRect.top,
-            width: Math.max(anchorRect.width, 1),
-          }}
-        />
-      </TooltipTrigger>
-      <TooltipContent side={target.closest('[data-tooltip-side="right"]') ? "right" : undefined}>{target.dataset.tooltip}</TooltipContent>
-    </Tooltip>
+      <TooltipPrimitive.Root open onOpenChange={open => { if (!open) setTarget(null); }}>
+        <TooltipTrigger asChild>
+          <TooltipDomAnchor target={target} />
+        </TooltipTrigger>
+        <TooltipContent side={target.closest('[data-tooltip-side="right"]') ? "right" : undefined}>
+          {text}
+        </TooltipContent>
+      </TooltipPrimitive.Root>
     </OverlayLayerProvider>
   );
 }
 
-export { Tooltip, TooltipButton, TooltipContent, TooltipDomBridge, TooltipHint, TooltipProvider, TooltipSideProvider, TooltipTrigger };
+export { Tooltip, TooltipButton, TooltipContent, TooltipHint, TooltipProvider, TooltipSideProvider, TooltipTrigger };

@@ -17,7 +17,7 @@ import { DatabaseIcon as Database } from "@phosphor-icons/react/dist/csr/Databas
 import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
 import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
 import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { MusicNotesIcon as Music2 } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import type { Icon } from "@phosphor-icons/react";
@@ -208,7 +208,7 @@ export function ImageStorageGovernanceCard() {
                 <AssetKindMetric icon={FileText} label="文本" count={localMedia?.text_count ?? 0} bytes={localMedia?.text_bytes ?? 0} unit="条" />
                 <AssetKindMetric icon={ImageIcon} label="图片" count={localMedia?.image_count ?? 0} bytes={localMedia?.image_bytes ?? 0} />
                 <AssetKindMetric icon={Film} label="视频" count={localMedia?.video_count ?? 0} bytes={localMedia?.video_bytes ?? 0} />
-                <AssetKindMetric icon={Music2} label="音频" count={localMedia?.audio_count ?? 0} bytes={localMedia?.audio_bytes ?? 0} />
+                <AssetKindMetric icon={WaveformIcon} label="音频" count={localMedia?.audio_count ?? 0} bytes={localMedia?.audio_bytes ?? 0} />
               </div>
               {(localMedia?.other_count ?? 0) > 0 || (localMedia?.untracked_bytes ?? 0) > 0 ? <p className="text-xs text-muted-foreground">另有 {localMedia?.other_count ?? 0} 个其他文件和 {formatBytes(localMedia?.untracked_bytes)} 未索引文件，不计入上方四类资产。</p> : null}
             </SettingsSection>

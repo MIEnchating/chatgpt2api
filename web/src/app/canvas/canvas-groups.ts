@@ -1,6 +1,11 @@
-import type { CanvasNode } from "@/services/api/canvas";
+import { buildCanvasInputIndex } from "./canvas-config-inputs.ts";
+import type { CanvasConnection, CanvasNode } from "@/services/api/canvas";
 
 export const CANVAS_GROUP_PADDING = 24;
+
+export function canGroupCanvasNodes(nodes: readonly CanvasNode[]) {
+  return nodes.length >= 2 && nodes.every(node => node.type !== "group" && !node.group_id);
+}
 
 export function canvasNodeBounds(nodes: readonly CanvasNode[]) {
   return nodes.reduce(
@@ -76,9 +81,41 @@ export function expandCanvasRemovalNodeIDs(ids: ReadonlySet<string>, nodes: read
     const before = removed.size;
     for (const node of nodes) {
       if (node.group_id && removed.has(node.group_id) || node.batch_root_id && removed.has(node.batch_root_id)) removed.add(node.id);
+      if (node.type === "text" && (node.batch_child_ids?.length || 0) > 1 && node.batch_primary_id &&
+        node.batch_child_ids?.every(id => id === node.batch_primary_id || removed.has(id))) removed.add(node.batch_primary_id);
       if (removed.has(node.id)) node.batch_child_ids?.forEach((id) => removed.add(id));
     }
     changed = before !== removed.size;
   }
   return removed;
+}
+
+export function ungroupCanvasNodes(ids: ReadonlySet<string>, nodes: readonly CanvasNode[], connections: readonly CanvasConnection[], nextConnectionID: () => string) {
+  const groups = new Set(nodes.filter(node => node.type === "group" && ids.has(node.id)).map(node => node.id));
+  if (!groups.size) return null;
+  const selected = new Set<string>();
+  const remaining = nodes.filter(node => !groups.has(node.id)).map(node => {
+    if (!node.group_id || !groups.has(node.group_id)) return node;
+    selected.add(node.id);
+    return { ...node, group_id: undefined };
+  });
+
+  // Preserve input order and reuse any explicit edge that follows its group.
+  const { configInputsByNodeID } = buildCanvasInputIndex(nodes, connections);
+  const direct = new Map(connections.map(edge => [JSON.stringify([edge.from_node_id, edge.to_node_id]), edge]));
+  const seen = new Set<string>();
+  const edges: CanvasConnection[] = [];
+  for (const edge of connections) {
+    if (groups.has(edge.to_node_id)) continue;
+    const sources = groups.has(edge.from_node_id)
+      ? (configInputsByNodeID.get(edge.to_node_id) || []).filter(input => input.groupID === edge.from_node_id).map(input => input.nodeID)
+      : [edge.from_node_id];
+    for (const source of sources) {
+      const key = JSON.stringify([source, edge.to_node_id]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      edges.push(direct.get(key) ?? { id: nextConnectionID(), from_node_id: source, to_node_id: edge.to_node_id });
+    }
+  }
+  return { nodes: remaining, connections: edges, selected };
 }

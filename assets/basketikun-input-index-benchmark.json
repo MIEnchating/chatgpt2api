@@ -1,0 +1,18 @@
+{
+  "nodes": 5000,
+  "connections": 4999,
+  "queriesPerRun": 500,
+  "buildEachQueryMs": [
+    2060.4,
+    1743.5,
+    1588,
+    1425.26
+  ],
+  "reuseSnapshotMs": [
+    7,
+    0.19,
+    0.22,
+    0.16
+  ],
+  "scope": "Input index queries only; this does not measure page rendering or frame rate."
+}

@@ -135,7 +135,10 @@ func serveAsset(w http.ResponseWriter, r *http.Request, name string) bool {
 				http.Error(w, "Unable to read static asset", http.StatusInternalServerError)
 				return true
 			}
-			if versionedBuildAsset.MatchString(candidate) {
+			if candidate == "index.html" {
+				// Keep intermediaries from injecting scripts blocked by the SPA's CSP.
+				w.Header().Set("Cache-Control", "no-cache, no-transform")
+			} else if versionedBuildAsset.MatchString(candidate) {
 				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 			} else {
 				w.Header().Set("Cache-Control", "no-cache")

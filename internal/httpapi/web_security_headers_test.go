@@ -27,3 +27,27 @@ func TestSPAResponsesCarryFrameAndContentSecurityHeaders(t *testing.T) {
 		}
 	}
 }
+
+func TestMotionOnlySandboxPermitsDynamicScripts(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	for _, path := range []string{"/motion", "/motion-sandbox.html"} {
+		res := httptest.NewRecorder()
+		app.Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, path, nil))
+		policy := res.Header().Get("Content-Security-Policy")
+		if path == "/motion" {
+			if strings.Contains(policy, "'unsafe-eval'") || !strings.Contains(policy, "worker-src 'self' blob:") || !strings.Contains(policy, "'wasm-unsafe-eval'") {
+				t.Fatal(policy)
+			}
+			continue
+		}
+		for _, want := range []string{"sandbox allow-scripts;", "frame-ancestors 'self'", "connect-src 'none'", "default-src 'none'", "worker-src blob:"} {
+			if !strings.Contains(policy, want) {
+				t.Fatal(policy)
+			}
+		}
+		if strings.Contains(policy, "allow-same-origin") || res.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+			t.Fatal(policy)
+		}
+	}
+}

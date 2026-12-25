@@ -3,8 +3,9 @@ import test from "node:test";
 
 import {
   buildCanvasInputIndex,
+  canvasSnapshotInputIndex,
   canGenerateCanvasConfig,
-  canvasConfigInputLabel,
+  canvasConfigInputLabels,
   canvasConfigInputs,
   canvasConfigUsesConnectedText,
   canvasGenerationInputsFromIndex,
@@ -14,6 +15,24 @@ import {
 function node(id, type, values = {}) {
   return { id, type, x: 0, y: 0, width: 100, height: 100, scale_x: 1, scale_y: 1, ...values };
 }
+
+test("unchanged graph snapshots reuse their input index and edits invalidate it", () => {
+  let nodeScans = 0;
+  let edgeScans = 0;
+  const nodes = [node("a", "image", { url: "/a.png" }), node("b", "image", { url: "/b.png" }), node("target", "config")];
+  const edges = [{ id: "a-target", from_node_id: "a", to_node_id: "target" }, { id: "b-target", from_node_id: "b", to_node_id: "target" }];
+  nodes.map = function (...args) { nodeScans++; return Array.prototype.map.apply(this, args); };
+  edges.forEach = function (...args) { edgeScans++; return Array.prototype.forEach.apply(this, args); };
+  const first = canvasSnapshotInputIndex(nodes, edges);
+  for (let index = 0; index < 100; index++) assert.equal(canvasSnapshotInputIndex(nodes, edges), first);
+  assert.equal(nodeScans, 1);
+  assert.equal(edgeScans, 1);
+  const changedNodes = nodes.map((value) => value.id === "a" ? { ...value, url: "/new.png" } : value);
+  assert.equal(canvasConfigInputs("target", changedNodes, edges)[0].url, "/new.png");
+  assert.deepEqual(canvasConfigInputs("target", changedNodes, [...edges].reverse()).map((input) => input.nodeID), ["b", "a"]);
+  assert.deepEqual(canvasConfigInputs("target", changedNodes, []), []);
+  assert.equal(canvasSnapshotInputIndex(nodes, edges), first);
+});
 
 test("configuration inputs follow connection order and ignore empty nodes", () => {
   const nodes = [
@@ -29,8 +48,9 @@ test("configuration inputs follow connection order and ignore empty nodes", () =
   ];
   const inputs = canvasConfigInputs("config", nodes, connections);
   assert.deepEqual(inputs.map((input) => input.nodeID), ["image", "idea"]);
-  assert.equal(canvasConfigInputLabel(inputs[0], inputs), "图片1");
-  assert.equal(canvasConfigInputLabel(inputs[1], inputs), "文本1");
+  const { labelFor } = canvasConfigInputLabels(inputs);
+  assert.equal(labelFor(inputs[0]), "图片1");
+  assert.equal(labelFor(inputs[1]), "文本1");
 });
 
 test("empty media nodes are not coerced into configuration text inputs", () => {
@@ -78,7 +98,7 @@ test("configuration prompt references display stable labels", () => {
   ];
   const stored = "让 @[node:image-a] 遵循 @[node:text-a]";
   const display = canvasConfigPromptDisplay(stored, inputs);
-  assert.equal(display, "让 @图片1 遵循 @文本1");
+  assert.equal(display, "让 图片1 遵循 文本1");
 });
 
 test("configuration generation requires prompt text or at least one usable input", () => {
@@ -101,4 +121,13 @@ test("configuration prompt ownership switches only for non-empty connected text"
   assert.equal(canvasConfigUsesConnectedText([]), false);
   assert.equal(canvasConfigUsesConnectedText([{ nodeID: "empty", type: "text", title: "空文字", text: "  " }]), false);
   assert.equal(canvasConfigUsesConnectedText([{ nodeID: "idea", type: "text", title: "创意", text: "白猫" }]), true);
+});
+
+test("long prompts number each type once and preserve unresolved references", () => {
+  let reads = 0;
+  const inputs = Array.from({ length: 200 }, (_, i) => ({ nodeID: String(i), get type() { reads++; return i % 2 ? "image" : "text"; } }));
+  const prompt = inputs.map(input => `@[node:${input.nodeID}]`).join(" ");
+  const rendered = canvasConfigPromptDisplay(prompt + " @[node:0] @[node:unknown]", inputs);
+  assert.ok(rendered.endsWith("文本100 图片100 文本1 @[node:unknown]"));
+  assert.ok(reads < inputs.length * 8, `read types ${reads} times`);
 });

@@ -13,6 +13,7 @@ function session(menuPaths) {
     creationRpmLimit: 1,
     menuPaths,
     apiPermissions: [],
+    disabledModules: [],
     menus: [],
   };
 }

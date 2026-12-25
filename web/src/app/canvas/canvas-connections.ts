@@ -26,7 +26,14 @@ export function resolveCanvasConnection(
   const first = nodes.find((node) => node.id === origin.nodeID);
   const second = nodes.find((node) => node.id === otherNodeID);
   if (!first || !second || first.id === second.id) return null;
-  if (first.type === "group" || second.type === "group") return null;
+  if (first.type === "group" || second.type === "group") {
+    const [source, target] = origin.handleType === "source" ? [first, second] : [second, first];
+    if (source.type !== "group" || ["group", "director", "document"].includes(target.type)) return null;
+    return { sourceID: source.id, targetID: target.id };
+  }
+  if ((first.type === "document" || second.type === "document") && origin.handleType === "target") {
+    return { sourceID: second.id, targetID: first.id };
+  }
   if (second.type === "director") {
     if (first.type !== "image" && first.type !== "panorama") return null;
     return origin.handleType === "target" ? { sourceID: second.id, targetID: first.id } : { sourceID: first.id, targetID: second.id };
@@ -41,6 +48,12 @@ export function resolveCanvasConnection(
   return { sourceID: first.id, targetID: second.id };
 }
 
+export function canvasInsertedAssetConnection(origin: CanvasConnectionOrigin, asset: CanvasNode, nodes: readonly CanvasNode[], edges: readonly CanvasConnection[]) {
+  if (!nodes.some(node => node.id === origin.nodeID)) return null;
+  const [sourceID, targetID] = origin.handleType === "target" ? [asset.id, origin.nodeID] : [origin.nodeID, asset.id];
+  return canCreateCanvasConnection(sourceID, targetID, edges, [...nodes, asset]) ? { sourceID, targetID } : null;
+}
+
 export function canCreateCanvasConnection(
   sourceID: string,
   targetID: string,
@@ -50,13 +63,21 @@ export function canCreateCanvasConnection(
   if (!sourceID || !targetID || sourceID === targetID) return false;
   const source = nodes.find((node) => node.id === sourceID);
   const target = nodes.find((node) => node.id === targetID);
-  if (source?.type === "group" || target?.type === "group") return false;
-  if (source?.type === "director" || target?.type === "director") {
-    const other = source?.type === "director" ? target : source;
-    if (other?.type !== "image" && other?.type !== "panorama") return false;
-  }
-  if (source?.type === "config" && target?.type === "config") return false;
+  if (!canvasConnectionSourceAllowed(sourceID, source?.type, target)) return false;
   return !connections.some((connection) => connection.from_node_id === sourceID && connection.to_node_id === targetID);
+}
+
+export function canvasConnectionSourceAllowed(sourceID: string, sourceType: CanvasNode["type"] | undefined, target: CanvasNode | undefined) {
+  if (!sourceID || sourceID === target?.id) return false;
+  if (target?.batch_root_id === sourceID) return false;
+  if (target?.type === "document" && sourceType !== "text" && sourceType !== "script" && sourceType !== "document") return false;
+  if (target?.type === "group") return false;
+  if (sourceType === "director" || target?.type === "director") {
+    const other = sourceType === "director" ? target?.type : sourceType;
+    if (other !== "image" && other !== "panorama") return false;
+  }
+  if (sourceType === "config" && target?.type === "config") return false;
+  return true;
 }
 
 export function canvasConnectionRelations(activeNodeID: string, connections: readonly CanvasConnection[]) {
@@ -145,7 +166,7 @@ export function findCanvasConnectionDropTarget({
     isNearNode = true;
     if (node.id === origin.nodeID || !canConnect(origin, node.id)) return;
 
-    const priority = hitsInside ? 0 : hitsHandle ? 1 : 2;
+    const priority = node.type === "group" && !hitsHandle ? 3 : hitsInside ? 0 : hitsHandle ? 1 : 2;
     if (priority < bestPriority) {
       bestNodeID = node.id;
       bestPriority = priority;

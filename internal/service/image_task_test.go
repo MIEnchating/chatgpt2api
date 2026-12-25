@@ -325,6 +325,21 @@ func TestImageTaskPublicProgress(t *testing.T) {
 	}
 }
 
+func TestMotionTaskPositionResetsWhenRepairStarts(t *testing.T) {
+	svc := newTestImageTaskService(t, nil, nil, nil, func() int { return 30 })
+	key := "motion-progress"
+	svc.tasks[key] = map[string]any{"mode": "video", "id": key, "status": TaskStatusRunning}
+	svc.updateVideoTaskProgress(key, VideoTaskProgressUpdate{UpstreamStatus: "reviewing", MotionShot: 2, MotionActivity: "已核对第 2 镜"})
+	data := util.AsMapSlice(publicTask(svc.tasks[key], Identity{})["data"])
+	if len(data) != 1 || data[0]["motion_shot"] != 2 || data[0]["motion_activity"] != "已核对第 2 镜" {
+		t.Fatal(data)
+	}
+	svc.updateVideoTaskProgress(key, VideoTaskProgressUpdate{UpstreamStatus: "repairing"})
+	if publicTask(svc.tasks[key], Identity{})["data"] != nil {
+		t.Fatal("repair exposed the previous review position")
+	}
+}
+
 func TestImageTaskServiceTracksVideoQueueAndUpstreamProgress(t *testing.T) {
 	queued := make(chan struct{})
 	continueRunning := make(chan struct{})
@@ -2218,22 +2233,12 @@ func TestImageTaskServiceMarksTimedOutTaskAsError(t *testing.T) {
 	}
 }
 
-func TestMotionExportOutlivesQueueDeadline(t *testing.T) {
+func TestMotionAgentHasTaskDeadline(t *testing.T) {
 	handler := func(ctx context.Context, _ Identity, _ map[string]any) (map[string]any, error) {
-		prepare, cancel := MotionPreparationContext(ctx)
-		defer cancel()
-		if _, ok := prepare.Deadline(); !ok {
-			return nil, errors.New("missing preparation deadline")
+		if _, ok := ctx.Deadline(); !ok {
+			return nil, errors.New("missing motion task deadline")
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-prepare.Done():
-			if prepare.Err() != context.DeadlineExceeded || ctx.Err() != nil {
-				return nil, errors.New("preparation timeout leaked into render")
-			}
-			return map[string]any{"output_type": "video", "data": []map[string]any{{"url": "/videos/test.mp4"}}}, nil
-		}
+		return map[string]any{"data": []map[string]any{{"motion_draft": map[string]string{"main.js": "function draw(){}"}}}}, nil
 	}
 	svc := newTestImageTaskService(t, handler, handler, handler, func() int { return 30 })
 	t.Cleanup(func() { _ = svc.Close() })

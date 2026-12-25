@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 
 export function CanvasNodeInput({ references, children }: { references: ReactNode; children: ReactNode }) {
-  return <div data-canvas-node-input className="flex h-full min-h-0 min-w-0 flex-col gap-1 py-1.5 [&:not(:has([data-canvas-reference-cards]))]:pt-11">
+  return <div data-canvas-node-input className="flex h-full min-h-0 min-w-0 flex-col gap-1 py-1.5 [&:not(:has([data-canvas-reference-cards]))]:pt-11 group-data-[expanded=true]/editor:[&:not(:has([data-canvas-reference-cards])):has([data-content-source])]:pt-1.5">
     {references}
     <div className="min-h-0 min-w-0 flex-1">{children}</div>
   </div>;

@@ -450,6 +450,42 @@ func TestAnnouncementPreferencesArePersonal(t *testing.T) {
 	}
 }
 
+func TestCanvasImageDisplayPreferencesArePersonalAndValidated(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	_, first := createPasswordUserSession(t, app, "canvas-display-a", "Password123!", "First User")
+	_, second := createPasswordUserSession(t, app, "canvas-display-b", "Password123!", "Second User")
+	const path = "/api/profile/image-generation-preferences"
+	for _, token := range []string{first, second} {
+		response := authenticatedProfileRequest(app, token, http.MethodGet, path, "")
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"canvas_image_display":"original"`) {
+			t.Fatalf("default display = %d %s", response.Code, response.Body.String())
+		}
+	}
+	response := authenticatedProfileRequest(app, first, http.MethodPut, path, `{"canvas_image_display":"thumbnail"}`)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"canvas_image_display":"thumbnail"`) {
+		t.Fatalf("save display = %d %s", response.Code, response.Body.String())
+	}
+	for _, invalid := range []string{`"other"`, `true`, `42`, `null`, `""`} {
+		response = authenticatedProfileRequest(app, first, http.MethodPut, path, `{"canvas_image_display":`+invalid+`}`)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("invalid display %s returned %d", invalid, response.Code)
+		}
+	}
+	response = authenticatedProfileRequest(app, first, http.MethodPatch, path, `{"stream":true}`)
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"canvas_image_display":"thumbnail"`) {
+		t.Fatalf("unrelated patch changed display = %d %s", response.Code, response.Body.String())
+	}
+	response = authenticatedProfileRequest(app, first, http.MethodGet, path, "")
+	if !strings.Contains(response.Body.String(), `"canvas_image_display":"thumbnail"`) {
+		t.Fatalf("saved display was lost: %s", response.Body.String())
+	}
+	response = authenticatedProfileRequest(app, second, http.MethodGet, path, "")
+	if !strings.Contains(response.Body.String(), `"canvas_image_display":"original"`) {
+		t.Fatalf("display preference crossed accounts: %s", response.Body.String())
+	}
+}
+
 func TestImageGenerationPreferencesArePersonal(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
@@ -1434,6 +1470,14 @@ func TestPromptSourcesDoNotRequireSettingsPermission(t *testing.T) {
 	settingsResponse := request("/api/settings")
 	if settingsResponse.Code != http.StatusForbidden {
 		t.Fatalf("settings status = %d body = %s", settingsResponse.Code, settingsResponse.Body.String())
+	}
+	updateRequest := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(`{"prompt_sources":[]}`))
+	updateRequest.Header.Set("Content-Type", "application/json")
+	setRequestAuthCookie(updateRequest, userToken)
+	updateResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(updateResponse, updateRequest)
+	if updateResponse.Code != http.StatusForbidden {
+		t.Fatalf("prompt source update status = %d body = %s", updateResponse.Code, updateResponse.Body.String())
 	}
 
 	promptSourcesResponse := request("/api/prompt-sources")

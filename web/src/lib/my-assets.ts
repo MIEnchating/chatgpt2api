@@ -35,7 +35,7 @@ function scopedCacheKey(scope: string, visibility: "own" | "visible") {
   return `${scope.trim()}:${visibility}`;
 }
 
-function invalidateAssetCache() {
+export function invalidateAssetCache() {
   assetCacheEpoch += 1;
   assetCache.clear();
   assetRequests.clear();

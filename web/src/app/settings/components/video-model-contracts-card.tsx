@@ -1,7 +1,6 @@
 "use client";
 import { useReasoningChoice } from "@/lib/use-reasoning-choice";
-import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
-import type { ModelReasoningEfforts, ReasoningEffort } from "@/lib/reasoning-effort";
+import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
 import { VideoContractImportDialog } from "./video-contract-import-dialog";
 import { TestResults } from "@/components/ai-elements/test-results";
 import { ModelPicker } from "@/components/model-picker";
@@ -20,11 +19,13 @@ import { nanoid } from "nanoid";
 
 import { stopAgentExecution } from "@/lib/agent-executions";
 
+import { ErrorAlert } from "@/components/error-alert";
 import { Alert } from "@/components/ui/alert";
 import { CodeBlock, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";
 
 import { ItemMedia, Item } from "@/components/ui/item";
 import { Card, CardAction, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 
 
@@ -71,6 +72,7 @@ import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/reac
 import { TableIcon as Table2 } from "@phosphor-icons/react/dist/csr/Table";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { PlugsConnectedIcon } from "@phosphor-icons/react/dist/csr/PlugsConnected";
 import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { MagicWandIcon as WandSparkles } from "@phosphor-icons/react/dist/csr/MagicWand";
 import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
@@ -176,7 +178,7 @@ type ContractDraft = {
 const VIDEO_CONTRACT_EDITOR_SECTIONS = [
   { id: "basic", label: "基本信息", description: "契约与模型匹配", icon: Film },
   { id: "capability", label: "模型能力", description: "参数、资产与规则", icon: SlidersHorizontal },
-  { id: "request", label: "上游接口", description: "请求映射与结果读取", icon: Upload },
+  { id: "request", label: "上游接口", description: "请求映射与结果读取", icon: PlugsConnectedIcon },
   { id: "preview", label: "效果预览", description: "查看创作参数面板", icon: Eye },
 ];
 
@@ -735,7 +737,7 @@ function ContractReferenceMaterialPreview({ contract, ruleValues }: { contract: 
         <ImageParameterLabel>{label}</ImageParameterLabel>
         <span className="text-[11px] text-muted-foreground">0/{max}</span>
       </div>
-      <ReferenceFileUpload label={`上传${label}`} icon={<Icon />} accept={accept} hint={hint} remaining={max} disabled onFiles={() => {}} />
+      <ReferenceFileUpload label={`上传${label}`} showLabel={false} showHint={false} icon={<Icon className="size-5" />} accept={accept} hint={hint} remaining={max} disabled onFiles={() => {}} />
     </section>
   );
 
@@ -745,21 +747,15 @@ function ContractReferenceMaterialPreview({ contract, ruleValues }: { contract: 
         <h4 className="text-xs font-semibold text-foreground">参考资产</h4>
         <span className="text-[11px] text-muted-foreground">合计上限 {contract.capability.references.total}</span>
       </div>
-      {visibleFrameLimit > 0 ? (
-        <section className="space-y-1.5">
-          <div className="flex items-center justify-between gap-3">
-            <ImageParameterLabel help="首帧控制开场，尾帧控制收尾，中间动作由提示词引导。能否搭配参考图以当前模型配置为准。">首尾帧</ImageParameterLabel>
-            <span className="text-[11px] text-muted-foreground">0/{visibleFrameLimit}</span>
-          </div>
-          <div className={visibleFrameLimit > 1 ? "grid grid-cols-2 gap-2" : "grid grid-cols-1"}>
-            {visible("first_frame") ? <ReferenceFileUpload label="上传首帧" showLabel={false} accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hint="PNG / JPG / WebP" disabled onFiles={() => {}} /> : null}
-            {frameLimit > 1 && visible("last_frame") ? <ReferenceFileUpload label="上传尾帧" showLabel={false} accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" hint="PNG / JPG / WebP" disabled onFiles={() => {}} /> : null}
-          </div>
-        </section>
-      ) : null}
-      {referenceLimits.image > 0 && visible("reference_image") ? uploadPreview("参考图", referenceLimits.image, ImagePlus, "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", "PNG / JPG / WebP") : null}
-      {referenceLimits.video > 0 && visible("reference_video") ? uploadPreview("参考视频", referenceLimits.video, Video, "video/mp4,video/quicktime,.mp4,.mov", "MP4 / MOV · 最大 50 MiB") : null}
-      {referenceLimits.audio > 0 && visible("reference_audio") ? uploadPreview("参考音频", referenceLimits.audio, AudioLines, "audio/mpeg,audio/wav,.mp3,.wav", "MP3 / WAV · 最大 15 MiB") : null}
+      {visibleFrameLimit > 0 && <div className={visibleFrameLimit > 1 ? "grid grid-cols-2 gap-2" : "grid grid-cols-1"}>
+        {visible("first_frame") && uploadPreview("首帧", 1, ImagePlus, "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", "PNG / JPG / WebP")}
+        {frameLimit > 1 && visible("last_frame") && uploadPreview("尾帧", 1, ImagePlus, "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", "PNG / JPG / WebP")}
+      </div>}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-3">
+        {referenceLimits.image > 0 && visible("reference_image") ? uploadPreview("参考图", referenceLimits.image, ImagePlus, "image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp", "PNG / JPG / WebP") : null}
+        {referenceLimits.video > 0 && visible("reference_video") ? uploadPreview("参考视频", referenceLimits.video, Video, "video/mp4,video/quicktime,.mp4,.mov", "MP4 / MOV · 最大 50 MiB") : null}
+        {referenceLimits.audio > 0 && visible("reference_audio") ? uploadPreview("参考音频", referenceLimits.audio, AudioLines, "audio/mpeg,audio/wav,.mp3,.wav", "MP3 / WAV · 最大 15 MiB") : null}
+      </div>
     </section>
   );
 }
@@ -783,8 +779,8 @@ function ContractParameterPreview({ contract }: { contract: VideoModelContract }
   return (
     <Card className="w-full">
       <CardHeader>
-        <CardTitle className="flex items-center gap-2"><SlidersHorizontal className="size-4" />参数效果预览</CardTitle>
-        <CardDescription className="break-all" title={contract.models.join(", ")}>{modelLabel}</CardDescription>
+        <CardTitle className="flex items-center gap-2"><SlidersHorizontal className="size-4" /><span>参数效果预览</span></CardTitle>
+        <CardDescription className="break-all" data-tooltip={contract.models.join(", ")}>{modelLabel}</CardDescription>
         <CardAction><Badge variant="secondary">实时</Badge></CardAction>
       </CardHeader>
       <CardContent>
@@ -874,8 +870,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
   const importURLs = useMemo(() => [...new Set(importURL.split(/\r?\n/).map((value) => value.trim()).filter(Boolean))], [importURL]);
   const [importModel, setImportModel] = useState("");
   const [agentEfforts, setAgentEfforts] = useState<ModelReasoningEfforts>({});
-  const [preference, setPreference] = useState<ReasoningEffort>("auto");
-  const importChoice = useReasoningChoice(agentEfforts, preference)(importModel);
+  const importChoice = useReasoningChoice(agentEfforts)(importModel);
   const [importTokenName, setImportTokenName] = useState("");
   const [importGeneratePlugin, setImportGeneratePlugin] = useState(false);
   const [importError, setImportError] = useState("");
@@ -1099,7 +1094,6 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         if (!isCurrentSession(sessionKey)) return;
         const models = config.text_models || [];
         setAgentEfforts(config.agent_reasoning_efforts);
-        setPreference(preferences.default_text_reasoning_effort);
         const preferred = resolveConfiguredModel(models, preferences.default_text_model, config.default_text_model);
         setTextModels(models);
         setImportModel(preferred);
@@ -1938,8 +1932,8 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
             </ScrollArea>
           </FieldSet>
           <DialogFooter className="shrink-0 flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between [@media(max-height:540px)]:py-2">
-            {editorError ? <Alert variant="destructive" role="alert" className="max-h-24 w-full overflow-auto [overflow-wrap:anywhere]"><CircleAlert /><span>{editorError}</span></Alert> : null}
-            {editor && listError ? <Alert variant="destructive" role="alert" className="w-full [overflow-wrap:anywhere]"><CircleAlert /><span>{listError}</span><Button type="button" variant="outline" size="sm" onClick={() => void loadContracts(sessionKey, true)}>重试</Button></Alert> : null}
+            {editorError ? <ErrorAlert role="alert" className="max-h-24 w-full overflow-auto [overflow-wrap:anywhere]"><span>{editorError}</span></ErrorAlert> : null}
+            {editor && listError ? <ErrorAlert role="alert" className="w-full [overflow-wrap:anywhere]"><span>{listError}</span><Button type="button" variant="outline" size="sm" onClick={() => void loadContracts(sessionKey, true)}>重试</Button></ErrorAlert> : null}
             <div className="flex flex-wrap items-center gap-2">
             <Button type="button" variant="outline" size="sm" disabled={isSaving || editorLoading} onClick={() => setPluginTargets([{ id: editingItem?.id || "draft", contract: cloneVideoModelContract(normalizedContract), label: readOnly ? "当前查看版本" : "当前编辑快照", reviewPending: !readOnly, warnings: generatedEditingIndex !== null ? [...(generatedDryRun[generatedEditingIndex]?.review_issues || []), ...(generatedDryRun[generatedEditingIndex]?.missing_evidence || [])] : [] }])}><Code2 />生成插件</Button>
             {!readOnly ? <Button type="button" variant="outline" size="sm" onClick={() => void submitContract("validate")} disabled={isSaving || editorLoading || Boolean(editor && listError)}>{editorAction === "validate" ? <Spinner /> : <ShieldCheck />}校验配置</Button> : null}
@@ -2131,7 +2125,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
               <Trash2  />删除选中
             </Button>
             <TooltipHint content="清除选择">
-              <Button type="button" size="icon" variant="ghost"  disabled={isBulkActionBusy || selectedItems.length === 0} onClick={() => setSelectedContractIds(new Set())} aria-label="清除契约选择">
+              <Button type="button" size="icon-sm" variant="ghost" disabled={isBulkActionBusy || selectedItems.length === 0} onClick={() => setSelectedContractIds(new Set())} aria-label="清除契约选择">
                 <X  />
               </Button>
             </TooltipHint>
@@ -2140,12 +2134,14 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         {isLoading ? (
           <LoadingState className="h-auto" label="正在加载视频契约" />
         ) : listError && !items.length ? (
-          <EmptyState role="alert" icon={Film} title="无法加载视频契约" description={listError} action={<Button variant="outline" onClick={() => void loadContracts(sessionKey, true)}>重试</Button>} />
+          <PageError headingLevel={2} icon={Film} title="无法加载视频契约" description={listError}>
+            <PageErrorRetry onClick={() => void loadContracts(sessionKey, true)} />
+          </PageError>
         ) : items.length === 0 ? (
           <div className="p-4"><SettingsEmptyState icon={Film} title="暂无视频模型契约" description="添加后可为模型设置中的视频模型提供参数和请求转换规则。" /></div>
         ) : (
           <div data-video-contract-list className="@container/video-contract-list flex min-h-0 flex-1 flex-col">
-            {listError ? <Alert role="alert" className="mb-3"><CircleAlert /><span>{listError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadContracts(sessionKey, false)}>重试</Button></Alert> : null}
+            {listError ? <ErrorAlert role="alert" className="mb-3"><span>{listError}</span><Button type="button" size="sm" variant="outline" onClick={() => void loadContracts(sessionKey, false)}>重试</Button></ErrorAlert> : null}
             <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 pb-4 text-xs text-muted-foreground">
               <SearchInput aria-label="搜索视频契约" placeholder="搜索契约名称或匹配模型" value={listSearch} onValueChange={(value) => { setListSearch(value); setListPage(1); }} containerClassName="w-full sm:max-w-xs" />
               <Label className="flex items-center gap-2">
@@ -2208,7 +2204,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         url={importURL}
         urlCount={importURLs.length}
         model={importModel}
-        reasoningPicker={<ReasoningEffortPicker {...importChoice} disabled={isImporting || isLoadingImportOptions || !!importOptionsError} />}
+        reasoning={importChoice}
         models={textModels}
         generatePlugin={importGeneratePlugin}
         activity={importStatus}
@@ -2253,11 +2249,11 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
           ) : null}
           {generatedWarnings.length > 0 ? (
             <Card aria-label="文档分析提示" className="space-y-2 p-4 gap-0">
-              <p className="flex items-center gap-2 font-medium"><FileText className="size-4 shrink-0 text-muted-foreground" />文档分析说明</p>
+              <p className="flex items-center gap-2 font-medium"><FileText className="size-4 shrink-0 text-muted-foreground" /><span>文档分析说明</span></p>
               <ul className="list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-muted-foreground">{generatedWarnings.map((warning) => <li key={warning} className="break-words">{warning}</li>)}</ul>
             </Card>
           ) : null}
-          {generatedPublishError ? <Alert variant="destructive" role="alert">{generatedPublishError}</Alert> : null}
+          {generatedPublishError ? <ErrorAlert role="alert">{generatedPublishError}</ErrorAlert> : null}
           <VideoContractAgentDetails entries={importDetails} running={false} />
           <div className="space-y-3" aria-label="生成的契约草稿">
             {generatedContracts.map((contract, index) => (
@@ -2277,7 +2273,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
                   <dl className={cn("flex flex-wrap gap-x-6 gap-y-2 text-xs", Boolean(contract.model_profiles?.length) && "hidden")}>
                     <div><dt className="text-muted-foreground">时长</dt><dd className="mt-1 font-medium">{formatDurationRange(contract.capability.seconds)}</dd></div>
                     <div><dt className="text-muted-foreground">清晰度</dt><dd className="mt-1 font-medium">{contract.capability.resolutions.join(" / ") || "上游默认"}</dd></div>
-                    <div><dt className="text-muted-foreground">画幅</dt><dd className="mt-1 font-medium" title={contract.capability.sizes.join(" / ")}>{contract.capability.sizes.length > 3 ? `${contract.capability.sizes.length} 种画幅` : contract.capability.sizes.join(" / ") || "上游默认"}</dd></div>
+                    <div><dt className="text-muted-foreground">画幅</dt><dd className="mt-1 font-medium" data-tooltip={contract.capability.sizes.join(" / ")}>{contract.capability.sizes.length > 3 ? `${contract.capability.sizes.length} 种画幅` : contract.capability.sizes.join(" / ") || "上游默认"}</dd></div>
                     <div><dt className="text-muted-foreground">生成模式</dt><dd className="mt-1 font-medium">{contract.generation.modes.map((mode) => mode.label).join(" / ")}</dd></div>
                   </dl>
                   <Button type="button" variant="outline" size="sm" disabled={isPublishingGeneratedContracts} onClick={() => openGeneratedContract(index)}><Pencil  />审核参数</Button>
@@ -2365,15 +2361,14 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         onConfirm={() => void deleteSelectedContracts()}
       >
         {bulkDeleteFailures.length ? (
-          <Alert variant="destructive" role="alert">
-            <CircleAlert />
+          <ErrorAlert role="alert">
             <div className="min-w-0 space-y-1">
               <p className="font-medium">{bulkDeleteFailures.length} 个契约删除失败</p>
               <ul className="space-y-1">
                 {bulkDeleteFailures.map(({ id, name, message }) => <li key={id}>{name}：{message}</li>)}
               </ul>
             </div>
-          </Alert>
+          </ErrorAlert>
         ) : null}
       </ConfirmDialog>
     </>

@@ -68,6 +68,9 @@ export default function ModelGroupsPage({ sessionKey }: { sessionKey: string }) 
   const selected = groups.find(group => group.name === selectedName) || groups[0];
   const selectedIcon = selected && modelGroups.icons && Object.hasOwn(modelGroups.icons, selected.name) ? modelGroups.icons[selected.name] : "auto";
   const visibleModels = selected?.options.filter(({ value }) => value.toLowerCase().includes(search.trim().toLowerCase()) && (kind === "all" || modelsByKind[kind as typeof modelKinds[number]].includes(value))) || [];
+  const sections = modelKinds.filter(type => kind === "all" || kind === type)
+    .map(type => ({ type, models: visibleModels.filter(({ value }) => modelsByKind[type].includes(value)) }))
+    .filter(section => section.models.length > 0);
   const methods = config.model_call_methods || { definitions: [], text_models: {} };
 
   const navigation = <SortableList values={groups.map(group => group.name)} onReorder={order => setModelGroups({ ...modelGroups, order })} aria-label="模型分组排序" className="space-y-1">
@@ -93,7 +96,7 @@ export default function ModelGroupsPage({ sessionKey }: { sessionKey: string }) 
       meta={<Badge variant="secondary">{groups.length} 个分组 · {allModels.length} 个模型</Badge>}
       contentScrollable={false}
       action={<>
-        <Button asChild size="sm" variant="outline"><Link to="/settings#model-config"><ArrowLeftIcon />模型服务</Link></Button>
+        <Button asChild size="sm" variant="outline"><Link to="/settings#model-config"><ArrowLeftIcon /><span>模型服务</span></Link></Button>
         <Button type="button" size="sm" aria-label="保存分组配置" onClick={() => void saveConfig()} disabled={isSavingConfig}>{isSavingConfig ? <Spinner /> : <Save />}保存</Button>
       </>}
     >
@@ -150,9 +153,9 @@ export default function ModelGroupsPage({ sessionKey }: { sessionKey: string }) 
                 const method = protocols.length === 1 ? protocols[0] : undefined;
                 const label = protocols.map(item => item.name).join(" / ");
                 return <Item key={kind} variant="outline" size="sm" data-item-surface className="min-w-0 p-0">
-                  <Button data-item-action variant="ghost" aria-label={`${kindLabels[kind]}调用方式：${label}`} title={method?.path ? `POST ${method.path}` : "各模型使用对应的内置协议"} className="h-auto w-full min-w-0 justify-start gap-2.5 px-3 py-2.5 text-left whitespace-normal" onClick={() => setCallMethodModel({ model: selected.options.find(item => modelsByKind[kind].includes(item.value))!.value, kind, group: selected.name })}>
+                  <Button data-item-action variant="ghost" aria-label={`${kindLabels[kind]}调用方式：${label}`} data-tooltip={method?.path ? `POST ${method.path}` : "各模型使用对应的内置协议"} className="h-auto w-full min-w-0 justify-start gap-2.5 px-3 py-2.5 text-left whitespace-normal" onClick={() => setCallMethodModel({ model: selected.options.find(item => modelsByKind[kind].includes(item.value))!.value, kind, group: selected.name })}>
                     <ModelProviderIcon provider={method ? callMethodProvider(method.protocol, method.name) : undefined} />
-                    <span className="grid min-w-0 flex-1 gap-0.5"><span className="text-xs font-normal text-muted-foreground">{kindLabels[kind]} · {configured ? "分组配置" : "模型内置"}</span><span className="min-w-0 break-words text-sm">{label}</span></span>
+                    <span className="grid min-w-0 flex-1 gap-0.5"><span className="text-xs font-normal text-muted-foreground">{kindLabels[kind]}模型 · {configured ? "分组配置" : "模型内置"}</span><span className="min-w-0 break-words text-sm">{label}</span></span>
                     <ArrowRightIcon />
                   </Button>
                 </Item>;
@@ -167,28 +170,46 @@ export default function ModelGroupsPage({ sessionKey }: { sessionKey: string }) 
                 <Select value={kind} onValueChange={setKind}><SelectTrigger aria-label="筛选模型类型" className="w-full @[18rem]/models:w-28"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="all">全部类型</SelectItem>{modelKinds.map(kind => <SelectItem key={kind} value={kind}>{kindLabels[kind]}</SelectItem>)}</SelectContent></Select>
               </div>
             </div>
-            <div>
-              <div className="hidden grid-cols-[minmax(0,1fr)_3rem_minmax(8rem,1fr)_8rem] gap-3 pb-2 text-xs text-muted-foreground @[32rem]/models:grid"><span>模型名称</span><span>类型</span><span>调用协议</span><span>所属分组</span></div>
-              <div className="divide-y">{visibleModels.map(({ value }) => <div key={value} role="group" aria-label={`${value} 模型设置`} className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 py-3 @[32rem]/models:grid-cols-[minmax(0,1fr)_3rem_minmax(8rem,1fr)_8rem] @[32rem]/models:gap-3 @[32rem]/models:py-2">
-                <code className="min-w-0 break-all text-xs leading-5">{value}</code>
-                <span className="flex flex-col items-start gap-1">{modelKinds.filter(kind => modelsByKind[kind].includes(value)).map(kind => <Badge key={kind} variant="secondary">{kindLabels[kind]}</Badge>)}</span>
-                <div className="col-span-full grid min-w-0 gap-1 empty:hidden @[32rem]/models:col-span-1 @[32rem]/models:empty:grid">{(["text", "image"] as const).filter(kind => modelsByKind[kind].includes(value)).map(kind => {
-                  const image = kind === "image" ? modelImageCallBinding(value, config.image_model_definitions, methods, modelGroups) : undefined;
-                  const text = kind === "text" ? modelTextCallBinding(value, methods, modelGroups) : undefined;
-                  const label = image?.label || textCallMethod(value, undefined, methods, modelGroups)!.name;
+            {sections.map(({ type, models }) => (
+              <section key={type} aria-label={`${kindLabels[type]}模型`} className="min-w-0 border-t pt-3">
+                <div className="grid min-w-0 items-center gap-3 pb-1 @[32rem]/models:grid-cols-[minmax(0,1fr)_minmax(8rem,1fr)_8rem] text-xs text-muted-foreground">
+                  <h3 className="col-span-full flex items-center gap-2 text-sm font-medium text-foreground @[32rem]/models:col-span-1">
+                    {kindLabels[type]}模型<Badge variant="secondary">{models.length}</Badge>
+                  </h3>
+                  <span className="hidden @[32rem]/models:block">{type === "text" || type === "image" ? "调用协议" : ""}</span>
+                  <span className="hidden @[32rem]/models:block">所属分组</span>
+                </div>
+                <div className="divide-y">{models.map(({ value }) => {
+                  const image = type === "image" ? modelImageCallBinding(value, config.image_model_definitions, methods, modelGroups) : undefined;
+                  const text = type === "text" ? modelTextCallBinding(value, methods, modelGroups) : undefined;
+                  const label = image?.label || (type === "text" ? textCallMethod(value, undefined, methods, modelGroups)?.name : undefined);
                   const source = image?.source || text?.source || "default";
-                  return <Button key={kind} type="button" variant="ghost" size="sm" aria-label={`配置 ${value} 的${kindLabels[kind]}协议与能力`} className="h-auto min-w-0 w-full flex-col items-start gap-0.5 px-0 py-1.5 text-left whitespace-normal" onClick={() => setCallMethodModel({ model: value, kind })}>
-                    <span className="flex min-w-0 max-w-full items-start gap-1.5"><span className="min-w-0 break-words text-xs">{label}</span><PencilSimpleIcon className="mt-0.5 size-3 shrink-0" /></span><span className="text-xs font-normal text-muted-foreground">{source === "model" ? "单独配置" : source === "group" ? "继承分组" : "内置默认"}</span>
-                  </Button>;
+                  return <div key={value} role="group" aria-label={`${value} 模型设置`} className="grid min-w-0 items-center gap-2 py-3 @[32rem]/models:grid-cols-[minmax(0,1fr)_minmax(8rem,1fr)_8rem] @[32rem]/models:gap-3 @[32rem]/models:py-2">
+                    <div className="grid min-w-0 gap-1">
+                      <code className="break-all text-xs leading-5">{value}</code>
+                      {image?.protocol === "google-gemini-image" && ["gemini-3-pro-image-preview", "gemini-3.1-flash-image-preview"].includes(value.toLowerCase()) ? (
+                        <span className="text-xs text-muted-foreground">Google 已停用此预览版，需中转渠道支持</span>
+                      ) : null}
+                    </div>
+                    {type === "text" || type === "image" ? (
+                      <Button type="button" variant="ghost" size="sm" aria-label={`配置 ${value} 的${kindLabels[type]}协议与能力`} className="h-auto w-full min-w-0 flex-col items-start gap-0.5 px-0 py-1.5 text-left whitespace-normal" onClick={() => setCallMethodModel({ model: value, kind: type })}>
+                        <span className="flex min-w-0 max-w-full items-start gap-1.5"><span className="min-w-0 break-words text-xs">{label}</span><PencilSimpleIcon className="mt-0.5 size-3 shrink-0" /></span>
+                        <span className="text-xs font-normal text-muted-foreground">{source === "model" ? "单独配置" : source === "group" ? "继承分组" : "内置默认"}</span>
+                      </Button>
+                    ) : null}
+                    <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 @[32rem]/models:col-start-3 @[32rem]/models:block">
+                      <span className="text-xs text-muted-foreground @[32rem]/models:hidden">所属分组</span>
+                      <ModelGroupInput label={`${value} 的分组`} value={modelGroups.overrides[value] || ""} placeholder={automaticModelGroup(value)} onChange={groupName => {
+                        const overrides = { ...modelGroups.overrides };
+                        if (groupName) overrides[value] = groupName; else delete overrides[value];
+                        setModelGroups({ ...modelGroups, overrides });
+                      }} />
+                    </div>
+                  </div>;
                 })}</div>
-                <div className="col-span-full grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2 @[32rem]/models:col-span-1 @[32rem]/models:block">
-                  <span className="text-xs text-muted-foreground @[32rem]/models:hidden">所属分组</span>
-                  <ModelGroupInput label={`${value} 的分组`} value={modelGroups.overrides[value] || ""} placeholder={automaticModelGroup(value)} onChange={groupName => {
-                  const overrides = { ...modelGroups.overrides };
-                  if (groupName) overrides[value] = groupName; else delete overrides[value];
-                  setModelGroups({ ...modelGroups, overrides });
-                }} /></div>
-              </div>)}</div>
+              </section>
+            ))}
+            <div>
               {!visibleModels.length ? <EmptyState compact title="没有匹配的模型" action={<Button variant="outline" size="sm" onClick={() => { setSearch(""); setKind("all"); }}>清除筛选</Button>} /> : null}
               <p className="pt-3 text-xs text-muted-foreground">显示 {visibleModels.length} / {selected.options.length} 个模型</p>
             </div>

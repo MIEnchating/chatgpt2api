@@ -1,66 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"image"
 	"image/jpeg"
 	"os"
 	"strings"
 	"testing"
-	"testing/synctest"
-	"time"
 )
-
-func TestMotionRenderWatchdog(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		var reported []int
-		ctx, stop, observe := monitorMotionRender(t.Context(), 1800, func(n, _ int) {
-			reported = append(reported, n)
-		})
-		defer stop()
-		for _, line := range []string{"progress=41", "capture=650", "capture=651", "encode=1", "encode=2"} {
-			time.Sleep(12 * time.Minute)
-			observe(line)
-			if ctx.Err() != nil {
-				t.Fatalf("live export stopped at %s: %v", line, context.Cause(ctx))
-			}
-		}
-		time.Sleep(14 * time.Minute)
-		for _, line := range []string{"progress=41", "progress=32", "capture=651", "encode=1", "capture=1801", "encode=NaN", "progress=110", "log=23"} {
-			observe(line)
-		}
-		time.Sleep(time.Minute)
-		synctest.Wait()
-		if context.Cause(ctx) != errMotionRenderStalled || len(reported) != 1 || reported[0] != 41 {
-			t.Fatalf("stall cause %v, reported progress %v", context.Cause(ctx), reported)
-		}
-	})
-}
-
-func TestMotionCapturePosition(t *testing.T) {
-	var brief MotionBrief
-	if err := json.Unmarshal([]byte(`{"seconds":5,"fps":30,"shots":[{"start":0},{"start":0.5},{"start":3.2}]}`), &brief); err != nil {
-		t.Fatal(err)
-	}
-	for frames, want := range map[int]int{0: 0, 1: 1, 15: 1, 16: 2, 96: 2, 97: 3, 149: 3, 150: 0} {
-		if got := brief.capturePosition(frames); got != want {
-			t.Errorf("after %d frames got shot %d, want %d", frames, got, want)
-		}
-	}
-}
-
-func TestMotionRenderCancellation(t *testing.T) {
-	parent, cancel := context.WithCancel(t.Context())
-	ctx, stop, observe := monitorMotionRender(parent, 1800, func(int, int) {})
-	defer stop()
-	observe("capture=2")
-	cancel()
-	observe("capture=3")
-	if context.Cause(ctx) != context.Canceled {
-		t.Fatalf("manual stop lost: %v", context.Cause(ctx))
-	}
-}
 
 func TestMotionVectorLayers(t *testing.T) {
 	note := 2
@@ -360,158 +310,55 @@ func TestMotionEditorRevisions(t *testing.T) {
 	}
 }
 
-func TestMotionShaderDiagnostics(t *testing.T) {
-	if os.Getenv("PRODUCER_HEADLESS_SHELL_PATH") == "" {
-		t.Skip("requires local HyperFrames, bubblewrap and browser")
+func TestMotionBrowserInspection(t *testing.T) {
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 10, 10)), nil); err != nil {
+		t.Fatal(err)
 	}
-	t.Chdir("../..")
-	project := MotionProduction{
-		Brief: MotionBrief{Size: "16:9", Resolution: "720p", Seconds: 3, FPS: 24, Audio: new(bool)},
-		Files: map[string]string{"main.js": `const gl = canvas.getContext('webgl2');const shader=gl.createShader(gl.FRAGMENT_SHADER);gl.shaderSource(shader,'void main(){gl_FragColor=vec4(unknown_pixel);}');gl.compileShader(shader);function draw(t){gl.clearColor(t/3,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);}`},
+	jpegURL := "data:image/jpeg;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+	var b MotionBrief
+	if err := json.Unmarshal([]byte(`{"seconds":3,"shots":[{"start":0},{"start":1.5}]}`), &b); err != nil {
+		t.Fatal(err)
 	}
-	result, err := runMotionSandbox(t.Context(), project, false, nil, nil)
-	if err != nil || len(result.Frames) != 0 || !strings.Contains(result.Feedback, "unknown_pixel") {
-		t.Fatalf("expected GLSL diagnostics, got %q, %v", result.Feedback, err)
+	good := MotionInspection{Cuts: jpegURL, Frames: []MotionSnapshot{{0, jpegURL}, {1, jpegURL}, {1.5, jpegURL}, {2.5, jpegURL}}}
+	if err := good.validate(b); err != nil {
+		t.Fatal(err)
 	}
-}
-
-func TestMotionScriptDiagnostics(t *testing.T) {
-	if os.Getenv("PRODUCER_HEADLESS_SHELL_PATH") == "" {
-		t.Skip("requires local browser and sandbox")
-	}
-	t.Chdir("../..")
-	for _, tc := range []struct{ source, want string }{
-		{"const a=1;\nconst broken=;\nfunction draw(t){}", "main.js:2"},
-		{"(()=>{function draw(t) {}})()", "全局函数 draw(t)"},
-		{"const x=missingValue;\nwindow.draw=t=>{}", "missingValue is not defined"},
+	for _, bad := range []MotionInspection{
+		{}, {Feedback: strings.Repeat("x", 4097)}, {Frames: good.Frames, Cuts: "https://example.org/file"},
+		{Cuts: jpegURL, Frames: good.Frames[:2]}, {Cuts: jpegURL, Frames: good.Frames, Feedback: "x"},
 	} {
-		p := MotionProduction{Brief: MotionBrief{Size: "16:9", Resolution: "720p", Seconds: 3, FPS: 24, Audio: new(bool)}, Files: map[string]string{"main.js": tc.source}}
-		result, err := runMotionSandbox(t.Context(), p, false, nil, nil)
-		if err != nil || len(result.Frames) > 0 || !strings.Contains(result.Feedback, tc.want) {
-			t.Errorf("expected %q, got %q %v", tc.want, result.Feedback, err)
+		if bad.validate(b) == nil {
+			t.Fatal("invalid inspection accepted")
+		}
+	}
+	for _, bad := range []MotionSnapshot{{-1, jpegURL}, {1, jpegURL}, {0, "data:image/jpeg;base64,AA=="}, {0, "https://example.org"}} {
+		good.Frames[0] = bad
+		if good.validate(b) == nil {
+			t.Fatal("invalid sample accepted")
 		}
 	}
 }
 
-func TestMotionSceneDiagnostics(t *testing.T) {
-	if os.Getenv("PRODUCER_HEADLESS_SHELL_PATH") == "" {
-		t.Skip("requires local browser and sandbox")
-	}
-	t.Chdir("../..")
-	var brief MotionBrief
-	if err := json.Unmarshal([]byte(`{"size":"16:9","resolution":"720p","seconds":3,"fps":24,"shots":[{"start":0}]}`), &brief); err != nil {
+func TestMotionReviewChangesNeedAnotherInspection(t *testing.T) {
+	p := MotionProduction{Renderer: Remotion, Resume: true, Brief: MotionBrief{Audio: new(bool)}, Files: map[string]string{"Film.jsx": "old"}, Inspection: &MotionInspection{Frames: []MotionSnapshot{{Image: "sample"}}}}
+	if err := json.Unmarshal([]byte(`{"shots":[{"start":0},{"start":1}]}`), &p.Brief); err != nil {
 		t.Fatal(err)
 	}
-	for _, tc := range []struct{ name, source, location, excerpt string }{
-		{"first frame", "function draw(){ tintScene() }", "scene-speed.js:3:", "tint.addScaledVector"},
-		{"later frame", "var D=[]; function draw(t){ if(t>0) tintScene() }", "scene-speed.js:3:", "tint.addScaledVector"},
-		{"soundtrack", "function draw(){}", "score.js:2:", "missingSound()"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			audio := tc.name == "soundtrack"
-			p := MotionProduction{Brief: brief,
-				Files: map[string]string{
-					"main.js":        tc.source,
-					"scene-speed.js": "function tintScene(){\n  const tint=new THREE.Color();\n  tint.addScaledVector(new THREE.Color(),1);\n}",
-				}}
-			p.Brief.Audio = &audio
-			if audio {
-				p.Files["score.js"] = "async function compose(){\n  missingSound();\n}"
-			}
-			result, err := runMotionSandbox(t.Context(), p, false, nil, nil)
-			if err != nil || len(result.Frames) != 0 || !strings.Contains(result.Feedback, tc.location) || !strings.Contains(result.Feedback, tc.excerpt) {
-				t.Fatalf("missing source diagnostics: %q, %v", result.Feedback, err)
-			}
-		})
-	}
-}
-
-func TestMotionCutSheetAndRepetition(t *testing.T) {
-	if os.Getenv("PRODUCER_HEADLESS_SHELL_PATH") == "" {
-		t.Skip("requires local Remotion, bubblewrap and browser")
-	}
-	t.Chdir("../..")
-	var brief MotionBrief
-	if err := json.Unmarshal([]byte(`{"size":"16:9","resolution":"720p","seconds":3,"fps":24,"audio":false,"shots":[{"start":0},{"start":1.01},{"start":2}]}`), &brief); err != nil {
-		t.Fatal(err)
-	}
-	// A gray hold with single-frame colors on both sides of a non-integral cut.
-	p := MotionProduction{Brief: brief, Renderer: Remotion, Files: map[string]string{
-		"Film.jsx": `import React from "react";
-import { AbsoluteFill, useCurrentFrame } from "remotion";
-export default function Film(){
-  const f = useCurrentFrame();
-  const background = f === 24 ? "red" : f === 25 ? "blue" : f >= 48 ? "white" : "gray";
-  return <AbsoluteFill style={{background}}/>;
-}`,
-	}}
-	result, err := runMotionSandbox(t.Context(), p, false, nil, nil)
-	if err != nil || len(result.Frames) != 6 || !strings.Contains(result.Feedback, "第2镜与第1镜") || strings.Contains(result.Feedback, "第3镜与") {
-		t.Fatalf("unexpected review hints %q, %v", result.Feedback, err)
-	}
-	reader := base64.NewDecoder(base64.StdEncoding, strings.NewReader(strings.TrimPrefix(result.Cuts, "data:image/jpeg;base64,")))
-	sheet, err := jpeg.Decode(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w, h := sheet.Bounds().Dx(), sheet.Bounds().Dy()
-	r, _, b, _ := sheet.At(3*w/4, h/6).RGBA()
-	if r < 50000 || b > 10000 {
-		t.Fatal("missing last frame before cut")
-	}
-	r, _, b, _ = sheet.At(w/4, h/2).RGBA()
-	if b < 50000 || r > 10000 {
-		t.Fatal("missing first frame after cut")
-	}
-}
-
-func TestMotionFinalReviewChanges(t *testing.T) {
-	p := MotionProduction{Renderer: Remotion, Brief: MotionBrief{Audio: new(bool)}}
-	calls := 0
-	ask := func(ctx context.Context, m []map[string]any, phase string) (string, error) {
-		calls++
-		return "CHANGE 第 2 镜字幕重叠，调大行距\n```Film.jsx\n" + strings.Repeat("x", calls) + "\n```", nil
-	}
-	run := func(ctx context.Context, p MotionProduction, render bool, progress func(MotionProgress)) (motionInspection, error) {
-		if render {
-			t.Fatal("unreviewed changes were rendered")
+	a, err := ProduceMotion(t.Context(), p, func(_ context.Context, _ []map[string]any, phase string) (string, error) {
+		if phase != "reviewing" {
+			t.Fatal(phase)
 		}
-		return motionInspection{Frames: []MotionSnapshot{{Image: "sample"}}}, nil
+		return "CHECK 1\nCHECK 2\nCHANGE 第 2 镜字幕重叠，调大行距\n```Film.jsx\nfunction drawFrame(frame){}\n```", nil
+	})
+	if err != nil || a.Review != "" || len(a.Revisions) != 1 || a.Revisions[0].State != "pending" || a.Revisions[0].Note == "" || a.Files["Film.jsx"] == "old" {
+		t.Fatal(a, err)
 	}
-	a, err := p.produce(t.Context(), ask, func(string, MotionProgress, []MotionSnapshot) {}, run)
-	if err == nil || len(a.Revisions) != 4 || a.Files["Film.jsx"] != "xxxxx\n" {
-		t.Fatalf("missing final changes: %+v %v", a, err)
-	}
-	last := a.Revisions[3]
-	if last.State != "pending" || last.Note != "第 2 镜字幕重叠，调大行距" || strings.Join(last.Files, ",") != "Film.jsx" || a.Revisions[2].State != "checked" {
-		t.Fatalf("incorrect changes %+v", a.Revisions)
-	}
-	unchanged := reviewChanges("```Film.jsx\nsecret\n```", a.Files, a.Files)
-	if unchanged.Note != "" || len(unchanged.Files) != 0 || unchanged.State != "unapplied" {
+	if unchanged := reviewChanges("```Film.jsx\nsecret\n```", a.Files, a.Files); unchanged.Note != "" || unchanged.State != "unapplied" {
 		t.Fatal(unchanged)
 	}
 }
 
-func TestMotionFailedChecksKeepLastEdit(t *testing.T) {
-	t.Chdir("../..")
-	p := MotionProduction{Brief: MotionBrief{Audio: new(bool)}}
-	calls, checks := 0, 0
-	ask := func(ctx context.Context, m []map[string]any, phase string) (string, error) {
-		calls++
-		return "```main.js\nconst a=" + strings.Repeat("1", calls) + "\n```", nil
-	}
-	run := func(ctx context.Context, p MotionProduction, render bool, progress func(MotionProgress)) (motionInspection, error) {
-		checks++
-		if render {
-			t.Fatal("unchecked render")
-		}
-		return motionInspection{Feedback: "main.js 缺少 draw"}, nil
-	}
-	artifact, err := p.produce(t.Context(), ask, func(string, MotionProgress, []MotionSnapshot) {}, run)
-	if err == nil || !strings.Contains(err.Error(), "缺少 draw") || checks != 4 || calls != checks || artifact.Files["main.js"] != "const a=1111\n" {
-		t.Fatalf("calls=%d checks=%d files=%v err=%v", calls, checks, artifact.Files, err)
-	}
-}
 func TestMotionRepairEditsOnlyUniqueLines(t *testing.T) {
 	p := MotionProduction{Brief: MotionBrief{Audio: new(bool)}, Files: map[string]string{"main.js": "function draw(t){\n  x();\n  x();\n}\n", "scene-a.js": "const x=1;\n"}}
 	if err := p.edit("```patch:main.js\ndraw(t){\n=======\ny(){\n```"); err == nil {
@@ -525,37 +372,56 @@ func TestMotionRepairEditsOnlyUniqueLines(t *testing.T) {
 	}
 }
 
-func TestMotionResumeChecksBeforeModelAndRender(t *testing.T) {
-	t.Chdir("../..")
-	p := MotionProduction{Brief: MotionBrief{Audio: new(bool)}, Resume: true, Files: map[string]string{"main.js": "const x=;\nfunction draw(t){}\n"}}
-	checks, calls, renders := 0, 0, 0
-	ask := func(ctx context.Context, m []map[string]any, phase string) (string, error) {
-		calls++
-		if calls == 1 && checks == 1 && phase == "repairing" && strings.Contains(m[1]["content"].(string), "main.js:1") {
-			return "```patch:main.js\nconst x=;\n=======\nconst x=0;\n```", nil
-		}
-		if calls == 2 && checks == 2 && phase == "reviewing" {
-			return "PASS 画面正确", nil
-		}
-		t.Fatalf("unexpected model call %d (%s) after %d checks", calls, phase, checks)
-		return "", nil
+func TestMotionBrowserResumesBeforeModelAndReview(t *testing.T) {
+	p := MotionProduction{Renderer: HyperFrames, Brief: MotionBrief{Audio: new(bool)}, Resume: true, Files: map[string]string{"main.js": "const x=;\nfunction draw(t){}\n"}}
+	if err := json.Unmarshal([]byte(`{"shots":[{"start":0},{"start":1}]}`), &p.Brief); err != nil {
+		t.Fatal(err)
 	}
-	run := func(ctx context.Context, p MotionProduction, render bool, progress func(MotionProgress)) (motionInspection, error) {
-		if render {
-			renders++
-			return motionInspection{}, nil
-		}
-		checks++
-		if checks == 1 {
-			return motionInspection{Feedback: "main.js:1"}, nil
-		}
-		if !strings.Contains(p.Files["main.js"], "const x=0;") {
-			t.Fatal("missing patch")
-		}
-		return motionInspection{Frames: []MotionSnapshot{{Image: "sample"}}}, nil
+	a, err := ProduceMotion(t.Context(), p, nil)
+	if err != nil || a.Files["main.js"] == "" || a.Review != "" {
+		t.Fatal(a, err)
 	}
-	_, err := p.produce(t.Context(), ask, func(string, MotionProgress, []MotionSnapshot) {}, run)
-	if err != nil || renders != 1 || checks != 2 || calls != 2 {
-		t.Fatal(err, renders, checks, calls)
+	p.Inspection = &MotionInspection{Feedback: "main.js:1"}
+	a, err = ProduceMotion(t.Context(), p, func(_ context.Context, m []map[string]any, phase string) (string, error) {
+		if phase != "repairing" || !strings.Contains(m[1]["content"].(string), "main.js:1") {
+			t.Fatal(phase)
+		}
+		return "```patch:main.js\nconst x=;\n=======\nconst x=0;\n```", nil
+	})
+	if err != nil || !strings.Contains(a.Files["main.js"], "const x=0;") || a.Review != "" {
+		t.Fatal(a, err)
+	}
+	p.Files = a.Files
+	p.Inspection = &MotionInspection{Frames: []MotionSnapshot{{Image: "sample"}}}
+	a, err = ProduceMotion(t.Context(), p, func(_ context.Context, _ []map[string]any, phase string) (string, error) {
+		if phase != "reviewing" {
+			t.Fatal(phase)
+		}
+		return "CHECK 1\nPASS 画面正确", nil
+	})
+	if err != nil || a.Review != "画面正确" {
+		t.Fatal(a, err)
+	}
+}
+
+func TestMotionPosition(t *testing.T) {
+	code := "```main.js\n  // SHOT 2\ndraw();\n"
+	for _, tc := range []struct {
+		text, phase, want string
+		shot              int
+	}{
+		{code, "authoring", "authoring", 2},
+		{code + "// SHOT 1", "authoring", "authoring", 2},
+		{code + "// SHOT 12\n", "authoring", "authoring", 0},
+		{code + "// SHARED\n", "authoring", "authoring", 0},
+		{code + "```\n```score.js\n// SHOT 1\n", "authoring", "authoring", 0},
+		{"CHECK 1\nCHECK 2\nPASS 完成", "reviewing", "reviewing", 2},
+		{"CHECK 3\nPASS 完成", "reviewing", "reviewing", 0},
+		{"CHECK 1\nCHANGE 调整\n" + code, "reviewing", "repairing", 2},
+		{"CHECK 1\nCHANGE 调整", "reviewing", "repairing", 0},
+	} {
+		if phase, shot := MotionPosition(tc.text, tc.phase, 2); phase != tc.want || shot != tc.shot {
+			t.Errorf("%q = %s/%d, want %s/%d", tc.text, phase, shot, tc.want, tc.shot)
+		}
 	}
 }

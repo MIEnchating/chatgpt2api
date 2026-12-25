@@ -33,8 +33,8 @@ export function WorkflowReferenceGrid({ references, className, emptyMessage, dis
             <AttachmentAction aria-label={`移除参考图 ${reference.name}`} disabled={disabled} onClick={() => onRemove(reference.id)}><X /></AttachmentAction>
           </AttachmentActions> : null}
           {onMove ? <AttachmentActions className="group-data-[orientation=vertical]/attachment:top-auto group-data-[orientation=vertical]/attachment:bottom-1 group-data-[orientation=vertical]/attachment:left-1 group-data-[orientation=vertical]/attachment:right-auto">
-            <AttachmentAction title="前移" aria-label={`前移 ${reference.name}`} disabled={disabled || index === 0} onClick={() => onMove(reference.id, -1)}><ArrowUp className="rotate-[-90deg]" /></AttachmentAction>
-            <AttachmentAction title="后移" aria-label={`后移 ${reference.name}`} disabled={disabled || index === references.length - 1} onClick={() => onMove(reference.id, 1)}><ArrowDown className="rotate-[-90deg]" /></AttachmentAction>
+            <AttachmentAction data-tooltip="前移" aria-label={`前移 ${reference.name}`} disabled={disabled || index === 0} onClick={() => onMove(reference.id, -1)}><ArrowUp className="rotate-[-90deg]" /></AttachmentAction>
+            <AttachmentAction data-tooltip="后移" aria-label={`后移 ${reference.name}`} disabled={disabled || index === references.length - 1} onClick={() => onMove(reference.id, 1)}><ArrowDown className="rotate-[-90deg]" /></AttachmentAction>
           </AttachmentActions> : null}
         </Attachment>
       ))}

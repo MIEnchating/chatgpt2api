@@ -1,8 +1,9 @@
 "use client";
 
 import { Label } from "@/components/ui/label";
+import { PageLoading } from "@/components/page-loading";
 import { Spinner } from "@/components/ui/spinner";
-import { Alert } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
 
 import { Card } from "@/components/ui/card";
 
@@ -91,13 +92,7 @@ export default function LoginPage() {
   };
 
   if (isCheckingAuth) {
-    return (
-      <div
-        className={`${loginBackgroundClass} fixed inset-0 z-50 grid min-h-svh w-full place-items-center overflow-hidden px-4 py-6`}
-      >
-        <Spinner className="size-5 animate-spin text-muted-foreground" />
-      </div>
-    );
+    return <PageLoading label="正在验证登录状态" className={loginBackgroundClass} />;
   }
 
   return (
@@ -139,7 +134,7 @@ export default function LoginPage() {
                 void handleSubmit();
               }}
             >
-              {loginError ? <Alert variant="destructive" id="login-error" role="alert">{loginError}</Alert> : null}
+              {loginError ? <ErrorAlert id="login-error" role="alert">{loginError}</ErrorAlert> : null}
               <div className="flex flex-col gap-2">
                 <Label htmlFor="login-username" className="block text-sm font-semibold text-foreground">
                   用户名
@@ -209,7 +204,7 @@ export default function LoginPage() {
                     ) : (
                       <ArrowRight  />
                     )}
-                    登录控制台
+                    <span>登录控制台</span>
                   </span>
                 </Button>
               </div>

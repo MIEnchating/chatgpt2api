@@ -43,6 +43,8 @@ export type CanvasAgentContextNode = {
   error?: string;
   groupId?: string;
   detailsOmitted?: boolean;
+  documentFormat?: CanvasNode["document_format"];
+  documentSource?: string;
   scriptProject?: CanvasNode["script_project"];
 };
 
@@ -108,6 +110,7 @@ export function summarizeCanvasAgentNode(node: CanvasNode, fullContent = false):
     id: node.id,
     type: node.type,
     title: node.title || node.type,
+    ...(node.type === "document" ? { documentFormat: node.document_format, documentSource: node.document_source || "" } : {}),
     text: isText ? node.prompt : undefined,
     mediaUrl: !isText && node.url && !node.url.startsWith("data:") ? node.url : undefined,
     hasMedia: !isText ? Boolean(node.url) : undefined,
@@ -154,6 +157,7 @@ export function limitCanvasAgentContext(context: CanvasAgentContext, tokenBudget
   const nodes = context.nodes.map((node) => ({
     ...node,
     title: node.title.slice(0, 200),
+    documentSource: undefined,
     text: undefined,
     prompt: undefined,
     mediaUrl: undefined,

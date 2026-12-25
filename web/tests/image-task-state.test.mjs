@@ -465,7 +465,8 @@ test("rebasing a rev8 pending branch on remote rev8 keeps both appended turns at
     ],
   };
 
-  const merged = rebaseImageConversationSnapshot(remote, pending, "2026-07-19T10:00:09Z");
+  const merged = rebaseImageConversationSnapshot(remote, pending);
+  assert.equal(merged.updatedAt, pending.updatedAt);
   assert.equal(merged.revision, 9);
   assert.deepEqual(new Set(merged.turns.map((turn) => turn.id)), new Set(["turn-1", "turn-a", "turn-b"]));
 });

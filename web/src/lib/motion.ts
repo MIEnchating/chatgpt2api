@@ -20,15 +20,20 @@ export type MotionRevision = {
   state: "pending" | "checked" | "failed" | "unapplied";
 };
 
-export type MotionArtifact = {
+export type MotionInspection = { feedback: string } | { frames: MotionSnapshot[]; cuts: string };
+
+export type MotionSource = {
   revisions?: MotionRevision[];
   renderer: MotionRenderer;
   image_formats?: ("png" | "jpeg" | "webp")[];
   files: Record<string, string>;
-  index: string;
+  review: string;
+};
+
+export type MotionArtifact = MotionSource & {
+  index?: string;
   soundtrack?: string;
   frames: MotionSnapshot[];
-  review: string;
   passes: number;
 };
 

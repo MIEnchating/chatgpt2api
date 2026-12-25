@@ -2,12 +2,10 @@
 
 import { lazy, Suspense, useLayoutEffect, useMemo, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
-import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
-import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 
-import { Button } from "@/components/ui/button";
-import { EmptyState } from "@/components/ui/empty-state";
-import { LoadingState } from "@/components/ui/loading-state";
+import { PageError, PageErrorRetry } from "@/components/page-error";
+import { FormLoading, PageLoading } from "@/components/page-loading";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { AUTH_SESSION_CHANGE_EVENT, type StoredAuthSession } from "@/lib/auth-session";
 import { getCachedAuthSession } from "@/lib/session";
@@ -69,11 +67,12 @@ function SettingsSection({ id, label, children }: { id: string; label: string; c
 
   if (id === "announcements" || id === "video-model-contracts" || config) return children;
   return (
-    <SettingsPanel title={label}>
+    <SettingsPanel title={label} contentScrollable={false}>
       {configLoadError ? (
-        <EmptyState compact role="alert" icon={Settings2} title="无法加载系统配置" description={configLoadError}
-          action={<Button variant="outline" size="sm" onClick={() => void loadConfig()}><RefreshCw />重试</Button>} />
-      ) : <LoadingState label="正在加载系统配置" />}
+        <PageError headingLevel={2} icon={GearSixIcon} title="无法加载系统配置" description={configLoadError}>
+          <PageErrorRetry onClick={() => void loadConfig()} />
+        </PageError>
+      ) : <FormLoading label="正在加载系统配置" />}
     </SettingsPanel>
   );
 }
@@ -102,7 +101,11 @@ function AdminSettingsPageContent({ session }: { session: StoredAuthSession }) {
   return <SettingsDataController sessionKey={session.key}>
     <div data-settings-layout className="h-full min-h-0">
       <SettingsWorkspace items={settingsItems} title="系统设置" activeId={activeItem.id}>
-        <Suspense fallback={<LoadingState label="正在加载设置分区" />}>
+        <Suspense fallback={
+          <SettingsPanel title={activeItem.label} contentScrollable={false}>
+            <FormLoading label="正在加载设置分区" />
+          </SettingsPanel>
+        }>
           <SettingsSection id={activeItem.id} label={activeItem.label}>{activeItem.content}</SettingsSection>
         </Suspense>
       </SettingsWorkspace>
@@ -116,7 +119,7 @@ export default function SettingsPage() {
 
   if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) {
     return (
-      <LoadingState label="正在加载系统设置" />
+      <PageLoading label="正在加载系统设置" />
     );
   }
 

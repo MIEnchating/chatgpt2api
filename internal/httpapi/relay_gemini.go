@@ -397,7 +397,7 @@ func googleGeminiImageSize(model string, payload map[string]any) string {
 		util.Clean(payload["requested_size"]),
 		util.Clean(payload["size"]),
 	}, " "))
-	if strings.Contains(preset, "6272x2688") || strings.Contains(preset, "3840x2160") || strings.Contains(preset, "2160x3840") {
+	if strings.Contains(preset, "3808x1632") || strings.Contains(preset, "3840x2160") || strings.Contains(preset, "2160x3840") {
 		return "4K"
 	}
 	if strings.Contains(preset, "2048x") || strings.Contains(preset, "3136x1344") {

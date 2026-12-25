@@ -4,9 +4,9 @@ import test from "node:test";
 
 const actionsSource = readFileSync(new URL("../src/app/canvas/canvas-node-actions-panel.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const engineSource = readFileSync(new URL("../src/app/canvas/canvas-engine.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
+const renderersSource = readFileSync(new URL("../src/app/canvas/canvas-node-renderers.tsx", import.meta.url), "utf8");
 const controlsSource = readFileSync(new URL("../src/app/canvas/canvas-workspace-controls.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const pageSource = readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const detailsSource = readFileSync(new URL("../src/app/canvas/canvas-node-details.tsx", import.meta.url), "utf8");
 const specialNodesSource = ["canvas-audio-node.tsx", "canvas-panorama-node.tsx"].map(file => readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8")).join("\n");
 const promptPanelsSource = ["canvas-text-node.tsx", "canvas-image-node.tsx", "canvas-video-node.tsx"].map(file => readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8")).join("\n");
 const generationFooterSource = readFileSync(new URL("../src/app/canvas/canvas-generation-footer.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
@@ -24,14 +24,15 @@ const taskQueueSource = readFileSync(new URL("../src/components/image-task-queue
 const canvasTaskQueueStoreSource = readFileSync(new URL("../src/store/canvas-task-queue.ts", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 const imageToolsSource = readFileSync(new URL("../src/app/canvas/canvas-image-tools.tsx", import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
-test("node tools retain media operations and leave generic commands in the context menu", () => {
+test("image shortcuts share actions with the context menu", () => {
   for (const label of ["局部编辑", "裁剪", "切图", "放大", "多角度", "自由缩放", "反推提示词", "下载", "存入我的资产"]) {
     assert.match(actionsSource, new RegExp(label));
   }
   assert.doesNotMatch(engineSource, /id: "actions", label: "操作"/);
   assert.match(pageSource, /<ContextMenuItem onSelect=\{onCopyContent\}/);
   assert.match(pageSource, /<ContextMenuItem onSelect=\{onDuplicate\}><Copy \/>复制节点/);
-  assert.doesNotMatch(actionsSource, /复制节点|复制提示词|复制文字/);
+  assert.match(pageSource, /onCopyPrompt=\{\(\) => void copyNodePrompt\(node.id\)\}/);
+  assert.doesNotMatch(actionsSource, /复制节点|复制文字/);
   assert.match(actionsSource, /更多节点操作/);
   assert.doesNotMatch(actionsSource, /ActionSection title="生成"/);
 });
@@ -57,8 +58,6 @@ test("the horizontal quick actions support every actionable node type", () => {
   for (const callback of ["onDownload", "onReversePrompt", "onSaveAsset", "onDuplicate", "onToggleFreeResize", "onTextToImage", "onOpenDirector"]) {
     assert.match(pageSource, new RegExp(`${callback}=\\{`));
   }
-  assert.match(actionsSource, /<ScrollArea/);
-  assert.match(actionsSource, /className="[^"]*flex w-max min-w-full items-center gap-1"/);
 });
 
 test("text, video, audio, panorama, config, and director actions use real page handlers", () => {
@@ -74,7 +73,7 @@ test("text, video, audio, panorama, config, and director actions use real page h
 });
 
 test("node actions require a single selected node in selection mode", () => {
-  assert.match(engineSource, /const actionNode = !exporting && tool === "select" && selectedNodeIDs.size === 1/);
+  assert.match(engineSource, /const selectedNode = !exporting && tool === "select" && selectedNodeIDs.size === 1/);
   assert.match(engineSource, /<CanvasNodeToolbar key=\{actionNode.id\}/);
 });
 
@@ -91,17 +90,14 @@ test("optional canvas image information only shows dimensions and file size", ()
   assert.match(imageInfo, /natural_width/);
   assert.match(imageInfo, /formatImageBytes\(node\.bytes\)/);
   assert.doesNotMatch(imageInfo, /node\.title|<Info/);
-  assert.match(engineSource, /onMediaLoad=\{\(width, height, bytes\) => onMediaLoad\(node\.id, width, height, bytes, node\.url\)/);
+  assert.match(renderersSource, /onMediaLoad=\{\(width, height, bytes\) => onMediaLoad\(node\.id, width, height, bytes, node\.url\)/);
   assert.match(pageSource, /const bytesChanged =/);
   assert.match(pageSource, /const nextNodes = nodesRef\.current\.map/);
   assert.match(pageSource, /return \{ \.\.\.node, url: hydrated\.url \}/);
   assert.doesNotMatch(pageSource, /replaceNodes\(hydratedNodes\)/);
 });
 
-test("canvas node chrome supports compact details and overflow marquee titles", () => {
-  assert.match(detailsSource, /<InfoSection title="基础信息">/);
-  assert.match(detailsSource, /<InfoSection title="生成信息">/);
-  assert.match(detailsSource, /copyable/);
+test("canvas node chrome supports overflow marquee titles", () => {
   assert.match(engineSource, /<OverflowMarqueeText text=\{node.title/);
   assert.match(globalStylesSource, /@keyframes overflow-marquee/);
 });
@@ -114,8 +110,6 @@ test("the canvas side panel animates without unmounting and uses the generation 
   assert.match(canvasSidePanelSource, />生成历史<\/TabsTrigger>/);
   assert.doesNotMatch(canvasSidePanelSource, />资产<\/TabsTrigger>/);
   assert.doesNotMatch(pageSource, /aria-label=\{sidePanel.open \? "收起侧栏"/);
-  assert.match(canvasSidePanelSource, /data-canvas-side-panel-footer[\s\S]*?aria-label="收起侧栏"/);
-  assert.match(canvasSidePanelSource, /共 \{nodes.length\} 节点/);
 });
 
 test("the canvas side panel resize target stays outside its internal scrollbar", () => {
@@ -179,7 +173,7 @@ test("canvas task queue is cleared across projects and sessions before stale wor
   const nodeSyncIndex = applyDocumentSource.indexOf("replaceNodes(next.nodes");
   assert.ok(titleUpdateIndex >= 0 && nodeSyncIndex >= 0 && titleUpdateIndex < nodeSyncIndex);
 
-  const lifecycleStart = pageSource.indexOf("useEffect(() => {\n    const batchAnimationTimers");
+  const lifecycleStart = pageSource.lastIndexOf("useEffect(() => {", pageSource.indexOf("activateCanvasTaskQueueSession(session.key)"));
   assert.ok(lifecycleStart >= 0);
   const lifecycleSource = pageSource.slice(lifecycleStart, pageSource.indexOf("\n  useEffect(() => {", lifecycleStart + 1));
   assert.match(lifecycleSource, /activateCanvasTaskQueueSession\(session\.key\)/);
@@ -202,13 +196,6 @@ test("shared tooltips include a directional arrow and comfortable trigger spacin
   assert.match(tooltipSource, /sideOffset = 4/);
   assert.match(tooltipSource, /<TooltipPrimitive\.Arrow/);
   assert.match(tooltipSource, /fill-foreground/);
-});
-
-test("shared tooltips close when their trigger performs an action", () => {
-  assert.match(tooltipSource, /const \[open, setOpen\] = React\.useState\(false\)/);
-  assert.match(tooltipSource, /<Tooltip open=\{open\} onOpenChange=\{setOpen\}>/);
-  assert.match(tooltipSource, /onPointerDown=\{\(\) => setOpen\(false\)\}/);
-  assert.match(tooltipSource, /onClick=\{\(\) => setOpen\(false\)\}/);
 });
 
 test("canvas controls use available canvas width without horizontal scrolling", () => {
@@ -267,9 +254,10 @@ test("Agent entry names are consistent across canvas and workflows", () => {
     assert.doesNotMatch(source, /创作 Agent|画布 Agent|AI 创建|Agent 创建画布|Agent 创建工作流/);
   }
   assert.match(agentPanelSource, /"history" \? "历史对话" : activeSession.title \|\| "Agent"/);
-  assert.match(canvasLibrarySource, /<Bot \/>Agent<\/Button>/);
+  assert.match(canvasLibrarySource, />Agent<\/Button>/);
   assert.match(workflowSource, /on(?:Click|Select)=\{\(\) => setAgentOpen\(true\)\}/);
-  assert.match(workflowAgentSource, /<DialogTitle>Agent<\/DialogTitle>/);
+  const dialogTitle = workflowAgentSource.match(/<DialogTitle\b[^>]*>([\s\S]*?)<\/DialogTitle>/)?.[1];
+  assert.equal(dialogTitle?.replace(/<[^>]*>/g, "").trim(), "Agent");
 });
 
 test("Agent allows node settings while preserving references and idle new chat", () => {

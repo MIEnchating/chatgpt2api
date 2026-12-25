@@ -38,7 +38,7 @@ export function CanvasAgentOutline({ messages, onNavigate }: {
       <ScrollArea className="min-h-0 max-h-[min(24rem,55dvh)]" contentClassName="py-1">
         {matches.length ? <ItemGroup className="gap-1">
           {matches.map(entry => <Item key={entry.id} size="xs" data-item-surface className="min-w-0 p-0">
-            <Button type="button" variant="ghost" data-item-action className="h-auto min-h-9 w-full min-w-0 items-start justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal" aria-label={`跳转到第 ${entry.number} 回合`} title={entry.preview} disabled={!entry.messageID} onClick={() => {
+            <Button type="button" variant="ghost" data-item-action className="h-auto min-h-9 w-full min-w-0 items-start justify-start gap-2 px-2.5 py-2 text-left font-normal whitespace-normal" aria-label={`跳转到第 ${entry.number} 回合`} data-tooltip={entry.preview} disabled={!entry.messageID} onClick={() => {
               if (!entry.messageID) return;
               navigating.current = true;
               onNavigate(entry.messageID);

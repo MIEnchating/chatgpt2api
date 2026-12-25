@@ -36,9 +36,10 @@ function mergeSession(base: Record<string, unknown>, local: Record<string, unkno
   if (remote === base || remote === local) return local;
   const before = sessionContent(base), edited = sessionContent(local), received = sessionContent(remote);
   // Equal acknowledged content keeps the editor's stable transcript references.
-  let content = equal(edited, received) ? local : remote;
-  if (!equal(before, edited)) {
-    if (equal(before, received) || equal(edited, received) || extendsSessionContent(remote, local)) content = local;
+  let content = remote;
+  if (equal(edited, received)) content = local;
+  else if (!equal(before, edited)) {
+    if (equal(before, received) || extendsSessionContent(remote, local)) content = local;
     else if (!extendsSessionContent(local, remote)) conflicts.push(String(local.id));
   }
   const result = mergeFields(base, local, remote, SESSION_CONTENT_FIELDS);
@@ -86,6 +87,7 @@ function mergeFields<T extends object>(base: T, local: T, remote: T, excluded: r
 }
 
 function mergeEntities<T extends { id: string }>(base: T[], local: T[], remote: T[]): T[] {
+  if (local === base) return remote;
   const before = new Map(base.map((item) => [item.id, item]));
   const edited = new Map(local.map((item) => [item.id, item]));
   const received = new Set(remote.map((item) => item.id));
@@ -93,6 +95,7 @@ function mergeEntities<T extends { id: string }>(base: T[], local: T[], remote: 
     ...remote.flatMap((item) => {
       const original = before.get(item.id), changed = edited.get(item.id);
       if (original && !changed) return [];
+      if (original === changed) return [item];
       return [original && changed ? mergeFields(original, changed, item) : item];
     }),
     ...local.filter((item) => !before.has(item.id) && !received.has(item.id)),

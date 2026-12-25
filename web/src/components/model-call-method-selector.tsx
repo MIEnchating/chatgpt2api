@@ -50,12 +50,12 @@ export function ModelCallMethodSelector({ open, onOpenChange, model, entries, se
               </span>
               <span className="grid min-w-0 gap-1.5"><span className="text-xs font-normal text-muted-foreground">请求接口</span><code className="break-all text-xs leading-5">POST {item.path}</code></span>
               {item.capabilities?.length ? <span className="flex flex-wrap gap-1">{item.capabilities.map(capability => <Badge key={capability} variant="secondary">{capability}</Badge>)}</span> : null}
-              <span className="mt-auto flex items-center gap-1.5 pt-1 text-xs">{current ? <><CheckIcon />当前使用</> : item.disabled ? "暂不可用" : <>选择此协议<ArrowRightIcon /></>}</span>
+              <span className="mt-auto flex items-center gap-1.5 pt-1 text-xs">{current ? <><CheckIcon /><span>当前使用</span></> : item.disabled ? "暂不可用" : <><span>选择此协议</span><ArrowRightIcon /></>}</span>
             </Button>
           </CardContent>
           {onCopy || onEdit && (item.source === "custom" || item.kind === "video") ? <CardFooter className="justify-end gap-1 px-3 py-2">
-            {onCopy ? <Button size="sm" variant="ghost" title={`另存 ${item.name}`} onClick={() => onCopy(item)}><CopyIcon />另存</Button> : null}
-            {onEdit && (item.source === "custom" || item.kind === "video") ? <Button size="sm" variant="ghost" title={`编辑 ${item.name}`} onClick={() => onEdit(item)}><PencilSimpleIcon />编辑</Button> : null}
+            {onCopy ? <Button size="sm" variant="ghost" data-tooltip={`另存 ${item.name}`} onClick={() => onCopy(item)}><CopyIcon />另存</Button> : null}
+            {onEdit && (item.source === "custom" || item.kind === "video") ? <Button size="sm" variant="ghost" data-tooltip={`编辑 ${item.name}`} onClick={() => onEdit(item)}><PencilSimpleIcon />编辑</Button> : null}
           </CardFooter> : null}
         </Card>;
       })}

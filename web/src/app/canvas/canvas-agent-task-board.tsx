@@ -2,6 +2,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ErrorAlert } from "@/components/error-alert";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -15,7 +16,7 @@ import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
 import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/dist/csr/ListChecks";
 import { ListBulletsIcon as ListCollapse } from "@phosphor-icons/react/dist/csr/ListBullets";
-import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { SquareIcon } from "@phosphor-icons/react/dist/csr/Square";
 import { WarningIcon as TriangleAlert } from "@phosphor-icons/react/dist/csr/Warning";
 import { useEffect, useState } from "react";
 
@@ -25,7 +26,7 @@ const taskStatus = {
   in_progress: { label: "起草中", icon: Clock3, variant: "secondary" as const },
   drafted: { label: "待审核", icon: Clock3, variant: "secondary" as const },
   completed: { label: "已完成", icon: Check, variant: "default" as const },
-  interrupted: { label: "已中断", icon: RotateCcw, variant: "outline" as const },
+  interrupted: { label: "已中断", icon: SquareIcon, variant: "outline" as const },
   failed: { label: "需重试", icon: TriangleAlert, variant: "destructive" as const },
 };
 
@@ -134,9 +135,9 @@ function TaskProposal({ projectID, sessionID, task }: {
       });
     return () => controller.abort();
   }, [projectID, sessionID, id, revision, read]);
-  if (error) return <Alert variant="destructive">
-    <AlertDescription><p>{error}</p><Button type="button" size="sm" variant="outline" onClick={() => setRead(value => value + 1)}>重新读取</Button></AlertDescription>
-  </Alert>;
+  if (error) return <ErrorAlert>
+    <AlertDescription>{error}</AlertDescription><Button type="button" size="sm" variant="outline" onClick={() => setRead(value => value + 1)}>重新读取</Button>
+  </ErrorAlert>;
   if (!detail) return <LoadingState compact label="正在读取已保存的提案" />;
   if (detail.proposalStatus !== "current") return <Alert><AlertDescription>提案已失效，请基于当前画布重新起草。</AlertDescription></Alert>;
   return <section aria-label="待提交提案">

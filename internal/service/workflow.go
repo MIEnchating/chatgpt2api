@@ -85,6 +85,7 @@ type WorkflowVariable struct {
 type WorkflowGenerationConfig struct {
 	ImageOptions    model.ImageGenerationOptions `json:"image_options,omitempty"`
 	ImageResolution string                       `json:"image_resolution,omitempty"`
+	OutputFormat    string                       `json:"output_format,omitempty"`
 	Model           string                       `json:"model,omitempty"`
 	ImageModel      string                       `json:"image_model,omitempty"`
 	Quality         string                       `json:"quality"`

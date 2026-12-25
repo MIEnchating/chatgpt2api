@@ -3,7 +3,8 @@ import { useEffect, useRef, type ReactNode } from "react";
 import { Command, CommandItem, CommandList } from "@/components/ui/command";
 import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
 
-export function CanvasMentionMenu<T>({ editor, getAnchorRect, items, activeIndex, getKey, renderItem, onActiveIndexChange, onSelect, onClose }: {
+export function CanvasMentionMenu<T>({ label = "引用画布资源", editor, getAnchorRect, items, activeIndex, getKey, renderItem, onActiveIndexChange, onSelect, onClose }: {
+  label?: string;
   editor: HTMLElement;
   getAnchorRect: () => DOMRect;
   items: readonly T[];
@@ -59,7 +60,7 @@ export function CanvasMentionMenu<T>({ editor, getAnchorRect, items, activeIndex
           }}
           className="min-h-0"
         >
-          <CommandList label="引用画布资源" className="min-h-0 max-h-[min(13.5rem,calc(var(--radix-popover-content-available-height)-0.5rem))]">
+          <CommandList label={label} className="min-h-0 max-h-[min(13.5rem,calc(var(--radix-popover-content-available-height)-0.5rem))]">
             {items.map((item, index) => (
               <CommandItem
                 key={getKey(item)}

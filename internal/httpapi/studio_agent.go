@@ -397,15 +397,37 @@ func (a *App) executeStudioAgent(ctx context.Context, identity service.Identity,
 					result["rules"] = contract.Rules
 				} else {
 					model := util.Clean(state.Settings["model"])
-					if definition, ok := a.config.ImageModelDefinition(model); ok {
+					definition, configured := a.config.ImageModelDefinition(model)
+					if configured {
 						result["capabilities"] = definition
 					}
 					result["max_count"] = util.MaxImageOutputCount()
-					if util.IsGPTImage26(model) {
+					if util.IsGPTImage2(model) && (!configured || definition.Protocol == string(util.ImageModelRouteOpenAI)) {
 						result["max_count"], result["max_reference_images"] = 10, 16
-						result["quality_values"] = []string{"auto", "low", "medium", "high", "xhigh", "max"}
-						result["output_formats"] = []string{"png", "jpeg", "webp", "gif", "svg"}
-						result["size_constraints"] = "auto 或宽x高；边长为16的倍数且不超过3840，总像素不超过8294400，宽高比介于1:3与3:1；SVG/GIF仅支持无参考图生成，不能流式输出；GIF还需满足帧像素预算"
+						qualities := []string{"auto", "low", "medium", "high"}
+						if util.IsGPTImage25Or26(model) {
+							qualities = append(qualities, "xhigh", "max")
+						}
+						formats := []string{"png", "jpeg", "webp"}
+						if util.IsGPTImage26(model) {
+							formats = append(formats, "gif", "svg")
+							result["format_constraints"] = "SVG 和 GIF 可使用参考图，不支持流式、遮罩和压缩。SVG 仅支持一张，GIF 受帧像素预算限制。"
+						}
+						result["quality_values"], result["output_formats"] = qualities, formats
+						result["size_constraints"] = "自动或宽×高，边长为 16 的倍数且不超过 3840，静态图片总像素 655360 至 8294400，宽高比介于 1:3 与 3:1"
+						if configured {
+							result["max_count"] = min(10, definition.MaxOutputCount)
+							result["max_reference_images"] = min(16, definition.MaxReferenceImages)
+							result["quality_values"] = append([]string{"auto"}, definition.QualityValues...)
+							if !definition.OutputControls {
+								delete(result, "output_formats")
+								delete(result, "format_constraints")
+							}
+						}
+					} else if configured {
+						result["max_count"], result["max_reference_images"] = definition.MaxOutputCount, definition.MaxReferenceImages
+					} else if util.IsOfficialXAIImageModel(model) {
+						result["max_count"], result["max_reference_images"] = 10, 5
 					} else if limit := util.MaxImageReferenceImages(model); limit < 1000 {
 						result["max_reference_images"] = limit
 					}
@@ -425,13 +447,22 @@ func (a *App) executeStudioAgent(ctx context.Context, identity service.Identity,
 				for k, v := range state.Settings {
 					next[k] = v
 				}
-				allowed := map[string]bool{"size": true, "n": true, "quality": !video, "image_resolution": !video, "output_format": !video, "output_compression": !video, "complexity": !video, "background": !video, "frame_count": !video, "frame_duration_ms": !video, "stream": !video, "partial_images": !video, "seconds": video, "resolution": video, "generate_audio": video, "watermark": video, "reference_mode": video, "parameters": video}
+				model := util.Clean(next["model"])
+				definition, configured := a.config.ImageModelDefinition(model)
+				gpt := !video && util.IsGPTImage2(model) && (!configured || definition.Protocol == string(util.ImageModelRouteOpenAI))
+				advanced := gpt && util.IsGPTImage26(model)
+				allowed := map[string]bool{
+					"size": true, "n": true, "quality": !video, "image_resolution": !video,
+					"output_format": !video, "output_compression": !video, "stream": !video, "partial_images": !video,
+					"background": gpt, "complexity": advanced, "frame_count": advanced, "frame_duration_ms": advanced,
+					"seconds": video, "resolution": video, "generate_audio": video, "watermark": video, "reference_mode": video, "parameters": video,
+				}
 				changes, ok := args["parameters"].(map[string]any)
 				if !ok {
 					return fail(errors.New("参数必须是对象"))
 				}
 				for key, value := range changes {
-					if !allowed[key] || !video && !util.IsGPTImage26(util.Clean(next["model"])) && slices.Contains([]string{"complexity", "background", "frame_count", "frame_duration_ms"}, key) {
+					if !allowed[key] {
 						return fail(fmt.Errorf("不支持调整参数 %s", key))
 					}
 					next[key] = value

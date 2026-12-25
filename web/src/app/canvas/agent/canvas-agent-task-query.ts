@@ -1,4 +1,5 @@
 import type { CreationTask, CreationTaskData } from "@/lib/api";
+import { generationOutputBytes } from "@/lib/generation-task-contract";
 import { taskDataIsPreview } from "@/lib/image-task-state";
 import type { CanvasNode } from "@/services/api/canvas";
 import { PENDING_CANVAS_GENERATION_RECOVERY_ERROR } from "../canvas-generation-context";
@@ -16,7 +17,7 @@ export function canvasAgentQueriedResult(item: CanvasAgentReviewItem, task: Crea
     url: data?.url || data?.video_url || data?.audio_url,
     storage_key: data?.storageKey || data?.storage_key,
     natural_width: data?.width, natural_height: data?.height,
-    bytes: data?.bytes || data?.size, mime_type: data?.mime_type,
+    bytes: generationOutputBytes(data), mime_type: data?.mime_type,
   });
   const result: CanvasNode = { ...original, generation_status: active ? "loading" : task.status === "success" ? "success" : "error", generation_progress: task.progress, generation_error: task.error || (task.status === "cancelled" ? "原任务已停止" : undefined) };
   if (task.mode === "video" && !active && task.status !== "success" && (task.submission_status === "unknown" || task.can_recover_video)) result.generation_error = PENDING_CANVAS_GENERATION_RECOVERY_ERROR;

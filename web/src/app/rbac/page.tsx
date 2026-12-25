@@ -19,6 +19,7 @@ import { toast } from "sonner";
 
 import { ManagementHeader, ManagementPage, ManagementPanel, ManagementToolbar } from "@/components/management-page";
 import { PermissionEditor } from "@/components/permission-editor";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Badge } from "@/components/ui/badge";
@@ -45,6 +46,7 @@ import {
   type ManagedRole,
   type PermissionMenu,
 } from "@/lib/api";
+import { PageLoading } from "@/components/page-loading";
 import { LoadingState } from "@/components/ui/loading-state";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 
@@ -76,7 +78,7 @@ function permissionCountLabel(role: ManagedRole) {
   return `${uniqueSortedStrings(role.menu_paths).length} 菜单 / ${uniqueSortedStrings(role.api_permissions).length} API`;
 }
 
-function RBACContent() {
+function RBACContent({ admin }: { admin: boolean }) {
   const pageActiveRef = useRef(true);
   const mutationPendingRef = useRef(false);
   const selectedRoleIdRef = useRef("");
@@ -89,6 +91,7 @@ function RBACContent() {
   const [roleName, setRoleName] = useState("");
   const [roleDescription, setRoleDescription] = useState("");
   const [selectedMenuPaths, setSelectedMenuPaths] = useState<string[]>([]);
+  const [disabledModules, setDisabledModules] = useState<string[]>([]);
   const [selectedApiPermissions, setSelectedApiPermissions] = useState<string[]>([]);
   const [searchText, setSearchText] = useState("");
   const [isLoading, setIsLoading] = useState(true);
@@ -112,6 +115,7 @@ function RBACContent() {
     setRoleName(role?.name || "");
     setRoleDescription(role?.description || "");
     setSelectedMenuPaths(uniqueSortedStrings(role?.menu_paths));
+    setDisabledModules(uniqueSortedStrings(role?.disabled_modules));
     setSelectedApiPermissions(uniqueSortedStrings(role?.api_permissions));
   }, []);
 
@@ -178,6 +182,7 @@ function RBACContent() {
     && (roleName.trim() !== (selectedRole?.name || "")
       || roleDescription.trim() !== (selectedRole?.description || "")
       || !sameStringSet(selectedMenuPaths, selectedRole?.menu_paths)
+      || !sameStringSet(disabledModules, selectedRole?.disabled_modules)
       || !sameStringSet(selectedApiPermissions, selectedRole?.api_permissions));
 
   const requestRoleSelection = (role: ManagedRole) => {
@@ -218,6 +223,7 @@ function RBACContent() {
         description: roleDescription.trim(),
         menu_paths: selectedMenuPaths,
         api_permissions: selectedApiPermissions,
+        disabled_modules: disabledModules,
       });
       if (!pageActiveRef.current) return;
       const nextRoles = normalizeManagedRoles(data.items);
@@ -303,17 +309,21 @@ function RBACContent() {
   return (
     <ManagementPage data-rbac-layout aria-label="角色权限" className="p-page">
       <ManagementHeader title="角色权限" className="px-0 pt-0 pb-3" />
-      {loadError ? (
+      {loadError && roles.length > 0 ? (
         <EmptyState role="alert" compact icon={ShieldCheck} title="无法加载角色权限" description={loadError}
           action={<Button variant="outline" size="sm" onClick={() => void loadRBAC()} disabled={isMutating}>重试</Button>} />
       ) : null}
       {!roles.length ? isLoading ? (
         <LoadingState label="正在加载角色" className="flex-1" />
-      ) : !loadError ? (
+      ) : loadError ? (
+        <PageError headingLevel={2} title="无法加载角色权限" description={loadError}>
+          <PageErrorRetry onClick={() => void loadRBAC()} disabled={isMutating} />
+        </PageError>
+      ) : (
         <EmptyState className="flex-1" icon={ShieldCheck} title="暂无角色" description="创建角色后可配置菜单与功能权限" action={
           <Button disabled={isMutating} onClick={requestCreate}><Plus />创建角色</Button>
         } />
-      ) : null : (
+      ) : (
       <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative -mr-3 flex min-h-0 min-w-0 flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain [&>div]:block! [&>div]:h-full"><div className="min-w-0 grid h-full min-h-[34rem] grid-rows-[auto_minmax(0,1fr)] gap-3 xl:min-h-[26rem] xl:grid-rows-1 xl:grid-cols-[16rem_minmax(0,1fr)] xl:gap-0 2xl:grid-cols-[18rem_minmax(0,1fr)]">
         <div className="flex min-w-0 items-center gap-2 xl:hidden">
           <Select value={selectedRoleId || ""} disabled={isLoading || isMutating} onValueChange={(id) => {
@@ -369,8 +379,8 @@ function RBACContent() {
                       >
                         <div className="flex min-w-0 items-start justify-between gap-3">
                           <div className="min-w-0">
-                            <div className="truncate text-sm font-semibold text-foreground" title={role.name}>{role.name}</div>
-                            <code className="mt-1 block truncate font-mono text-xs text-muted-foreground" title={role.id}>{role.id}</code>
+                            <div className="truncate text-sm font-semibold text-foreground" data-tooltip={role.name}>{role.name}</div>
+                            <code className="mt-1 block truncate font-mono text-xs text-muted-foreground" data-tooltip={role.id}>{role.id}</code>
                           </div>
                           {role.builtin ? (
                             <Badge variant="secondary" className="shrink-0">
@@ -385,7 +395,7 @@ function RBACContent() {
                           <span>{permissionCountLabel(role)}</span>
                           <span className="flex items-center gap-1">
                             <Users className="size-3.5" />
-                            {role.user_count || 0} 人
+                            <span>{role.user_count || 0} 人</span>
                           </span>
                         </div>
                       </Toggle>
@@ -405,7 +415,7 @@ function RBACContent() {
                       {selectedRole?.name || "未选择角色"}
                     </h2>
                   </div>
-                  <code className="block truncate font-mono text-xs text-muted-foreground sm:mt-1" title={selectedRole?.id}>
+                  <code className="block truncate font-mono text-xs text-muted-foreground sm:mt-1" data-tooltip={selectedRole?.id}>
                     {selectedRole?.id || "-"}
                   </code>
                 </div>
@@ -482,6 +492,10 @@ function RBACContent() {
                   menus={catalog.menus}
                   apis={catalog.apis}
                   selectedMenuPaths={selectedMenuPaths}
+                  moduleAccess={admin ? { disabledModules, onChange: (modules) => {
+                    draftVersionRef.current += 1;
+                    setDisabledModules(modules);
+                  } } : undefined}
                   selectedApiPermissions={selectedApiPermissions}
                   onMenuPathsChange={(paths) => {
                     draftVersionRef.current += 1;
@@ -571,7 +585,7 @@ function RBACContent() {
 export default function RBACPage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/rbac");
   if (isCheckingAuth || !session) {
-    return <LoadingState label="正在加载角色权限" />;
+    return <PageLoading label="正在加载角色权限" />;
   }
-  return <RBACContent key={session.key} />;
+  return <RBACContent admin={session.role === "admin"} key={session.key} />;
 }

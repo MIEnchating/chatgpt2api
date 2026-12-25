@@ -44,7 +44,7 @@ type CanvasViewport = {
 
 export type CanvasNode = {
   id: string;
-  type: "image" | "video" | "audio" | "panorama" | "director" | "script" | "group" | "text" | "config";
+  type: "image" | "video" | "audio" | "panorama" | "director" | "script" | "group" | "text" | "config" | "document";
   x: number;
   y: number;
   width: number;
@@ -62,6 +62,8 @@ export type CanvasNode = {
   thumbnail_url?: string;
   title?: string;
   prompt?: string;
+  document_format?: "html" | "markdown" | "svg";
+  document_source?: string;
   composer_content?: string;
   exclude_upstream_text?: boolean;
   group_id?: string;
@@ -308,10 +310,19 @@ export function saveCanvasAgentFeedback(projectID: string, input: { sessionId: s
   return httpRequest<{ document: CanvasDocument }>(`/api/canvas/agent-feedback?${query}`, { method: "POST", body: input });
 }
 
+// Open editors and imported projects can still contain a resolution string in node.bytes.
+function canvasDocumentForWrite(document: CanvasDocument): CanvasDocument {
+  const nodes = document.nodes.map(node => {
+    if (node.bytes === undefined || (Number.isSafeInteger(node.bytes) && node.bytes >= 0)) return node;
+    return { ...node, bytes: undefined };
+  });
+  return { ...document, nodes };
+}
+
 export async function saveCanvasDocument(document: CanvasDocument) {
   return httpRequest<{ document: CanvasDocument }>("/api/canvas", {
     method: "PUT",
-    body: document,
+    body: canvasDocumentForWrite(document),
   });
 }
 
@@ -330,7 +341,8 @@ type CanvasProjectMutation = {
 };
 
 export function mutateCanvasProjectList(input: CanvasProjectMutation | { action: "import"; document: CanvasDocument }) {
-  return httpRequest<CanvasProjectList>("/api/canvas?view=projects", { method: "POST", body: input });
+  const body = input.action === "import" ? { ...input, document: canvasDocumentForWrite(input.document) } : input;
+  return httpRequest<CanvasProjectList>("/api/canvas?view=projects", { method: "POST", body });
 }
 
 export async function updateCanvasProject(input: CanvasProjectMutation, history: CanvasHistoryScope = "full", signal?: AbortSignal) {
@@ -344,7 +356,7 @@ export async function updateCanvasProject(input: CanvasProjectMutation, history:
 export async function importCanvasProject(document: CanvasDocument, history: "full" | "active" = "full") {
   return httpRequest<CanvasWorkspaceResponse>(`/api/canvas?history=${history}`, {
     method: "POST",
-    body: { action: "import", document },
+    body: { action: "import", document: canvasDocumentForWrite(document) },
   });
 }
 

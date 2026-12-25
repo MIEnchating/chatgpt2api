@@ -3,13 +3,14 @@
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
 import { Label } from "@/components/ui/label";
-import { LibraryScopeFilter, LibraryToolbar, LibraryViewSwitch, LibraryWorkspace } from "@/components/library-workspace";
+import { LibraryIllustration, LibraryResults, LibrarySkeleton, LibraryScopeFilter, LibraryToolbar, LibraryViewSwitch, LibraryWorkspace } from "@/components/library-workspace";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { FolderSimpleIcon as Folder } from "@phosphor-icons/react/dist/csr/FolderSimple";
 import { TagIcon as Tags } from "@phosphor-icons/react/dist/csr/Tag";
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Item } from "@/components/ui/item";
 
-import { Alert } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -29,7 +30,13 @@ import { toast } from "sonner";
 
 import { AssetCard, AssetListRow, AssetPreview } from "@/app/assets/asset-display";
 import { useNavigate } from "react-router-dom";
+import { AssetImportDialog } from "./asset-import-dialog";
+import { createAssetArchive, planArchiveLabels, readAssetArchive } from "./asset-archive";
+import { uploadImportedAsset } from "./asset-import";
+import { UploadSimpleIcon } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { Input } from "@/components/ui/input";
 import { AssetGroupMenu } from "@/app/assets/asset-groups";
+import { assetGroupKeys } from "@/lib/asset-group-tree";
 import { indexAssetLabels } from "@/app/assets/asset-filters";
 import { useAssetGroups } from "@/lib/use-asset-groups";
 import { assetListKey, assetModel, canManageAsset, collectAssetStorageKeys, managedImageAsset, mergeAssetLibrary, selectPersistedAssets, settleAssetOperations } from "@/app/assets/asset-library";
@@ -40,11 +47,11 @@ import { ManagementPage, ManagementPagination } from "@/components/management-pa
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { deleteManagedImages, fetchManagedImages, updateManagedImageVisibility } from "@/lib/api";
 import { fetchVisibleMyAssets, type MyAsset, type MyAssetKind, type MyAssetVisibility } from "@/lib/my-assets";
-import { LoadingState } from "@/components/ui/loading-state";
+import { ContentLoading, PageLoading } from "@/components/page-loading";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { copyWithToast } from "@/lib/clipboard-text";
 import { AUTH_SESSION_CHANGE_EVENT, hasAPIPermission, type StoredAuthSession } from "@/lib/auth-session";
@@ -62,10 +69,12 @@ const kindOptions: Array<{ value: "all" | MyAssetKind; label: string; icon: type
   { value: "audio", label: "音频", icon: AudioLines },
 ];
 
+const assetGridClassName = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-section";
+
 export default function AssetsPage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/assets");
   const sessionRevision = useAuthSessionRevision();
-  if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) return <LoadingState label="正在加载我的资产..." />;
+  if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) return <PageLoading label="正在加载我的资产" />;
   return <AssetsContent key={`${session.key}:${sessionRevision}`} session={session} />;
 }
 
@@ -75,6 +84,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   const { assets, upsertAsset, deleteAsset, loading, loadError, reload } = useMyAssets(scope, true);
   const groupState = useAssetGroups(scope);
   const [groupFilter, setGroupFilter] = useState("all");
+  const [collapsedGroups, setCollapsedGroups] = useState(() => new Set<string>());
   const mutationControllerRef = useRef<AbortController | null>(null);
   useEffect(() => {
     const controller = new AbortController();
@@ -100,6 +110,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   const [kind, setKind] = useState<"all" | MyAssetKind>("all");
   const [view, setView] = useState<"list" | "grid">("grid");
   const [visibility, setVisibility] = useState<"all" | MyAssetVisibility>("all");
+  const [sortOrder, setSortOrder] = useState<"newest" | "oldest" | "name">("newest");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(12);
   const [preview, setPreview] = useState<MyAsset | null>(null);
@@ -108,6 +119,10 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   const [selectedKeys, setSelectedKeys] = useState<Set<string>>(() => new Set());
   const toolbarViewportRef = useRef<HTMLDivElement>(null);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const importInput = useRef<HTMLInputElement>(null);
+  const archiveInput = useRef<HTMLInputElement>(null);
+  const [importFiles, setImportFiles] = useState<File[]>([]);
+  const [draggingFiles, setDraggingFiles] = useState(false);
   const [bulkActionBusy, setBulkActionBusy] = useState(false);
 
   useEffect(() => {
@@ -148,6 +163,22 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
     if (!sourcesLoading) setInitialLoadComplete(true);
   }, [sourcesLoading]);
 
+  const nestedGroups = groupState.rows.some(row => row.hasChildren);
+  const activeGroup = groupState.rows.find(({ group }) => group.id === groupFilter);
+  useEffect(() => {
+    if (!activeGroup) return;
+    setCollapsedGroups(current => {
+      if (!activeGroup.ancestors.some(id => current.has(id))) return current;
+      const next = new Set(current);
+      for (const id of activeGroup.ancestors) next.delete(id);
+      return next;
+    });
+  }, [activeGroup]);
+  function filterByGroup(id: string) {
+    setGroupFilter(id);
+    setKind("all");
+  }
+
   const labelsByAsset = useMemo(() => indexAssetLabels(groupState.groups), [groupState.groups]);
   const library = useMemo(
     () => initialLoadComplete ? mergeAssetLibrary(assets, visibleRemoteAssets, managedAssets) : [],
@@ -157,11 +188,15 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
     ...asset, tags: labelsByAsset.get(assetListKey(asset)) || [],
   })), [library, labelsByAsset]);
   const availableGroupKeys = useMemo(() => new Set(allAssets.map(assetListKey)), [allAssets]);
-  const activeGroupKeys = useMemo(() => new Set(groupState.groups.find((group) => group.id === groupFilter)?.assetKeys), [groupState.groups, groupFilter]);
+  const groupCounts = useMemo(() => new Map(groupState.rows.map(({ group }) => [
+    group.id,
+    [...assetGroupKeys(groupState.rows, [group.id])].filter(key => availableGroupKeys.has(key)).length,
+  ])), [groupState.rows, availableGroupKeys]);
+  const activeGroupKeys = useMemo(() => assetGroupKeys(groupState.rows, [groupFilter]), [groupState.rows, groupFilter]);
 
   const filtered = useMemo(() => {
     const query = keyword.trim().toLowerCase();
-    return allAssets.filter((asset) => {
+    const matching = allAssets.filter((asset) => {
       const key = assetListKey(asset);
       if (groupFilter === "ungrouped" && labelsByAsset.has(key)) return false;
       if (groupFilter !== "all" && groupFilter !== "ungrouped" && !activeGroupKeys.has(key)) return false;
@@ -170,7 +205,13 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       if (!query) return true;
       return [asset.title, asset.content || "", asset.url || "", asset.note || "", asset.source || "", asset.ownerName || "", asset.mimeType || "", assetModel(asset), ...asset.tags].join(" ").toLowerCase().includes(query);
     });
-  }, [allAssets, kind, keyword, visibility, groupFilter, labelsByAsset, activeGroupKeys]);
+    return matching.sort((left, right) => {
+      if (sortOrder === "name") return left.title.localeCompare(right.title, "zh-CN");
+      const leftTime = Date.parse(left.updatedAt || left.createdAt || "") || 0;
+      const rightTime = Date.parse(right.updatedAt || right.createdAt || "") || 0;
+      return sortOrder === "newest" ? rightTime - leftTime : leftTime - rightTime;
+    });
+  }, [allAssets, kind, keyword, visibility, groupFilter, labelsByAsset, activeGroupKeys, sortOrder]);
 
   const totalPages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const visibleAssets = filtered.slice((page - 1) * pageSize, page * pageSize);
@@ -275,6 +316,58 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
       toast.error(error instanceof Error ? `已下载 ${completed} 个，剩余资产下载失败：${error.message}` : "批量下载失败");
     } finally {
       setBulkActionBusy(false);
+    }
+  };
+
+  const exportSelected = async () => {
+    if (!selectedAssets.length || bulkActionBusy) return;
+    const signal = mutationControllerRef.current?.signal;
+    if (!signal || signal.aborted) return;
+    setBulkActionBusy(true);
+    try {
+      const archive = await createAssetArchive(selectedAssets, groupState.groups, signal);
+      const url = URL.createObjectURL(archive);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `assets-${new Date().toISOString().slice(0, 10)}.zip`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      toast.success(`已导出 ${selectedAssets.length} 个资产`);
+    } catch (error) {
+      if (!signal.aborted) toast.error(error instanceof Error ? error.message : "资产导出失败");
+    } finally {
+      setBulkActionBusy(false);
+    }
+  };
+
+  const importArchive = async (file: File) => {
+    const signal = mutationControllerRef.current?.signal;
+    if (!signal || signal.aborted || bulkActionBusy) return;
+    setBulkActionBusy(true);
+    try {
+      const archive = await readAssetArchive(file, signal);
+      const additions = planArchiveLabels(archive.labels, groupState.groups);
+      for (const group of additions) {
+        signal.throwIfAborted();
+        if (!await groupState.mutate("POST", { id: group.id, name: group.name, parentId: group.parentId })) throw new Error(`标签「${group.name}」创建失败`);
+      }
+      let completed = 0;
+      for (const item of archive.items) {
+        signal.throwIfAborted();
+        const asset = await uploadImportedAsset(item, undefined, signal);
+        await upsertAsset(asset);
+        completed += 1;
+      }
+      setSelectedKeys(new Set());
+      toast.success(`已导入 ${completed} 个资产`);
+    } catch (error) {
+      if (!signal.aborted) toast.error(error instanceof Error ? error.message : "资产包导入失败");
+    } finally {
+      if (!signal.aborted) {
+        groupState.reload();
+        reload();
+        setBulkActionBusy(false);
+      }
     }
   };
 
@@ -403,7 +496,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   };
 
 
-  const sectionTitle = groupFilter === "ungrouped" ? "未分类资产" : groupFilter !== "all" ? groupState.groups.find((group) => group.id === groupFilter)?.name || "资产标签" : kind === "all" ? "全部资产" : `${kindOptions.find((option) => option.value === kind)?.label}资产`;
+  const sectionTitle = groupFilter === "ungrouped" ? "未分类资产" : groupFilter !== "all" ? activeGroup?.path || "资产标签" : kind === "all" ? "全部资产" : `${kindOptions.find((option) => option.value === kind)?.label}资产`;
+  const importDisabled = bulkActionBusy || groupState.busy || groupState.loading || Boolean(groupState.error) || Boolean(importFiles.length);
   const createAsset = () => navigate("/assets/new");
 
   const Display = view === "list" ? AssetListRow : AssetCard;
@@ -444,7 +538,37 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
   });
 
   return (
-    <ManagementPage data-assets-layout aria-label="我的资产">
+    <ManagementPage data-assets-layout aria-label="我的资产" className="relative"
+      onDragOver={event => {
+        if (!event.dataTransfer.types.includes("Files")) return;
+        event.preventDefault();
+        event.dataTransfer.dropEffect = importDisabled ? "none" : "copy";
+        setDraggingFiles(!importDisabled);
+      }}
+      onDragLeave={event => {
+        if (!(event.relatedTarget instanceof Node && event.currentTarget.contains(event.relatedTarget))) setDraggingFiles(false);
+      }}
+      onDrop={event => {
+        event.preventDefault();
+        setDraggingFiles(false);
+        if (!importDisabled && event.dataTransfer.files.length) setImportFiles(Array.from(event.dataTransfer.files));
+      }}>
+      <Input ref={importInput} type="file" multiple accept="image/*,video/*,audio/*" className="hidden"
+        aria-label="选择导入文件" disabled={importDisabled} onChange={event => {
+          setImportFiles(Array.from(event.target.files || []));
+          event.target.value = "";
+        }} />
+      <Input ref={archiveInput} type="file" accept=".zip,application/zip" className="hidden" aria-label="导入资产 ZIP" disabled={importDisabled}
+        onChange={event => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) void importArchive(file);
+        }} />
+      {draggingFiles && <div role="status" className="pointer-events-none absolute inset-0 z-30 grid place-items-center bg-background/90">
+        <Item variant="outline"><UploadSimpleIcon />松开以导入{activeGroup ? `到「${activeGroup.path}」` : "资产"}</Item>
+      </div>}
+      {importFiles.length > 0 && mutationControllerRef.current && <AssetImportDialog files={importFiles} target={activeGroup}
+        signal={mutationControllerRef.current.signal} save={upsertAsset} reload={groupState.reload} onClose={() => setImportFiles([])} />}
       <LibraryWorkspace
         title="我的资产"
         sidebar={
@@ -476,10 +600,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                 <AssetGroupMenu
                   state={groupState}
                   filter={groupFilter}
-                  onFilterChange={(value) => {
-                    setGroupFilter(value);
-                    setKind("all");
-                  }}
+                  onFilterChange={filterByGroup}
                   selectedKeys={[]}
                   availableKeys={availableGroupKeys}
                 />
@@ -489,39 +610,55 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                 variant="ghost"
                 aria-pressed={groupFilter === "ungrouped"}
                 className="h-10 w-full justify-start gap-2 px-3 font-normal"
-                onClick={() => {
-                  setGroupFilter("ungrouped");
-                  setKind("all");
-                }}
+                onClick={() => filterByGroup("ungrouped")}
               >
                 <Tags />
                 未分类资产
               </Button>
-              {groupState.groups.map((group) => (
-                <div key={group.id} className="flex min-w-0 items-center gap-1">
-                  <Button
-                    data-library-filter
-                    variant="ghost"
-                    aria-pressed={groupFilter === group.id}
-                    className="h-10 min-w-0 flex-1 justify-start gap-2 px-3 font-normal"
-                    onClick={() => {
-                      setGroupFilter(group.id);
-                      setKind("all");
-                    }}
-                  >
-                    <Tags />
-                    <span className="truncate">{group.name}</span>
-                  </Button>
-                  <AssetGroupMenu
-                    state={groupState}
-                    filter={groupFilter}
-                    onFilterChange={setGroupFilter}
-                    selectedKeys={[]}
-                    availableKeys={availableGroupKeys}
-                    group={group}
-                  />
-                </div>
-              ))}
+              {groupState.rows.map(({ group, ancestors, hasChildren, path }) => {
+                if (ancestors.some(id => collapsedGroups.has(id))) return null;
+                const collapsed = collapsedGroups.has(group.id);
+                return (
+                  <div key={group.id} className="flex min-w-0 items-center gap-1"
+                    style={{ paddingLeft: Math.min(ancestors.length, 5) * 12 }}>
+                    {nestedGroups && !hasChildren && <span aria-hidden="true" className="size-6 shrink-0" />}
+                    {hasChildren && (
+                      <Button variant="ghost" size="icon-xs" aria-expanded={!collapsed}
+                        aria-label={`${collapsed ? "展开" : "收起"}子标签“${group.name}”`}
+                        onClick={() => {
+                          setCollapsedGroups(current => {
+                            const next = new Set(current);
+                            if (collapsed) next.delete(group.id);
+                            else next.add(group.id);
+                            return next;
+                          });
+                        }}>
+                        <CaretRightIcon className={collapsed ? undefined : "rotate-90"} />
+                      </Button>
+                    )}
+                    <Button
+                      data-library-filter
+                      variant="ghost"
+                      aria-pressed={groupFilter === group.id}
+                      data-tooltip={path}
+                      className="h-10 min-w-0 flex-1 justify-start gap-2 px-3 font-normal"
+                      onClick={() => filterByGroup(group.id)}
+                    >
+                      {hasChildren ? <Folder /> : <Tags />}
+                      <span className="truncate">{group.name}</span>
+                      <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{groupCounts.get(group.id) || 0}</span>
+                    </Button>
+                    <AssetGroupMenu
+                      state={groupState}
+                      filter={groupFilter}
+                      onFilterChange={filterByGroup}
+                      selectedKeys={[]}
+                      availableKeys={availableGroupKeys}
+                      group={group}
+                    />
+                  </div>
+                );
+              })}
               {groupState.error ? (
                 <Button variant="ghost" size="sm" onClick={groupState.reload}>
                   <RefreshCw />
@@ -541,8 +678,40 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
               search={keyword}
               onSearchChange={setKeyword}
               placeholder="搜索标题、标签、内容、来源或备注"
-              action={<Button onClick={createAsset}><Plus />新增资产</Button>}
+              action={<div className="flex shrink-0 items-center gap-2">
+                <Button variant="outline" aria-label="导入资产" data-tooltip="导入资产" disabled={importDisabled}
+                  onClick={() => importInput.current?.click()} className="@max-[26rem]/toolbar:w-8 @max-[26rem]/toolbar:px-0">
+                  <UploadSimpleIcon /><span className="@max-[26rem]/toolbar:sr-only">导入</span>
+                </Button>
+                <Button variant="outline" aria-label="导入资产 ZIP" data-tooltip="导入资产 ZIP" disabled={importDisabled}
+                  onClick={() => archiveInput.current?.click()} className="@max-[26rem]/toolbar:w-8 @max-[26rem]/toolbar:px-0">
+                  <UploadSimpleIcon /><span className="@max-[26rem]/toolbar:sr-only">导入 ZIP</span>
+                </Button>
+                <Button onClick={createAsset}><Plus />新增资产</Button>
+              </div>}
             >
+              {activeGroup && <nav aria-label="资产标签路径" className="flex min-w-0 items-center gap-1 text-sm text-muted-foreground">
+                <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => filterByGroup("all")}>全部资产</Button>
+                {activeGroup.ancestors.map((id) => {
+                  const ancestor = groupState.rows.find(row => row.group.id === id);
+                  if (!ancestor) return null;
+                  return <span key={id} className="flex min-w-0 items-center gap-1">
+                    <CaretRightIcon className="size-3 shrink-0" />
+                    <Button variant="ghost" size="sm" className="h-7 min-w-0 px-2" onClick={() => filterByGroup(id)}>{ancestor.group.name}</Button>
+                  </span>;
+                })}
+                <CaretRightIcon className="size-3 shrink-0" />
+                <span className="truncate font-medium text-foreground">{activeGroup.group.name}</span>
+                <span className="shrink-0">({groupCounts.get(activeGroup.group.id) || 0})</span>
+              </nav>}
+              <Select value={sortOrder} onValueChange={(value: "newest" | "oldest" | "name") => setSortOrder(value)}>
+                <SelectTrigger className="h-8 w-36" aria-label="资产排序"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="newest">最近更新</SelectItem>
+                  <SelectItem value="oldest">最早更新</SelectItem>
+                  <SelectItem value="name">名称</SelectItem>
+                </SelectContent>
+              </Select>
               {!hasSelection ? (
                 <LibraryScopeFilter label="资产可见范围" value={visibility} onChange={setVisibility} />
               ) : (
@@ -562,7 +731,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   </TooltipHint>
                 </Item>
               )}
-              {view === "grid" || hasSelection ? (
+              {(view === "grid" && visibleAssets.length > 0) || hasSelection ? (
                 <ScrollAreaRoot type="auto" className={cn(
                   "relative min-w-0 flex-1 overflow-hidden",
                   hasSelection ? "h-12 -mb-3 @max-[46rem]/toolbar:order-last @max-[46rem]/toolbar:basis-full" : "h-8",
@@ -605,7 +774,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                           <AssetGroupMenu
                             state={groupState}
                             filter={groupFilter}
-                            onFilterChange={setGroupFilter}
+                            onFilterChange={filterByGroup}
                             selectedKeys={selectedAssets.map(assetListKey)}
                             availableKeys={availableGroupKeys}
                           />
@@ -618,6 +787,16 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
               ) : null}
               {hasSelection ? (
                 <div className="ml-auto flex shrink-0 gap-1">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="@max-[25rem]/toolbar:w-8 @max-[25rem]/toolbar:px-0"
+                    disabled={!selectedAssets.length || bulkActionBusy}
+                    onClick={() => void exportSelected()}
+                  >
+                    <Download />
+                    <span className="@max-[25rem]/toolbar:sr-only">导出 ZIP</span>
+                  </Button>
                   <Button
                     type="button"
                     variant="outline"
@@ -642,18 +821,14 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
               ) : null}
               <LibraryViewSwitch label="资产视图" value={view} onChange={setView} />
             </LibraryToolbar>
-            <ScrollArea
-              className="min-h-0 min-w-0 flex-1"
-              contentClassName="p-page pr-page-end"
-              onWheel={(event) => event.stopPropagation()}
-            >
-              <div data-asset-content className="flex min-w-0 w-full flex-col gap-section">
+            <LibraryResults>
+              <div data-asset-content className="flex min-w-0 flex-auto flex-col gap-section p-page pr-page-end">
                 {[
                   { name: "自有资产", error: loadError, retry: reload },
                   { name: "生成图片", error: managedError, retry: () => setManagedReloadKey((value) => value + 1) },
                   { name: "共享资产", error: visibleError, retry: () => setVisibleReloadKey((value) => value + 1) },
                 ].map(({ name, error, retry }) => error ? (
-                  <Alert key={name} variant="destructive" role="alert" className="flex flex-wrap items-center gap-2">
+                  <ErrorAlert key={name} role="alert" className="flex flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1 break-words">{name}读取失败：{error}</span>
                     <Button
                       type="button"
@@ -665,10 +840,12 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                       <RefreshCw />
                       重试
                     </Button>
-                  </Alert>
+                  </ErrorAlert>
                 ) : null)}
                 {!initialLoadComplete ? (
-                  <LoadingState className="min-h-80" label="正在同步资产…" />
+                  <ContentLoading label="正在同步资产">
+                    <LibrarySkeleton gridClassName={assetGridClassName} view={view} preview />
+                  </ContentLoading>
                 ) : visibleAssets.length ? (
                   <>
                     {view === "list" ? (
@@ -691,17 +868,17 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                         <TableBody>{assetItems}</TableBody>
                       </Table>
                     ) : (
-                      <div data-asset-grid className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-section">
+                      <div data-asset-grid className={assetGridClassName}>
                         {assetItems}
                       </div>
                     )}
                   </>
                 ) : (loadError || managedError || visibleError) && allAssets.length === 0 ? null : (
                   <EmptyState
-                    icon={ImageIcon}
+                    headingLevel={2}
+                    media={<LibraryIllustration icon={ImageIcon} />}
                     title={allAssets.length ? "没有找到匹配的资产" : "还没有可用资产"}
                     description={allAssets.length ? "调整搜索词或筛选条件后再试" : "上传或生成的资产会统一显示在这里"}
-                    className="min-h-80"
                     action={
                       allAssets.length ? (
                         <Button
@@ -729,10 +906,8 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   />
                 )}
               </div>
-            </ScrollArea>
-            {!initialLoadComplete ? (
-              <div className="min-h-16 shrink-0 border-t border-border" />
-            ) : (
+            </LibraryResults>
+            {filtered.length > 0 ? (
               <ManagementPagination
                 page={page}
                 totalPages={totalPages}
@@ -746,7 +921,7 @@ function AssetsContent({ session }: { session: StoredAuthSession }) {
                   setPage(1);
                 }}
               />
-            )}
+            ) : null}
           </>
         )}
       </LibraryWorkspace>

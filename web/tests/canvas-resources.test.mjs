@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { canvasNodeReferenceCandidates } from "../src/app/canvas/canvas-resources.ts";
+import { canvasNodeReferenceCandidates, canvasPickableReferenceIDs } from "../src/app/canvas/canvas-resources.ts";
 
 import { buildCanvasGenerationContext } from "../src/app/canvas/canvas-generation-context.ts";
 
@@ -92,4 +92,43 @@ test("direct mentions remain generation inputs when a node also feeds a configur
   assert.match(context.prompt, /new reference/);
   assert.deepEqual(context.referenceImageURLs, ["shared.png"]);
   assert.deepEqual(canvasNodeReferenceCandidates("target", nodes, connections).map((reference) => reference.nodeID), ["shared", "explicit"]);
+});
+
+test("candidate discovery scans links linearly and keeps prospective numbering and connection rules", () => {
+  let reads = 0;
+  const nodes = [node("target", "document"), ...Array.from({ length: 300 }, (_, i) => node(String(i), "text", { prompt: "line" })), node("image", "image", { url: "/a" })];
+  const edges = Array.from({ length: 100 }, (_, i) => ({
+    get from_node_id() { reads++; return i ? String(i - 1) : "target"; },
+    to_node_id: String(i),
+  }));
+  edges.push({ from_node_id: "250", to_node_id: "target" });
+  const candidates = canvasNodeReferenceCandidates("target", nodes, edges);
+  assert.equal(candidates.length, 200);
+  assert.equal(candidates[0].nodeID, "250");
+  assert.equal(candidates[0].label, "文本1");
+  assert.ok(candidates.slice(1).every(item => item.label === "文本2"));
+  assert.ok(reads < edges.length * 8, `read source IDs ${reads} times`);
+});
+
+test("direct reference picking excludes current, duplicate, descendant and empty nodes, including grouped inputs", () => {
+  const nodes = [node("target","text"), node("empty","image"),node("group","group"),
+    node("a","image",{url:"a.png",group_id:"group"}), node("b","text",{prompt:"b"}),
+    node("child","image",{url:"child.png"}),node("grandchild","text",{prompt:"later"})];
+  const edges = [{from_node_id:"target",to_node_id:"child"},{from_node_id:"child",to_node_id:"grandchild"}];
+  assert.deepEqual([...canvasPickableReferenceIDs("target",nodes,edges)],["a","b","group"]);
+  for (const from_node_id of ["a","group"]) {
+    assert.deepEqual([...canvasPickableReferenceIDs("target",nodes,[...edges,{from_node_id,to_node_id:"target"}])],["b"]);
+  }
+});
+
+test("an image group exposes one reference even while expanded", () => {
+  const nodes = [
+    node("target", "text"),
+    node("cover", "image", { url: "a.png", batch_child_ids: ["a", "b"], batch_primary_id: "a", batch_expanded: true }),
+    node("a", "image", { url: "a.png", batch_root_id: "cover" }),
+    node("b", "image", { url: "b.png", batch_root_id: "cover" }),
+  ];
+  assert.deepEqual([...canvasPickableReferenceIDs("target", nodes, [])], ["cover"]);
+  assert.deepEqual(canvasNodeReferenceCandidates("target", nodes, []).map(item => item.previewURL), ["a.png"]);
+  assert.deepEqual(canvasNodeReferenceCandidates("cover", nodes, []), []);
 });

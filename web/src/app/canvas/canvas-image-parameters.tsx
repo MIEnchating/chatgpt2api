@@ -6,7 +6,7 @@ import { defaultCanvasImageParameters } from "@/app/canvas/canvas-image-paramete
 import { CanvasParameterPopover } from "@/app/canvas/canvas-parameter-popover";
 import {
   buildImageSize,
-  formatImageSizeDisplay,
+  imageSizeSummary,
   getImageSizeSelectionFromSize,
 } from "@/lib/image-options";
 import {
@@ -46,8 +46,7 @@ export function CanvasImageParameterPopover({ node, imageModel, imageModels = []
   const countLimit = imageOutputCountLimit(selectedModel);
   const count = Math.max(1, Math.min(countLimit, node.generation_count ?? defaults.generation_count ?? 1));
   const snapToMultiple16 = node.generation_snap_to_multiple_16 ?? defaults.generation_snap_to_multiple_16 ?? true;
-  const calculatedSize = buildImageSize(selection, { snapToMultiple16 });
-  const sizeLabel = selection.mode !== "auto" && calculatedSize ? formatImageSizeDisplay(calculatedSize) : "自动";
+  const sizeLabel = imageSizeSummary(selectedModel, selection, snapToMultiple16);
 
   const settingsValue: ImageSettingsValue = {
     ...selection,
@@ -64,6 +63,8 @@ export function CanvasImageParameterPopover({ node, imageModel, imageModels = []
     const nextSize = buildImageSize(next, {
       // Keep the input stable while typing; DimensionInput applies alignment
       // on blur, matching the creation workbench behavior.
+      model: selectedModel,
+      preserveAspectRatio: true,
       snapToMultiple16: editingCustomDimension ? false : next.snapToMultiple16,
     });
     onChange({
@@ -81,7 +82,7 @@ export function CanvasImageParameterPopover({ node, imageModel, imageModels = []
     <FieldSet className="flex flex-col gap-3.5">
       {showModel ? <section className="order-0 space-y-1.5">
         <ImageParameterLabel help="选择当前图片节点使用的生成模型。">模型</ImageParameterLabel>
-        <ModelPicker disabled={disabled} label="图片生成模型" value={selectedModel} options={modelOptions} onValueChange={(value) => onChange({ generation_model: value })} />
+        <ModelPicker priceKind="image" disabled={disabled} label="图片生成模型" value={selectedModel} options={modelOptions} onValueChange={(value) => onChange({ generation_model: value })} />
       </section> : null}
       <ImageSettingsPanel disabled={disabled} model={selectedModel} value={settingsValue} onChange={updateSettings} showSize={showSize} showCount={showCount} />
     </FieldSet>

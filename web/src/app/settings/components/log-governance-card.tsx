@@ -243,7 +243,7 @@ export function LogGovernanceCard() {
                 onValueChange={(value) => setLogCleanupHour(Number(value))}
                 disabled={!scheduleEnabled}
               >
-                <SelectTrigger id="settings-log-cleanup-hour" className="w-28" aria-label="日志清理执行时间">
+                <SelectTrigger id="settings-log-cleanup-hour" className="w-28 text-xs tabular-nums" aria-label="日志清理执行时间">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>

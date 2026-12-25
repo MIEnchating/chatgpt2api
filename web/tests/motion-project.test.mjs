@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { parseMotionPlan } from "../src/lib/motion.ts";
-import { addedImages, reviewHistory, revisionFiles, directorReply, projectMessages, projectRequest, projectFlow, recordProduction, shotName, projectSteps, storyboardFrames } from "../src/app/motion/project.ts";
+import { parseMotionPlan, rendererLabels } from "../src/lib/motion.ts";
+import { projectUserTurn, planningPreview, addedImages, reviewHistory, revisionFiles, directorReply, projectMessages, projectRequest, projectFlow, recordProduction, motionPreviewText, shotName, projectSteps, storyboardFrames } from "../src/app/motion/project.ts";
 import { videoGenerationTaskRequestBody } from "../src/lib/video-request-normalizer.ts";
 
 const project = {
@@ -50,6 +50,24 @@ test("director keeps one pending batch across reload and a numbered reply resume
   }
 });
 
+test("answered director questions stay paired with their options without changing model dialogue", () => {
+  const questions = [{ question: "主体？", options: ["照片", "插画"] }, { question: "风格？", options: ["极简", "复古"] }];
+  const asked = directorReply(project, JSON.stringify({ questions }));
+  const answers = ["产品\n2. 以及包装盒", "已跳过"];
+  const prompt = answers.map((answer,i) => `${i+1}. ${answer}`).join("\n");
+  const reply = projectUserTurn(asked, "reply", prompt, [], answers);
+  const next = JSON.parse(JSON.stringify({ ...asked, stage: "planning", prompt, questions: undefined, turns: [...asked.turns, reply] }));
+  const view = projectMessages(next);
+  assert.deepEqual(view.records.map(turn => turn.id), ["one", "reply"]);
+  assert.deepEqual(view.records.at(-1).responses, questions.map((item,i) => ({ ...item, answer: answers[i] })));
+  assert.deepEqual(projectRequest(next).dialogue.at(-1), { role:"assistant", content:"1. 主体？\n2. 风格？" });
+  assert.equal(projectRequest(next).prompt, prompt);
+  const single = directorReply(project, JSON.stringify({ question:"用哪种风格？",choices:["图形","像素"] }));
+  assert.deepEqual(projectUserTurn(single, "reply", "像素", [], ["像素"]).responses,
+    [{ question:"用哪种风格？", options:["图形","像素"], answer:"像素" }]);
+  assert.equal(projectUserTurn(project, "plain", "继续", []).responses, undefined);
+});
+
 const brief = {
   title: "拾光", concept: "星星的轨迹", summary: "光点展开", direction: "点阵配合节拍",
   seconds: 5, size: "9:16", resolution: "720p", fps: 30, audio: false,
@@ -68,6 +86,7 @@ test("the board owns the current plan and video while older exports survive a ne
   const done = { ...project, turns, brief, stage: "complete", taskId: "done", video: { ...current, url: "/refreshed" } };
   const view = projectMessages(done);
   assert.deepEqual(view.records.map(t => t.id), ["one", "old", "done"]);
+  assert.deepEqual(view.records.filter(t => t.video).map(t => [t.version, t.current]), [[1, false], [2, true]]);
   assert.deepEqual(view.history, [first]);
   assert.equal(view.records.at(-1).content, "第 2 版成片已生成。");
   const selection = { task: "done", version: 1 };
@@ -80,6 +99,7 @@ test("the board owns the current plan and video while older exports survive a ne
   assert.deepEqual(projectMessages({ ...done, turns: turns.slice(2) }).history, []);
   const editing = { ...done, stage: "planning", taskId: "next", video: undefined };
   assert.deepEqual(projectMessages(editing).history, [first, current]);
+  assert.deepEqual(projectMessages(editing).records.filter(t => t.video).map(t => [t.version, t.current]), [[1, false], [2, false]]);
   assert.equal(projectMessages(editing, selection).preview, undefined);
   assert.deepEqual(projectMessages(editing, { task: "next", version: 2 }).preview, { version: 2, video: current });
   assert.equal(projectRequest(editing).dialogue.at(-2).content, brief.summary);
@@ -121,6 +141,14 @@ test("shot titles strip only the matching display ordinal and preserve numeric s
   ]) assert.equal(shotName(name, index), expected);
 });
 
+test("motion previews keep a complete short sentence, time codes and decimal values", () => {
+  assert.equal(motionPreviewText("计时器停在 25:00。光标出现。", 24), "计时器停在 25:00。");
+  assert.equal(motionPreviewText("Zoom 1.5x. Fade out.", 24), "Zoom 1.5x.");
+  assert.equal(motionPreviewText("当前浏览器无法编码此规格的 MP4。请使用 HTTPS 或新版浏览器。", 36), "当前浏览器无法编码此规格的 MP4。");
+  assert.equal(motionPreviewText("按钮向内回弹，指尖的涟漪慢慢向外扩散", 12), "按钮向内回弹");
+  assert.equal(motionPreviewText("🎬".repeat(26), 24), "🎬".repeat(24) + "…");
+});
+
 test("production progress is driven by actual stages through storage", () => {
   const steps = (stage, phase) => projectSteps({ stage }, phase).map(s => s.status);
   assert.equal(steps("question")[0], "in_progress");
@@ -137,6 +165,13 @@ test("studio links only to available work and retracts stale frames on repairs",
   const run = (phase, frames = 0, extra = {}, queued = false, stopping = false) =>
     projectFlow({ ...project, stage: "rendering", brief, ...extra }, phase, frames, 62, queued, stopping);
   assert.equal(run("authoring").tab, "process");
+  assert.equal(run("authoring").steps[1].title, "制作动画");
+  assert.equal(run("authoring").status, "正在编写动画工程");
+  assert.equal(run("authoring").activePhase, "authoring");
+  assert.equal(run("checking", 2).activePhase, "checking");
+  assert.equal(run("checking", 2, {}, true).activePhase, undefined);
+  assert.equal(run("checking", 2, {}, false, true).activePhase, undefined);
+  assert.equal(run("checking", 2, { stage: "failed" }).activePhase, undefined);
   assert.equal(run("authoring").progressLabel, "第 2/4 步");
   assert.equal(run("repairing").progressLabel, "第 3/4 步");
   assert.equal(run("saving").progressLabel, "第 4/4 步");
@@ -144,8 +179,20 @@ test("studio links only to available work and retracts stale frames on repairs",
   assert.deepEqual(run("authoring").targets, ["plan", "process", undefined, undefined]);
   assert.equal(run("checking").targets[2], "process");
   assert.equal(run("reviewing", 2).hasVideo, false);
-  assert.equal(run("reviewing", 4).targets[2], "video");
+  assert.equal(run("reviewing", 4).targets[2], "process");
+  assert.equal(run("rendering", 4).targets[3], "process");
+  assert.equal(run("rendering", 4).targets[2], "video");
+  assert.equal(run("", 0, { stage: "planning" }).targets[0], "plan");
   assert.equal(run("repairing", 4).hasVideo, false);
+  const failed = { stage: "failed", failedStage: "rendering", failedPhase: "rendering" };
+  assert.equal(run("", 4, failed).hasFrames, false);
+  assert.equal(run("", 0, failed).hasProcess, false);
+  assert.equal(run("", 0, failed).tab, "plan");
+  assert.equal(run("", 0, { ...failed, events: [{ phase: "checking", detail: "第 1 版" }] }).hasProcess, true);
+  const approved = { ...failed, artifact: { frames: [{}, {}, {}, {}] } };
+  assert.equal(run("", 4, approved).hasFrames, true);
+  assert.equal(run("", 4, approved).tab, "process");
+  assert.equal(run("", 4, approved).hasVideo, true);
   assert.equal(run("rendering", 4).status, "渲染中 · 62%");
   assert.equal(run("rendering", 4, {}, true).rendering, false);
   assert.equal(run("rendering", 4, {}, false, true).status, "正在停止");
@@ -177,9 +224,16 @@ function savedStoryboard(project, text) {
     stage: raw.review ? "review" : "rendering", plan: parseMotionPlan(text) };
 }
 
-test("illustration, product, lettering and album previews retain their art direction through the render request", async () => {
-  const { previews } = await import("../src/app/motion/inspiration.ts");
-  for (const { plan: sample } of previews) {
+test("inspiration prompts request the advertised duration and preserve their preview scenes through rendering", async () => {
+  const { inspiration } = await import("../src/app/motion/inspiration.ts");
+  const previews = Object.keys(rendererLabels).flatMap(renderer => {
+    const group = inspiration[renderer];
+    assert.ok(group.previews.length > 0, renderer);
+    return group.previews;
+  });
+  assert.equal(new Set(previews.map(p => p.prompt)).size, previews.length);
+  for (const { name, seconds, prompt, plan: sample } of previews) {
+    assert.equal(Number(prompt.match(/(\d+)\s*秒/)?.[1]), seconds, name);
     const { options, ...format } = sample;
     const ready = savedStoryboard(project, JSON.stringify({ ...format, ...options }));
     const body = videoGenerationTaskRequestBody(projectRequest(ready));
@@ -529,14 +583,38 @@ test("only newly submitted images belong to the turn while future requests inher
   assert.deepEqual(projectRequest({ ...restored, stage: "rendering", brief }).imageIds, ["one", "two"]);
 });
 
-test("only active checking and rendering report a shot, with process visible until completion", () => {
+test("planning previews only streamed fields and never invents the next shot", () => {
+  const text = JSON.stringify({ ...brief, title: '包含 "shots" 和 {花括号}', audio: false, shots: [
+    {chapter:"第一镜", start:0, description:'第一句，"第二句"。'},
+    {chapter:"转场",start:1.25,description:"推近镜头"},
+  ] });
+  for (let i = 0; i < text.length; i++) planningPreview(text.slice(0, i));
+  const preview = planningPreview(text.slice(0,text.indexOf("镜头")));
+  assert.equal(preview.summary, brief.summary);
+  assert.equal(planningPreview('{"title":"短片","summary":"光点逐渐').summary, "光点逐渐");
+  assert.equal(preview.status, "正在写第 2 镜");
+  assert.deepEqual(preview.shots[1], { chapter:"转场", start:1.25, description:"推近" });
+  assert.equal(preview.shots[0].description, '第一句，"第二句"。');
+  assert.equal(planningPreview(text).writing, false);
+  assert.equal(planningPreview('{"questions":[{"question":"主题"}]}').shots.length, 0);
+});
+
+test("active model and browser phases show confirmed shot numbers only", () => {
   const active = { ...project, brief, stage: "rendering" };
   const run = (phase, shot, queued = false, stopping = false) => projectFlow(active, phase, 4, 70, queued, stopping, shot);
   assert.equal(run("checking", 1).workingShot, 0);
   assert.equal(run("rendering", 2).workingShot, 1);
   assert.equal(run("rendering", 2).tab, "process");
   assert.equal(run("rendering", 2).hasVideo, true);
-  for (const phase of ["reviewing", "authoring", "repairing", "saving"]) assert.equal(run(phase, 1).workingShot, undefined);
+  for (const phase of ["reviewing", "authoring", "repairing"]) {
+    assert.equal(run(phase, 1).workingShot, 0);
+    assert.equal(run(phase, 0).workingShot, undefined);
+  }
+  for (const phase of ["muxing", "saving"]) {
+    assert.equal(run(phase, 1).workingShot, undefined);
+    assert.equal(run(phase).hasFrames, true);
+    assert.equal(run(phase).current, 3);
+  }
   for (const shot of [0, 3, 1.5, undefined]) assert.equal(run("checking", shot).workingShot, undefined);
   assert.equal(run("checking", 1, true).workingShot, undefined);
   assert.equal(run("rendering", 1, false, true).workingShot, undefined);
@@ -549,4 +627,25 @@ test("resume preserves review notes without submitting them as model input", () 
   assert.deepEqual(reviewHistory(draft, [next]), [note, next]);
   assert.deepEqual(reviewHistory(draft), [note]);
   assert.deepEqual(projectRequest(draft).production, { brief, files: draft.draftFiles, resume: true });
+});
+
+test("confirmation actions stay in model history without duplicating user bubbles", () => {
+  const text = "确认计划，使用 Remotion 制作";
+  const user = { id: "user", role: "user", content: text };
+  const action = { ...user, id: "action", action: true };
+  const next = { ...project, turns: [user, action, { ...user, id: "next", content: "换个颜色" }] };
+  assert.deepEqual(projectMessages(next).records.map(turn => turn.id), ["user", "next"]);
+  assert.equal(projectRequest(next).dialogue[1].content, text);
+});
+
+test("review requests preserve the browser cut sheet and frames without adding media generation fields", () => {
+  const source = { ...project, stage: "rendering", brief, draftFiles: { "main.js": "draw" } };
+  const request = projectRequest(source);
+  const inspection = { cuts: "sheet", frames: [{ time: 0.25, image: "still" }] };
+  const body = videoGenerationTaskRequestBody({ ...request, production: { ...request.production, inspection } });
+  assert.equal(body.production.inspection, inspection);
+  assert.equal(body.production.resume, true);
+  assert.equal(body.production.files["main.js"], "draw");
+  assert.equal(body.motion, undefined);
+  assert.equal(body.plan_only, undefined);
 });

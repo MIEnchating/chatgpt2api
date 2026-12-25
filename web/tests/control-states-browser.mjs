@@ -34,6 +34,8 @@ e(Toggle,{'data-test':'toggle'},'Toggle'),
 e(Toggle,{disabled:true,'data-test':'disabled-toggle'},'Disabled toggle'),
 e(ToggleGroup,{type:'single'},e(ToggleGroupItem,{value:'option','data-test':'toggle-group'},'Toggle group')),
 e(TooltipButton,{tooltip:'Tooltip action','data-test':'tooltip'},'Icon'),
+e(TooltipButton,{tooltip:'Disabled action',disabled:true,'data-test':'disabled-hint'},'D'),
+e(Button,{style:{position:'fixed',left:32,bottom:60},'data-tooltip':'Navigation','data-tooltip-side':'right','data-test':'navigation','aria-describedby':'foreground'},'Nav'),
 e(ModelPicker,{label:'Model',value:'text-model',options:['text-model','other-model'],onValueChange:()=>{}}),
 e(Select,{defaultValue:'current'},e(SelectTrigger,{'data-test':'select'},e(SelectValue)),e(SelectContent,null,e(SelectItem,{value:'current'},'Current selection'),e(SelectItem,{value:'other'},'Other option'))),
 e(Select,{defaultValue:'current',disabled:true},e(SelectTrigger,{'data-test':'disabled-select'},e(SelectValue)),e(SelectContent,null,e(SelectItem,{value:'current'},'Current selection'))),
@@ -67,11 +69,71 @@ try {
     });
     await page.goto(`${baseURL}/__control-states`);
     await page.locator('[data-test="outline"]').waitFor();
+    const tooltip = page.getByRole("tooltip");
+    const icon = page.locator('[data-test="tooltip"]');
+    const disabledHint = page.locator('[data-test="disabled-hint"]');
+    const navigation = page.locator('[data-test="navigation"]');
+    const expectHint = async text => {
+      await tooltip.filter({ hasText: text }).waitFor();
+      await page.locator('[data-slot="tooltip-content"][data-state="closed"]').waitFor({ state: "detached" });
+      assert.deepEqual(await tooltip.allTextContents(), [text]);
+    };
+
+    await icon.hover();
+    await expectHint("Tooltip action");
+    await disabledHint.hover();
+    await expectHint("Disabled action");
+    assert.equal(await disabledHint.isDisabled(), true);
+    await page.mouse.move(1400, 850);
+    await tooltip.waitFor({ state: "hidden" });
+
+    await page.locator('[data-test="toggle-group"]').focus();
+    await page.keyboard.press("Tab");
+    await expectHint("Tooltip action");
+    await navigation.hover();
+    await expectHint("Navigation");
+    assert.equal(await tooltip.getAttribute("data-side"), "right");
+    assert.equal(await navigation.getAttribute("aria-describedby"), "foreground " + await tooltip.getAttribute("id"));
+    await navigation.evaluate(el => el.dataset.tooltip = "long_".repeat(60));
+    await expectHint("long_".repeat(60));
+    assert.ok(await tooltip.evaluate(el => el.scrollWidth <= el.clientWidth && getComputedStyle(el).pointerEvents === "none"));
+    await page.keyboard.press("Escape");
+    await tooltip.waitFor({ state: "hidden" });
+    assert.equal(await navigation.getAttribute("aria-describedby"), "foreground");
+
+    await icon.hover();
+    await expectHint("Tooltip action");
+    await page.mouse.down();
+    await tooltip.waitFor({ state: "hidden" });
+    await page.mouse.up();
+    await navigation.hover();
+    await navigation.click();
+    await page.waitForTimeout(400);
+    assert.equal(await tooltip.count(), 0);
+    await page.mouse.move(1400, 850);
+    await navigation.dispatchEvent("pointerover", { pointerType: "touch" });
+    await page.waitForTimeout(400);
+    assert.equal(await tooltip.count(), 0);
+    await navigation.hover();
+    await expectHint("long_".repeat(60));
+    await navigation.evaluate(el => el.removeAttribute("data-tooltip"));
+    await tooltip.waitFor({ state: "hidden" });
+    console.log("PASS shared tooltip switching, focus, dismissal, disabled controls, touch, dynamic content and text wrapping");
+
     for (const theme of ["light", "dark"]) {
       await page.evaluate(theme => document.documentElement.className = theme, theme);
       await page.mouse.move(1400, 850);
       await page.waitForTimeout(250);
       const foreground = await page.locator("#foreground").evaluate(el => getComputedStyle(el).color);
+      const heights = await page.locator('[data-test="default"], [data-test="outline"], [data-test="secondary"]').evaluateAll(buttons =>
+        buttons.map(button => {
+          const style = getComputedStyle(button);
+          const inset = style.backgroundClip === "padding-box" && style.borderColor === "rgba(0, 0, 0, 0)"
+            ? parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth) : 0;
+          return button.getBoundingClientRect().height - inset;
+        }));
+      assert.equal(heights.length, 3);
+      assert.equal(new Set(heights).size, 1, `${theme} filled and outlined buttons must have the same visible height`);
       for (const test of ["outline", "ghost", "toggle", "toggle-group", "tooltip", "select", "input-action"]) {
         const control = page.locator(`[data-test="${test}"]`);
         const state = await control.evaluate(el => ({ color: getComputedStyle(el).color, opacity: getComputedStyle(el).opacity, disabled: el.matches(":disabled") }));
@@ -129,8 +191,17 @@ try {
       await selectedOption.waitFor();
       assert.equal(await selectedOption.getAttribute('data-state'), 'checked');
       assert.equal(await selectedOption.evaluate(el => getComputedStyle(el).boxShadow), 'none');
-      await page.getByRole('option', { name: 'Other option', exact: true }).hover();
+      const otherOption = page.getByRole('option', { name: 'Other option', exact: true });
+      await otherOption.hover();
+      await expectHint("Other option");
+      assert.ok(await tooltip.evaluate(el => {
+        const menu = document.querySelector('[data-slot="select-content"]');
+        return Number(getComputedStyle(el.parentElement).zIndex) > Number(getComputedStyle(menu).zIndex);
+      }));
       assert.equal(await selectedOption.getAttribute('data-state'), 'checked');
+      await page.keyboard.press('Escape');
+      await tooltip.waitFor({ state: "hidden" });
+      assert.equal(await otherOption.isVisible(), true);
       assert.equal(await selectedOption.evaluate(el => getComputedStyle(el).boxShadow), 'none');
       await page.keyboard.press('Escape');
       await page.getByRole('button', { name: 'Menu selection', exact: true }).click();

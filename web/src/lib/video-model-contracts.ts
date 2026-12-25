@@ -234,10 +234,18 @@ export function matchVideoModelContract(contracts: VideoModelContract[], model: 
   return lookupVideoModelContract(indexContracts(contracts), model);
 }
 
-function lookupVideoModelContract(index: ReturnType<typeof indexContracts>, model: string) {
+export function hasVideoModelContract(model: string) {
+  return Boolean(findVideoModelContract(contractIndex, model));
+}
+
+function findVideoModelContract(index: ReturnType<typeof indexContracts>, model: string) {
   const key = String(model || "").trim().toLowerCase();
-  const matched = index.exact.get(key)
+  return index.exact.get(key)
     || index.wildcards.find((candidate) => globMatches(candidate.pattern, key))?.contract;
+}
+
+function lookupVideoModelContract(index: ReturnType<typeof indexContracts>, model: string) {
+  const matched = findVideoModelContract(index, model);
   return matched ? resolveVideoModelContract(matched, model) : undefined;
 }
 

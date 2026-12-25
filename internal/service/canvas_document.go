@@ -102,6 +102,8 @@ type CanvasNode struct {
 	ThumbnailURL                         string                       `json:"thumbnail_url,omitempty"`
 	Title                                string                       `json:"title,omitempty"`
 	Prompt                               string                       `json:"prompt,omitempty"`
+	DocumentFormat                       string                       `json:"document_format,omitempty"`
+	DocumentSource                       string                       `json:"document_source,omitempty"`
 	ComposerContent                      *string                      `json:"composer_content,omitempty"`
 	ExcludeUpstreamText                  bool                         `json:"exclude_upstream_text,omitempty"`
 	GroupID                              string                       `json:"group_id,omitempty"`
@@ -293,6 +295,7 @@ type canvasActiveProject struct {
 }
 
 type CanvasDocumentService struct {
+	moduleRestrictions     func(string) ([]string, error)
 	fileReferences         FileReferenceProtector
 	mu                     sync.Mutex
 	store                  storage.JSONDocumentBackend
@@ -801,6 +804,9 @@ func (s *CanvasDocumentService) saveWithAgent(ownerID string, input CanvasDocume
 		candidate.ID = current.ID
 		candidate.CreatedAt = current.CreatedAt
 		reconcileCanvasScriptDependencies(current, &candidate)
+		if err := s.checkModuleChanges(ownerID, current, candidate); err != nil {
+			return CanvasDocument{}, err
+		}
 		if len(candidate.Connections) > canvasDocumentMaxConnections {
 			return CanvasDocument{}, invalidCanvasDocument("script references exceed canvas connection limit")
 		}
@@ -896,6 +902,9 @@ func (s *CanvasDocumentService) Import(ownerID string, input CanvasDocument) (Ca
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := s.checkModuleChanges(ownerID, CanvasDocument{}, normalized); err != nil {
+		return CanvasWorkspaceResult{}, err
+	}
 	now := util.NowISO()
 	normalized.AgentRun = nil
 	if len(normalized.AgentSessions) > 0 {
@@ -1573,8 +1582,11 @@ func normalizeCanvasDocument(input CanvasDocument) (CanvasDocument, error) {
 		}
 		fromNode := nodeByID[connection.FromNodeID]
 		toNode := nodeByID[connection.ToNodeID]
-		if fromNode.Type == "group" || toNode.Type == "group" {
-			return CanvasDocument{}, invalidCanvasDocument("group nodes cannot be connected")
+		if !toNode.acceptsContentSource(fromNode) {
+			return CanvasDocument{}, invalidCanvasDocument("content nodes only accept text inputs")
+		}
+		if toNode.Type == "group" {
+			return CanvasDocument{}, invalidCanvasDocument("group nodes can only be used as inputs")
 		}
 		if fromNode.Type == "director" || toNode.Type == "director" {
 			other := fromNode
@@ -1726,8 +1738,11 @@ func normalizeCanvasNode(node CanvasNode) (CanvasNode, error) {
 		return CanvasNode{}, err
 	}
 
-	if node.Type != "image" && node.Type != "video" && node.Type != "text" && node.Type != "config" && node.Type != "audio" && node.Type != "panorama" && node.Type != "director" && node.Type != "script" && node.Type != "group" {
-		return CanvasNode{}, invalidCanvasDocument("node type must be image, video, audio, panorama, director, script, group, text, or config")
+	if node.Type != "image" && node.Type != "video" && node.Type != "text" && node.Type != "config" && node.Type != "audio" && node.Type != "panorama" && node.Type != "director" && node.Type != "script" && node.Type != "group" && node.Type != "document" {
+		return CanvasNode{}, invalidCanvasDocument("node type must be image, video, audio, panorama, director, script, group, text, document, or config")
+	}
+	if err := validateCanvasContent(node); err != nil {
+		return CanvasNode{}, err
 	}
 	if !finiteCanvasNumber(node.X) || !finiteCanvasNumber(node.Y) || math.Abs(node.X) > 1e7 || math.Abs(node.Y) > 1e7 {
 		return CanvasNode{}, invalidCanvasDocument("node position is invalid")

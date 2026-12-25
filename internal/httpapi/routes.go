@@ -306,6 +306,10 @@ func (a *App) handleProfileImageConversations(w http.ResponseWriter, r *http.Req
 	switch r.URL.Query().Get("workspace") {
 	case "":
 	case "motion":
+		if !identity.ModuleEnabled("motion") {
+			util.WriteError(w, http.StatusForbidden, service.ErrCreationModuleDisabled.Error())
+			return
+		}
 		ownerID = "motion:" + util.SHA256Hex(ownerID)
 	default:
 		util.WriteError(w, http.StatusBadRequest, "未知的会话空间")

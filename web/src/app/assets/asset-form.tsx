@@ -21,7 +21,7 @@ import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/Uploa
 import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { toast } from "sonner";
 
-import { assetMediaSummary, type AssetMediaMetadata } from "@/app/assets/asset-media";
+import { readFileAsDataURL, assetMediaSummary, type AssetMediaMetadata } from "@/app/assets/asset-media";
 import { inspectAssetImageURL } from "@/app/assets/asset-image-metadata";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { Button } from "@/components/ui/button";
@@ -304,7 +304,7 @@ export function AssetEditor({ asset, onClose, onSave, onBusyChange }: AssetEdito
           {isSaving ? (
             <>
               <Spinner />
-              保存中…
+              <span>保存中…</span>
             </>
           ) : (
             "保存"
@@ -529,13 +529,4 @@ function kindLabel(kind: MyAssetKind) {
 
 function isBlobURL(value: string) {
   return value.toLowerCase().startsWith("blob:");
-}
-
-function readFileAsDataURL(file: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("读取封面失败"));
-    reader.readAsDataURL(file);
-  });
 }

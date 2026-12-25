@@ -17,7 +17,7 @@ test("OpenAI adapter defaults accept 16 references while explicit channel limits
   } finally { installImageModelDefinitions(); }
   for (const model of ["gpt-image-1", "gpt-image-1.5", "gpt-image-2", "gpt-image-2.5-sunburst", "gpt-image-2.6-flare", "chatgpt-image-latest", "codex-gpt-image-2"]) assert.equal(imageReferenceImageLimit(model), 16, model);
   assert.equal(imageAdapterDefaults("google-gemini-image").max_reference_images, 14);
-  assert.equal(imageAdapterDefaults("xai-image").max_reference_images, 4);
+  assert.equal(imageAdapterDefaults("xai-image").max_reference_images, 5);
 });
 
 test("configured protocols and capabilities apply to arbitrary aliases and override built-in names", () => {

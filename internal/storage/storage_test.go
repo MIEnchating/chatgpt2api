@@ -806,6 +806,10 @@ func TestDatabaseBackendDocumentPruningCommitsWithParentCAS(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			children, err := first.ListJSONDocuments(prefix)
+			if err != nil || len(children) != 406 || children[prefix+"active.json"] != "active" || children[prefix+"obsolete-404.json"] == nil {
+				t.Fatalf("prefix query returned %d children before pruning: %v", len(children), err)
+			}
 			candidate := prefix + "in-flight.json"
 			if err := second.SaveJSONDocument(candidate, "new candidate"); err != nil {
 				t.Fatal(err)
@@ -813,7 +817,7 @@ func TestDatabaseBackendDocumentPruningCommitsWithParentCAS(t *testing.T) {
 			if err := first.SaveJSONDocumentAndPrune(ctx, parent, "v2", prefix, []string{prefix + "active.json"}); err != nil {
 				t.Fatal(err)
 			}
-			children, err := first.ListJSONDocuments(prefix)
+			children, err = first.ListJSONDocuments(prefix)
 			if err != nil || len(children) != 1 || children[prefix+"active.json"] != "active" {
 				t.Fatalf("pruning did not retain only the committed child: %v %v", children, err)
 			}

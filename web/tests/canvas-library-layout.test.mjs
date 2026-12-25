@@ -41,29 +41,22 @@ test("management pages use navigation labels without duplicate page headers", ()
 test("canvas creation stays available when selection replaces secondary actions", () => {
   assert.doesNotMatch(source, /PageHeader|data-page-header/);
   const toolbar = source.slice(source.indexOf("data-canvas-project-toolbar"), source.indexOf("</ManagementToolbar>"));
-  assert.match(source, /<ManagementHeader[\s\S]*?新建画布[\s\S]*?data-canvas-project-toolbar/);
+  const header = source.slice(source.indexOf("<ManagementHeader"), source.indexOf("<ManagementPanel"));
+  for (const action of ["新建画布", "导入画布", "Agent"]) {
+    assert.ok(header.includes(action), `Missing canvas header action: ${action}`);
+  }
   assert.match(toolbar, /min-w-0 shrink-0 flex-wrap/);
   assert.match(toolbar, /placeholder="搜索画布名称"/);
   assert.match(toolbar, /共 \$\{visibleProjects.length\} 个画布/);
-  assert.match(toolbar, /selectedProjectIDs\.size \? <>[\s\S]*?取消选择[\s\S]*?: <>[\s\S]*?导入画布/);
-  for (const action of ["导入画布", "导出选中", "删除选中", "取消选择", "Agent", "全选当前结果"]) {
+  for (const action of ["导出选中", "删除选中", "取消选择", "全选当前结果", "画布视图"]) {
     assert.ok(toolbar.includes(action), `Missing canvas toolbar action: ${action}`);
   }
 });
 
-test("canvas project cards use a stable responsive four-column wide-screen grid", () => {
+test("canvas loading and results share the selected library view", () => {
   assert.match(source, /data-canvas-project-content className="w-full p-page pr-page-end"/);
   assert.doesNotMatch(source, /max-w-\[1600px\]/);
-  assert.match(source, /data-canvas-project-grid/);
-  assert.match(source, /grid-cols-1 gap-section md:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4/);
-  assert.doesNotMatch(source, /auto-fill/);
-});
-
-test("canvas project card content keeps compact explicit spacing", () => {
-  assert.match(source, /data-canvas-project-card/);
-  assert.match(source, /data-selected=\{selectedProjectIDs\.has\(project\.id\)\}/);
-  assert.match(source, /<Checkbox checked=\{selectedProjectIDs\.has\(project\.id\)\}/);
-  assert.match(source, /mb-3 flex min-h-5/);
-  assert.match(source, /mt-3 flex min-w-0 flex-wrap/);
-  assert.match(source, /mt-4 flex items-center justify-end/);
+  assert.match(source, /<LibraryViewSwitch [^>]*value=\{view\}/);
+  assert.match(source, /<LibrarySkeleton gridClassName=\{canvasProjectGridClassName\} view=\{view\}/);
+  assert.match(source, /data-canvas-project-grid className=\{view === "grid" \? canvasProjectGridClassName/);
 });

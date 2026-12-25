@@ -543,7 +543,7 @@ func TestRelayPayloadForGrokUsesOfficialGenerationParameters(t *testing.T) {
 	if grok["model"] != "grok-imagine-image-2.0" || grok["prompt"] != "draw" || grok["n"] != 2 {
 		t.Fatalf("Grok dropped a supported field: %#v", grok)
 	}
-	if grok["quality"] != "medium" || grok["response_format"] != "b64_json" || grok["aspect_ratio"] != "16:9" || grok["resolution"] != "2k" || grok["stream"] != true || grok["partial_images"] != 2 {
+	if grok["quality"] != "medium" || grok["response_format"] != "b64_json" || grok["aspect_ratio"] != "16:9" || grok["resolution"] != "2k" || grok["stream"] != nil || grok["partial_images"] != nil {
 		t.Fatalf("Grok official parameters were not retained: %#v", grok)
 	}
 }
@@ -1612,8 +1612,8 @@ func TestGoogleGeminiImageSizeMatchesReferenceQualityAndPresetMapping(t *testing
 		{name: "medium quality", model: "gemini-3.1-flash-image", payload: map[string]any{"quality": "medium"}, want: "2K"},
 		{name: "high quality wins over preset", model: "gemini-3.1-flash-image", payload: map[string]any{"quality": "high", "size": "2048x1152"}, want: "4K"},
 		{name: "2K preset", model: "gemini-3-pro-image", payload: map[string]any{"quality": "auto", "size": "3136x1344"}, want: "2K"},
-		{name: "4K preset", model: "gemini-3-pro-image", payload: map[string]any{"quality": "auto", "size": "6272x2688"}, want: "4K"},
-		{name: "2.5 omits image size", model: "gemini-2.5-flash-image", payload: map[string]any{"quality": "high", "size": "6272x2688"}, want: ""},
+		{name: "4K preset", model: "gemini-3-pro-image", payload: map[string]any{"quality": "auto", "size": "3808x1632"}, want: "4K"},
+		{name: "2.5 omits image size", model: "gemini-2.5-flash-image", payload: map[string]any{"quality": "high", "size": "3808x1632"}, want: ""},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1626,7 +1626,7 @@ func TestGoogleGeminiImageSizeMatchesReferenceQualityAndPresetMapping(t *testing
 
 func TestRelayGeminiResolutionReachesUpstream(t *testing.T) {
 	encoded := "aW1hZ2U="
-	for _, model := range []string{"gemini-3.1-flash-image", "gemini-nano-banana-2.1"} {
+	for _, model := range []string{"gemini-3.1-flash-image", "gemini-3-pro-image-preview", "gemini-3.1-flash-image-preview", "gemini-nano-banana-2.1", "gemini-nano-banana-3"} {
 		for _, edit := range []bool{false, true} {
 			t.Run(model+map[bool]string{false: "/generation", true: "/edit"}[edit], func(t *testing.T) {
 				calls := 0
@@ -1685,8 +1685,8 @@ func TestNormalizeImagePayloadForModelDropsUnforwardedProviderMetadata(t *testin
 		{
 			name:     "Grok maps application settings to official xAI fields",
 			model:    "GROK-IMAGINE-IMAGE-2.0",
-			retained: []string{"size", "image_resolution", "requested_size", "messages", "token_name", "response_format", "aspect_ratio", "resolution", "quality", "stream", "partial_images"},
-			dropped: []string{
+			retained: []string{"size", "image_resolution", "requested_size", "messages", "token_name", "response_format", "aspect_ratio", "resolution", "quality"},
+			dropped: []string{"stream", "partial_images",
 				"background", "moderation",
 				"output_format", "output_compression", "input_image_mask",
 				"image_format", "storage_options", "user",
@@ -1731,7 +1731,7 @@ func TestNormalizeImagePayloadForModelDropsUnforwardedProviderMetadata(t *testin
 				t.Errorf("response_format = %#v, want %#v", payload["response_format"], test.response)
 			}
 			if test.name == "Grok maps application settings to official xAI fields" {
-				if payload["aspect_ratio"] != "16:9" || payload["resolution"] != "2k" || payload["stream"] != true || payload["partial_images"] != 2 {
+				if payload["aspect_ratio"] != "16:9" || payload["resolution"] != "2k" {
 					t.Errorf("Grok official parameters = %#v", payload)
 				}
 			}
@@ -2090,7 +2090,7 @@ func TestRelayGrokImageEditsUsesReferenceJSONContract(t *testing.T) {
 		t.Fatalf("update relay URL: %v", err)
 	}
 	result, stream, err := app.relayImageEdits(context.Background(), map[string]any{
-		"api_key": "sk-test", "model": "grok-imagine-image", "prompt": "edit", "size": "16:9", "quality": "high",
+		"api_key": "sk-test", "model": "grok-imagine-image", "prompt": "edit", "size": "16:9", "image_resolution": "2k",
 	}, []protocol.UploadedImage{{Data: []byte("image"), ContentType: "image/png"}})
 	if err != nil || stream != nil || len(util.AsMapSlice(result["data"])) != 1 {
 		t.Fatalf("Grok edit result=%#v stream=%#v error=%v", result, stream, err)

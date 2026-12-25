@@ -81,3 +81,62 @@ test('independent title requests deduplicate and reject stale, renamed, deleted 
     c.dispose();
   }
 });
+
+test('Skill drafts only use the selected source and cannot carry permissions, attachments or hidden traces into the editor', async () => {
+  const requests = [];
+  const { generateSkillDraft, parseSkillDraft } = load('../src/app/canvas/agent/canvas-agent-skill-draft.ts', {
+    nanoid: { nanoid: () => 'draft' },
+    '@/lib/api': { createChatGenerationTask: async input => {
+      requests.push(input);
+      return { status: 'success', data: [{ text_response: JSON.stringify({ name: '短片', description: '分镜', content: '按顺序制作', files: { file: 'private' }, scope: 'system' }) }] };
+    } },
+    '@/lib/creation-task-events': {},
+  });
+  const node = { id: 'private-id', type: 'video', generation_video_seconds: 6, url: 'private', prompt: '跟拍' };
+  const context = { model: 'writer', relayTokenName: 'channel', nodes: [{ id: 'up', type: 'text', prompt: '剧本' }, node],
+    connections: [{ from_node_id: 'up', to_node_id: node.id }], messages: [
+      { role: 'user', text: '广告 https://example.org/private' },
+      { role: 'assistant', text: '已完成', trace: [{ type: 'reasoning', text: 'private' }, { type: 'operation', status: 'success', label: '生成视频', detail: 'private' }], generationReviews: [{ choice: 'generate', items: [{ node }] }] },
+    ] };
+  for (const source of ['conversation', 'canvas']) {
+    const draft = await generateSkillDraft(source, context, new AbortController().signal, () => true);
+    assert.deepEqual(draft, { name: '短片', description: '分镜', content: '按顺序制作', enabled: true });
+    const request = requests.at(-1);
+    assert.equal(request.tools, undefined);
+    const json = request.messages[1].content;
+    assert.doesNotMatch(json, /private/);
+    assert.match(json, /跟拍/);
+    if (source === 'conversation') {
+      assert.match(json, /广告.*生成视频/);
+      assert.doesNotMatch(json, /剧本/);
+    } else {
+      assert.deepEqual(JSON.parse(json).links, [[1, 2]]);
+      assert.equal(JSON.parse(json).nodes[1].seconds, 6);
+      assert.doesNotMatch(json, /广告/);
+    }
+  }
+  assert.throws(() => parseSkillDraft('not json'));
+  assert.throws(() => parseSkillDraft('{"name":"draft","description":"","content":" "}'));
+});
+
+test('stopping Skill generation rejects late content and only cancels tasks for the same account', async () => {
+  for (const current of [true, false]) {
+    const cancelled = [];
+    const { generateSkillDraft } = load('../src/app/canvas/agent/canvas-agent-skill-draft.ts', {
+      nanoid: { nanoid: () => 'draft' },
+      '@/lib/api': {
+        createChatGenerationTask: async () => ({ id: 'queued-skill', status: 'queued' }),
+        cancelCreationTask: async id => { cancelled.push(id); },
+      },
+      '@/lib/creation-task-events': { waitForCreationTask: (_id, { signal }) => new Promise((_, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+      }) },
+    });
+    const controller = new AbortController();
+    const pending = generateSkillDraft('canvas', { model: 'writer', relayTokenName: 'account', nodes: [{ id: 'n', type: 'text', prompt: '海报' }], connections: [] }, controller.signal, () => current);
+    await tick();
+    controller.abort();
+    await assert.rejects(pending, { name: 'AbortError' });
+    assert.deepEqual(cancelled, current ? ['queued-skill'] : []);
+  }
+});

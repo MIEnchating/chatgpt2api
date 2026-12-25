@@ -1,5 +1,72 @@
 :root {
   --scrollbar-foreground: rgb(var(--text-muted-rgb));
+  --radius: 0.625rem;
+}
+
+/* The director runs in its own document, outside the app theme. */
+#root :where(input:not([type="range"], [type="checkbox"], [type="radio"], [type="color"], [type="file"]), textarea):focus,
+.inspector-axis-input:focus-within:not(:hover, .is-dragging) {
+  outline: none;
+  box-shadow: none;
+}
+
+#root :where(input.ui-field, textarea, .panel-card:not(.right-inspector) input:not([type="range"], [type="checkbox"], [type="color"])) {
+  border-radius: calc(var(--radius) + 4px);
+
+  &:focus {
+    border-color: rgb(var(--border-rgb) / .45);
+  }
+
+  &:focus:hover {
+    border-color: rgb(var(--border-rgb) / .7);
+  }
+}
+
+#root :is(.object-search-field .ui-field, .inspector-text-input, .inspector-axis-input,
+  .inspector-dropdown-trigger, .inspector-dropdown-menu, .inspector-dropdown-option,
+  .mode-toggle-button, .camera-capture-thumb-wrap, .panorama-thumbnail-card) {
+  border-radius: var(--radius);
+}
+
+.panorama-thumbnail-card::after,
+.panorama-thumbnail-image {
+  border-radius: inherit;
+}
+
+.camera-capture-actions {
+  border-radius: 0 0 var(--radius) var(--radius);
+}
+
+.top-bar-action-button,
+.viewport-toolbar-menu button,
+.viewport-toolbar-submenu button {
+  border-radius: calc(var(--radius) + 2px);
+}
+
+.mode-toggle,
+.model-library-panel,
+.model-library-thumb,
+.inspector-preview-card,
+.inspector-action-button {
+  border-radius: calc(var(--radius) + 4px);
+}
+
+/* Keep the live WebGL viewport out of backdrop filter passes. */
+.inspector-dropdown-menu,
+.viewport-toolbar,
+.timeline-panel,
+.viewport-toolbar-menu,
+.viewport-toolbar-submenu,
+.viewport-toolbar-crowd-panel,
+.viewport-aspect-panel,
+.viewport-aspect-mask,
+.viewport-aspect-guide-toggle,
+.model-library-panel,
+.camera-capture-actions,
+.camera-capture-viewer,
+.panorama-thumbnail-delete {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 .director-mobile-navigation {
@@ -62,7 +129,7 @@
   .director-mobile-navigation button {
     min-width: 0;
     border: 0;
-    border-radius: 8px;
+    border-radius: var(--radius);
     color: rgb(var(--text-muted-rgb));
     background: transparent;
     font: 500 12px/1.4 system-ui, sans-serif;
@@ -104,7 +171,7 @@
     bottom: 20px;
     max-width: calc(100% - 24px);
     flex-wrap: wrap;
-    border-radius: 16px;
+    border-radius: calc(var(--radius) + 8px);
     overflow: visible;
   }
 

@@ -33,7 +33,7 @@ export function OverflowMarqueeText({ text, className, play = "hover", delayMs =
     <span
       ref={containerRef}
       className={cn("block min-w-0 overflow-hidden whitespace-nowrap", className)}
-      title={text}
+      data-tooltip={text}
       onMouseEnter={() => { measure(); setHovered(true); }}
       onMouseLeave={() => setHovered(false)}
     >

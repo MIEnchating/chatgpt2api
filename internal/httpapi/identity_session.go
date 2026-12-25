@@ -66,8 +66,9 @@ func (a *App) identityPermissions(identity service.Identity) service.PermissionS
 		return service.DefaultPermissionSetForRole(service.AuthRoleAdmin)
 	}
 	return service.PermissionSet{
-		MenuPaths:      service.NormalizeMenuPermissions(identity.MenuPaths),
-		APIPermissions: service.NormalizeAPIPermissions(identity.APIPermissions),
+		DisabledModules: identity.DisabledModules,
+		MenuPaths:       service.NormalizeMenuPermissions(identity.MenuPaths),
+		APIPermissions:  service.NormalizeAPIPermissions(identity.APIPermissions),
 	}
 }
 

@@ -3,6 +3,7 @@
 
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { wrapControlLabels } from "./icon-label"
 import { cn } from "@/lib/utils"
 import { Tabs as TabsPrimitive } from "radix-ui"
 
@@ -56,6 +57,7 @@ function TabsList({
 }
 
 function TabsTrigger({
+  children,
   className,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
@@ -70,7 +72,9 @@ function TabsTrigger({
         className
       )}
       {...props}
-    />
+    >
+      {wrapControlLabels(children)}
+    </TabsPrimitive.Trigger>
   )
 }
 

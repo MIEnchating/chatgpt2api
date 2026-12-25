@@ -62,12 +62,13 @@ test("contenteditable serialization preserves reference formats, block lines, an
 test("both canvas editors keep business-specific reference deletion behavior on the shared DOM helper", () => {
   for (const source of [agentPromptSource, configComposerSource]) {
 
-    assert.match(source, /getContentEditableMentionKeyAction\(event\.key, candidates\.length\)/);
-    assert.match(source, /setActiveIndex\(\(index\) => moveContentEditableMentionIndex\(index, candidates\.length, mentionAction\.offset\)\)/);
+    assert.match(source, /getContentEditableMentionKeyAction\(event\.key, (?:candidates\.length|optionCount)\)/);
+    assert.match(source, /setActiveIndex\(\(index\) => moveContentEditableMentionIndex\(index, (?:candidates\.length|optionCount), mentionAction\.offset\)\)/);
     assert.doesNotMatch(source, /function deleteAdjacentReference|function adjacentReferenceNode|function findReferenceSibling/);
   }
-  assert.match(agentPromptSource, /deleteAdjacentContentEditableReference\(event\.key, "refLabel", \{ trimAdjacentWhitespace: true \}\)/);
-  assert.match(configComposerSource, /deleteAdjacentContentEditableReference\(event\.key, "referenceNodeId"\)/);
+  for (const source of [agentPromptSource, configComposerSource]) {
+    assert.match(source, /selectAdjacentReference\(event, event.currentTarget\)/);
+  }
 });
 
 test("serializes browser placeholder lines and block boundaries exactly once", () => {
@@ -117,4 +118,11 @@ test("historical prompt references preserve repeated labels and update with the 
   const plain = render([]);
   assert.ok(plain.includes(value));
   assert.ok(!plain.includes("data-ref-node-id"));
+});
+
+test("slash skill queries only match a new token", async () => {
+  const { canvasSkillQuery } = await import("../src/app/canvas/canvas-contenteditable.ts");
+  assert.equal(canvasSkillQuery("/"), "");
+  assert.equal(canvasSkillQuery("海报\n/配色"), "配色");
+  for (const value of ["https://host", "路径/子目录", "/tmp/file", "/abc ", "@图/诗"]) assert.equal(canvasSkillQuery(value), undefined);
 });

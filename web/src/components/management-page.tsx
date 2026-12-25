@@ -119,7 +119,7 @@ function ManagementPagination(props: ManagementPaginationProps) {
           ? "min-h-12 grid-cols-[1fr_auto] py-1"
           : "min-h-14 grid-cols-[minmax(0,1fr)_auto_auto] px-page py-2 sm:grid-cols-[1fr_auto_1fr] sm:gap-4")}
     >
-      <span className={cn("min-w-0 break-words leading-5 tabular-nums", props.compact && "sr-only")} role="status" aria-live="polite">
+      <span className={cn("min-w-0 break-words tabular-nums", props.compact && "sr-only")} role="status" aria-live="polite">
         {cursorMode ? "本页" : "共"} {cursorMode ? props.currentItems : props.totalItems} {itemLabel}
       </span>
       <div className={cn("flex min-w-0 items-center gap-1 sm:gap-2", !props.compact && "justify-center")}>
@@ -161,7 +161,7 @@ function ManagementPagination(props: ManagementPaginationProps) {
           disabled={props.disabled}
         >
           <SelectTrigger
-            className="w-20 shrink-0 sm:w-24"
+            className="w-20 shrink-0 text-xs tabular-nums sm:w-24"
             aria-label="每页数量"
           >
             <SelectValue />

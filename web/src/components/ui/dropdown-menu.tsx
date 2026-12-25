@@ -4,6 +4,7 @@ import { CaretRightIcon as ChevronRightIcon } from "@phosphor-icons/react/dist/c
 
 import * as React from "react"
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer"
+import { wrapControlLabels } from "./icon-label"
 import { cn } from "@/lib/utils"
 import { DropdownMenu as DropdownMenuPrimitive } from "radix-ui"
 
@@ -68,6 +69,7 @@ function DropdownMenuGroup({
 }
 
 function DropdownMenuItem({
+  children,
   className,
   inset,
   variant = "default",
@@ -86,7 +88,9 @@ function DropdownMenuItem({
         className
       )}
       {...props}
-    />
+    >
+      {wrapControlLabels(children)}
+    </DropdownMenuPrimitive.Item>
   )
 }
 

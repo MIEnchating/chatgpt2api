@@ -11,6 +11,7 @@ export const builtinCallMethods = builtins as ModelCallMethod[];
 let installedGroups: ModelGroups | undefined;
 let installed: ModelCallMethods = { definitions: [], text_models: {} };
 export function installModelCallMethods(value?: ModelCallMethods, groups?: ModelGroups) { installed = value || { definitions: [], text_models: {} }; installedGroups = groups; }
+export function configuredModelGroups() { return installedGroups; }
 export function configuredCallMethods() { return installed; }
 export function allCallMethods(settings: ModelCallMethods = installed) { return [...builtinCallMethods, ...settings.definitions]; }
 export function textCallMethod(model: string, id?: string, settings: ModelCallMethods = installed, groups = installedGroups) {

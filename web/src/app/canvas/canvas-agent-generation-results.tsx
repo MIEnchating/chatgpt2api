@@ -1,6 +1,5 @@
-import { ImageSquareIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera";
-import { MusicNotesIcon } from "@phosphor-icons/react/dist/csr/MusicNotes";
+import { GenerationErrorCopy } from "@/components/generation/generation-error-copy";
+import { nodeMeta } from "./canvas-node-icons";
 import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
 import { ColumnsIcon } from "@phosphor-icons/react/dist/csr/Columns";
 import { canvasGenerationNeedsRecovery } from "./canvas-generation-context";
@@ -8,10 +7,12 @@ import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { Empty } from "@/components/ui/empty";
 import { EmptyState } from "@/components/ui/empty-state";
+import { GenerationDots } from "@/components/generation/generation-progress";
 import { LoadingState } from "@/components/ui/loading-state";
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
-import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images";
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { QuotesIcon } from "@phosphor-icons/react/dist/csr/Quotes";
 import { toast } from "sonner";
 import { downloadCanvasDeliverables, downloadCanvasNodeMedia } from "./canvas-media-download";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
@@ -20,6 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Progress } from "@/components/ui/progress";
+import { ErrorAlert } from "@/components/error-alert";
 import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
 import { Attachment, AttachmentMedia, AttachmentTrigger } from "@/components/ui/attachment";
@@ -31,11 +33,6 @@ import { canvasAgentReviewedResult, canvasAgentReviewedStatus, canvasAgentReview
 import type { CanvasAgentGenerationReviewRecord } from "./agent/canvas-agent-types";
 import type { CanvasNode } from "@/services/api/canvas";
 
-const mediaKinds = {
-  image: { label: "图片", Icon: ImageSquareIcon },
-  video: { label: "视频", Icon: VideoCameraIcon },
-  audio: { label: "音频", Icon: MusicNotesIcon },
-};
 const generationTimeFormat = new Intl.DateTimeFormat("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZone: "Asia/Shanghai" });
 
 const MediaVideoPlayer = lazy(() => import("@/components/media-video-player").then(module => ({ default: module.MediaVideoPlayer })));
@@ -71,8 +68,8 @@ export function CanvasAgentGenerationResults({ review, sourceItem, nodes, onFocu
   }
   const status = canvasAgentReviewedStatus(review, nodes);
   const kinds = new Set(review.items.map(item => item.node.type === "video" ? "video" : item.node.type === "audio" ? "audio" : "image"));
-  const kind = kinds.size === 1 ? mediaKinds[[...kinds][0]] : undefined;
-  const HeadingIcon = kind?.Icon || StackIcon;
+  const kind = kinds.size === 1 ? nodeMeta[[...kinds][0]] : undefined;
+  const HeadingIcon = kind?.icon || StackIcon;
   const returnFocus = useRef<HTMLElement | null>(null);
   const [previewID, setPreviewID] = useState<string | null>(null);
   useEffect(() => { if (!active) { setPreviewID(null); setComparing(false); } }, [active]);
@@ -91,7 +88,7 @@ export function CanvasAgentGenerationResults({ review, sourceItem, nodes, onFocu
   }
   return <Card size="sm" data-agent-generation-result={review.id}>
     <CardHeader>
-      <CardTitle className="flex flex-wrap items-center justify-between gap-2"><span data-agent-generation-title className="flex min-w-0 items-center gap-2"><HeadingIcon />{kind ? `生成${kind.label}` : "生成结果"}</span><Badge variant="outline">{status}</Badge></CardTitle>
+      <CardTitle className="flex flex-wrap items-center justify-between gap-2"><span data-agent-generation-title className="flex min-w-0 items-center gap-2"><HeadingIcon /><span>{kind ? `生成${kind.label}` : "生成结果"}</span></span><Badge variant="outline">{status}</Badge></CardTitle>
       <CardDescription>{review.items.length} 个节点 · {review.choice === "generate" ? "已确认的提示词与参数" : "内容已保留，可继续修改"}</CardDescription>
     </CardHeader>
     <CardContent className="grid min-w-0 gap-4">
@@ -105,19 +102,19 @@ export function CanvasAgentGenerationResults({ review, sourceItem, nodes, onFocu
         const result = canvasAgentReviewedResult(item, nodes);
         const kind = node.type === "video" ? "video" : node.type === "audio" ? "audio" : "image";
         const unverified = canvasAgentResultNeedsVerification(item, nodes);
-        const KindIcon = mediaKinds[kind].Icon;
+        const KindIcon = nodeMeta[kind].icon;
         const slots = canvasAgentReviewedSlots(item, nodes);
         const submittedAt = canvasAgentGenerationTime(item);
         const taskError = item.taskError || result?.generation_error;
         const outputs = canvasAgentReviewedOutputs(item, nodes);
         const images = kind === "video" ? node.generation_video_reference_image_urls : node.generation_reference_urls;
         return <section key={node.id} className="grid min-w-0 gap-2" aria-label={node.title || `生成节点 ${index + 1}`}>
-          <div className="flex min-w-0 items-center justify-between gap-2"><div className="flex min-w-0 flex-wrap items-center gap-2">{kinds.size > 1 ? <Badge variant="outline" aria-label={`媒体类型：${mediaKinds[kind].label}`}><KindIcon />{mediaKinds[kind].label}</Badge> : null}<p className="min-w-0 break-words font-medium">{index + 1}. {node.title || "未命名节点"}</p></div>{onFocusNode ? <Button type="button" size="sm" variant="ghost" disabled={!nodes.some(live => live.id === node.id)} onClick={() => onFocusNode(node.id)}>定位</Button> : null}</div>
-          {submittedAt ? <time data-agent-generation-time dateTime={submittedAt} title="生成任务开始时间（北京时间）" className="text-xs text-muted-foreground">生成于 {generationTimeFormat.format(new Date(submittedAt))}</time> : null}
+          <div className="flex min-w-0 items-center justify-between gap-2"><div className="flex min-w-0 flex-wrap items-center gap-2">{kinds.size > 1 ? <Badge variant="outline" aria-label={`媒体类型：${nodeMeta[kind].label}`}><KindIcon />{nodeMeta[kind].label}</Badge> : null}<p className="min-w-0 break-words font-medium">{index + 1}. {node.title || "未命名节点"}</p></div>{onFocusNode ? <Button type="button" size="sm" variant="ghost" disabled={!nodes.some(live => live.id === node.id)} onClick={() => onFocusNode(node.id)}>定位</Button> : null}</div>
+          {submittedAt ? <time data-agent-generation-time dateTime={submittedAt} data-tooltip="生成任务开始时间（北京时间）" className="text-xs text-muted-foreground">生成于 {generationTimeFormat.format(new Date(submittedAt))}</time> : null}
           <p data-agent-generation-summary className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{canvasAgentGenerationSummary(node)}</p>
           <Collapsible><div className="flex flex-wrap items-center gap-2">
             <CollapsibleTrigger asChild><Button type="button" size="sm" variant="outline">查看确认内容</Button></CollapsibleTrigger>
-            {onReusePrompt && node.prompt?.trim() ? <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onReusePrompt(node.prompt!)}><ArrowCounterClockwiseIcon />复用提示词</Button> : null}
+            {onReusePrompt && node.prompt?.trim() ? <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onReusePrompt(node.prompt!)}><QuotesIcon />复用提示词</Button> : null}
           </div><CollapsibleContent className="grid min-w-0 gap-2 pt-2">
             <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{node.prompt || "无本地提示词"}</p>
 
@@ -126,20 +123,24 @@ export function CanvasAgentGenerationResults({ review, sourceItem, nodes, onFocu
           {review.choice === "generate" && result ? <>
             {unverified ? <Alert data-agent-result-unverified><AlertTitle>结果待核实</AlertTitle><AlertDescription><p>原任务的结果尚未确认，请先查询原任务。</p>{item.taskError && item.taskError !== result.generation_error ? <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{item.taskError}</p> : null}</AlertDescription></Alert> : null}
             {!unverified && result.generation_status === "loading" ? <Progress value={result.generation_progress || 0} aria-label={`${node.title || "媒体"}生成进度`} /> : null}
-            {!unverified && (slots.length > 1 && taskError || result.generation_status === "error" && !slots.length) ? <Alert variant="destructive" data-agent-task-error><AlertTitle>{slots.length > 1 ? "本批任务错误" : "生成失败"}</AlertTitle><AlertDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">{taskError || "生成失败，请核对节点后重试。"}</AlertDescription></Alert> : null}
-            {!unverified && kind !== "image" && result.generation_status === "loading" && !outputs.length ? <Empty data-agent-pending-media={kind} className={kind === "video" ? "aspect-video min-h-0 p-0" : "h-24 min-h-0 p-0"}><LoadingState compact label={kind === "video" ? "视频生成中…" : "音频生成中…"} /></Empty> : null}
+            {!unverified && (slots.length > 1 && taskError || result.generation_status === "error" && !slots.length) ? <ErrorAlert data-agent-task-error><AlertTitle>{slots.length > 1 ? "本批任务错误" : "生成失败"}</AlertTitle><AlertDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">{taskError || "生成失败，请核对节点后重试。"}<GenerationErrorCopy node={result} time={submittedAt} error={taskError} /></AlertDescription></ErrorAlert> : null}
+            {!unverified && kind !== "image" && result.generation_status === "loading" && !outputs.length ? <Empty data-agent-pending-media={kind} className={kind === "video" ? "aspect-video min-h-0 p-0" : "h-24 min-h-0 p-0"}><LoadingState className="relative min-h-0 w-full flex-1 p-0" label={kind === "video" ? "视频生成中…" : "音频生成中…"} indicator={<GenerationDots active />} /></Empty> : null}
             {slots.length ? <div data-agent-result-grid className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] items-start gap-3">
-              {slots.map(slot => <div key={slot.index} data-agent-result-slot={slot.index} data-status={slot.status} className="grid min-w-0 gap-2">
-                <p className="text-xs text-muted-foreground">图片 {slot.index + 1}</p>
-                {unverified && (!slot.node && (!item.slots || slot.status === "running" || slot.status === "queued") || slot.node && canvasGenerationNeedsRecovery(slot.node)) ? <EmptyState compact className="aspect-square min-h-0" title="结果待核实" /> : slot.node ? <CanvasAgentResultMedia node={slot.node} label={slot.index ? `${node.title || "生成结果"} ${slot.index + 1}` : node.title || "生成结果"} active={active} disabled={disabled} onAddReference={onAddReference} onSaveResult={onSaveResult} onPreview={trigger => { returnFocus.current = trigger; setPreviewID(slot.node!.id); }} />
-                : slot.status === "error" || slot.status === "cancelled" ? <Alert variant={slot.status === "error" ? "destructive" : "default"} className="aspect-square min-h-0 overflow-y-auto"><AlertDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">{(slots.length === 1 ? taskError : undefined) || slot.error || (slot.status === "cancelled" ? "已停止生成" : "生成失败")}</AlertDescription></Alert>
-                : <EmptyState compact className="aspect-square min-h-0 overflow-y-auto" title={slot.status === "queued" ? "等待生成" : "生成中"} />}
-              </div>)}
+              {slots.map(slot => {
+                const SlotAlert = slot.status === "error" ? ErrorAlert : Alert;
+                return <div key={slot.index} data-agent-result-slot={slot.index} data-status={slot.status} className="grid min-w-0 gap-2">
+                  <p className="text-xs text-muted-foreground">图片 {slot.index + 1}</p>
+                  {unverified && (!slot.node && (!item.slots || slot.status === "running" || slot.status === "queued") || slot.node && canvasGenerationNeedsRecovery(slot.node)) ? <EmptyState compact className="aspect-square min-h-0" title="结果待核实" /> : slot.node ? <CanvasAgentResultMedia node={slot.node} label={slot.index ? `${node.title || "生成结果"} ${slot.index + 1}` : node.title || "生成结果"} active={active} disabled={disabled} onAddReference={onAddReference} onSaveResult={onSaveResult} onPreview={trigger => { returnFocus.current = trigger; setPreviewID(slot.node!.id); }} />
+                  : slot.status === "error" || slot.status === "cancelled" ? <SlotAlert className="aspect-square min-h-0 overflow-y-auto"><AlertDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">{(slots.length === 1 ? taskError : undefined) || slot.error || (slot.status === "cancelled" ? "已停止生成" : "生成失败")}{slot.status === "error" ? <GenerationErrorCopy node={result} time={submittedAt} slot={slot.index} error={slot.error || taskError} /> : null}</AlertDescription></SlotAlert>
+                  : slot.status === "queued" ? <EmptyState compact className="aspect-square min-h-0 overflow-y-auto" title="等待生成" />
+                  : <LoadingState className="relative aspect-square h-auto min-h-0 w-full p-0" label="生成中" indicator={<GenerationDots active />} />}
+                </div>;
+              })}
             </div> : outputs.map((output, i) => <CanvasAgentResultMedia key={`${output.id}:${output.task_id}:${output.url}`} node={output} label={i ? `${node.title || "生成结果"} ${i + 1}` : node.title || "生成结果"} active={active} disabled={disabled} onAddReference={onAddReference} onSaveResult={onSaveResult} onPreview={trigger => { returnFocus.current = trigger; setPreviewID(output.id); }} />)}
           </> : null}
           {onQueryResult && review.choice === "generate" && result?.task_id && (unverified || result.generation_status !== "success" || slots.some(slot => slot.status === "error" || slot.status === "cancelled")) ? <div className="grid gap-2"><div><Button type="button" size="sm" variant={unverified ? "default" : "outline"} disabled={disabled || retryDisabled || Boolean(querying)} aria-busy={querying === node.id} onClick={() => void query(item)}>{querying === node.id ? "查询中…" : "查询原任务"}</Button></div><p className="text-xs text-muted-foreground">{unverified ? "核实后再决定是否重新生成" : "查询原任务进度与结果"}</p></div> : null}
-          {queryError?.id === node.id ? <Alert variant="destructive"><AlertDescription>{queryError.text}</AlertDescription></Alert> : null}
-          {!unverified && onRetryResult && review.choice === "generate" && !slots.some(slot => slot.status === "running" || slot.status === "queued") && (result?.generation_status === "error" || slots.some(slot => slot.status === "error" || slot.status === "cancelled")) ? <div><Button type="button" size="sm" variant="outline" disabled={disabled || retryDisabled || result?.generation_status === "loading"} onClick={() => onRetryResult(review.id, item)}><ArrowCounterClockwiseIcon />重新生成</Button></div> : null}
+          {queryError?.id === node.id ? <ErrorAlert><AlertDescription>{queryError.text}</AlertDescription></ErrorAlert> : null}
+          {!unverified && onRetryResult && review.choice === "generate" && !slots.some(slot => slot.status === "running" || slot.status === "queued") && (result?.generation_status === "error" || slots.some(slot => slot.status === "error" || slot.status === "cancelled")) ? <div><Button type="button" size="sm" variant="outline" disabled={disabled || retryDisabled || result?.generation_status === "loading"} onClick={() => onRetryResult(review.id, item)}><ArrowClockwiseIcon />重新生成</Button></div> : null}
         </section>;
       })}
     </CardContent>
@@ -248,7 +249,7 @@ function CanvasAgentResultMedia({ node, label, active, disabled, onAddReference,
     <div className="flex flex-wrap items-center gap-2">
       {onSaveResult ? <Button type="button" size="sm" variant="outline" disabled={saving || disabled} aria-busy={saving} onClick={() => void saveAsset()}><FolderPlusIcon />{saving ? "保存中…" : "存入资产"}</Button> : null}
       <Button type="button" size="sm" variant="outline" disabled={downloading} aria-busy={downloading} onClick={() => void download()}><DownloadSimpleIcon />{downloading ? "下载中…" : "下载"}</Button>
-      {onAddReference ? <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onAddReference(node)}><ImagesIcon />加入参考</Button> : null}
+      {onAddReference ? <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => onAddReference(node)}><PaperclipIcon />加入参考</Button> : null}
     </div>
   </div>;
 }

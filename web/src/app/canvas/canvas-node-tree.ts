@@ -7,7 +7,10 @@ export function canvasNodeTreeRows(nodes: readonly CanvasNode[], filtered: reado
   const groups = new Set(nodes.filter((node) => node.type === "group").map((node) => node.id));
   const children = new Map<string, CanvasNode[]>();
   for (const node of nodes) {
-    if (node.group_id && groups.has(node.group_id)) children.set(node.group_id, [...children.get(node.group_id) || [], node]);
+    if (!node.group_id || !groups.has(node.group_id)) continue;
+    const members = children.get(node.group_id);
+    if (members) members.push(node);
+    else children.set(node.group_id, [node]);
   }
   const visited = new Set<string>();
   const visit = (node: CanvasNode, depth: number): CanvasNodeTreeRow[] => {

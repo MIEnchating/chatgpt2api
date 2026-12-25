@@ -132,7 +132,7 @@
 - 默认支持 `gpt-image-2`、Google Gemini 和 Grok 图片模型，也可通过配置添加其他 NewAPI 图片模型。
 - Gemini 通过 NewAPI 聊天接口生成并支持参考图编辑；Grok 通过 NewAPI 图片接口生成。
 - 图片模型可在设置中独立配置 Gemini、Grok 或 OpenAI Images 协议及画幅、分辨率、参考图等能力；新增同协议型号或渠道别名无需修改代码。
-- 在代码动画中用一句话发起创作。导演会按需追问。确认文字计划后，模型编写动画工程、检查关键帧并修正画面，最后导出 MP4 和工程 ZIP。制作需要支持图片输入的文本模型和 Linux bubblewrap 沙箱。详见[代码动画说明](./docs/motion-generation.md)。
+- 在代码动画中用一句话发起创作。导演会按需追问。确认文字计划后，模型编写动画工程、检查关键帧并修正画面，最后导出 MP4 和工程 ZIP。制作需要支持图片输入的文本模型，抽帧、音轨合成和 MP4 编码使用用户的浏览器。详见[代码动画说明](./docs/motion-generation.md)。
 - Gemini 3 图片模型最多支持 14 张参考图；Grok 生图按 xAI 官方协议提供画幅比例、1K/2K 分辨率，Grok 2.0 另支持低/中质量档位。
 - 支持流式图片生成和渐进预览；部分渠道只返回最终图片，上游错误会保留原始请求语义并直接返回。
 - GPT 图片局部编辑使用官方 multipart `mask` 文件字段；遮罩会校验 PNG、alpha 通道和尺寸，并且不会把原始 base64 写入任务或图片元数据。
@@ -163,7 +163,7 @@ web/src/lib/*          前端任务合同、模型能力与请求适配
 web/public/director    与画布隔离的 3D 导演台静态应用
 internal/httpapi       登录态 HTTP 边界、RBAC、参数校验与上游编排
 internal/protocol      无状态的图片/视频上游合同、传输驱动和结果归一化
-motion/                动效预览与服务端渲染入口、独立 Node.js 渲染依赖
+motion/                浏览器预览与参数分镜共用的绘制、声音及字体资源
 internal/videocontract 视频模型契约的持久化、版本与运行时发布
 internal/service       画布、任务、资产、工作流、存储同步等领域逻辑
 internal/storage       SQLite/PostgreSQL/MySQL 持久化抽象

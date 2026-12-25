@@ -1,5 +1,5 @@
 import type { CreationTask, ImageOutputFormat, ImageQualityCheck, ImageVisibility } from "@/lib/api";
-import { normalizeGenerationProgress } from "@/lib/generation-task-contract";
+import { generationOutputBytes, normalizeGenerationProgress } from "@/lib/generation-task-contract";
 import { getManagedImagePathFromUrl } from "@/lib/image-path";
 import { deriveGenerationTaskStatus, effectiveTaskOutputStatus, effectiveTaskSlotStatus, hasFinalTaskOutput, isTaskActive, taskImageHasPreview } from "@/lib/image-task-state";
 import { videoTaskContractReferencesEqual } from "@/lib/video-task-contract";
@@ -7,7 +7,17 @@ import type { ImageTurn, StoredImage } from "@/store/image-conversations";
 import type { StudioAgentResult } from "@/lib/studio-agent";
 import { normalizeGeminiImageContext } from "@/lib/gemini-image-conversation";
 
+export const STUDIO_RESULT_DRAG_TYPE = "application/x-yunmian-studio-result";
+
 type CreationTaskDataItem = NonNullable<CreationTask["data"]>[number];
+
+export function isStoredVideo(image: StoredImage) {
+  return image.mediaType === "video" || Boolean(image.videoUrl) || image.mimeType?.startsWith("video/") === true;
+}
+
+export function imageSelectionKey(conversationId: string, turnId: string, imageId: string) {
+  return `${conversationId}:${turnId}:${imageId}`;
+}
 
 export function imageMimeTypeForOutputFormat(format?: ImageOutputFormat) {
   return format === "svg" ? "image/svg+xml" : `image/${format || "png"}`;
@@ -26,12 +36,15 @@ export function imageTaskIdForImage(turnId: string, images: StoredImage[], image
   return images[imageIndex]?.taskId || imageTaskBatchId(turnId, imageIndex);
 }
 
-export function imageDataIndexForTask(images: StoredImage[], imageIndex: number) {
-  const taskId = images[imageIndex]?.taskId || images[imageIndex]?.id;
-  if (!taskId) {
-    return 0;
-  }
-  return images.slice(0, imageIndex + 1).filter((image) => (image.taskId || image.id) === taskId).length - 1;
+export function imageTaskOutputIndices(images: readonly StoredImage[]) {
+  const counts = new Map<string, number>();
+  return images.map(image => {
+    const id = image.taskId || image.id;
+    if (!id) return 0;
+    const index = counts.get(id) ?? 0;
+    counts.set(id, index + 1);
+    return index;
+  });
 }
 
 const STORED_IMAGE_FIELDS: Array<keyof StoredImage> = [
@@ -52,6 +65,7 @@ const STORED_IMAGE_FIELDS: Array<keyof StoredImage> = [
   "mediaType",
   "videoUrl",
   "mimeType",
+  "bytes",
   "width",
   "height",
   "resolution",
@@ -205,6 +219,7 @@ export function taskDataToStoredImage(image: StoredImage, task: CreationTask, da
       url: isVideo ? videoUrl || item.url : item.url,
       mediaType: isVideo ? "video" as const : "image" as const,
       videoUrl: isVideo ? videoUrl || item.url : undefined,
+      bytes: generationOutputBytes(item),
       mimeType: isVideo ? item.mime_type || "video/mp4" : undefined,
       path: !isVideo && item.url ? getManagedImagePathFromUrl(item.url) || image.path : image.path,
       visibility: taskVisibility,
@@ -442,13 +457,20 @@ export function taskDataToStoredImage(image: StoredImage, task: CreationTask, da
 
 export function studioAgentTaskImages(turn: ImageTurn, submitted: StudioAgentResult["tasks"], tasks: CreationTask[]) {
   const byId = new Map(tasks.map(task => [task.id, task]));
+  const readyByTask = new Map<string, Map<string, StoredImage>>();
+  for (const image of turn.images) {
+    if (!image.taskId || image.status !== "success") continue;
+    const ready = readyByTask.get(image.taskId);
+    if (ready) ready.set(image.id, image);
+    else readyByTask.set(image.taskId, new Map([[image.id, image]]));
+  }
   return submitted.flatMap(({ id }) => {
     const task = byId.get(id);
-    const ready = turn.images.filter(image => image.taskId === id && image.status === "success");
-    if (!task) return ready;
+    const ready = readyByTask.get(id);
+    if (!task) return ready ? [...ready.values()] : [];
     return Array.from({ length: Math.max(1, task.data?.length || 0) }, (_, index) => {
       const imageId = `${id}-${index}`;
-      const existing = ready.find(image => image.id === imageId);
+      const existing = ready?.get(imageId);
       const result = taskDataToStoredImage(existing ?? { id: imageId, taskId: id }, task, index, turn.visibility);
       if (!existing) return result;
       if (result.status !== "success") return existing;

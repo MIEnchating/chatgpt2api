@@ -4,7 +4,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Toggle } from "@/components/ui/toggle";
 import { TooltipHint } from "@/components/ui/tooltip";
 import { useRef, useState } from "react";
-import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { AgentIcon } from "@/components/agent/agent-icon";
 import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
 import { PlugsConnectedIcon as Plug } from "@phosphor-icons/react/dist/csr/PlugsConnected";
 import { TerminalWindowIcon as Terminal } from "@phosphor-icons/react/dist/csr/TerminalWindow";
@@ -45,7 +45,7 @@ export function CanvasAgentEnginePicker({ mode, disabled, connected, connecting,
       </PopoverHeader>
       <div className="space-y-2 p-3" role="group" aria-label="Agent 引擎">
         {([
-          { value: "native", label: "内置 Agent", description: "使用已配置的模型，直接在画布中创作", icon: Bot },
+          { value: "native", label: "内置 Agent", description: "使用已配置的模型，直接在画布中创作", icon: AgentIcon },
           { value: "codex", label: "本地 Codex", description: "连接本地 Codex，协作编辑当前画布", icon: Terminal },
         ] as const).map(({ value, label, description, icon: Icon }) => <Toggle variant="outline" key={value} type="button" pressed={mode === value} disabled={disabled} onClick={() => onModeChange(value)} className="flex w-full items-start text-left justify-start h-auto min-h-8 whitespace-normal py-2">
           <Icon className="mt-0.5 size-4 shrink-0" />

@@ -47,7 +47,7 @@ func isGoogleGeminiImageModelName(value string) bool {
 	case "gemini-3.1-flash-lite-image",
 		"gemini-3.1-flash-image",
 		"gemini-3.1-flash-image-preview",
-		"gemini-3-pro-image",
+		"gemini-3-pro-image", "gemini-3-pro-image-preview",
 		"gemini-nano-banana-2.1",
 		"gemini-nano-banana-3",
 		"gemini-2.5-flash-image":
@@ -202,4 +202,18 @@ func IsAgnesImageResolutionModel(model string) bool {
 func IsGPTImage26(model string) bool {
 	value := strings.ToLower(strings.TrimSpace(model))
 	return value == "gpt-image-2.6-sunburst" || value == "gpt-image-2.6-flare"
+}
+
+// IsGPTImage25Or26 matches the Sunburst and Flare models.
+func IsGPTImage25Or26(model string) bool {
+	switch strings.ToLower(strings.TrimSpace(model)) {
+	case "gpt-image-2.5-flare", "gpt-image-2.5-sunburst", "gpt-image-2.5-flare-2026-09-08", "gpt-image-2.5-sunburst-2026-09-08":
+		return true
+	}
+	return IsGPTImage26(model)
+}
+
+func IsGPTImage2(model string) bool {
+	name := strings.ToLower(strings.TrimSpace(model))
+	return name == "gpt-image-2" || name == "gpt-image-2-2026-04-21" || IsGPTImage25Or26(name)
 }

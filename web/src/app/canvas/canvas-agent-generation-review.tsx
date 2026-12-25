@@ -5,7 +5,8 @@ import { Confirmation } from "@/components/ai-elements/confirmation";
 import { PromptInput } from "@/components/ai-elements/prompt-input";
 import { InputGroupTextarea } from "@/components/ui/input-group";
 import { Button } from "@/components/ui/button";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { FieldSet } from "@/components/ui/field";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
@@ -18,7 +19,8 @@ import { CanvasAudioSettingsFields } from "./canvas-audio-node";
 import { CanvasAgentAttachments } from "./canvas-agent-attachments";
 import { canvasAudioReferences } from "./canvas-audio";
 import { buildCanvasGenerationContext, canvasGenerationReferenceImageURLs, canvasVideoGenerationReferences } from "./canvas-generation-context";
-import { canvasVideoModelPatch, canvasVideoSettingsPatch, canvasVideoSettingsValue } from "./canvas-video-parameters";
+import { videoModelContract } from "@/lib/video-model-contracts";
+import { canvasVideoParameters, canvasVideoModelPatch, canvasVideoSettingsPatch, canvasVideoSettingsValue } from "./canvas-video-parameters";
 import { supportsVideoFrameReferences } from "@/lib/video-model-capabilities";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
 import type { CanvasConnection, CanvasNode } from "@/services/api/canvas";
@@ -100,7 +102,9 @@ export function CanvasAgentGenerationReview(props: Props) {
             const model = mode === "video" ? node.generation_video_model || props.generation.videoModel : mode === "audio" ? node.generation_audio_model || props.generation.audioModel : node.generation_model || props.generation.imageModel;
             const options = mode === "audio" ? props.audioModels : props.mediaModels[mode].options;
             const context = buildCanvasGenerationContext(node.id, props.nodes, props.connections, node.prompt || "");
-            const videoReferences = canvasVideoGenerationReferences(context, node.generation_video_reference_image_urls || [], supportsVideoFrameReferences(model));
+            const contract = mode === "video" ? videoModelContract(model) : undefined;
+            const videoSettings = mode === "video" ? canvasVideoSettingsValue(canvasVideoParameters({ ...node, generation_video_model: model }, contract)) : undefined;
+            const videoReferences = canvasVideoGenerationReferences(context, node.generation_video_reference_image_urls || [], supportsVideoFrameReferences(contract ?? model));
             const imageURLs = mode === "image" ? canvasGenerationReferenceImageURLs(node, context.referenceImageURLs, Infinity) : mode === "video" ? [...videoReferences.referenceImageURLs, videoReferences.firstFrameURL, videoReferences.lastFrameURL].filter(Boolean) : [];
             const audioReferences = canvasAudioReferences(node.id, props.nodes, props.connections);
             const attachments: CanvasAssistantReference[] = [
@@ -115,17 +119,17 @@ export function CanvasAgentGenerationReview(props: Props) {
               {context.prompt !== (node.prompt || "") ? <Collapsible className="min-w-0 text-sm"><CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm">查看完整提示词（含上游文本）</Button></CollapsibleTrigger><CollapsibleContent><p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{context.prompt}</p></CollapsibleContent></Collapsible> : null}
               {attachments.length ? <CanvasAgentAttachments active={props.active} attachments={attachments} /> : <p className="text-xs text-muted-foreground">无参考资产</p>}
               <div className="flex min-w-0 flex-wrap items-center gap-2">
-                <ModelPicker label={`${node.title || "节点"}生成模型`} value={model} options={options} disabled={disabled} onValueChange={value => change(mode === "video" ? canvasVideoModelPatch(value) : mode === "audio" ? { generation_audio_model: value } : { generation_model: value })} />
-                {mode === "image" ? <CanvasImageParameterPopover node={node} imageModel={model} imageModels={options} showModel={false} disabled={disabled} onChange={change} /> : <CanvasParameterPopover disabled={disabled} icon={<SlidersHorizontalIcon />} label={mode === "video" ? "视频参数" : "音频参数"} summary={mode === "video" ? `${canvasVideoSettingsValue({ ...node, generation_video_model: model }).seconds} 秒` : "声音与格式"}>
-                  <FieldSet disabled={disabled}>{mode === "video" ? <VideoSettingsPanel model={model} value={canvasVideoSettingsValue({ ...node, generation_video_model: model })} onChange={patch => change(canvasVideoSettingsPatch(model, patch))} showTaskCount={false} /> : <CanvasAudioSettingsFields node={{ ...node, generation_audio_model: model }} models={options} audioReferences={audioReferences} relayTokenName={tokenNameForModel("audio", model)} showModel={false} onChange={change} />}</FieldSet>
+                <ModelPicker priceKind={mode} label={`${node.title || "节点"}生成模型`} value={model} options={options} disabled={disabled} onValueChange={value => change(mode === "video" ? canvasVideoModelPatch(value) : mode === "audio" ? { generation_audio_model: value } : { generation_model: value })} />
+                {mode === "image" ? <CanvasImageParameterPopover node={node} imageModel={model} imageModels={options} showModel={false} disabled={disabled} onChange={change} /> : <CanvasParameterPopover disabled={disabled} icon={<SlidersHorizontalIcon />} label={mode === "video" ? "视频参数" : "音频参数"} summary={videoSettings ? `${videoSettings.seconds} 秒` : "声音与格式"}>
+                  <FieldSet disabled={disabled}>{videoSettings ? <VideoSettingsPanel model={model} contract={contract} value={videoSettings} onChange={patch => change(canvasVideoSettingsPatch(model, patch))} showTaskCount={false} /> : <CanvasAudioSettingsFields node={{ ...node, generation_audio_model: model }} models={options} audioReferences={audioReferences} relayTokenName={tokenNameForModel("audio", model)} showModel={false} onChange={change} />}</FieldSet>
                 </CanvasParameterPopover>}
               </div>
             </section>;
           })}
         </FieldSet>
       </ScrollArea>
-      {invalid ? <Alert variant="destructive"><AlertDescription>待生成节点状态已变化，请重新核对或暂不生成。</AlertDescription></Alert> : null}
-      {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
+      {invalid ? <ErrorAlert><AlertDescription>待生成节点状态已变化，请重新核对或暂不生成。</AlertDescription></ErrorAlert> : null}
+      {error ? <ErrorAlert><AlertDescription>{error}</AlertDescription></ErrorAlert> : null}
       <div className="flex flex-wrap justify-end gap-2">
         <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => void answer(false)}>暂不生成</Button>
         <Button type="button" size="sm" disabled={disabled || invalid} aria-busy={saving} onClick={() => void answer(true)}>{saving ? "正在保存…" : "确认并生成"}</Button>

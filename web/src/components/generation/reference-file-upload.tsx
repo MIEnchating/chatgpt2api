@@ -69,7 +69,7 @@ export function ReferenceFileUpload({ label, hint, accept, disabled = false, loa
     <AttachmentTrigger
       aria-label={label}
       aria-busy={loading || busy || undefined}
-      title={`${label} · ${hint} · 点击或拖入`}
+      data-tooltip={`${label} · ${hint} · 点击或拖入`}
       disabled={unavailable}
       onClick={() => inputRef.current?.click()}
     />

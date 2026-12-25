@@ -122,6 +122,7 @@ func (a *App) writeLoginResponseWithOnboarding(w http.ResponseWriter, identity s
 		"creation_rpm_limit":        a.identityCreationRPMLimit(identity),
 		"menu_paths":                permissions.MenuPaths,
 		"api_permissions":           permissions.APIPermissions,
+		"disabled_modules":          append([]string{}, permissions.DisabledModules...),
 		"menus":                     service.FilterMenuPermissions(permissions.MenuPaths),
 	}
 	if len(warnings) > 0 {

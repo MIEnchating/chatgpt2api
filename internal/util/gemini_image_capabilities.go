@@ -28,7 +28,7 @@ func GeminiImageCapabilitiesFor(model string) GeminiImageCapabilities {
 		capabilities.WebSearch, capabilities.ImageSearch = true, true
 	case "gemini-3.1-flash-lite-image":
 		capabilities.ThinkingLevels = []string{"minimal", "high"}
-	case "gemini-3-pro-image":
+	case "gemini-3-pro-image", "gemini-3-pro-image-preview":
 		capabilities.WebSearch = true
 	}
 	return capabilities

@@ -1,6 +1,7 @@
 // shadcn/ui (MIT). See LICENSE.shadcn.
 import * as React from "react"
 import { cva, type VariantProps } from "class-variance-authority"
+import { wrapControlLabels } from "./icon-label"
 import { cn } from "@/lib/utils"
 import { Slot } from "radix-ui"
 
@@ -28,6 +29,7 @@ const badgeVariants = cva(
 )
 
 function Badge({
+  children,
   className,
   variant = "default",
   asChild = false,
@@ -42,7 +44,9 @@ function Badge({
       data-variant={variant}
       className={cn(badgeVariants({ variant }), className)}
       {...props}
-    />
+    >
+      {wrapControlLabels(children)}
+    </Comp>
   )
 }
 

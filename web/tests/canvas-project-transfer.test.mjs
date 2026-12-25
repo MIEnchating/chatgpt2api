@@ -175,3 +175,13 @@ test("canvas import waits for in-flight uploads and cleans them without starting
     assert.deepEqual(cleanup.mock.calls[0][0].sort(), ["server:new-1", "server:new-2", "server:new-3"]);
   } finally { upload.mockRestore(); cleanup.mockRestore(); }
 });
+
+test("content source survives project ZIP as literal text even when it resembles a media path", async () => {
+  const nodes = ["html", "svg", "markdown"].map((document_format, i) => ({
+    id: String(i), type: "document", document_format, document_source: ["<h1>{{input}}</h1>", "<svg><circle r='5'/></svg>", "/api/files/example/content"][i],
+  }));
+  const [restored] = await readCanvasProjectArchive(await createCanvasProjectArchive([{ ...project, nodes }]));
+  assert.deepEqual(restored.nodes, nodes);
+  nodes[0].document_source = "<script>example</script>";
+  await assert.rejects(readCanvasProjectArchive(await archive([{ project: { ...project, nodes }, files: [] }])), /内容节点/);
+});

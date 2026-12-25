@@ -133,7 +133,7 @@ func (s *CanvasAgentService) UpdateQueue(identity Identity, project string, upda
 			}
 			references := append([]map[string]any{}, util.AsMapSlice(update.Message["references"])...)
 			for _, ref := range references {
-				if !slices.Contains([]string{"image", "panorama", "text", "video", "audio", "config", "director", "script", "group"}, util.Clean(ref["type"])) {
+				if !slices.Contains([]string{"image", "panorama", "text", "video", "audio", "config", "director", "script", "document", "group"}, util.Clean(ref["type"])) {
 					return false, invalidCanvasDocument("无效的排队消息引用")
 				}
 				if ref["source"] != "attachment" {

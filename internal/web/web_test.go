@@ -18,8 +18,8 @@ func TestHandlerServesEmbeddedSPA(t *testing.T) {
 	if !strings.Contains(res.Body.String(), `<div id="root"></div>`) {
 		t.Fatalf("SPA route body missing root element: %q", res.Body.String())
 	}
-	if got := res.Header().Get("Cache-Control"); got != "no-cache" {
-		t.Fatalf("SPA route Cache-Control = %q, want no-cache", got)
+	if got := res.Header().Get("Cache-Control"); got != "no-cache, no-transform" {
+		t.Fatalf("SPA route Cache-Control = %q, want no-cache, no-transform", got)
 	}
 }
 
@@ -39,7 +39,7 @@ func TestAssetEditorDeepLinks(t *testing.T) {
 	for _, route := range []string{"/assets/new", "/assets/file-1/edit", "/assets/file.2/edit/?tab=text"} {
 		res := httptest.NewRecorder()
 		Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, route, nil))
-		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `<div id="root"></div>`) || res.Header().Get("Cache-Control") != "no-cache" {
+		if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `<div id="root"></div>`) || res.Header().Get("Cache-Control") != "no-cache, no-transform" {
 			t.Errorf("%s: expected revalidatable SPA, got %d", route, res.Code)
 		}
 	}
@@ -75,15 +75,21 @@ func TestHandlerCachesVersionedBuildAssets(t *testing.T) {
 }
 
 func TestHandlerRevalidatesUnversionedPagesAndPublicAssets(t *testing.T) {
-	for _, url := range []string{"/", "/settings", "/director/", "/logo-mark.svg"} {
+	for url, want := range map[string]string{
+		"/":              "no-cache, no-transform",
+		"/canvas":        "no-cache, no-transform",
+		"/index.html":    "no-cache, no-transform",
+		"/director/":     "no-cache",
+		"/logo-mark.svg": "no-cache",
+	} {
 		t.Run(url, func(t *testing.T) {
 			res := httptest.NewRecorder()
 			Handler().ServeHTTP(res, httptest.NewRequest(http.MethodGet, url, nil))
 			if res.Code != http.StatusOK {
 				t.Fatalf("status = %d", res.Code)
 			}
-			if got := res.Header().Get("Cache-Control"); got != "no-cache" {
-				t.Fatalf("unversioned asset Cache-Control = %q", got)
+			if got := res.Header().Get("Cache-Control"); got != want {
+				t.Fatalf("unversioned asset Cache-Control = %q, want %q", got, want)
 			}
 		})
 	}

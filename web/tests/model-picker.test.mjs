@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
+import { modelGroupProvider } from "../src/lib/model-providers.ts";
 import ts from "typescript";
 import { groupModelsByFamily, resolveModelGroupConfig } from "../src/lib/model-groups.ts";
 
@@ -32,8 +33,12 @@ function pickerHarness() {
   const dependencies = {
     react: hook, "react/jsx-runtime": { jsx, jsxs: jsx }, "@phosphor-icons/react/dist/csr/CaretDown": { CaretDownIcon: "ChevronDown" },
     "@/components/ai-elements/model-selector": selectors, "@/components/ui/button": { Button: "Button" },
+    "@/components/model-provider-icon": { ModelProviderIcon: "ModelProviderIcon" },
+    "@/lib/model-providers": { modelGroupProvider },
+    "@/lib/model-call-methods": { configuredModelGroups: () => undefined },
+    "@/lib/use-model-prices": { useModelPrices: (kind) => kind && (model => model === "minimax-h3" ? "$0.1/秒" : "") },
     "@/lib/model-groups": { groupModelsByFamily, resolveModelGroupConfig }, "@/lib/utils": { cn: (...parts) => parts.filter(Boolean).join(" ") },
-    "@/lib/api": { fetchModelConfig: async () => { requests.push("config"); return { config: { text_models: ["gpt-6.1-sol"], image_models: [], video_models: ["minimax-h3", "blocked-model"], audio_models: [], model_groups: { overrides: { "minimax-h3": "视频优先" }, order: ["视频优先"] } } }; } },
+    "@/lib/api": { fetchModelConfig: async () => { requests.push("config"); return { config: { text_models: ["gpt-6.1-sol"], image_models: [], video_models: ["minimax-h3", "blocked-model"], audio_models: [], model_groups: { overrides: { "minimax-h3": "视频优先" }, order: ["视频优先"], icons: { "视频优先": "minimax" } } } }; } },
   };
   new Function("exports", "require", code)(exports, name => { assert.ok(name in dependencies, name); return dependencies[name]; });
   return {
@@ -56,13 +61,13 @@ function find(tree, type) {
 
 test("closed model pickers keep the selected label without constructing option descriptions or controls", () => {
   const picker = pickerHarness();
-  let descriptions = 0, checks = 0;
+  let checks = 0;
   const options = Array.from({ length: 2000 }, (_, index) => ({ value: `model-${index}`, label: `模型 ${index}` }));
-  const props = { label: "Agent 对话模型", value: "model-1999", options, onValueChange: () => assert.fail("closed picker selected a model"), renderDescription: () => { descriptions++; return "价格"; }, isModelDisabled: () => { checks++; return false; } };
+  const props = { label: "Agent 对话模型", value: "model-1999", options, onValueChange: () => assert.fail("closed picker selected a model"), priceKind: "text", isModelDisabled: () => { checks++; return false; } };
   const tree = picker.render(props);
   assert.equal(find(tree, "ModelSelectorName")[0].props.children, "模型 1999");
   assert.equal(find(tree, "ModelSelectorItem").length, 0);
-  assert.equal(descriptions, 0);
+  assert.equal(find(tree, "div").length, 0);
   assert.equal(checks, 0);
   assert.deepEqual(picker.requests, []);
   assert.equal(find(tree, "ChevronDown")[0].props.weight ?? "regular", "regular");
@@ -71,7 +76,7 @@ test("closed model pickers keep the selected label without constructing option d
 
 test("opening a model picker preserves grouping, searchable names, disabled choices and selection", async () => {
   const picker = pickerHarness(), changes = [], opened = [];
-  const props = { label: "视频模型", value: "minimax-h3", options: ["gpt-6.1-sol", {value: "minimax-h3", label: "海螺 H3"}, "minimax-h3", "blocked-model"], onValueChange: model => changes.push(model), onOpenChange: value => opened.push(value), isModelDisabled: model => model === "blocked-model", renderDescription: model => `价格：${model}` };
+  const props = { label: "视频模型", value: "minimax-h3", options: ["gpt-6.1-sol", {value: "minimax-h3", label: "海螺 H3"}, "minimax-h3", "blocked-model"], onValueChange: model => changes.push(model), onOpenChange: value => opened.push(value), isModelDisabled: model => model === "blocked-model", priceKind: "video" };
   let tree = picker.render(props);
   tree.props.onOpenChange(true);
   tree = picker.render(props);
@@ -80,7 +85,11 @@ test("opening a model picker preserves grouping, searchable names, disabled choi
   assert.equal(tree.props.open, true);
   assert.equal(find(tree, "ChevronDown")[0].props.weight ?? "regular", "regular");
   assert.equal(find(tree, "ModelSelectorInput")[0].props["aria-label"], "搜索模型");
-  assert.equal(find(tree, "ModelSelectorGroup")[0].props.heading, "视频优先");
+  const groups = find(tree, "ModelSelectorGroup");
+  assert.equal(groups[0].props.value, "视频优先");
+  assert.equal(find(groups[0].props.heading, "ModelProviderIcon")[0].props.provider, "minimax");
+  assert.equal(find(groups[1].props.heading, "ModelProviderIcon")[0].props.provider, "openai");
+  assert.ok(find(tree, "div").some(node => node.props.children === "$0.1/秒"));
   const items = find(tree, "ModelSelectorItem");
   assert.equal(items.length, 3);
   const selected = items.find(item => item.props.value === "minimax-h3");

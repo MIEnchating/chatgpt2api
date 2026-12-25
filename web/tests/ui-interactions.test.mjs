@@ -570,26 +570,20 @@ test("retries use selected models for new media and keep the source model for dr
   assert.deepEqual(retry({ mode: "video" }), { kind: "video", model: "new-video" });
   assert.deepEqual(retry({ mode: "video", videoDraftSourceTaskId: "draft" }), { kind: "video", model: "source" });
   assert.deepEqual(retry({ mode: "video", videoRenderer: "hyperframes" }), { kind: "text", model: "source" });
-  const retryImageSource = imagePageSource.slice(
+  const source = imagePageSource.slice(
     imagePageSource.indexOf("const handleRetryImage"),
-    imagePageSource.indexOf("const handleRegenerateTurn"),
+    imagePageSource.indexOf("const handleConvertVideoDraft"),
   );
-  const regenerateSource = imagePageSource.slice(
-    imagePageSource.indexOf("const handleRegenerateTurn"),
-    imagePageSource.indexOf("const handleSaveEditingTurn"),
-  );
-  for (const source of [retryImageSource, regenerateSource]) {
-    assert.match(source, /studioRetryRoute\(targetTurn, imageModel, videoModel\)/);
-    assert.match(source, /normalizeRetryVideoTurnFields\(targetTurn, retryModel\)/);
-    assert.match(source, /model: retryModel/);
-    assert.match(source, /relayTokenNameForKind\(retryKind, retryModel\)/);
-    assert.doesNotMatch(source, /isConfiguredCreationModel\(targetTurn\.mode, targetTurn\.model\)/);
-  }
+  assert.match(source, /studioRetryRoute\(targetTurn, imageModel, videoModel\)/);
+  assert.match(source, /normalizeRetryVideoTurnFields\(targetTurn, retryModel\)/);
+  assert.match(source, /model: retryModel/);
+  assert.match(source, /relayTokenNameForKind\(retryKind, retryModel\)/);
+  assert.doesNotMatch(source, /isConfiguredCreationModel\(targetTurn\.mode, targetTurn\.model\)/);
 });
 
 test("image and video ratio controls retain labels and size previews", () => {
   assert.match(imageSizePresetControlsSource, />宽高比<\/ImageParameterLabel>/);
-  assert.match(imageSizePresetControlsSource, /<GenerationSizeBadge/);
+  assert.match(imageSettingsPanelSource, /<DimensionInput/);
   assert.match(videoSettingsPanelSource, />画幅比例<\/ImageParameterLabel>/);
   assert.match(videoSettingsPanelSource, /const displayRatio = videoWorkbenchRatioForSize\(displaySize\)/);
   assert.doesNotMatch(videoSettingsPanelSource, /const displayRatio = videoWorkbenchRatioForSize\(value\.size\)/);
@@ -703,6 +697,6 @@ test("creation composer delegates model search and selection to its shared picke
   assert.match(imageComposerSource, /onChange=\{\(model\) => \{ if \(composerMode === "video"\) onVideoModelChange\(model\); else onImageModelChange\(model as ImageModel\); \}\}/);
   assert.match(creationModelSelectorSource, /<ModelPicker value=\{value\} options=\{options\} onValueChange=\{onChange\}/);
   assert.match(creationModelSelectorSource, /isModelDisabled=\{isDisabled\}/);
-  assert.match(creationModelSelectorSource, /renderDescription=/);
+  assert.match(creationModelSelectorSource, /priceKind=\{kind\}/);
   assert.doesNotMatch(creationModelSelectorSource, /<Popover|<Command/);
 });

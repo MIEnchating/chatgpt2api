@@ -1,19 +1,25 @@
+import { canvasNodeFallbackTitle } from "./canvas-node-info";
+import { canvasDocumentValuesEqual } from "./canvas-document-equality";
+import { canvasSnapshotInputIndex } from "./canvas-config-inputs";
+import { CanvasDocumentPreview } from "./canvas-document-node";
+import { contentInputText } from "./canvas-content";
 import { Card } from "@/components/ui/card";
 import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
 import { ArrowsOutIcon as Maximize } from "@phosphor-icons/react/dist/csr/ArrowsOut";
 import { MinusIcon as Minus } from "@phosphor-icons/react/dist/csr/Minus";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
-import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { LinkBreakIcon } from "@phosphor-icons/react/dist/csr/LinkBreak";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 
-import { visibleCanvasNodes } from "@/app/canvas/canvas-batches";
+import { canvasBatchDisplayConnections, canvasReferenceConnections, visibleCanvasNodes } from "@/app/canvas/canvas-batches";
 import { canvasConnectionPath } from "@/app/canvas/canvas-connections";
 import { canvasNodeBounds } from "@/app/canvas/canvas-groups";
 import { canvasGridMetrics, clampCanvasZoom, setCanvasViewportZoom, zoomCanvasViewport } from "@/app/canvas/canvas-viewport";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { LoadingState } from "@/components/ui/loading-state";
+import { ContentLoading } from "@/components/page-loading";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
@@ -43,12 +49,15 @@ export default function SharedCanvasPage() {
   useEffect(() => {
     const controller = new AbortController();
     let initial = true;
+    let loading = false;
     let timer: number | undefined;
     const load = async () => {
+      if (loading || window.document.visibilityState !== "visible") return;
+      loading = true;
       try {
         const result = await fetchSharedCanvas(token, controller.signal);
         if (controller.signal.aborted) return;
-        setDocument(result.document);
+        setDocument(current => canvasDocumentValuesEqual(current, result.document) ? current : result.document);
         setError("");
         if (initial) { fit(result.document); initial = false; }
       } catch (error) {
@@ -58,11 +67,23 @@ export default function SharedCanvasPage() {
         setPreview(null);
         setError(error instanceof Error ? error.message : "分享不存在或已取消");
       } finally {
-        if (!controller.signal.aborted) timer = window.setTimeout(() => void load(), 15000);
+        loading = false;
+        if (!controller.signal.aborted && window.document.visibilityState === "visible") {
+          timer = window.setTimeout(() => void load(), 15000);
+        }
       }
     };
+    const refresh = () => {
+      window.clearTimeout(timer);
+      void load();
+    };
+    window.document.addEventListener("visibilitychange", refresh);
     void load();
-    return () => { controller.abort(); window.clearTimeout(timer); };
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+      window.document.removeEventListener("visibilitychange", refresh);
+    };
   }, [token, retry, fit]);
 
   useEffect(() => {
@@ -84,6 +105,7 @@ export default function SharedCanvasPage() {
   }
 
   const nodes = useMemo(() => document ? visibleCanvasNodes(document.nodes) : [], [document]);
+  const connections = useMemo(() => document ? canvasBatchDisplayConnections(document.nodes, canvasReferenceConnections(document.nodes, document.connections)) : [], [document]);
   const openPreview = useCallback((node: CanvasNode) => {
     setPreview(node);
     setPreviewOpen(true);
@@ -98,7 +120,13 @@ export default function SharedCanvasPage() {
       const direction = { ArrowLeft: [80, 0], ArrowRight: [-80, 0], ArrowUp: [0, 80], ArrowDown: [0, -80] }[event.key];
       if (direction) { event.preventDefault(); setViewport((current) => ({ ...current, x: current.x + direction[0], y: current.y + direction[1] })); }
     }}>
-    {!document ? error ? <EmptyState role="alert" headingLevel={1} className="h-full" title="无法查看分享" description={error} action={<Button variant="outline" onClick={() => setRetry((value) => value + 1)}><RefreshCw />重试</Button>} /> : <LoadingState label="正在加载分享画布" /> : <>
+    {!document ? error ? (
+      <div data-share-interactive className="h-full">
+        <PageError icon={LinkBreakIcon} title="无法查看分享" description={error}>
+          <PageErrorRetry onClick={() => setRetry((value) => value + 1)} />
+        </PageError>
+      </div>
+    ) : <ContentLoading label="正在加载分享画布" /> : <>
       <div className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing"
         style={document.background === "plain" ? undefined : { backgroundImage: document.background === "grid" ? "linear-gradient(to right, var(--border) 1px, transparent 1px), linear-gradient(to bottom, var(--border) 1px, transparent 1px)" : "radial-gradient(circle, var(--border) 1px, transparent 1px)", backgroundSize: `${grid.size}px ${grid.size}px`, backgroundPosition: `${grid.x}px ${grid.y}px` }}
         onPointerDown={(event) => {
@@ -128,10 +156,10 @@ export default function SharedCanvasPage() {
         onPointerCancel={(event) => pointers.current.delete(event.pointerId)}
         onLostPointerCapture={(event) => pointers.current.delete(event.pointerId)}>
         <div className="absolute left-0 top-0 origin-top-left" style={{ transform: `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.zoom})` }}>
-          <SharedCanvasScene nodes={nodes} connections={document.connections} onPreview={openPreview} />
+          <SharedCanvasScene nodes={nodes} connections={connections} onPreview={openPreview} />
         </div>
       </div>
-      <header className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-3"><Card className="min-w-0 max-w-full flex-row items-center gap-3 px-3 py-2"><h1 className="min-w-0 truncate text-sm font-semibold" title={document.title}>{document.title}</h1><p className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"><Eye className="size-3.5" />只读分享</p></Card></header>
+      <header className="pointer-events-none absolute inset-x-3 top-3 flex items-start justify-between gap-3"><Card className="min-w-0 max-w-full flex-row items-center gap-3 px-3 py-2"><h1 className="min-w-0 truncate text-sm font-semibold" data-tooltip={document.title}>{document.title}</h1><p className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground"><Eye className="size-3.5" /><span>只读分享</span></p></Card></header>
       {!nodes.length ? <EmptyState compact title="画布暂无内容" className="pointer-events-none absolute inset-0" /> : null}
       <Card data-share-interactive className="absolute bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 flex -translate-x-1/2 items-center gap-1 p-1.5 flex-row"><Button size="icon" variant="ghost" aria-label="缩小" onClick={() => zoom(1 / 1.2)}><Minus /></Button><span className="min-w-12 text-center text-xs tabular-nums">{Math.round(viewport.zoom * 100)}%</span><Button size="icon" variant="ghost" aria-label="放大" onClick={() => zoom(1.2)}><Plus /></Button><Button variant="ghost" onClick={() => fit(document)}><Maximize  />适合屏幕</Button></Card>
       <Dialog open={previewOpen} onOpenChange={setPreviewOpen}><DialogContent className="sm:max-w-5xl"><DialogHeader><DialogTitle>{preview?.title || "图片预览"}</DialogTitle><DialogDescription>只读查看画布资产</DialogDescription></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">{preview ? <img src={preview.url} alt={preview.title || "画布图片"} className="max-h-[75dvh] w-full object-contain" /> : null}</ScrollArea></DialogContent></Dialog>
@@ -140,19 +168,20 @@ export default function SharedCanvasPage() {
 }
 
 const SharedCanvasScene = memo(function SharedCanvasScene({ nodes, connections, onPreview }: {
-  nodes: CanvasNode[];
+  nodes: readonly CanvasNode[];
   connections: CanvasConnection[];
   onPreview: (node: CanvasNode) => void;
 }) {
-  const nodeByID = new Map(nodes.map((node) => [node.id, node]));
+  const { nodeByID, configInputsByNodeID } = canvasSnapshotInputIndex(nodes, connections);
   return <>
     <svg className="pointer-events-none absolute overflow-visible" width="1" height="1" aria-hidden="true">{connections.map((connection) => {
       const from = nodeByID.get(connection.from_node_id), to = nodeByID.get(connection.to_node_id);
       return from && to ? <path key={connection.id} d={canvasConnectionPath({ x: from.x + from.width, y: from.y + from.height / 2 }, { x: to.x, y: to.y + to.height / 2 })} fill="none" stroke="var(--primary)" strokeOpacity={0.5} strokeWidth={2} /> : null;
     })}</svg>
     {nodes.map((node) => <Card role="article" key={node.id} data-shared-node={node.id} className={cn("absolute gap-0 overflow-visible p-0", node.type === "group" && "bg-muted/30")} style={{ left: node.x, top: node.y, width: node.width, height: node.height, zIndex: node.type === "group" ? 0 : 1 }}>
-      <h2 className="absolute -top-8 left-0 max-w-full truncate text-sm font-medium">{node.title || ({ text: "文字", image: "图片", video: "视频", audio: "音频", panorama: "全景图", config: "生成配置", director: "导演台", script: "脚本", group: "分组" }[node.type])}</h2>
-      {node.type === "group" ? null : node.type === "image" || node.type === "panorama" ? node.url ? <Button variant="ghost" type="button" data-share-interactive className="h-full w-full cursor-zoom-in overflow-hidden" aria-label={`查看${node.title || "图片"}`} onClick={() => onPreview(node)}><img draggable={false} src={node.url} alt={node.title || "画布图片"} className="h-full w-full object-contain" /></Button> : <MediaPlaceholder /> : node.type === "video" ? node.url ? <video data-share-interactive controls preload="metadata" src={node.url} className="h-full w-full rounded-xl object-contain" /> : <MediaPlaceholder /> : node.type === "audio" ? node.url ? <div className="flex h-full items-center px-3"><audio data-share-interactive controls preload="metadata" src={node.url} className="w-full" /></div> : <MediaPlaceholder /> : <ScrollAreaRoot data-share-interactive style={{ fontSize: node.font_size || 14 }} data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden h-full cursor-text select-text" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 whitespace-pre-wrap break-words p-4">{node.prompt || (node.type === "director" ? "导演台" : node.type === "config" ? "生成配置" : "")}</div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>}
+      <h2 className="absolute -top-8 left-0 max-w-full truncate text-sm font-medium">{node.title || canvasNodeFallbackTitle(node.type)}</h2>
+      {node.type === "document" ? <div className="size-full overflow-hidden rounded-[inherit]"><CanvasDocumentPreview format={node.document_format} source={node.document_source} input={contentInputText(configInputsByNodeID.get(node.id))} /></div>
+        : node.type === "group" ? null : node.type === "image" || node.type === "panorama" ? node.url ? <Button variant="ghost" type="button" data-share-interactive className="h-full w-full cursor-zoom-in overflow-hidden" aria-label={`查看${node.title || "图片"}`} onClick={() => onPreview(node)}><img draggable={false} src={node.url} alt={node.title || "画布图片"} className="h-full w-full object-contain" /></Button> : <MediaPlaceholder /> : node.type === "video" ? node.url ? <video data-share-interactive controls preload="metadata" src={node.url} className="h-full w-full rounded-xl object-contain" /> : <MediaPlaceholder /> : node.type === "audio" ? node.url ? <div className="flex h-full items-center px-3"><audio data-share-interactive controls preload="metadata" src={node.url} className="w-full" /></div> : <MediaPlaceholder /> : <ScrollAreaRoot data-share-interactive style={{ fontSize: node.font_size || 14 }} data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden h-full cursor-text select-text" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 whitespace-pre-wrap break-words p-4">{node.prompt || (node.type === "director" ? "导演台" : node.type === "config" ? "生成配置" : "")}</div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>}
     </Card>)}
   </>;
 });

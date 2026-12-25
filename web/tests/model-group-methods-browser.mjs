@@ -11,7 +11,7 @@ try {
     let role = "admin", failSave = false;
     let saved = {
       proxy: "", app_title: "云棉", text_models: ["gpt-6.1-sol", "gpt-6-astra"],
-      image_models: ["gpt-image-2", "gemini-3.1-flash-image", "grok-imagine-image", "grok-imagine-image-2.0"], video_models: ["sora-2", "minimax-h3", "private-video"], audio_models: [],
+      image_models: ["gpt-image-2", "gpt-image-2.5-flare", "gpt-image-2.6-sunburst", "gemini-3.1-flash-image", "gemini-3-pro-image-preview", "gemini-nano-banana-3", "grok-imagine-image", "grok-imagine-image-2.0"], video_models: ["sora-2", "minimax-h3", "private-video"], audio_models: [],
       model_call_methods: { definitions: [], text_models: {} }, image_model_definitions: {},
       model_groups: { overrides: { "private-video": "MiniMax / 海螺" }, order: ["GPT", "GEMINI", "SORA", "MiniMax / 海螺", "GROK"] },
       storage: { providers: [], allowUserProvider: true },
@@ -79,7 +79,26 @@ try {
     await grokRow.getByRole("button", { name: "配置 grok-imagine-image 的图片协议与能力", exact: true }).click();
     await selector.getByRole("button", { name: "恢复内置默认", exact: true }).click();
     await grokRow.getByText("内置默认", { exact: true }).waitFor();
+    await selectGroup("GEMINI");
+    await panel.getByText("Google 已停用此预览版，需中转渠道支持").waitFor();
+    await panel.getByRole("button", { name: "配置 gemini-nano-banana-3 的图片协议与能力" }).click();
+    await selector.getByRole("button", { name: "当前模型能力" }).click();
+    assert.equal(await imageCapabilities.getByRole("checkbox", { name: "8K" }).isChecked(), true);
+    await imageCapabilities.getByRole("button", { name: "关闭", exact: true }).click();
+    await selector.getByRole("button", { name: "关闭", exact: true }).last().click();
     await selectGroup("GPT");
+    const textSection = panel.getByRole("region", { name: "文本模型", exact: true });
+    const imageSection = panel.getByRole("region", { name: "图片模型", exact: true });
+    assert.equal(await textSection.getByRole("group").count(), 2);
+    assert.equal(await imageSection.getByRole("group").count(), 3);
+    assert.equal(await imageSection.getByText("gpt-6.1-sol").count(), 0);
+    if (output) await page.screenshot({ path: `${output}/model-kinds.png` });
+    await imageSection.getByRole("button", { name: "配置 gpt-image-2.5-flare 的图片协议与能力" }).click();
+    await selector.getByRole("button", { name: "当前模型能力" }).click();
+    assert.equal(await imageCapabilities.getByRole("checkbox", { name: "最高" }).isChecked(), true);
+    assert.equal(await imageCapabilities.getByRole("spinbutton", { name: "单次最多生成" }).inputValue(), "10");
+    await imageCapabilities.getByRole("button", { name: "关闭", exact: true }).click();
+    await selector.getByRole("button", { name: "关闭", exact: true }).last().click();
     await panel.getByRole("combobox", { name: "分组图标", exact: true }).click();
     await page.getByRole("option", { name: /MiniMax/ }).click();
     await panel.getByRole("button", { name: "文本调用方式：Responses", exact: true }).click();
@@ -117,6 +136,7 @@ try {
     await panel.getByRole("button", { name: "清除筛选", exact: true }).click();
     await panel.getByRole("combobox", { name: "筛选模型类型", exact: true }).click();
     await page.getByRole("option", { name: "图片", exact: true }).click();
+    assert.equal(await textSection.count(), 0);
     assert.equal(await panel.getByLabel("gpt-image-2 的分组", { exact: true }).count(), 1);
     assert.equal(await panel.getByLabel("gpt-6.1-sol 的分组", { exact: true }).count(), 0);
     await panel.getByRole("combobox", { name: "筛选模型类型", exact: true }).click();

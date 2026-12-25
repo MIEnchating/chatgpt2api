@@ -1,3 +1,4 @@
+import type { ReasoningChoice } from "@/components/reasoning-effort-picker";
 
 import { FieldError } from "@/components/ui/field";
 import { PromptInput } from "@/components/ai-elements/prompt-input";
@@ -70,7 +71,7 @@ type Props = {
   project: CanvasScriptProject;
   models: string[];
   defaultModel: string;
-  reasoningPicker: React.ReactNode;
+  reasoning: ReasoningChoice;
   running: boolean;
   onClose: () => void;
   onChange: (project: CanvasScriptProject) => void;
@@ -195,7 +196,7 @@ export function CanvasScriptWorkspace(props: Props) {
                 停止
               </Button>
             ) : null}
-            <Button variant="ghost" size="icon" aria-label="关闭脚本编辑器" onClick={props.onClose}>
+            <Button variant="ghost" size="icon-sm" aria-label="关闭脚本编辑器" onClick={props.onClose}>
               <X  />
             </Button>
           </div>
@@ -304,7 +305,7 @@ export function CanvasScriptWorkspace(props: Props) {
                       {(order) => order.map((id, index) => {
                         const shot = project.shots.find((shot) => shot.id === id)!;
                         return (
-                        <TableRow key={shot.id} asChild className="hover:bg-muted/25 [&>td]:align-middle [&>td]:p-3">
+                        <TableRow key={shot.id} asChild className="hover:bg-muted/25 [&>td]:align-middle [&>td]:p-2">
                           <SortableItem as="tr" value={shot.id} label={`镜头 ${index + 1}`} instant style={shot.color ? { backgroundColor: `${shot.color}18` } : undefined}>
                             <TableCell className="min-w-0">
                               <SortableHandle aria-label={`拖动镜头 ${index + 1} 排序`} size="default">
@@ -746,8 +747,7 @@ export function CanvasScriptWorkspace(props: Props) {
             </ScrollArea>
             <footer className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
               <Label className="flex items-center gap-2"><Checkbox checked={selectedShotIDs.length && selectedShotIDs.length === eligibleShots.length ? true : selectedShotIDs.length ? "indeterminate" : false} disabled={running || !eligibleShots.length} onCheckedChange={(checked) => setSelectedShots(checked ? eligibleShots.map((shot) => shot.id) : [])} />全选镜头 已选 {selectedShotIDs.length}/{eligibleShots.length}</Label>
-              {smart && props.reasoningPicker}
-              {smart ? <CanvasInlineModelSelect label="提示词合成模型" models={props.models} value={node.generation_text_model || props.defaultModel} onChange={props.onModelChange} className="max-w-64" /> : null}
+              {smart ? <CanvasInlineModelSelect reasoning={props.reasoning} label="提示词合成模型" models={props.models} value={node.generation_text_model || props.defaultModel} onChange={props.onModelChange} className="max-w-64" /> : null}
               <RadioGroup value={smart ? "smart" : "automatic"} onValueChange={(value) => setSmart(value === "smart")} aria-label="批量提示词合成方式" className="flex w-auto flex-wrap">
                 <Label className="flex items-center gap-1.5"><RadioGroupItem value="smart" />智能合成</Label>
                 <Label className="flex items-center gap-1.5"><RadioGroupItem value="automatic" />自动拼接</Label>
@@ -793,8 +793,8 @@ export function CanvasScriptWorkspace(props: Props) {
                     /></PromptInput>}</LabeledField>
                 </ScrollArea>
                 <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                  {smart && props.reasoningPicker}
                   <CanvasInlineModelSelect
+                    reasoning={smart ? props.reasoning : undefined}
                     label="提示词合成模型"
                     models={props.models}
                     value={node.generation_text_model || props.defaultModel}
@@ -847,9 +847,9 @@ function ScriptCell({
           type="button"
           disabled={disabled}
           aria-label={label}
-          className="block h-auto min-h-20 w-full whitespace-pre-wrap break-words p-0 text-left align-top hover:bg-transparent dark:hover:bg-transparent"
+          className="block h-auto min-h-14 w-full whitespace-pre-wrap break-words p-0 text-left align-top hover:bg-transparent dark:hover:bg-transparent"
         >
-          <span className={cn("line-clamp-3 leading-6", !value && "text-muted-foreground/50")}>
+          <span className={cn("line-clamp-2 text-sm leading-5", !value && "text-muted-foreground/50")}>
             {value || "点击填写"}
           </span>
         </Button>

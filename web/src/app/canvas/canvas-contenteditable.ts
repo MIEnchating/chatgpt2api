@@ -3,10 +3,6 @@ export type ContentEditableMentionKeyAction =
   | { type: "select" }
   | { type: "close" };
 
-type DeleteReferenceOptions = {
-  trimAdjacentWhitespace?: boolean;
-};
-
 type ReferenceSerializer = (element: HTMLElement) => string | null | undefined;
 
 const TEXT_NODE_TYPE = 3;
@@ -42,34 +38,35 @@ export function insertPlainTextAtContentEditableSelection(text: string) {
   return true;
 }
 
-export function deleteAdjacentContentEditableReference(
-  key: string,
-  referenceDataKey: string,
-  options: DeleteReferenceOptions = {},
-) {
+// Let the browser perform the deletion so that undo restores the chip and caret.
+export function selectAdjacentReference(event: Pick<KeyboardEvent, "key" | "altKey" | "ctrlKey" | "metaKey">, editor: HTMLElement) {
+  const { key } = event;
+  if (event.altKey || event.ctrlKey || event.metaKey) return;
   const selection = window.getSelection();
-  if (!selection?.rangeCount || !selection.isCollapsed) return false;
-  const range = selection.getRangeAt(0);
-  const target = adjacentReferenceNode(range, key, referenceDataKey);
-  if (!target) return false;
-  const deletion = range.cloneRange();
-  if (key === "Backspace") deletion.setStartBefore(target);
-  else deletion.setEndAfter(target);
-  deletion.deleteContents();
-  deletion.collapse(true);
-  const caret = document.createTextNode("");
-  deletion.insertNode(caret);
-  if (options.trimAdjacentWhitespace) {
-    const previousSibling = caret.previousSibling;
-    const nextSibling = caret.nextSibling;
-    if (previousSibling?.nodeType === Node.TEXT_NODE) previousSibling.textContent = (previousSibling.textContent || "").replace(/[ \u00A0]$/, "");
-    if (nextSibling?.nodeType === Node.TEXT_NODE) nextSibling.textContent = (nextSibling.textContent || "").replace(/^[ \u00A0]/, "");
+  if (!selection?.rangeCount || !selection.isCollapsed || !editor.contains(selection.anchorNode)) return;
+  const { startContainer, startOffset } = selection.getRangeAt(0);
+  const back = key === "Backspace";
+  let target: Node | null = startContainer instanceof Text ? startContainer : startContainer.childNodes[startOffset - Number(back)];
+  while (target instanceof Text) {
+    const offset = target === startContainer ? startOffset : back ? target.length : 0;
+    const between = back ? target.data.slice(0, offset) : target.data.slice(offset);
+    if (/[^\uFEFF]/.test(between)) return;
+    target = back ? target.previousSibling : target.nextSibling;
   }
-  range.setStart(caret, 0);
-  range.collapse(true);
-  selection.removeAllRanges();
-  selection.addRange(range);
-  return true;
+  if (target instanceof HTMLElement && target.contentEditable === "false" &&
+    (target.dataset.attachmentId || target.dataset.refLabel || target.dataset.referenceNodeId)) selectReference(target);
+}
+
+export function selectReference(chip: HTMLElement) {
+  const range = document.createRange();
+  range.selectNode(chip);
+  const before = chip.previousSibling;
+  const after = chip.nextSibling;
+  if (before instanceof Text && before.data.endsWith("\uFEFF")) range.setStart(before, before.length - 1);
+  if (after instanceof Text && after.data.startsWith("\uFEFF")) range.setEnd(after, 1);
+  const selection = window.getSelection();
+  selection?.removeAllRanges();
+  selection?.addRange(range);
 }
 
 export function serializeContentEditable(editor: HTMLElement, serializeReference: ReferenceSerializer) {
@@ -87,14 +84,33 @@ export function copyContentEditableSelection(editor: HTMLElement, clipboard: Dat
   return true;
 }
 
-export function removeActiveContentEditableMention() {
+export function canvasSkillQuery(text: string) {
+  return /(?:^|\s)\/([^\s/@]*)$/.exec(text)?.[1];
+}
+
+export function removeActiveContentEditableMention(trigger: "@" | "/" = "@") {
   const selection = window.getSelection();
   if (!selection?.rangeCount) return;
   const range = selection.getRangeAt(0);
-  const match = /@([^\s@]*)$/.exec(contentEditableTextBeforeCaret());
-  if (!match) return;
-  range.setStart(range.startContainer, Math.max(0, range.startOffset - (match[1] || "").length - 1));
+  const text = contentEditableTextBeforeCaret();
+  const query = trigger === "/" ? canvasSkillQuery(text) : /@([^\s@]*)$/.exec(text)?.[1];
+  if (query === undefined) return;
+  let node: Node | null = range.startContainer;
+  let offset = range.startOffset;
+  let length = query.length + 1;
+  if (node.nodeType !== TEXT_NODE_TYPE) {
+    node = node.childNodes[offset - 1];
+    offset = node?.textContent?.length || 0;
+  }
+  while (node?.nodeType === TEXT_NODE_TYPE && offset < length) {
+    length -= offset;
+    node = node.previousSibling;
+    offset = node?.textContent?.length || 0;
+  }
+  if (node?.nodeType !== TEXT_NODE_TYPE) return;
+  range.setStart(node, offset - length);
   range.deleteContents();
+  return true;
 }
 
 export function contentEditableTextBeforeCaret() {
@@ -147,24 +163,4 @@ export function appendContentEditableInline(editor: HTMLElement, ...nodes: Node[
   while (line.lastChild instanceof HTMLElement && (line.lastChild.tagName === "DIV" || line.lastChild.tagName === "P")) line = line.lastChild;
   if (line.lastChild instanceof HTMLBRElement) line.lastChild.remove();
   line.append(...nodes);
-}
-
-function adjacentReferenceNode(range: Range, key: string, referenceDataKey: string) {
-  const container = range.startContainer;
-  const offset = range.startOffset;
-  const previous = key === "Backspace";
-  if (container.nodeType === Node.TEXT_NODE) {
-    const text = container.textContent || "";
-    const between = previous ? text.slice(0, offset) : text.slice(offset);
-    if (!/^[ \u00A0\uFEFF]*$/.test(between)) return null;
-    return findReferenceSibling(container, previous, referenceDataKey);
-  }
-  const children = Array.from(container.childNodes);
-  return findReferenceSibling(children[previous ? offset - 1 : offset] || container, previous, referenceDataKey, true);
-}
-
-function findReferenceSibling(node: Node, previous: boolean, referenceDataKey: string, includeSelf = false): HTMLElement | null {
-  let current: Node | null = includeSelf ? node : previous ? node.previousSibling : node.nextSibling;
-  while (current?.nodeType === Node.TEXT_NODE && /^[ \u00A0\uFEFF]*$/.test(current.textContent || "")) current = previous ? current.previousSibling : current.nextSibling;
-  return current instanceof HTMLElement && current.dataset[referenceDataKey] ? current : null;
 }

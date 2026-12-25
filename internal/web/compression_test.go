@@ -128,7 +128,7 @@ func TestStaticHTMLRevalidation(t *testing.T) {
 	req.Header.Set("If-None-Match", res.Header().Get("ETag"))
 	revalidated := httptest.NewRecorder()
 	Handler().ServeHTTP(revalidated, req)
-	if revalidated.Code != http.StatusNotModified || revalidated.Header().Get("Cache-Control") != "no-cache" {
+	if revalidated.Code != http.StatusNotModified || revalidated.Header().Get("Cache-Control") != "no-cache, no-transform" {
 		t.Fatalf("invalid SPA revalidation: %d %v", revalidated.Code, revalidated.Header())
 	}
 }

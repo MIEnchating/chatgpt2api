@@ -13,6 +13,23 @@ test("canvas task images preserve output order and support base64 results", () =
   ]);
 });
 
+test("image edit dimensions never become a file byte count during progress or recovery", () => {
+  const node = { id: "result", type: "image", task_id: "edit", generation_status: "loading", x: 0, y: 0, width: 359.5, height: 359.5 };
+  const task = {
+    id: "edit", mode: "edit", status: "success", output_statuses: ["success"],
+    data: [{ url: "/images/result.png", width: 1536, height: 864, size: "1536x864" }],
+  };
+  const progress = applyCanvasTaskProgressNodes([node], task, { outputNodeIDs: [node.id], taskID: task.id });
+  const recovered = reconcilePersistedCanvasTaskNodes([node], task);
+  for (const result of [progress.nodes[0], recovered.nodes[0]]) {
+    assert.equal(result.generation_status, "success");
+    assert.equal(result.url, "/images/result.png");
+    assert.deepEqual([result.natural_width, result.natural_height], [1536, 864]);
+    assert.equal(result.bytes, undefined);
+  }
+  assert.equal(summarizeCanvasTaskResult(task, 1).images[0].bytes, undefined);
+});
+
 test("canvas task images carry persisted storage keys into result nodes", () => {
   const progress = applyCanvasTaskProgressNodes([{
     id: "result",

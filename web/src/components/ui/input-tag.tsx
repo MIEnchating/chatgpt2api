@@ -164,7 +164,7 @@ const InputTag = React.forwardRef<HTMLInputElement, InputTagProps>(
             data-slot="input-tag-item"
             className={cn("min-w-0 max-w-full", tagClassName)}
           >
-            <span className="min-w-0 max-w-full truncate" title={tag}>{tag}</span>
+            <span className="min-w-0 max-w-full truncate" data-tooltip={tag}>{tag}</span>
             {!disabled && !readOnly ? (
               <Button variant="ghost" size="icon-xs"
                 type="button"

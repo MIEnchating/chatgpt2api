@@ -40,6 +40,7 @@ export type StoredImage = {
   mediaType?: GenerationMediaType;
   videoUrl?: string;
   mimeType?: string;
+  bytes?: number;
   width?: number;
   height?: number;
   resolution?: string;

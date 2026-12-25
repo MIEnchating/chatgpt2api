@@ -1,6 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
 import { useEffect, useRef, useState } from "react";
-import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/dist/csr/FolderOpen";
+import { ImagesIcon } from "@phosphor-icons/react/dist/csr/Images";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
 import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
 import { EyeIcon } from "@phosphor-icons/react/dist/csr/Eye";
@@ -37,7 +37,7 @@ export function CanvasAgentModePicker({ readOnly, autoGenerateMedia, disabled, o
         const mode = creationModes.find(mode => mode.value === value);
         if (mode && mode.value !== selected.value) onChange({ readOnly: mode.readOnly, autoGenerateMedia: mode.autoGenerateMedia });
       }}>
-        {creationModes.map(mode => <DropdownMenuRadioItem key={mode.value} value={mode.value} disabled={disabled} title={mode.description}>
+        {creationModes.map(mode => <DropdownMenuRadioItem key={mode.value} value={mode.value} disabled={disabled} data-tooltip={mode.description}>
           <mode.Icon />
           <span className="grid min-w-0 flex-1 gap-1">
             <span className="truncate">{mode.label}</span>
@@ -58,10 +58,10 @@ export function CanvasAgentAssetMenu({ disabled, uploading = false, onUpload, on
   const [open, setOpen] = useState(false);
   const actionSelectedRef = useRef(false);
   return <DropdownMenu open={open} onOpenChange={value => { setOpen(value); if (value) actionSelectedRef.current = false; }}>
-    <TooltipHint content="添加资产"><span className="inline-flex shrink-0"><DropdownMenuTrigger asChild><InputGroupButton type="button" size="icon-sm" variant="ghost" className="shrink-0" aria-label="添加 Agent 资产" disabled={disabled}><Plus /></InputGroupButton></DropdownMenuTrigger></span></TooltipHint>
+    <TooltipHint content="添加资产"><span className="mr-auto inline-flex shrink-0"><DropdownMenuTrigger asChild><InputGroupButton type="button" size="icon-sm" variant="ghost" className="shrink-0" aria-label="添加 Agent 资产" disabled={disabled}><Plus /></InputGroupButton></DropdownMenuTrigger></span></TooltipHint>
     <DropdownMenuContent side="top" align="start" className="w-40" onCloseAutoFocus={event => { if (actionSelectedRef.current) event.preventDefault(); }}>
       <DropdownMenuItem disabled={disabled || uploading} onSelect={() => { actionSelectedRef.current = true; onUpload(); }}>{uploading ? <Spinner aria-hidden="true" /> : <Upload />}上传文件</DropdownMenuItem>
-      <DropdownMenuItem disabled={disabled} onSelect={() => { actionSelectedRef.current = true; onOpenAssets(); }}><FolderOpen />我的资产</DropdownMenuItem>
+      <DropdownMenuItem disabled={disabled} onSelect={() => { actionSelectedRef.current = true; onOpenAssets(); }}><ImagesIcon />我的资产</DropdownMenuItem>
     </DropdownMenuContent>
   </DropdownMenu>;
 }

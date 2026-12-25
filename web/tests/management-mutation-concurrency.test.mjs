@@ -146,7 +146,7 @@ function rolesFixture(response) {
     pageActiveRef: { current: true }, mutationPendingRef: { current: false },
     loadRBACRequestRef: { current: 0 }, loadRBACAbortRef: { current: null },
     selectedRoleIdRef: { current: role.id }, draftVersionRef: { current: 0 },
-    selectedRole: role, roleName: role.name, roleDescription: "", selectedMenuPaths: [], selectedApiPermissions: [],
+    selectedRole: role, roleName: role.name, roleDescription: "", selectedMenuPaths: [], selectedApiPermissions: [], disabledModules: [],
     createName: "New role", createDescription: "", deletingRole: role,
     updateManagedRole: () => { calls.push("save"); return response.promise; },
     createManagedRole: () => { calls.push("create"); return response.promise; },

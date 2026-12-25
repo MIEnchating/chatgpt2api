@@ -38,6 +38,7 @@ export function authSessionFromLoginResponse(data: LoginResponse): StoredAuthSes
     creationRpmLimit: data.creation_rpm_limit,
     menuPaths: data.menu_paths || [],
     apiPermissions: data.api_permissions || [],
+    disabledModules: data.disabled_modules || [],
     menus: data.menus || [],
   };
 }

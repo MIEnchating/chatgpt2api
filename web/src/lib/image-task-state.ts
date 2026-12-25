@@ -612,13 +612,11 @@ export function imageConversationDisplaySnapshot(
 export function rebaseImageConversationSnapshot(
   remote: ImageConversation,
   pending: ImageConversation,
-  updatedAt = new Date().toISOString(),
 ): ImageConversation {
   const merged = mergeImageConversationSnapshot(remote, pending);
   return {
     ...merged,
     revision: nextImageConversationRevision(remote.revision, pending.revision),
-    updatedAt,
   };
 }
 
@@ -645,20 +643,30 @@ export function mergeImageConversationLists(
 }
 
 export function expandImageTaskOutputSlots(images: StoredImage[], tasks: ReadonlyMap<string, CreationTask>): StoredImage[] {
-  const counts = new Map<string, number>();
-  for (const image of images) {
+  const groups = new Map<string, { template: StoredImage; count: number; last: number }>();
+  images.forEach((image, index) => {
     const id = image.taskId || image.id;
-    counts.set(id, (counts.get(id) || 0) + 1);
-  }
-  let expanded = images;
-  for (const [id, count] of counts) {
+    const group = groups.get(id);
+    if (group) {
+      group.count++;
+      group.last = index;
+    } else groups.set(id, { template: image, count: 1, last: index });
+  });
+
+  // Append siblings after the last original slot, even when tasks are interleaved.
+  let expanded: StoredImage[] | undefined;
+  for (let index = 0; index < images.length; index++) {
+    const image = images[index];
+    expanded?.push(image);
+    const id = image.taskId || image.id;
+    const { template, count, last } = groups.get(id)!;
+    if (index !== last) continue;
     const task = tasks.get(id);
-    if (!task || isTaskActive(task.status) || (task.data?.length || 0) <= count) continue;
-    const template = images.find((image) => (image.taskId || image.id) === id)!;
-    if (expanded === images) expanded = [...images];
-    const last = expanded.findLastIndex((image) => (image.taskId || image.id) === id);
-    const siblings = Array.from({ length: task.data!.length - count }, (_, offset) => ({ ...template, id: `${id}-output-${count + offset}`, taskId: id, status: "loading" as const, url: undefined, b64_json: undefined }));
-    expanded.splice(last + 1, 0, ...siblings);
+    if (!task?.data || isTaskActive(task.status) || task.data.length <= count) continue;
+    expanded ??= images.slice(0, index + 1);
+    for (let slot = count; slot < task.data.length; slot++) {
+      expanded.push({ ...template, id: `${id}-output-${slot}`, taskId: id, status: "loading", url: undefined, b64_json: undefined });
+    }
   }
-  return expanded;
+  return expanded ?? images;
 }

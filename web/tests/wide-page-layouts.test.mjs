@@ -33,10 +33,9 @@ test("video generation results use a dedicated compact result workspace", () => 
   assert.match(imageResultsSource, /data-video-result-summary/);
   assert.match(imageResultsSource, /data-video-result-card/);
   assert.match(imageResultsSource, /下载已选/);
-  assert.match(imageResultsSource, /!isVideoTurn && successfulVisualImages\.length > 0/);
   assert.match(imageResultsSource, /<MediaVideoPlayer/);
   assert.match(imageResultsSource, /generationFrameAspectRatio\(turn\)/);
-  assert.match(imageResultsSource, /aspectRatio=\{turnFrameAspectRatio\}/);
+  assert.match(mediaVideoPlayerSource, /onLoadedMetadata/);
   assert.match(imageResultsSource, /aspectRatio: turnFrameAspectRatio/);
   assert.doesNotMatch(imageResultsSource, /<video[\s\S]{0,120}controls/);
   assert.match(mediaVideoPlayerSource, /import \{ Video, VideoPlayer \} from "@videojs\/react\/video"/);

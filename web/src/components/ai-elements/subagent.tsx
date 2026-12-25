@@ -1,6 +1,6 @@
 import { Spinner } from "@/components/ui/spinner";
 // AI Elements pattern: https://ui.shadcn.com/docs/ai-elements/radix/subagent
-import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { AgentIcon } from "@/components/agent/agent-icon";
 import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/dist/csr/Circle";
 import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
@@ -37,10 +37,10 @@ export function Subagent({ prompt, model, agents }: SubagentData) {
                 ) : agent.status === "pendingInit" ? (
                   <Circle />
                 ) : (
-                  <Bot />
+                  <AgentIcon />
                 )}
               </TraceIcon>
-              <TraceTitle title={agent.name || agent.id}>{agent.name || `子代理 ${agent.id}`}</TraceTitle>
+              <TraceTitle data-tooltip={agent.name || agent.id}>{agent.name || `子代理 ${agent.id}`}</TraceTitle>
               <TraceDescription>
                 {(
                   {

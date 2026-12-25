@@ -12,11 +12,13 @@ if (screenshots) await mkdir(screenshots, { recursive: true });
 const mediaDir = await mkdtemp(path.join(tmpdir(), "agent-media-actions-"));
 const stamp = "2026-12-02T00:00:00Z";
 try {
+  if (!process.argv.includes("--tasks-only")) {
   await verifyAttachmentThumbnails();
   if (process.argv.includes("--attachments-only")) { await browser.close(); await rm(mediaDir, { recursive: true, force: true }); process.exit(0); }
   await verifyEfficientResults();
   if (process.argv.includes("--efficient-only")) { await browser.close(); await rm(mediaDir, { recursive: true, force: true }); process.exit(0); }
   await verifyPreviewLifecycle();
+  }
   if (!process.argv.includes("--preview-only")) {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, colorScheme: "dark" });
   const page = await context.newPage(), errors = [], runs = [];
@@ -66,7 +68,38 @@ try {
       } }), { headers: { "Content-Type": "text/event-stream" } }));
     };
   }, doc);
-  await page.goto(`${baseURL}/canvas/${doc.id}`);
+  if (process.argv.includes("--tasks-only")) {
+    const tasks = { id: "task-list", type: "operation", kind: "read", status: "success", label: "查询生成任务", detail: "找到 3 个生成任务",
+      tool: { name: "list_generation_tasks", output: { ok: true, total: 3, scope: "all", queriedAt: stamp, counts: { running: 1, queued: 1, error: 1 }, items: [
+        { taskId: "a", source: "canvas", nodeId: "poster", title: "海盐香氛海报", status: "running" },
+        { taskId: "b", source: "video", conversationId: "movie", title: "海岸航拍", status: "queued" },
+        { taskId: "c", source: "image", conversationId: "photo", title: "瓶身特写", status: "error" },
+        { taskId: "invalid", source: "unknown", status: "error", title: "无效条目" },
+      ] } } };
+    doc.agent_run = undefined;
+    doc.agent_sessions[0].messages = [{ id: "user", role: "user", text: "查一下画布和创作台的生成任务", status: "success" },
+      { id: "assistant", role: "assistant", text: "有 1 个任务正在生成，1 个排队，1 个失败。", status: "success", trace: [tasks] }];
+    await page.goto(baseURL + "/canvas/" + doc.id);
+    const list = page.locator('[data-agent-generation-tasks="task-list"]');
+    await list.getByText("运行中 1", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("button", { name: "打开对话" }).count(), 2);
+    assert.equal(await list.getByText("无效条目").count(), 0);
+    await list.getByRole("button", { name: "定位", exact: true }).click();
+    await page.locator('[data-node-id="poster"][aria-selected="true"]').waitFor();
+    if (screenshots) await list.screenshot({ path: screenshots + "/tasks.png" });
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await list.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.evaluate(() => window.addEventListener("chatgpt2api:image-open-conversation", event => window.taskTarget = event.detail.conversationId));
+    await list.getByRole("button", { name: "打开对话" }).first().click();
+    await page.waitForURL("**/studio");
+    assert.equal(await page.evaluate(() => window.taskTarget), "movie");
+    assert.equal(runs.length, 0);
+    assert.deepEqual(errors, []);
+    console.log("PASS generation task snapshot, node focus and studio navigation");
+    await context.close(); await browser.close(); await rm(mediaDir, { recursive: true, force: true }); process.exit(0);
+  }
+  await page.goto(baseURL + "/canvas/" + doc.id);
   const card = page.locator('[data-agent-generation-result="review"]');
   await card.waitFor();
   assert.equal(await card.locator("[data-agent-generation-title]").innerText(), "生成图片");

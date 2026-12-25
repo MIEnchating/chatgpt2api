@@ -12,8 +12,3 @@ export function selectedReasoningEffort(levels: readonly ReasoningEffort[], valu
 export function modelEffortLevels(efforts: ModelReasoningEfforts | undefined, model: string): ReasoningEffort[] {
   return efforts && Object.hasOwn(efforts, model) ? efforts[model] : [];
 }
-
-export function automaticEffortLabel(levels: readonly ReasoningEffort[], preference?: string) {
-  const effort = selectedReasoningEffort(levels, preference);
-  return effort === "auto" ? "自动" : "偏好 · " + reasoningEffortLabels[effort];
-}

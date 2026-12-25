@@ -7,7 +7,7 @@ import { execFileSync } from "node:child_process";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const baseURL = process.env.CONTROL_TEST_URL || "http://127.0.0.1:8002";
 const screenshots = process.env.ICON_SCREENSHOTS;
-const names=['HouseLine','SquaresFour','FlowArrow','Images','ImageSquare','VideoCamera','MusicNotes','TextT','SlidersHorizontal','Copy','TrashSimple','ArrowClockwise','Paperclip','Cloud','Database','Key','User','ShieldCheck','BellSimple','FolderOpen','Robot','ChatCircleDots','ThumbsUp','ThumbsDown','Quotes','GitBranch','MagnifyingGlass','Star','CalendarBlank','FloppyDisk','DownloadSimple','UploadSimple'];
+const names=['HouseLine','SquaresFour','FlowArrow','Images','ImageSquare','VideoCamera','Waveform','TextT','SlidersHorizontal','Copy','TrashSimple','ArrowClockwise','Paperclip','PuzzlePiece','GearSix','BookOpenText','User','ShieldCheck','BellSimple','FolderOpen','Robot','NotePencil','ArrowUp','ListPlus','Quotes','GitBranch','MagnifyingGlass','Star','CalendarBlank','FloppyDisk','DownloadSimple','UploadSimple'];
 const fixtureDirectory = await mkdtemp(fileURLToPath(new URL("../.icon-style-", import.meta.url)));
 const fixturePath = "/" + path.basename(fixtureDirectory);
 await writeFile(path.join(fixtureDirectory, "icons.js"), names.map(name => `import { ${name}Icon as ${name} } from "@phosphor-icons/react/dist/csr/${name}";`).join("\n") + `\nexport const icons = {${names.join(",")}};`);
@@ -18,6 +18,7 @@ import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook
 const React=(await import('/node_modules/.vite/deps/react.js')).default;
 const {createRoot}=(await import('/node_modules/.vite/deps/react-dom_client.js')).default;
 const {Button}=await import('/src/components/ui/button.tsx');
+const {Badge}=await import('/src/components/ui/badge.tsx');
 const {Toggle}=await import('/src/components/ui/toggle.tsx');
 const {ToggleGroup,ToggleGroupItem}=await import('/src/components/ui/toggle-group.tsx');
 const {Tabs,TabsList,TabsTrigger,TabsContent}=await import('/src/components/ui/tabs.tsx');
@@ -36,6 +37,7 @@ e('p',{className:'text-sm text-muted-foreground'},'仅主侧边栏：未选中�
 e('nav',{'aria-label':'主侧边栏图标'},e(Button,{'data-test':'navigation',onClick:()=>setPressed(!pressed)},e(NavigationIcon,{name:'home',active:pressed}),'侧边栏入口')),
 e('div',{style:{display:'grid',gridTemplateColumns:'repeat(8,minmax(0,1fr))',gap:'12px'}},...names.map(name=>e('div',{key:name,className:'flex flex-col items-center gap-2 p-3 border rounded-lg'},e('div',{className:'flex gap-3'},e(icons[name],{'data-gallery':'regular'}),e(icons[name],{weight:'fill','data-gallery':'fill'})),e('span',{className:'text-[10px]'},name)))),
 e('div',{className:'flex flex-wrap items-center gap-4'},
+e(Badge,{variant:'secondary','data-test':'badge'},icon(),'已选 ',pressed ? 2 : 0,' 张'),
 e(Button,{'data-test':'normal'},icon(),'普通按钮'),
 e(Button,{'data-test':'controlled','aria-pressed':pressed,onClick:()=>setPressed(!pressed)},icon(),'选中按钮'),
 e(Button,{asChild:true,'aria-pressed':pressed},e('a',{href:'#selected','data-test':'as-child',onClick:event=>event.preventDefault()},icon(),'链接按钮')),
@@ -71,10 +73,22 @@ try {
     const reference = page.locator(`[data-gallery="${weight}"]`).first();
     assert.equal(await controls("navigation").locator("svg").innerHTML(), await reference.innerHTML(), `navigation ${weight}`);
   }
+  async function assertLabel(name, expected) {
+    const control = controls(name);
+    const label = control.getByText(expected, { exact: true });
+    const [iconBox, labelBox] = await Promise.all([control.locator("svg").boundingBox(), label.boundingBox()]);
+    assert.ok(Math.abs(iconBox.y + iconBox.height / 2 - labelBox.y - labelBox.height / 2) < 0.5, name);
+    assert.ok(labelBox.height >= await label.evaluate(node => parseFloat(getComputedStyle(node).fontSize)), name);
+  }
   for (const theme of ["light", "dark"]) {
     await page.evaluate(theme => { document.documentElement.className = theme; }, theme);
+    await assertLabel("badge", "已选 0 张");
+    await assertLabel("normal", "普通按钮");
+    await assertLabel("toggle", "开关");
+    await assertLabel("tab-a", "页签 a");
     await assertNavigation("regular");
     await controls("navigation").click();
+    await assertLabel("badge", "已选 2 张");
     await assertNavigation("fill");
     await controls("navigation").click();
     for (const name of ["normal", "controlled", "as-child", "disabled", "single-b", "multiple-b", "tab-b", "popover"]) await assertIcon(name, "regular");

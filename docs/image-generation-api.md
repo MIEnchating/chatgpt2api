@@ -42,25 +42,30 @@ curl -c ./cloud-cotton.cookies http://127.0.0.1:8090/auth/login \
 
 云棉从当前登录用户可用的 NewAPI Key 名称中读取选择，并按该名称精确取得密钥。请求随后发送到 `API_BASE_URL`；模型对应的账号、额度和最终上游协议由 NewAPI 决定。内部 `GET /api/profile/upstream-models` 会读取上游模型目录，但图片生成/图片编辑任务只应使用 NewAPI 图片渠道实际支持的模型。
 
-默认模型列表为 `gpt-image-2`、`gemini-3.1-flash-image` 和 `grok-imagine-image`。Google 链路识别模型 ID：`gemini-3.1-flash-lite-image`、`gemini-3.1-flash-image`、`gemini-3.1-flash-image-preview`、`gemini-3-pro-image`、`gemini-2.5-flash-image`，以及正式模型 ID `gemini-nano-banana-2.1`、`gemini-nano-banana-3`。其中 `gemini-3.1-flash-image-preview` 使用与正式型号相同的图片参数和参考图能力，保留原始模型名称，不自动改名或重试其他型号。其他 Nano Banana 名称仍按各自渠道协议处理，不根据名称猜测 Google 模型。图片生成可用模型通过 `IMAGE_MODELS` 或设置页统一配置，供创作台、无限画布和工作流内部任务共用；模型必须已在 NewAPI / Sub2API 中存在可用渠道。
+默认模型列表为 `gpt-image-2`、`gemini-3.1-flash-image` 和 `grok-imagine-image`。创作台、无限画布和工作流共用 `IMAGE_MODELS`。系统设置的「模型分组」按文本、图片、视频、音频分别列出模型。图片模型的协议和能力按单模型配置、分组配置、内置规则的顺序确定。
 
-Gemini 聊天响应中的图片支持内嵌 Base64 数据，以及 `message.content` 内的 Markdown 图片链接（如 `![image](https://cdn.example.test/image.png)`）。远程图片由服务端下载、校验实际图片内容并保存到图库；链接下载失败会保留具体错误，普通文字链接不作为图片结果。
+Google 已于 2026-06-25 停用 `gemini-3-pro-image-preview` 和 `gemini-3.1-flash-image-preview`。如中转仍提供这两个别名，项目按对应正式型号处理参数，原样发送模型名。详见 [Google 停用清单](https://ai.google.dev/gemini-api/docs/deprecations)。
 
-### GPT Image 2.6
+### GPT Image 2 系列
 
-`gpt-image-2.6-sunburst` 与 `gpt-image-2.6-flare` 使用 OpenAI Images 协议。工作台和画布共用参数面板，模型名原样发给中转服务，不修改用户已有的模型列表。
+下表适用于 OpenAI Images。每次最多生成 10 张图片，编辑最多使用 16 张参考图，管理员可设更低上限。透明背景限 PNG 或 WebP。静态图可选自动尺寸，也可指定宽高。两边均须为 16 的倍数，最长边不超过 3840，像素总数为 655,360 至 8,294,400，长短边之比不超过 3。
 
-- `complexity`：`low`、`medium`、`high`，省略由上游使用 `high`；与 `quality` 分开。
-- `background`：`auto`、`opaque`、`transparent`；透明背景限 PNG/WebP。
-- `output_format`：PNG/JPEG/WebP，以及仅用于文生图的 SVG/GIF。SVG 要求单个请求 `n=1`；两种新格式不发送流式、部分图片或压缩参数。普通单次请求最多 10 张、参考图最多 16 张；管理员配置的更低上限仍生效。
-- GIF 使用 `frame_count`（默认 9）和 `frame_duration_ms`（默认 200）。官方指南与 API Reference 的范围不一致，本项目暂取交集：2–16 帧、20–2000 毫秒。选择 GIF 时界面切换自动尺寸；显式尺寸按单帧像素数 × 帧数 × 数量不超过 8,294,400 做保守校验，最终可用范围仍由渠道决定。
-- 编辑标注 `markup` 使用与首张原图相同尺寸、实际包含透明像素的 PNG。界面可上传不超过 4 MB 的标注图；内部编辑请求支持上传 `markup` 文件或 PNG data URL，服务端转换为上游 multipart 文件。不能与 `mask` 同时使用。本地校验 PNG、透明像素和像素总量，尺寸一致性由上游按 EXIF 方向校正后校验。标注保存在该次创作记录或画布节点中，不写入通用生成偏好或公开任务字段。
+| 型号 | 质量 | 输出及编辑 |
+| --- | --- | --- |
+| GPT Image 2 | `auto/low/medium/high` | PNG、JPEG、WebP，透明背景处于预览阶段 |
+| GPT Image 2.5 Sunburst、Flare | 增加 `xhigh/max` | 支持透明背景和标注编辑 |
+| GPT Image 2.6 Sunburst、Flare | 同 2.5 | 增加 `complexity=low/medium/high`，支持 SVG、GIF 生成和参考图编辑 |
+
+SVG 要求 `n=1`。SVG 和 GIF 均不能与流式输出、部分图片、压缩、遮罩或 `prompt_rewriter` 一起使用。
+
+- GIF 使用 `frame_count`（默认 9）和 `frame_duration_ms`（默认 200）。支持 2–16 帧，每帧 20–2000 毫秒。选择 GIF 时界面切换自动尺寸；显式尺寸按单帧像素数 × 帧数 × 数量不超过 8,294,400 做保守校验，最终可用范围仍由渠道决定。
+- 编辑标注 `markup` 使用与首张原图相同尺寸、实际包含透明像素的 PNG。内部编辑请求支持上传 `markup` 文件或 PNG data URL，服务端转换为上游 multipart 文件。不能与 `mask` 同时使用。本地校验 PNG、透明像素和像素总量，尺寸一致性由上游按 EXIF 方向校正后校验。标注保存在该次创作记录或画布节点中，不写入通用生成偏好或公开任务字段。
 - 生成文件按原格式保存；GIF 保留动画帧，SVG 校验为静态、自包含的矢量内容，拒绝脚本、外部资源及不支持的元素。GIF 缩略图为静态首帧；SVG 预览使用已校验的原文件。下载保持原始格式。
-- 新参数随异步任务传递；工作台记录和画布节点保留复杂度、背景和动画设置，以便重试。GPT Image 2.6 不下发旧 `response_format`。
+- 新参数随异步任务传递；工作台记录和画布节点保留复杂度、背景和动画设置，以便重试。GPT Image 2 系列的内置 Images 适配不下发旧 `response_format`。
 
-质量档位支持 `auto/low/medium/high/xhigh/max`；官方指南费用计算章节明确列出 2.6 的 `xhigh/max`，参数说明部分仍只点名 2.5。精确尺寸暂按 16 倍数、单边最多 3840、像素最多 8,294,400、宽高比不超过 3:1 校验。本地适配不代表中转渠道已开放 SVG/GIF 或所有新参数。
+实际渠道需要支持所选格式和参数。
 
-参考：[官方图像指南](https://developers.openai.com/api/docs/guides/image-generation)、[生成参数](https://developers.openai.com/api/reference/resources/images/methods/generate)、[编辑参数](https://developers.openai.com/api/reference/resources/images/methods/edit)（2026-11-05 核对）。
+参考：[官方图像指南](https://developers.openai.com/api/docs/guides/image-generation)、[生成参数](https://developers.openai.com/api/reference/resources/images/methods/generate)、[编辑参数](https://developers.openai.com/api/reference/resources/images/methods/edit)（2026-12-24 核对）。
 
 ### Google 生图能力与参数
 
@@ -72,7 +77,7 @@ Google 生图统一使用 NewAPI 原生 Gemini 路由，回复使用 `candidates
 
 管理员的模型定义可声明 `thinking_levels`、`web_search`、`image_search`、`transparent_background`、`image_tasks`；空思考/任务列表或明确 `false` 代表关闭相应能力。未声明时，内置模型使用官方能力。8K 只对支持的 Gemini 模型开放；其实际像素随比例变化，结果按分辨率档位核对。
 
-来源：[Google Nano Banana 2.1 模型说明](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1)、[官方生图指南](https://ai.google.dev/gemini-api/docs/image-generation)（2026-12-10 核对）。
+来源：[Google Nano Banana 2.1 模型说明](https://ai.google.dev/gemini-api/docs/models/gemini-nano-banana-2.1)、[官方生图指南](https://ai.google.dev/gemini-api/docs/image-generation)（2026-12-24 核对）。
 
 ### Gemini 原生多轮对话
 
@@ -80,7 +85,7 @@ Google 生图统一使用 NewAPI 原生 Gemini 路由，回复使用 `candidates
 
 后端从当前用户已保存的对话中读取当前轮之前的同模型历史，按 `user` / `model` 顺序构造 `generateContent.contents`。保留模型返回的原始 parts、`thoughtSignature`、文字与图片顺序；图片保存后在上下文中使用本地引用，下一轮经权限校验读取原图并恢复内联图片。原生上下文随生成记录保存，刷新后可以续接；重试不包含当前轮及后续内容，也不重复提交已接受的任务。纯文字回答也作为原生模型轮次保留。
 
-切换模型会开始新的原生上下文链。旧记录未保存原生响应时不能伪造签名或静默丢弃历史，请新建对话并把需要的旧图片加入参考图。放大任务使用本轮明确选择的原图。分辨率、思考、搜索、背景及图片任务参数继续按所选模型能力传递，不以提示词中的“4K”替代 `image_resolution`。
+切换模型会开始新的原生上下文链。旧记录未保存原生响应时不能伪造签名或静默丢弃历史，请新建对话并把需要的旧图片加入参考图。放大任务使用本轮明确选择的原图。Nano Banana 3 放大至 8K 时要求输入达到 2K 档，较小的图片需先放大至 2K。分辨率、思考、搜索、背景及图片任务参数继续按所选模型能力传递，不以提示词中的“4K”替代 `image_resolution`。
 
 ### Chat 与 Responses 图片模式的参数
 
@@ -104,15 +109,15 @@ Google 生图统一使用 NewAPI 原生 Gemini 路由，回复使用 `candidates
 
 新增同协议模型或渠道别名只需配置，不需要修改代码。上游仍须支持该模型及声明的参数；给普通文本模型选择图片协议不会使其获得生图能力。
 
-图片创作台的行为以参考项目 `web/src/services/api/image.ts` 和 `web/src/app/(user)/image/page.tsx` 为合同来源，不再由本项目自行根据厂商名称隐藏工作台参数。不同上游的差异只在请求适配层处理：
+创作台、画布和工作流按所选模型的能力展示参数，服务端负责校验和转换。
 
-| 分支 | 上游请求 | 参考项目合同 |
+| 分支 | 上游请求 | 参数处理 |
 | --- | --- | --- |
-| Images | `/v1/images/generations` 或 multipart `/v1/images/edits` | 发送当前提示词、当前参考图、尺寸、质量、流式、`partial_images` 和 Base64 选项。 |
+| Images | `/v1/images/generations` 或 multipart `/v1/images/edits` | 按模型能力发送提示词、参考图、尺寸、质量、流式和输出选项。 |
 | Responses | `/v1/responses` | 使用 `image_generation` tool；参考图放入本次 `input`，不附加创作台历史对话。 |
 | Chat | `/v1/chat/completions` | 使用当前提示词和当前参考图构造单条 user message，并请求图片模态。 |
-| Gemini | 经 NewAPI 转为 Google 图片配置 | 强制使用 Images 分支；`low/medium/high` 分别映射 `1K/2K/4K`，`auto` 只从精确 2K/4K 预设识别档位；模型名包含 `2.5` 时省略 `image_size`。 |
-| Grok2API | 生成用 JSON `/v1/images/generations`；编辑用 JSON `/v1/images/edits` | `size` 转为 `aspect_ratio`；`low` 转 `1k`，`medium/high` 转 `2k`；编辑图片为 `images: [{"url":"data:..."}]`；保留 `stream`、`partial_images` 和 `response_format=b64_json`。 |
+| Gemini | `/v1beta/models/{model}:generateContent` | 画幅和分辨率写入 `generationConfig.imageConfig`，使用 `image_resolution` 选择档位。 |
+| Grok Images | JSON `/v1/images/generations` 或 `/v1/images/edits` | 使用 `aspect_ratio` 和 `resolution`，编辑支持最多 5 张参考图。仅 2.0 提供 `low/medium/auto` 质量。 |
 | 智谱 | `/v1/images/generations` | 只支持文生图；GLM/CogView 质量按参考项目转换，不发送流式和输出格式选项。 |
 | Agnes/KIE/APIMart | 各自适配器 | 字段名、尺寸、数量和参考资产按参考项目对应适配器转换。 |
 
@@ -126,9 +131,9 @@ Google 生图统一使用 NewAPI 原生 Gemini 路由，回复使用 `candidates
 | `model` | string | `auto` | 全部 | 图片任务模型；默认提供 GPT 图片、Gemini 和 Grok，实际可用性取决于 NewAPI 渠道。 |
 | `n` | number | `1` | 全部 | 单个内部任务的输出数量，服务层合同为整数 `1-15`。图片工作台不会批量发送该值，而是把界面选择的 `1-10` 张拆成多个 `n=1` 任务。 |
 | `size` | string | 空 | 全部 | 支持 `auto`、比例值、档位和显式尺寸。详见“尺寸”。 |
-| `quality` | string | `auto` | 全部 | 工作台始终提供 `auto`、`high`、`medium`、`low`，不按模型隐藏；适配层按上表转换或删除不适用字段。 |
-| `response_format` | string | `url` | 内部任务结果格式 | 开启参考项目的 Base64 选项时发送 `b64_json`；Images 和 Grok2API 分支保留该字段，最终结果仍会进入统一任务存储。 |
-| `output_format` | string | 空（不指定） | 全部 | 输出保存格式。支持 `png`、`jpeg`、`webp`，`jpg` 会归一化为 `jpeg`，非法值归一化为 `png`。省略时不会自行向上游补 `png`，保存后按图片实际内容记录格式。 |
+| `quality` | string | `auto` | 全部 | 仅显示当前模型支持的档位。Gemini 使用分辨率控制输出尺寸。 |
+| `response_format` | string | `url` | 内部任务结果格式 | 开启参考项目的 Base64 选项时发送 `b64_json`；按协议决定是否保留该字段，最终结果仍会进入统一任务存储。 |
+| `output_format` | string | 空（不指定） | 全部 | 输出保存格式。常规格式包括 `png`、`jpeg`、`webp`，GPT Image 2.6 还支持 `svg` 和 `gif`。省略时不会自行向上游补 `png`，保存后按图片实际内容记录格式。 |
 | `output_compression` | number | 空 | 全部 | 仅 `output_format=jpeg` 或 `webp` 时生效，必须是 `0-100` 的整数；非法值返回 `400`。 |
 | `moderation` | string | 空 | 全部 | 透传给图片工具的审核参数。实际支持取决于上游链路。 |
 | `partial_images` | number | 空 | 全部 | 仅 `stream=true` 时生效，必须是 `0-3` 的整数；非法值返回 `400`。`0` 不返回中间图，大于 `0` 表示最多返回对应数量。 |
@@ -137,11 +142,11 @@ Google 生图统一使用 NewAPI 原生 Gemini 路由，回复使用 `candidates
 | `input_fidelity` | string | 空 | 编辑接口 | 官方编辑接口用于控制输入图保真度；当前 `gpt-image-2` 链路不下发该参数。 |
 | `visibility` | string | `private` | 全部 | 生成图片入库可见性。支持 `private`、`public`。影响图库展示，不影响上游生成语义。 |
 | `messages` | array | 空 | 低层内部字段 | 图片工作台不提交历史 messages；每次请求只包含当前提示词和当前参考图。 |
-| `stream` | boolean | `false` | 上游执行参数 | Images、Responses 和 Grok2API 分支按参考项目保留流式选项；Gemini、智谱及不支持该字段的专用适配器在适配层删除。内部任务接口通过轮询返回状态，不向浏览器开放第三方 SSE 路由。 |
+| `stream` | boolean | `false` | 上游执行参数 | 支持流式输出的 Images 和 Responses 请求可以开启。内置 Gemini、Grok 和智谱适配删除流式参数。内部任务接口通过轮询返回状态，不向浏览器开放第三方 SSE 路由。 |
 
 ## 上游流式图片生成
 
-服务端调用 NewAPI 的 Images 或 Grok2API 图片链路时可以使用 `/v1/images/generations` 或 `/v1/images/edits` 流式响应；Responses 分支也可请求流式事件。内部任务参数中设置：
+服务端调用支持流式输出的 Images 模型时可以使用 `/v1/images/generations` 或 `/v1/images/edits` 流式响应；Responses 分支也可请求流式事件。内部任务参数中设置：
 
 ```json
 {
@@ -186,15 +191,15 @@ data: [DONE]
 | `auto` | 不强制尺寸，由上游决定。 |
 | `1:1`、`3:2`、`2:3`、`4:3`、`3:4`、`16:9`、`9:16`、`21:9` | 参考工作台的八个基础比例。只选择比例时，按参考项目的质量基准换算成像素尺寸。 |
 | `2048x2048`、`2048x1152`、`1152x2048`、`3136x1344` | 参考工作台的 2K 预设。 |
-| `3840x2160`、`2160x3840`、`6272x2688` | 参考工作台的 4K 预设。 |
+| `3840x2160`、`2160x3840`、`3808x1632` | 参考工作台的 4K 预设。 |
 | `1024x1024`、`1536x2048` 等 | 自定义宽高；默认在输入完成后向上补齐为 16 的倍数，也可关闭补齐。 |
 
-只选择比例时，参考项目使用以下质量基准计算目标尺寸：`low=1024`、`medium=2048`、`high=2880`，`auto` 按 `low` 计算。显式像素预设保持原值，不再次换算。
+只选择比例时，参考项目使用以下质量基准计算目标尺寸：`low=1024`、`medium=2048`、`high/xhigh/max=2880`，`auto` 按 `low` 计算。显式像素预设保持原值，不再次换算。
 
 模型特例：
 
-- Gemini 把工作台尺寸转换为参考项目的八种比例之一；质量优先决定 `image_size`，`auto` 只识别上述精确 2K/4K 预设，模型名包含 `2.5` 时不发送 `image_size`。
-- Grok2API 把像素尺寸约分为 `aspect_ratio`；质量映射为 `resolution` 后删除 `quality`，不再同时发送两套互相冲突的字段。
+- Gemini 使用模型原生比例和分辨率，详见 [Gemini 能力表](./grok-gemini-image-api.md#31-模型与图片能力)。
+- Grok 支持 1K 和 2K，质量与分辨率独立。内置适配不发送 `stream` 和 `partial_images`。
 
 ## 异步文生图任务
 

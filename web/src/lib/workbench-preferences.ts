@@ -69,3 +69,24 @@ export class WorkbenchPreferenceSaver {
 
   stop() { this.stopped = true; clearTimeout(this.timer); this.pending.clear(); }
 }
+
+// Reuse changes the draft only. Save later edits without copying untouched draft fields into model defaults.
+export class ReusedWorkbenchSettings<T extends ImageWorkbenchSettings | VideoWorkbenchSettings> {
+  private snapshot?: T;
+
+  constructor(readonly model: string) {}
+
+  preferences(current: T, saved: T): T {
+    const previous = this.snapshot;
+    this.snapshot = current;
+    if (!previous) return saved;
+    const result = { ...saved };
+    const changedSize = "image_size" in current && "image_size" in previous && current.image_size !== previous.image_size;
+    for (const key of Object.keys(current) as (keyof T)[]) {
+      // Dimensions, mode and ratio must describe the same size when a preset is edited.
+      const sizeField = changedSize && /^image_(size|aspect_ratio|resolution|custom_|snap_to_multiple)/.test(String(key));
+      if (sizeField || JSON.stringify(current[key]) !== JSON.stringify(previous[key])) result[key] = current[key];
+    }
+    return result;
+  }
+}

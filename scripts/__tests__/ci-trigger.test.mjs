@@ -1,6 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
-import { matchesGlob } from 'node:path';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
@@ -69,14 +68,12 @@ test('发布任务的检出不保留凭据', () => {
   assert.match(text, /ref: \$\{\{ needs\.build-frontend\.outputs\.release_tag \}\}\n {10}persist-credentials: false/);
 });
 
-test('Linux 压缩包与镜像构建上下文包含完整的代码动画运行文件', () => {
+test('发布包不再安装代码动画的服务器渲染环境', () => {
   const config = readFileSync(new URL('../../.goreleaser.yaml', import.meta.url), 'utf8');
-  const runtime = readdirSync(new URL('../../motion/', import.meta.url))
-    .filter(name => /\.(?:js|mjs|jsx|css)$/.test(name) || ['hosts', 'package.json', 'package-lock.json'].includes(name));
-  for (const section of ['archives', 'dockers_v2']) {
-    const block = config.split(`\n${section}:\n`)[1].split(/\n\S/)[0];
-    const patterns = [...block.matchAll(/^\s*- motion\/(\S+)$/gm)].map(match => match[1]);
-    assert.deepEqual(runtime.filter(file => !patterns.some(pattern => matchesGlob(file, pattern))), [], section);
+  assert.doesNotMatch(config, /^\s*- motion\//m);
+  for (const name of ['Dockerfile', 'Dockerfile.release']) {
+    const docker = readFileSync(new URL('../../' + name, import.meta.url), 'utf8');
+    assert.doesNotMatch(docker, /PRODUCER_HEADLESS_SHELL_PATH|bubblewrap|--prefix motion/);
   }
 });
 

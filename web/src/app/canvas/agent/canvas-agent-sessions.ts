@@ -78,6 +78,8 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
       entry.type === "text" && typeof entry.text === "string"
       || entry.type === "reasoning" && typeof entry.text === "string" && typeof entry.isStreaming === "boolean"
       || entry.type === "question" && typeof entry.question === "string" && optionalStrings(entry, ["answer"]) && (entry.cancelled === undefined || typeof entry.cancelled === "boolean")
+        && (entry.responses === undefined || Array.isArray(entry.responses) && entry.responses.every(item => record(item)
+          && strings(item, ["question", "answer"]) && (item.options === undefined || stringArray(item.options))))
       || entry.type === "operation" && strings(entry, ["label", "detail"]) && optionalStrings(entry, ["nodeId"])
         && ["plan", "workflow", "read", "image", "create", "edit", "generate", "command", "file", "tool", "subagent"].includes(String(entry.kind))
         && ["running", "success", "error", "waiting", "changed"].includes(String(entry.status))
@@ -86,7 +88,7 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
         && (entry.subagent === undefined || record(entry.subagent) && optionalStrings(entry.subagent, ["prompt", "model"]) && Array.isArray(entry.subagent.agents) && entry.subagent.agents.every(agent => record(agent) && strings(agent, ["id", "status"]) && optionalStrings(agent, ["name", "message"])))
     )))
     && (message.references === undefined || (Array.isArray(message.references) && message.references.every((reference) => record(reference)
-      && strings(reference, ["id", "type", "title"]) && ["image", "panorama", "text", "video", "audio", "config", "director", "script", "group"].includes(String(reference.type))
+      && strings(reference, ["id", "type", "title"]) && ["image", "panorama", "text", "video", "audio", "config", "director", "script", "document", "group"].includes(String(reference.type))
       && optionalStrings(reference, ["label", "dataUrl", "url", "thumbnailUrl", "storageKey", "mimeType", "text"])
       && (reference.source === undefined || reference.source === "attachment"))))
     && (message.feedback === undefined || validCanvasAgentMessageFeedback(message.feedback, message.role)))) return false;
@@ -255,6 +257,7 @@ export function clearCanvasAgentSessionReferences(
 }
 
 function canvasAgentReferenceContent(node: CanvasNode): Partial<CanvasAssistantReference> | null {
+  if (node.type === "document") return node.document_source ? { text: node.document_source } : null;
   if (node.type === "text") return node.prompt ? { text: node.prompt } : null;
   if (!node.url) return null;
   if (node.type === "image" || node.type === "panorama") {

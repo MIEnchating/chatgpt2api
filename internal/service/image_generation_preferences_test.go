@@ -36,6 +36,7 @@ func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
 	}
 
 	want := ImageGenerationPreferences{
+		CanvasImageDisplay:         "thumbnail",
 		NodeRegenerateBehavior:     "overwrite",
 		APIMode:                    "responses",
 		Stream:                     true,
@@ -102,6 +103,9 @@ func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
 	if updated.DefaultImageModel != want.DefaultImageModel || updated.SystemPrompt != want.SystemPrompt {
 		t.Fatalf("relay token update overwrote generation preferences = %#v", updated)
 	}
+	if updated.CanvasImageDisplay != "thumbnail" {
+		t.Fatal("relay token patch overwrote canvas image display")
+	}
 	workbench := want.Workbench
 	workbench.ImageCount = 6
 	workbench.ImageQuality = "medium"
@@ -134,7 +138,15 @@ func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
 	if other.APIMode != "images" || other.Stream || other.PartialImages != 1 || other.ResponseFormatB64JSON || other.CodexCLICompatibility || other.CanvasDefaultImageCount != 1 || other.DefaultAudioVoice != "" || other.DefaultAudioFormat != "" || other.DefaultAudioSpeed != 1 {
 		t.Fatalf("other user preferences = %#v", other)
 	}
+	if other.CanvasImageDisplay != "original" {
+		t.Fatal("canvas image display leaked across accounts")
+	}
 	invalid := defaultImageGenerationPreferences()
+	invalid.CanvasImageDisplay = "invalid"
+	if _, err := replaceImageGenerationPreferences(preferences, "user-a", invalid); err == nil {
+		t.Fatal("UpdateProfile() accepted invalid canvas image display")
+	}
+	invalid = defaultImageGenerationPreferences()
 	invalid.DefaultTextReasoningEffort = "unsupported"
 	if _, err := replaceImageGenerationPreferences(preferences, "user-a", invalid); err == nil {
 		t.Fatal("UpdateProfile() accepted an unsupported text reasoning effort")
@@ -361,5 +373,21 @@ func TestGPTImage26WorkbenchQualityPersists(t *testing.T) {
 		if preferences.ImageModelSettings[value.ImageModel].ImageQuality != quality || preferences.ImageModelSettings[value.ImageModel].ImageOptions.Complexity != "medium" {
 			t.Fatal("model settings lost image options")
 		}
+	}
+}
+
+func TestWorkbenchAutoAspectRatioKeepsResolution(t *testing.T) {
+	value := defaultCreationWorkbenchPreferences()
+	value.ImageModel = "gemini-nano-banana-3"
+	value.ImageSize, value.ImageAspectRatio, value.ImageResolution = "auto", "", "4k"
+	got, err := normalizeCreationWorkbenchPreferences(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var preferences ImageGenerationPreferences
+	applyWorkbenchSettings(&preferences, defaultCreationWorkbenchPreferences(), got)
+	saved := preferences.ImageModelSettings[value.ImageModel]
+	if saved.ImageAspectRatio != "" || saved.ImageResolution != "4k" || saved.ImageSize != "auto" {
+		t.Fatalf("auto aspect changed on save: %#v", saved)
 	}
 }

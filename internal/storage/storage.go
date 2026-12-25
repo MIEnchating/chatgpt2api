@@ -819,7 +819,7 @@ func (b *DatabaseBackend) pruneJSONDocuments(ctx context.Context, tx *sql.Tx, pr
 	for _, name := range retainedNames {
 		retained[name] = struct{}{}
 	}
-	rows, err := tx.QueryContext(ctx, "SELECT name FROM json_documents WHERE name >= "+b.placeholder(1)+" AND name < "+b.placeholder(2), prefix, documentPrefixUpperBound(prefix))
+	rows, err := tx.QueryContext(ctx, "SELECT name FROM json_documents WHERE "+b.documentPrefixPredicate(), prefix, documentPrefixUpperBound(prefix))
 	if err != nil {
 		return nil, err
 	}
@@ -992,7 +992,7 @@ func (b *DatabaseBackend) ListJSONDocuments(prefix string) (map[string]any, erro
 	}
 	prefix = cleanedPrefix
 	upper := documentPrefixUpperBound(prefix)
-	rows, err := b.db.Query("SELECT name, data FROM json_documents WHERE name >= "+b.placeholder(1)+" AND name < "+b.placeholder(2)+" ORDER BY name", prefix, upper)
+	rows, err := b.db.Query("SELECT name, data FROM json_documents WHERE "+b.documentPrefixPredicate()+" ORDER BY name", prefix, upper)
 	if err != nil {
 		return nil, err
 	}
@@ -1010,6 +1010,19 @@ func (b *DatabaseBackend) ListJSONDocuments(prefix string) (map[string]any, erro
 		out[name] = value
 	}
 	return out, rows.Err()
+}
+
+// The upper bound increments the last rune. Locale-sensitive ordering can
+// put a child outside that interval, especially for punctuation such as '/'.
+func (b *DatabaseBackend) documentPrefixPredicate() string {
+	column := "name"
+	switch b.driver {
+	case "postgres":
+		column = `name COLLATE "C"`
+	case "mysql":
+		column = "CAST(name AS BINARY)"
+	}
+	return column + " >= " + b.placeholder(1) + " AND " + column + " < " + b.placeholder(2)
 }
 
 func documentPrefixUpperBound(prefix string) string {

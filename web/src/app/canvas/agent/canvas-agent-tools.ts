@@ -5,6 +5,10 @@ import { nanoid } from "nanoid";
 import type { CanvasAgentPhase } from "./canvas-agent-types";
 
 const CANVAS_AGENT_ACTION_NAMES = [
+  "search_assets",
+  "create_asset_node",
+  "save_node_asset",
+  "list_generation_tasks",
   "search_prompts",
   "get_canvas_summary",
   "get_selected_nodes",
@@ -113,6 +117,16 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
       normalized = { explanation: optionalString(input.explanation), steps };
       break;
     }
+    case "list_generation_tasks":
+    case "search_assets":
+      normalized = { ...input };
+      break;
+    case "create_asset_node":
+      normalized = { assetKey: requiredString(input.assetKey, "assetKey") };
+      break;
+    case "save_node_asset":
+      normalized = { nodeId: requiredString(input.nodeId, "nodeId"), group: optionalString(input.group) };
+      break;
     case "search_prompts":
       normalized = { keyword: optionalString(input.keyword), category: optionalString(input.category), limit: input.limit };
       break;
@@ -120,7 +134,7 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
       normalized = { ...input, page: input.page ?? 1, pageSize: input.pageSize ?? 20 };
       break;
     case "list_references":
-      normalized = { ...(typeof input.keyword === "string" ? { keyword: input.keyword } : {}), page: Math.max(1, Number(input.page) || 1), pageSize: Math.min(50, Math.max(1, Number(input.pageSize) || 20)) };
+      normalized = { ...input, page: Math.max(1, Number(input.page) || 1), pageSize: Math.min(50, Math.max(1, Number(input.pageSize) || 20)) };
       break;
     case "analyze_video":
       normalized = { ...input, nodeId: requiredString(input.nodeId, "nodeId"), question: requiredString(input.question, "question") };
@@ -171,8 +185,13 @@ export function normalizeCanvasAgentAction(name: unknown, args: unknown, id = na
     case "create_primary_script_node":
       normalized = { title: requiredString(input.title, "title"), content: requiredString(input.content, "content"), sourceNodeIds: stringArray(input.sourceNodeIds), projectTitle: requiredString(input.projectTitle, "projectTitle") };
       break;
-    case "create_text_node":
     case "create_script_node":
+    case "create_text_node":
+      if (input.documentFormat !== undefined) {
+        if (input.scriptNodeId || input.shotId || input.assetId) throw new Error("内容节点不绑定分镜");
+        normalized = { title: requiredString(input.title, "title"), content: input.content, documentFormat: input.documentFormat, sourceNodeIds: stringArray(input.sourceNodeIds) };
+        break;
+      }
       normalized = { title: requiredString(input.title, "title"), content: requiredString(input.content, "content"), sourceNodeIds: stringArray(input.sourceNodeIds) };
       break;
     case "update_script_node":

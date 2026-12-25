@@ -1,5 +1,6 @@
 import { nanoid } from "nanoid";
 
+import { decodeImageDataURL } from "@/lib/image-source-file";
 import {
   deleteStorageObjects,
   getStorageObjectBlob,
@@ -122,6 +123,7 @@ export async function uploadImageToServer(
 
 async function downloadImage(url: string, signal?: AbortSignal) {
   signal?.throwIfAborted();
+  if (url.startsWith("data:")) return decodeImageDataURL(url);
   const response = await fetch(url, { credentials: "include", signal });
   signal?.throwIfAborted();
   if (!response.ok) throw new Error(`图片下载失败：${response.status}`);

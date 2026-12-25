@@ -1,5 +1,5 @@
 "use client";
-import { ModelPicker } from "@/components/model-picker";
+import { ReasoningEffortPicker, type ReasoningChoice } from "@/components/reasoning-effort-picker";
 import { LoadingState } from "@/components/ui/loading-state";
 
 import { Label } from "@/components/ui/label";
@@ -7,22 +7,26 @@ import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
 import { PromptInput, PromptInputFooter, PromptInputSubmit } from "@/components/ai-elements/prompt-input";
 
-import { Toggle } from "@/components/ui/toggle";
+import { VideoCameraIcon } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 
 
 
 import type { ImageGenerationOptions } from "@/lib/image-generation-options";
 import type { ImageOutputFormat } from "@/lib/api";
 import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
+import { BooksIcon } from "@phosphor-icons/react/dist/csr/Books";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
 import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import { LinkIcon as Link2 } from "@phosphor-icons/react/dist/csr/Link";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
-import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -39,14 +43,13 @@ import {
   type ImageSettingsValue,
 } from "@/components/generation/image-settings-panel";
 import {
-  VideoSettingsPanel,
+  VideoSettingsPanel, VideoSettingsSections, type VideoSettingsSection,
   type VideoSettingsValue,
 } from "@/components/generation/video-settings-panel";
 import {
   ImageParameterLabel,
 } from "@/components/generation/image-parameter-ui";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Switch } from "@/components/ui/switch";
 import { ReferenceFileUpload } from "@/components/generation/reference-file-upload";
 import { ReferenceMediaCard } from "@/components/generation/reference-media-card";
@@ -57,6 +60,7 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea , Inp
 import { TooltipButton, TooltipHint } from "@/components/ui/tooltip";
 import {
   imageWorkbenchAcceptsReferenceImages,
+  imageWorkbenchReferenceImageLimit,
   type ImageAspectRatio,
   type ImageResolution,
   type ImageSizeMode,
@@ -69,6 +73,7 @@ import { cn } from "@/lib/utils";
 import { isPublicReferenceURL } from "@/lib/public-reference-url";
 import { supportsVideoFrameReferences, videoWorkbenchMaterialSections, videoWorkbenchReferenceLimits } from "@/lib/video-model-capabilities";
 import { videoContractUIState, videoModelContract } from "@/lib/video-model-contracts";
+import { STUDIO_RESULT_DRAG_TYPE } from "../studio-task-results";
 import { CreationModelSelector } from "./creation-model-selector";
 import { usesNativeGeminiImageConversation } from "@/lib/gemini-image-conversation";
 
@@ -78,7 +83,7 @@ type ImageComposerProps = {
   contextSettingsReady: boolean;
   smartContextEnabled: boolean;
   contextTextModel: string;
-  agentReasoningPicker: ReactNode;
+  agentReasoning: ReasoningChoice;
   contextTextModels: string[];
   onSmartContextEnabledChange: (enabled: boolean) => void;
   onContextTextModelChange: (model: string) => void;
@@ -150,7 +155,8 @@ type ImageComposerProps = {
   submitDisabled?: boolean;
   submitDisabledReason?: string;
   onSubmit: () => void | Promise<void>;
-  onOpenPromptMarket: () => void;
+  onOpenPromptMarket: (target?: "first" | "last" | "reference") => void;
+  onResultDrop: (key: string) => void;
   onReferenceImageChange: (files: File[]) => void | Promise<void>;
   onRemoveReferenceImage: (index: number) => void;
 };
@@ -171,27 +177,25 @@ type DisplayReferenceImage = {
 
 function MediaReferencePicker({ kind, values, max, disabled, uploading, onChange, onRemove, children }: { kind: "video" | "audio"; values: string[]; max: number; disabled: boolean; uploading: boolean; onChange: (file: File) => void | Promise<void>; onRemove: (index: number) => void; children: ReactNode }) {
   const label = kind === "video" ? "参考视频" : "参考音频";
-  return <Card size="sm">
-    <CardHeader className="flex flex-row items-center justify-between gap-3">
-      <CardTitle><ImageParameterLabel help={kind === "video" ? "参考动作、运镜，或编辑、延长已有片段，具体取决于模型。" : "用于声音参考；台词写在提示词中，是否支持录音驱动口型取决于模型。"}>{label}</ImageParameterLabel></CardTitle>
-      <Badge variant="secondary" className="tabular-nums">{values.length} / {max}</Badge>
-    </CardHeader>
-    <CardContent className="grid gap-3">
-    <AttachmentGroup className="grid grid-cols-3 gap-2 overflow-x-visible">
-      {values.map((value, index) => <ReferenceMediaCard key={`${value}-${index}`} kind={kind} src={value} label={`${label} ${index + 1}`} removeDisabled={disabled} onRemove={() => onRemove(index)} />)}
+  const Icon = kind === "video" ? VideoCameraIcon : WaveformIcon;
+  return <section className="grid min-w-0 content-start gap-2">
+    <div className="flex min-h-7 flex-wrap items-center justify-between gap-1">
+      <ImageParameterLabel help={kind === "video" ? "参考动作、运镜，或编辑、延长已有片段，具体取决于模型。支持 MP4 / MOV，单个最大 50 MiB。" : "用于声音参考，台词写在提示词中。支持 MP3 / WAV，单个最大 15 MiB。"}>{label}</ImageParameterLabel>
+      <span className="text-xs text-muted-foreground tabular-nums">{values.length}/{max}</span>
+    </div>
+    <AttachmentGroup className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.25rem),1fr))] gap-2 overflow-x-visible py-0">
+      {values.map((value, index) => <ReferenceMediaCard thumbnailOnly key={`${value}-${index}`} kind={kind} src={value} label={`${label} ${index + 1}`} removeDisabled={disabled} onRemove={() => onRemove(index)} />)}
       <ReferenceFileUpload
         label={`上传${label}`}
-        showLabel={false} showHint={false}
+        showLabel={false} showHint={false} icon={<Icon className="size-5" />}
         accept={kind === "video" ? "video/mp4,video/quicktime,.mp4,.mov" : "audio/mpeg,audio/wav,.mp3,.wav"}
         hint={kind === "video" ? "MP4 / MOV · 最大 50 MiB" : "MP3 / WAV · 最大 15 MiB"}
         loading={uploading} disabled={disabled} remaining={max - values.length}
         onFiles={async files => { await Promise.all(files.map(file => onChange(file))); }}
       />
     </AttachmentGroup>
-    <p className="text-[11px] leading-4 text-muted-foreground">{kind === "video" ? "MP4 / MOV · 单个最大 50 MiB" : "MP3 / WAV · 单个最大 15 MiB"}</p>
     {children}
-    </CardContent>
-  </Card>;
+  </section>;
 }
 
 function PublicReferenceURLList({ label, values, max, disabled = false, showValues = true, onChange }: { label: string; values: string[]; max: number; disabled?: boolean; showValues?: boolean; onChange: (values: string[]) => void }) {
@@ -199,7 +203,7 @@ function PublicReferenceURLList({ label, values, max, disabled = false, showValu
   const populated = values.map((value, index) => ({ value: value.trim(), index })).filter((item) => item.value);
   const add = () => {
     const value = draft.trim();
-    if (!isPublicReferenceURL(value) || populated.length >= max) return;
+    if (disabled || !isPublicReferenceURL(value) || populated.length >= max) return;
     onChange([...values.filter((item) => item.trim()), value]);
     setDraft("");
   };
@@ -218,7 +222,9 @@ function PublicReferenceURLList({ label, values, max, disabled = false, showValu
   );
 }
 
-function VideoFramePicker({ slot, label, value, disabled, uploading, onFileChange, onURLChange }: {
+function VideoFramePicker({ slot, label, value, disabled, uploading, linksOpen, onFileChange, onURLChange, onPick }: {
+  onPick: (slot: "first" | "last") => void;
+  linksOpen: boolean;
   slot: "first" | "last";
   label: string;
   value: string;
@@ -229,9 +235,11 @@ function VideoFramePicker({ slot, label, value, disabled, uploading, onFileChang
 }) {
   return (
     <div className="min-w-0 space-y-2">
-      <ImageParameterLabel help={slot === "first" ? "指定视频的起始画面，在提示词中描述后续动作；不保证人物全程不变。" : "指定视频的结束画面，在提示词中描述衔接动作；动作跨度需符合时长。"}>{label}</ImageParameterLabel>
-      {value ? <ReferenceMediaCard kind="image" src={value} label={label} removeDisabled={disabled} onRemove={() => onURLChange("")} /> : <ReferenceFileUpload showLabel={false} label={`上传${label}`} hint="PNG / JPG / WebP" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" loading={uploading} disabled={disabled} onFiles={async files => { await onFileChange(slot, files[0]); }} />}
-      <PublicReferenceURLList label={label} values={value ? [value] : []} max={1} disabled={disabled || uploading} showValues={false} onChange={(values) => onURLChange(values[0] || "")} />
+      <div className="flex items-center justify-between gap-1"><ImageParameterLabel help={slot === "first" ? "指定视频的起始画面，在提示词中描述后续动作；不保证人物全程不变。" : "指定视频的结束画面，在提示词中描述衔接动作；动作跨度需符合时长。"}>{label}</ImageParameterLabel>
+        <TooltipButton type="button" tooltip={`从素材库选择${label}`} aria-label={`从素材库选择${label}`} disabled={disabled || uploading} onClick={() => onPick(slot)}><BooksIcon /></TooltipButton>
+      </div>
+      {value ? <ReferenceMediaCard thumbnailOnly kind="image" src={value} label={label} removeDisabled={disabled} onRemove={() => onURLChange("")} /> : <ReferenceFileUpload showLabel={false} showHint={false} icon={<ImagePlus className="size-5" />} label={`上传${label}`} hint="PNG / JPG / WebP" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" loading={uploading} disabled={disabled} onFiles={async files => { await onFileChange(slot, files[0]); }} />}
+      {linksOpen && <PublicReferenceURLList showValues={false} label={label} values={value ? [value] : []} max={1} disabled={disabled || uploading} onChange={(values) => onURLChange(values[0] || "")} />}
     </div>
   );
 }
@@ -253,8 +261,9 @@ function hasDraggedFiles(dataTransfer: DataTransfer) {
   return Array.from(dataTransfer.types).includes("Files");
 }
 
-function hasDraggedImage(dataTransfer: DataTransfer) {
-  if (!hasDraggedFiles(dataTransfer)) {
+function acceptsReferenceDrag(dataTransfer: DataTransfer, acceptsFiles: boolean) {
+  if (dataTransfer.types.includes(STUDIO_RESULT_DRAG_TYPE)) return true;
+  if (!acceptsFiles || !hasDraggedFiles(dataTransfer)) {
     return false;
   }
 
@@ -272,7 +281,7 @@ function hasDraggedImage(dataTransfer: DataTransfer) {
 export function ImageComposer({
   composerMode,
   prompt,
-  contextSettingsReady, smartContextEnabled, agentReasoningPicker, contextTextModel, contextTextModels,
+  contextSettingsReady, smartContextEnabled, agentReasoning, contextTextModel, contextTextModels,
   onSmartContextEnabledChange, onContextTextModelChange, onConfigureContextKey,
   imageCount,
   imageModel,
@@ -339,6 +348,7 @@ export function ImageComposer({
   submitDisabledReason,
   onSubmit,
   onOpenPromptMarket,
+  onResultDrop,
   onReferenceImageChange,
   onRemoveReferenceImage,
 }: ImageComposerProps) {
@@ -346,12 +356,35 @@ export function ImageComposer({
   const [lightboxIndex, setLightboxIndex] = useState(0);
   const [isContextSettingsOpen, setIsContextSettingsOpen] = useState(false);
   const [isImageSettingsOpen, setIsImageSettingsOpen] = useState(false);
-  const [videoSettingsSection, setVideoSettingsSection] = useState<"parameters" | "materials">("parameters");
+  const [videoSettingsSection, setVideoSettingsSection] = useState<VideoSettingsSection>("parameters");
+  const [linksOpen, setLinksOpen] = useState(false);
   const [isReferenceImageDragActive, setIsReferenceImageDragActive] = useState(false);
   const [pendingReferenceImages, setPendingReferenceImages] = useState<PendingReferenceImage[]>([]);
   const referenceImageDragDepthRef = useRef(0);
   const pendingReferenceImageSequenceRef = useRef(0);
   const pendingReferenceImageURLsRef = useRef(new Set<string>());
+  const toolbarRef = useRef<HTMLDivElement>(null);
+  const previousModeRef = useRef(composerMode);
+
+  useLayoutEffect(() => {
+    const previousMode = previousModeRef.current;
+    previousModeRef.current = composerMode;
+    if (previousMode === composerMode || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const textarea = textareaRef.current;
+    const toolbar = toolbarRef.current;
+    if (!toolbar || !textarea) return;
+
+    // Keep the frame and any user-entered text still while the mode-specific controls change.
+    const targets = textarea.value ? [toolbar] : [toolbar, textarea];
+    const offset = composerMode === "video" ? -8 : 8;
+    const animations = targets.map(target => target.animate([
+      { opacity: 0.25, transform: `translateX(${offset}px)` },
+      { opacity: 1, transform: "translateX(0)" },
+    ], { duration: 200, easing: "cubic-bezier(0, 0, 0.2, 1)" }));
+    return () => animations.forEach(animation => animation.cancel());
+  }, [composerMode, textareaRef]);
+
   const displayReferenceImages = useMemo<DisplayReferenceImage[]>(
     () => [
       ...referenceImages.map((image, index) => ({
@@ -376,9 +409,11 @@ export function ImageComposer({
   const activeModel = composerMode === "video" ? videoModel : imageModel;
   const activeModelOptions = composerMode === "video" ? videoModelOptions : imageModelOptions;
   const activeModelAvailable = activeModelOptions.some((option) => option.value === activeModel);
-  const activeVideoSupportsFrames = supportsVideoFrameReferences(videoModel);
-  const activeVideoReferenceLimits = videoWorkbenchReferenceLimits(videoModel);
-  const activeVideoMaterialSections = videoWorkbenchMaterialSections(videoModel);
+  const activeVideoContract = videoModelContract(videoModel);
+  const videoSource = activeVideoContract ?? videoModel;
+  const activeVideoSupportsFrames = supportsVideoFrameReferences(videoSource);
+  const activeVideoReferenceLimits = videoWorkbenchReferenceLimits(videoSource);
+  const activeVideoMaterialSections = videoWorkbenchMaterialSections(videoSource);
   const activeVideoImageLimit = activeVideoReferenceLimits.image;
   const activeVideoReferenceImageCount = referenceImages.length + pendingReferenceImages.length + videoReferenceImageURLs.filter(Boolean).length;
   const videoRuleValues = {
@@ -393,8 +428,14 @@ export function ImageComposer({
     duration: Number(videoSeconds),
     watermark: videoWatermark,
   };
-  const activeVideoContractUI = videoContractUIState(videoModelContract(videoModel), videoRuleValues);
+  const activeVideoContractUI = videoContractUIState(activeVideoContract, videoRuleValues);
   const videoFieldVisible = (field: "first_frame" | "last_frame" | "reference_image" | "reference_video" | "reference_audio") => !activeVideoContractUI.hidden.has(field);
+  const showFrames = activeVideoSupportsFrames && (videoFieldVisible("first_frame") || videoFieldVisible("last_frame"));
+  const showImage = activeVideoMaterialSections.image && videoFieldVisible("reference_image");
+  const showVideo = activeVideoMaterialSections.video && videoFieldVisible("reference_video");
+  const showAudio = activeVideoMaterialSections.audio && videoFieldVisible("reference_audio");
+  const showMaterials = showFrames || showImage || showVideo || showAudio;
+  const materialsVisible = showMaterials && videoSettingsSection === "materials";
   const videoFieldDisabled = (field: "first_frame" | "last_frame" | "reference_image" | "reference_video" | "reference_audio") => activeVideoContractUI.disabled.has(field);
   const videoMaterials = [
     ...displayReferenceImages.map((image, index) => ({ id: image.id, kind: "image" as const, src: image.dataUrl, label: `参考图 ${index + 1}`, uploading: image.uploading, onRemove: () => { if (image.storedIndex !== null) onRemoveReferenceImage(image.storedIndex); } })),
@@ -523,10 +564,7 @@ export function ImageComposer({
   };
 
   const handleReferenceImageDragEnter = (event: DragEvent<HTMLDivElement>) => {
-    if (!referenceEditingSupported) {
-      return;
-    }
-    if (!hasDraggedImage(event.dataTransfer)) {
+    if (!acceptsReferenceDrag(event.dataTransfer, referenceEditingSupported)) {
       return;
     }
 
@@ -537,10 +575,7 @@ export function ImageComposer({
   };
 
   const handleReferenceImageDragOver = (event: DragEvent<HTMLDivElement>) => {
-    if (!referenceEditingSupported) {
-      return;
-    }
-    if (!hasDraggedImage(event.dataTransfer)) {
+    if (!acceptsReferenceDrag(event.dataTransfer, referenceEditingSupported)) {
       return;
     }
 
@@ -550,10 +585,7 @@ export function ImageComposer({
   };
 
   const handleReferenceImageDragLeave = (event: DragEvent<HTMLDivElement>) => {
-    if (!referenceEditingSupported) {
-      return;
-    }
-    if (!hasDraggedImage(event.dataTransfer)) {
+    if (!acceptsReferenceDrag(event.dataTransfer, referenceEditingSupported)) {
       return;
     }
 
@@ -565,10 +597,13 @@ export function ImageComposer({
   };
 
   const handleReferenceImageDrop = (event: DragEvent<HTMLDivElement>) => {
-    if (!referenceEditingSupported) {
+    if (event.dataTransfer.types.includes(STUDIO_RESULT_DRAG_TYPE)) {
+      event.preventDefault();
+      resetReferenceImageDragState();
+      onResultDrop(event.dataTransfer.getData(STUDIO_RESULT_DRAG_TYPE));
       return;
     }
-    if (!hasDraggedFiles(event.dataTransfer)) {
+    if (!referenceEditingSupported || !hasDraggedFiles(event.dataTransfer)) {
       return;
     }
 
@@ -583,6 +618,11 @@ export function ImageComposer({
     }
     fileInputRef.current?.click();
   };
+
+  function pickMarketImage(target: "first" | "last" | "reference") {
+    setIsImageSettingsOpen(false);
+    onOpenPromptMarket(target);
+  }
 
   const handleImageSettingsOpenChange = (open: boolean) => {
     setIsImageSettingsOpen(open);
@@ -645,7 +685,7 @@ export function ImageComposer({
           <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center">
             <Badge variant="secondary" className="inline-flex items-center gap-2">
               <ImagePlus className="size-4" />
-              松开上传图片
+              松开加入参考素材
             </Badge>
           </div>
         ) : null}
@@ -679,44 +719,18 @@ export function ImageComposer({
         />
 
         <PromptInputFooter
+          ref={toolbarRef}
           onClick={(event) => event.stopPropagation()}
         >
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 @lg/studio-composer:flex-nowrap">
-            <div className="flex shrink-0 items-center gap-1">
-              {composerMode !== "video" ? <InputGroupButton size="icon-sm" onClick={handlePickReferenceImage} disabled={!referenceEditingSupported} aria-label="上传参考图"><Plus /></InputGroupButton> : null}
-              {composerMode !== "chat" ? <InputGroupButton size="icon-sm" onClick={onOpenPromptMarket} aria-label="打开提示词"><BookOpenText /></InputGroupButton> : null}
-            </div>
-            <div className="ml-auto min-w-0 flex-1 text-right">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 @2xl/studio-composer:flex-nowrap">
+            {composerMode !== "video" ? <InputGroupButton size="icon-sm" onClick={handlePickReferenceImage} disabled={!referenceEditingSupported} aria-label="上传参考图"><PaperclipIcon /></InputGroupButton> : null}
+            {composerMode === "image" && referenceEditingSupported ? <TooltipButton size="icon" tooltip="从素材库选择参考图" disabled={displayReferenceImages.length >= imageWorkbenchReferenceImageLimit(imageModel)} onClick={() => pickMarketImage("reference")}><BooksIcon /></TooltipButton> : null}
+            <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 @2xl/studio-composer:flex-initial">
+              {composerMode !== "chat" ? <InputGroupButton size="icon-sm" onClick={() => onOpenPromptMarket()} aria-label="打开提示词"><BookOpenText /></InputGroupButton> : null}
               <CreationModelSelector kind={composerMode === "video" ? "video" : "image"} value={activeModel} options={activeModelOptions}
                 isDisabled={(model) => composerMode !== "video" && hasReferenceImages && !imageWorkbenchAcceptsReferenceImages(model)}
                 onChange={(model) => { if (composerMode === "video") onVideoModelChange(model); else onImageModelChange(model as ImageModel); }}
                 onOpen={() => setIsImageSettingsOpen(false)} />
-            </div>
-            <div className="flex min-w-0 basis-full items-center gap-2 @lg/studio-composer:shrink-0 @lg/studio-composer:basis-auto">
-              {usesNativeGeminiImageConversation(activeModel, composerMode) ? <Badge variant="secondary">多轮对话</Badge> : <div className="flex shrink-0 items-center gap-1.5">
-                  <Label className="flex items-center gap-2 text-xs">
-                    <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
-                    <span>智能生成</span>
-                  </Label>
-                  {smartContextEnabled && agentReasoningPicker}
-                  <Popover open={isContextSettingsOpen} onOpenChange={setIsContextSettingsOpen}>
-                    <PopoverTrigger asChild>
-                      <InputGroupButton type="button" variant="ghost" size="icon-sm" disabled={!contextSettingsReady} aria-label="设置智能生成"><Settings2 /></InputGroupButton>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" side="top" className="w-[min(calc(100vw-1rem),22rem)]">
-                      <PopoverHeader><PopoverTitle>智能生成设置</PopoverTitle></PopoverHeader>
-                      <ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-                        <p className="text-xs leading-5 text-muted-foreground">开启后，Agent 会额外调用文本模型来理解对话和参考图、整理提示词并调整参数。{composerMode === "video" ? "视频由所选视频模型和视频渠道生成。" : "图片由所选图片模型和图片渠道生成。"}关闭后直接使用本轮输入生成。此开关对所有对话生效。</p>
-                        <div className="grid gap-2">
-                          <p id="studio-context-model-label" className="text-xs font-medium">Agent 文本模型（需支持工具调用和图片理解）</p>
-                          <ModelPicker label="Agent 文本模型" value={contextTextModel} options={contextTextModels} onValueChange={onContextTextModelChange} placeholder="暂无可用文本模型" />
-                        </div>
-                        {contextTextModels.length === 0 ? <p className="text-xs leading-5 text-muted-foreground">管理员尚未启用文本模型。可关闭智能生成继续生成。</p> : null}
-                        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={onConfigureContextKey}>选择文本 Key</Button>
-                      </ScrollArea>
-                    </PopoverContent>
-                  </Popover>
-              </div>}
               {composerMode === "image" ? (
                 <Popover open={isImageSettingsOpen} onOpenChange={handleImageSettingsOpenChange}>
                   <PopoverTrigger asChild>
@@ -724,12 +738,12 @@ export function ImageComposer({
                       type="button"
                       variant="outline"
                       size="sm"
-
+                      className="@max-sm/studio-composer:size-8 @max-sm/studio-composer:px-0"
                       aria-label={isImageSettingsOpen ? "收起图像设置" : "打开图像设置"}
                       aria-expanded={isImageSettingsOpen}
                     >
                       <SlidersHorizontal />
-                      <span>参数</span>
+                      <span className="@max-sm/studio-composer:hidden">参数</span>
                     </InputGroupButton>
                   </PopoverTrigger>
                   <PopoverContent
@@ -756,67 +770,70 @@ export function ImageComposer({
                         type="button"
                         variant="outline"
                         size="sm"
-
+                        className="@max-sm/studio-composer:size-8 @max-sm/studio-composer:px-0"
                         aria-label="打开视频设置"
                         aria-expanded={isImageSettingsOpen}
                       >
                         <SlidersHorizontal />
-                        <span>参数</span>
+                        <span className="@max-sm/studio-composer:hidden">参数</span>
                       </InputGroupButton>
                     </PopoverTrigger>
                     <PopoverContent
                       align="start"
                       side="top"
                       sideOffset={8}
-                      className="max-h-[min(80dvh,40rem,var(--radix-popover-content-available-height))] w-[min(calc(100vw-1rem),30rem)] overflow-hidden"
+                      className="max-h-[min(80dvh,40rem,var(--radix-popover-content-available-height))] w-[min(calc(100vw-1rem),27rem)] overflow-hidden"
                     >
                       <PopoverHeader className="shrink-0 px-1.5">
                         <div className="flex items-center justify-between gap-3">
                           <PopoverTitle>视频参数</PopoverTitle>
                           <Button variant="ghost" size="icon-sm" type="button" onClick={() => setIsImageSettingsOpen(false)} aria-label="关闭视频设置"><X /></Button>
                         </div>
-                        <div role="group" aria-label="视频设置分区" className="mt-3 grid grid-cols-2 gap-1 p-1">
-                          {(["parameters", "materials"] as const).map((section) => <Toggle  key={section} type="button" pressed={videoSettingsSection === section} onClick={() => setVideoSettingsSection(section)} >
-                            {section === "parameters" ? "生成参数" : `参考资产${videoMaterials.length ? ` · ${videoMaterials.length}` : ""}`}
-                          </Toggle>)}
-                        </div>
+                        {showMaterials && <div className="mt-2 border-b pb-2">
+                          <VideoSettingsSections value={videoSettingsSection} count={videoMaterials.length} onChange={setVideoSettingsSection} />
+                        </div>}
                       </PopoverHeader>
                       <ScrollArea key={videoSettingsSection} className="min-h-0 flex-1" contentClassName="px-1.5 py-1" onWheel={(event) => event.stopPropagation()}>
-                        <div hidden={videoSettingsSection !== "materials"}>
-                          <div className="flex flex-col gap-4">
-                            {activeVideoSupportsFrames && (videoFieldVisible("first_frame") || videoFieldVisible("last_frame")) ? <Card size="sm">
-                              <CardHeader className="flex flex-row items-center justify-between"><CardTitle><ImageParameterLabel help="首帧控制开场，尾帧控制收尾，中间动作由提示词引导。能否搭配参考图以当前模型配置为准。">首尾帧</ImageParameterLabel></CardTitle><span className="text-[11px] text-muted-foreground">{[videoFirstFrameURL, videoLastFrameURL].filter(Boolean).length}/2</span></CardHeader>
-                              <CardContent>
-                              <div className={cn("grid gap-2", videoFieldVisible("first_frame") && videoFieldVisible("last_frame") ? "grid-cols-2" : "grid-cols-1")}>
-                                {videoFieldVisible("first_frame") ? <VideoFramePicker slot="first" label="首帧" value={videoFirstFrameURL} disabled={videoFieldDisabled("first_frame")} uploading={videoFrameUploading === "first"} onFileChange={onVideoFrameFileChange} onURLChange={onVideoFirstFrameURLChange} /> : null}
-                                {videoFieldVisible("last_frame") ? <VideoFramePicker slot="last" label="尾帧" value={videoLastFrameURL} disabled={videoFieldDisabled("last_frame")} uploading={videoFrameUploading === "last"} onFileChange={onVideoFrameFileChange} onURLChange={onVideoLastFrameURLChange} /> : null}
+                        <div hidden={!materialsVisible}>
+                          <div className="grid min-w-0 gap-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs text-muted-foreground">上传或粘贴素材链接</span>
+                              <Button type="button" variant="ghost" size="xs" className="h-7 px-0" aria-expanded={linksOpen} onClick={() => setLinksOpen(open => !open)}><Link2 />{linksOpen ? "收起链接" : "添加链接"}</Button>
+                            </div>
+                            {showFrames && (
+                              <div className={cn("grid gap-2", !linksOpen && videoFieldVisible("first_frame") && videoFieldVisible("last_frame") ? "grid-cols-2" : "grid-cols-1")}>
+                                {videoFieldVisible("first_frame") ? <VideoFramePicker linksOpen={linksOpen} onPick={pickMarketImage} slot="first" label="首帧" value={videoFirstFrameURL} disabled={videoFieldDisabled("first_frame")} uploading={videoFrameUploading === "first"} onFileChange={onVideoFrameFileChange} onURLChange={onVideoFirstFrameURLChange} /> : null}
+                                {videoFieldVisible("last_frame") ? <VideoFramePicker linksOpen={linksOpen} onPick={pickMarketImage} slot="last" label="尾帧" value={videoLastFrameURL} disabled={videoFieldDisabled("last_frame")} uploading={videoFrameUploading === "last"} onFileChange={onVideoFrameFileChange} onURLChange={onVideoLastFrameURLChange} /> : null}
                               </div>
-                              </CardContent>
-                            </Card> : null}
-                            {activeVideoMaterialSections.image && videoFieldVisible("reference_image") ? <Card size="sm">
-                              <CardHeader className="flex flex-row items-center justify-between"><CardTitle><ImageParameterLabel help={activeVideoMaterialSections.imageLabel === "首尾帧" ? "图片按顺序指定开场和收尾画面，中间动作由提示词引导。" : "提供人物、场景或物品的外观依据，不限定开场构图，也不保证跨镜头完全一致。"}>{activeVideoMaterialSections.imageLabel}</ImageParameterLabel></CardTitle><span className="text-[11px] text-muted-foreground">{activeVideoReferenceImageCount}/{activeVideoImageLimit}</span></CardHeader>
-                              <CardContent className="grid gap-3">
-                              <AttachmentGroup className="grid grid-cols-3 gap-2 overflow-x-visible">
-                                {displayReferenceImages.map((image, index) => <ReferenceMediaCard key={image.id} kind="image" src={image.dataUrl} label={`参考图 ${index + 1}`} uploading={image.uploading} onRemove={() => { if (image.storedIndex !== null) onRemoveReferenceImage(image.storedIndex); }} />)}
-                                {videoReferenceImageURLs.map((src, index) => <ReferenceMediaCard key={`${src}-${index}`} kind="image" src={src} label={`参考图 ${referenceImages.length + index + 1}`} onRemove={() => onVideoReferenceImageURLsChange(videoReferenceImageURLs.filter((_, i) => i !== index))} />)}
-                                <ReferenceFileUpload showLabel={false} showHint={false} label="上传参考图" hint="PNG / JPG / WebP" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" loading={pendingReferenceImages.length > 0} disabled={videoFieldDisabled("reference_image")} remaining={activeVideoImageLimit - activeVideoReferenceImageCount} onFiles={addReferenceImages} />
-                              </AttachmentGroup>
-                              <p className="text-[11px] leading-4 text-muted-foreground">PNG / JPG / WebP</p>
-                              <PublicReferenceURLList label="参考图片" values={videoReferenceImageURLs} max={Math.max(0, activeVideoImageLimit - referenceImages.length - pendingReferenceImages.length)} disabled={videoFieldDisabled("reference_image")} showValues={false} onChange={onVideoReferenceImageURLsChange} />
-                              {activeVideoImageLimit === 0 ? <p className="text-[11px] leading-4 text-muted-foreground">当前模型不支持参考图片</p> : null}
-                              </CardContent>
-                            </Card> : null}
-                            {activeVideoMaterialSections.video && videoFieldVisible("reference_video") ? <MediaReferencePicker kind="video" values={videoReferenceVideoURLs} max={activeVideoReferenceLimits.video} disabled={videoFieldDisabled("reference_video")} uploading={videoReferenceUploading} onChange={onVideoReferenceFileChange} onRemove={(index) => onVideoReferenceVideoURLsChange(videoReferenceVideoURLs.filter((_, i) => i !== index))}>
-                              <PublicReferenceURLList label="参考视频" values={videoReferenceVideoURLs} max={activeVideoReferenceLimits.video} disabled={videoFieldDisabled("reference_video") || videoReferenceUploading} showValues={false} onChange={onVideoReferenceVideoURLsChange} />
-                            </MediaReferencePicker> : null}
-                            {activeVideoMaterialSections.audio && videoFieldVisible("reference_audio") ? <MediaReferencePicker kind="audio" values={videoReferenceAudioURLs} max={activeVideoReferenceLimits.audio} disabled={videoFieldDisabled("reference_audio")} uploading={audioReferenceUploading} onChange={onAudioReferenceFileChange} onRemove={(index) => onVideoReferenceAudioURLsChange(videoReferenceAudioURLs.filter((_, i) => i !== index))}>
-                              <PublicReferenceURLList label="参考音频" values={videoReferenceAudioURLs} max={activeVideoReferenceLimits.audio} disabled={videoFieldDisabled("reference_audio") || audioReferenceUploading} showValues={false} onChange={onVideoReferenceAudioURLsChange} />
-                            </MediaReferencePicker> : null}
+                            )}
+                            <div className={cn("grid min-w-0 items-start gap-3", linksOpen || activeVideoReferenceImageCount + videoReferenceVideoURLs.length + videoReferenceAudioURLs.length > 0 ? "grid-cols-1" : "grid-cols-[repeat(auto-fit,minmax(7rem,1fr))]")}>
+                              {showImage && <section className="grid min-w-0 gap-2">
+                                <div className="flex min-h-7 flex-wrap items-center justify-between gap-1">
+                                  <ImageParameterLabel help="提供人物、场景或物品的外观依据。支持 PNG / JPG / WebP。">{activeVideoMaterialSections.imageLabel}</ImageParameterLabel>
+                                  <div className="flex items-center gap-1"><span className="text-xs text-muted-foreground tabular-nums">{activeVideoReferenceImageCount}/{activeVideoImageLimit}</span>
+                                    <TooltipButton type="button" size="icon-xs" tooltip="从素材库选择参考图" aria-label="从素材库选择参考图" disabled={videoFieldDisabled("reference_image") || activeVideoReferenceImageCount >= activeVideoImageLimit} onClick={() => pickMarketImage("reference")}><BooksIcon /></TooltipButton></div>
+                                </div>
+                                <AttachmentGroup className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,6.25rem),1fr))] gap-2 overflow-x-visible py-0">
+                                  {displayReferenceImages.map((image, index) => <ReferenceMediaCard thumbnailOnly key={image.id} kind="image" src={image.dataUrl} label={`参考图 ${index + 1}`} uploading={image.uploading} onRemove={() => { if (image.storedIndex !== null) onRemoveReferenceImage(image.storedIndex); }} />)}
+                                  {videoReferenceImageURLs.map((src, index) => <ReferenceMediaCard thumbnailOnly key={`${src}-${index}`} kind="image" src={src} label={`参考图 ${referenceImages.length + index + 1}`} onRemove={() => onVideoReferenceImageURLsChange(videoReferenceImageURLs.filter((_, i) => i !== index))} />)}
+                                  <ReferenceFileUpload showLabel={false} showHint={false} icon={<ImagePlus className="size-5" />} label="上传参考图" hint="PNG / JPG / WebP" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" loading={pendingReferenceImages.length > 0} disabled={videoFieldDisabled("reference_image")} remaining={activeVideoImageLimit - activeVideoReferenceImageCount} onFiles={addReferenceImages} />
+                                </AttachmentGroup>
+                                {linksOpen && <PublicReferenceURLList showValues={false} label="参考图片" values={videoReferenceImageURLs} max={Math.max(0, activeVideoImageLimit - referenceImages.length - pendingReferenceImages.length)} disabled={videoFieldDisabled("reference_image")} onChange={onVideoReferenceImageURLsChange} />}
+                                {activeVideoImageLimit === 0 ? <p className="text-[11px] leading-4 text-muted-foreground">当前模型不支持参考图片</p> : null}
+                              </section>}
+                              {showVideo ? <MediaReferencePicker kind="video" values={videoReferenceVideoURLs} max={activeVideoReferenceLimits.video} disabled={videoFieldDisabled("reference_video")} uploading={videoReferenceUploading} onChange={onVideoReferenceFileChange} onRemove={(index) => onVideoReferenceVideoURLsChange(videoReferenceVideoURLs.filter((_, i) => i !== index))}>
+                                {linksOpen && <PublicReferenceURLList showValues={false} label="参考视频" values={videoReferenceVideoURLs} max={activeVideoReferenceLimits.video} disabled={videoFieldDisabled("reference_video") || videoReferenceUploading} onChange={onVideoReferenceVideoURLsChange} />}
+                              </MediaReferencePicker> : null}
+                              {showAudio ? <MediaReferencePicker kind="audio" values={videoReferenceAudioURLs} max={activeVideoReferenceLimits.audio} disabled={videoFieldDisabled("reference_audio")} uploading={audioReferenceUploading} onChange={onAudioReferenceFileChange} onRemove={(index) => onVideoReferenceAudioURLsChange(videoReferenceAudioURLs.filter((_, i) => i !== index))}>
+                                {linksOpen && <PublicReferenceURLList showValues={false} label="参考音频" values={videoReferenceAudioURLs} max={activeVideoReferenceLimits.audio} disabled={videoFieldDisabled("reference_audio") || audioReferenceUploading} onChange={onVideoReferenceAudioURLsChange} />}
+                              </MediaReferencePicker> : null}
+                            </div>
                           </div>
                         </div>
-                        <div hidden={videoSettingsSection !== "parameters"}>
+                        <div hidden={materialsVisible}>
                           <VideoSettingsPanel
                             model={videoModel}
+                            contract={activeVideoContract}
                             value={videoSettingsValue}
                             ruleValues={videoRuleValues}
                             onChange={updateVideoSettings}
@@ -827,10 +844,34 @@ export function ImageComposer({
                   </Popover>
                 </div>
               ) : null}
+            </div>
+            <div className="flex min-w-0 basis-full items-center justify-end gap-2 @max-xs/studio-composer:gap-0 @2xl/studio-composer:basis-auto">
+              {usesNativeGeminiImageConversation(activeModel, composerMode) ? <Badge variant="secondary">多轮对话</Badge> : <div className="flex min-w-0 items-center gap-1.5 @max-xs/studio-composer:gap-1">
+                  <Label className="flex shrink-0 items-center gap-2 text-xs">
+                    <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
+                    <span className="@max-xs/studio-composer:sr-only">智能生成</span>
+                  </Label>
+                  {smartContextEnabled && <ReasoningEffortPicker label="Agent 文本模型" model={contextTextModel} choice={agentReasoning}
+                    selection={{ models: contextTextModels, onModelChange: onContextTextModelChange }} disabled={!contextSettingsReady} />}
+                  <Popover open={isContextSettingsOpen} onOpenChange={setIsContextSettingsOpen}>
+                    <PopoverTrigger asChild>
+                      <InputGroupButton type="button" variant="ghost" size="icon-sm" disabled={!contextSettingsReady} aria-label="设置智能生成"><GearSixIcon /></InputGroupButton>
+                    </PopoverTrigger>
+                    <PopoverContent align="start" side="top" className="w-[min(calc(100vw-1rem),22rem)]">
+                      <PopoverHeader><PopoverTitle>智能生成设置</PopoverTitle></PopoverHeader>
+                      <ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
+                        <p className="text-xs leading-5 text-muted-foreground">开启后，Agent 会额外调用文本模型来理解对话和参考图、整理提示词并调整参数。{composerMode === "video" ? "视频由所选视频模型和视频渠道生成。" : "图片由所选图片模型和图片渠道生成。"}关闭后直接使用本轮输入生成。此开关对所有对话生效。</p>
+                        <p className="text-xs text-muted-foreground">请使用支持工具调用和图片理解的文本模型。开启智能生成后，可在输入框中选择模型和思考强度。</p>
+                        {contextTextModels.length === 0 ? <p className="text-xs leading-5 text-muted-foreground">管理员尚未启用文本模型。可关闭智能生成继续生成。</p> : null}
+                        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={onConfigureContextKey}>选择文本 Key</Button>
+                      </ScrollArea>
+                    </PopoverContent>
+                  </Popover>
+              </div>}
               <TooltipHint content={submitDisabledReason}><PromptInputSubmit
                 type="button"
                 onClick={() => void onSubmit()}
-                disabled={(!prompt.trim() && !(imageOptions?.image_task === "upscale" && imageModel.trim().toLowerCase() === "gemini-nano-banana-3" && referenceImages.length > 0) && !(composerMode === "video" && videoModelContract(videoModel)?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
+                disabled={(!prompt.trim() && !(imageOptions?.image_task === "upscale" && imageModel.trim().toLowerCase() === "gemini-nano-banana-3" && referenceImages.length > 0) && !(composerMode === "video" && activeVideoContract?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
                 aria-label={submitLabel}
               >
                 <ArrowUp  />

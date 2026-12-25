@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdir } from "node:fs/promises";
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || "playwright");
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox"] });
@@ -7,7 +8,7 @@ const stamp = "2026-12-02T00:00:00Z";
 const screenshotDir = process.env.CANVAS_REVIEW_SCREENSHOTS;
 if (screenshotDir) await mkdir(screenshotDir, { recursive: true });
 
-async function fixture({ questions, library = false, running = false, manual = false, reconnect = false, mobile = false, idle = false, config = {}, contextUsage, replyText, usageHistory = false, compactUsage = false, historyOrdering = false, workflowProgress = false, blankSession = false, longHistory = false, titleFailure = false, panelWidth = 420, viewport = { width: 1440, height: 960 } } = {}) {
+async function fixture({ six = false, questions, library = false, running = false, manual = false, reconnect = false, mobile = false, idle = false, config = {}, contextUsage, replyText, usageHistory = false, compactUsage = false, historyOrdering = false, workflowProgress = false, blankSession = false, longHistory = false, titleFailure = false, panelWidth = 420, viewport = { width: 1440, height: 960 } } = {}) {
   const context = await browser.newContext({ viewport, colorScheme: "dark", isMobile: mobile, hasTouch: mobile });
   // Keep Vite assets real while isolating module loads from host Docker network changes.
   await context.route(url => url.origin === new URL(baseURL).origin && !/^\/(api|auth)\//.test(url.pathname), async route => {
@@ -25,9 +26,11 @@ async function fixture({ questions, library = false, running = false, manual = f
   if (questions) {
     const args = { kind: "clarification", question: "确认海报需求", reason: "这些选择会影响海报的构图与配色。", options: [], questions };
     session.agentState.pendingQuestion = { ...args, id: "brief", request: "创建海报" };
+    session.messages[1].trace = [{ id: "brief", type: "question", question: args.question }];
     session.protocolMessages.push({ role: "assistant", content: "", toolCalls: [{ id: "brief", name: "ask_user_question", arguments: args }] });
   }
   let doc = { id: "canvas-review-fixture", version: 1, revision: 1, title: "生成审核验收", updated_at: stamp, viewport: { zoom: 1, x: 0, y: 0 }, nodes: [node], connections: [], agent_sessions: [session], active_agent_session_id: session.id, agent_panel: { open: true, width: panelWidth, mode: "docked" }, agent_config: { textModel: "text-model" }, ...(running ? { agent_run: { id: "running-fixture", sessionId: session.id, assistantId: "assistant", engine: "langgraph", status: "running", updatedAt: stamp } } : {}) };
+  if (six) doc.nodes.push({ id: "writing", type: "text", x: 470, y: 160, width: 340, height: 240, scale_x: 1, scale_y: 1, title: "海报文案", generation_text_model: "text-model", composer_content: "为海盐香氛写一句海报文案" });
   if (usageHistory) {
     session.messages = Array.from({ length: 50 }, (_, index) => [
       { id:`history-user-${index}`,role:"user",text:`历史请求 ${index}`,status:"success" },
@@ -74,16 +77,17 @@ async function fixture({ questions, library = false, running = false, manual = f
   let saveGate, runGate, uploadGate, titleGate;
   let failedUploads = new Set();
   let saveFailure = false, assetFailure = true, generatedTask;
-  const savedAssets = [];
+  const savedAssets = six ? [{ id: "copy", kind: "text", title: "香氛素材", content: "海盐与松木", tags: [], visibility: "private", createdAt: stamp, updatedAt: stamp }] : [];
   await context.exposeBinding("recordReviewStream", (_, event) => requests.push(event));
   await page.route(url => /^\/(api|auth)\//.test(url.pathname), async route => {
     const req = route.request(), { pathname } = new URL(req.url());
     if (pathname.startsWith("/api/review-image/")) return route.fulfill({ contentType: "image/png", body: png });
     let body = { items: [], config: {}, preferences: {} };
+    if (six && pathname === "/api/profile/agent-skills") body = { items: ["品牌文案", "摄影指导"].map((name, i) => ({ id: "skill-" + i, name, enabled: true, scope: "personal", description: i ? "分析构图和灯光" : "根据品牌调性撰写短句" })) };
     if (pathname === "/auth/session") body = { credential_id: "mock-review", role: "admin", subject_id: "review", name: "审核验收", menus: [] };
     if (pathname === "/api/profile/image-generation-preferences") body = { preferences: { default_text_model: "text-model", default_text_relay_token_names: ["fixture"], default_image_model: "image-a", default_image_relay_token_names: ["fixture"] } };
     if (pathname === "/api/profile/upstream-models") body = { data: ["text-model", "gpt-6.1-sol", "gpt-5", "image-a", "image-b"].map(id => ({ id })) };
-    if (pathname === "/api/model-config") body = { config: { text_models: ["text-model", "gpt-6.1-sol", "gpt-5"], image_models: ["image-a", "image-b"], video_models: [], audio_models: [], video_model_contracts: [], image_model_definitions: [] } };
+    if (pathname === "/api/model-config") body = { config: { text_models: ["text-model", "gpt-6.1-sol", "gpt-5"], canvas_reasoning_efforts: { "gpt-6.1-sol": ["low", "medium", "high"], "gpt-5": ["low", "high"] }, image_models: ["image-a", "image-b"], video_models: [], audio_models: [], video_model_contracts: [], image_model_definitions: [] } };
     if (pathname === "/api/canvas") {
       if (reconnect) requests.push({ kind: "canvas", method: req.method(), query: new URL(req.url()).search, project: req.method() === "POST" ? req.postDataJSON().project_id : undefined });
       if (req.method() === "PUT") {
@@ -220,6 +224,7 @@ async function verifyQuestionBatch() {
     await form.getByRole("button", { name: "撤销跳过" }).waitFor();
     await form.getByRole("button", { name: "下一题" }).click();
     assert.equal(await answer.inputValue(), "自然光摄影，保留一些留白");
+    assert.equal(await page.locator("[data-agent-question-record]").count(), 0);
     assert.equal(requests.filter(item => item.kind === "run").length, 0);
     await answer.focus();
     if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/questions-canvas.png`, clip: { x: 960, y: 0, width: 480, height: 960 } });
@@ -231,6 +236,13 @@ async function verifyQuestionBatch() {
     assert.equal(runs.length, 1);
     assert.equal(runs[0].body.userText, "生成图片的使用场景\n社交媒体\n\n画面中需要出现的元素\n已跳过\n\n你更喜欢哪种视觉风格\n自然光摄影，保留一些留白");
     assert.equal(runs[0].body.mediaGenerationChoice, undefined);
+    const record = page.locator("[data-agent-question-record]");
+    await record.waitFor();
+    assert.equal(await record.count(), 1);
+    assert.equal(await record.locator("xpath=ancestor::*[@data-agent-task-process]").count(), 0);
+    assert.deepEqual(await record.locator("[data-agent-question-prompt]").allTextContents(), questions.map(q => q.question));
+    assert.deepEqual(await record.locator("[data-agent-question-answer]").allTextContents(), ["社交媒体", "已跳过", "自然光摄影，保留一些留白"]);
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/questions-answered.png`, clip: { x: 960, y: 0, width: 480, height: 960 } });
     assert.deepEqual(errors, []);
   } finally { await context.close(); }
 }
@@ -399,7 +411,302 @@ async function verifyModelSettings() {
   console.log("PASS: reasoning effort and context budgets persist; request values, unknown models and mobile scrolling verified");
 }
 
+async function verifyCanvasRanges() {
+  const { context, page, errors } = await fixture({ idle: true });
+  try {
+    const clip = execFileSync("ffmpeg", ["-v", "error", "-f", "lavfi", "-i", "color=c=0x1d3749:s=320x180:d=8:r=10",
+      "-an", "-c:v", "libx264", "-movflags", "frag_keyframe+empty_moov", "-f", "mp4", "pipe:1"]);
+    await page.route("**/api/test-clip", route => route.fulfill({ contentType: "video/mp4", body: clip }));
+    await page.evaluate(async () => {
+      const { createElement } = (await import("/node_modules/.vite/deps/react.js")).default;
+      const { createRoot } = (await import("/node_modules/.vite/deps/react-dom_client.js")).default;
+      const { CanvasMediaTrimDialog } = await import("/src/app/canvas/canvas-media-trim-dialog.tsx");
+      createRoot(document.body.appendChild(document.createElement("div"))).render(createElement(CanvasMediaTrimDialog, {
+        node: { id: "video", type: "video", url: "/api/test-clip" }, busy: false, onClose: () => {},
+        edit: { model: "video-model", models: ["video-model"], onCreate: (_, prompt) => { window.result = prompt; } },
+      }));
+    });
+    const button = name => page.getByRole("button", { name, exact: true });
+    const dialog = page.getByRole("dialog", { name: "视频分段编辑" });
+    await button("编辑时间戳").click();
+    const text = dialog.getByRole("textbox", { name: "片段时间戳和修改要求" });
+    await text.fill("0-3 推进\n2-5 转身");
+    await dialog.getByText(/与前一段重叠/).waitFor();
+    assert.ok(await button("创建编辑节点").isDisabled());
+    await text.fill("0-2.5 镜头缓慢推进\n2.5-5 人物转身看向镜头\n5-8 背景逐渐变暗");
+    const end = dialog.getByRole("slider", { name: "截取结束时间" });
+    assert.equal(await end.getAttribute("aria-valuenow"), "8");
+    await end.press("Shift+ArrowLeft");
+    assert.match(await text.inputValue(), /00:07\.90/);
+    if (screenshotDir) await dialog.screenshot({ path: screenshotDir + "/timestamps.png" });
+    await button("创建编辑节点").click();
+    assert.equal(await page.evaluate(() => window.result), await text.inputValue());
+    assert.deepEqual(errors, []);
+    console.log("PASS typed ranges, invalid overlap, timeline handles and final prompt");
+  } catch (error) {
+    console.error(errors, (await page.locator("body").innerText()).slice(-500));
+    throw error;
+  } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
+}
+
+async function verifyCanvasSix() {
+  const { context, page, errors, png, requests } = await fixture({ idle: true, six: true, viewport: { width: 1850, height: 1050 } });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const snap = async name => { if (screenshotDir) await page.screenshot({ path: screenshotDir + "/" + name + ".png", animations: "disabled" }); };
+  const tasks = [];
+  try {
+    page.setDefaultTimeout(9500);
+    const editor = page.locator("[data-canvas-agent-panel] [contenteditable=true]").last();
+    await editor.click();
+    await page.keyboard.type("/");
+    await page.getByRole("option", { name: /品牌文案/ }).waitFor();
+    await snap("skills");
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("Enter");
+    await button("移除 Skill 摄影指导").click();
+    assert.equal(await editor.innerText().then(v => v.trim()), "");
+    assert.equal(requests.filter(r => r.kind === "run").length, 0);
+    console.log("PASS slash skill");
+    const poster = page.locator("[data-node-id=poster]");
+    await poster.click({ button: "right" });
+    const copy = page.getByRole("menuitem", { name: "复制生成配置" });
+    await copy.waitFor();
+    await snap("settings");
+    await copy.click();
+    await page.locator("[data-canvas-node-type=image]").nth(1).waitFor();
+    await page.mouse.click(1000, 105);
+    await page.keyboard.press("Control+z");
+    await page.locator("[data-canvas-node-type=image]").nth(1).waitFor({ state: "hidden" });
+    console.log("PASS copy settings");
+    await page.mouse.dblclick(975, 220);
+    await button("从资产库选择").waitFor();
+    await snap("assets");
+    const chooser = page.waitForEvent("filechooser");
+    await button("上传本地文件").click();
+    await (await chooser).setFiles({ name: "sample.png", mimeType: "image/png", buffer: png });
+    await page.locator("[data-canvas-node-type=image]").nth(1).waitFor();
+    await page.mouse.click(1000, 105);
+    await page.keyboard.press("Control+z");
+    await page.locator("[data-canvas-node-type=image]").nth(1).waitFor({ state: "hidden" });
+    console.log("PASS insert file");
+    await poster.hover();
+    const handle = await poster.locator("[data-connection-handle=target]").boundingBox();
+    await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(430, 680, { steps: 10 });
+    await page.mouse.up();
+    const linkedChooser = page.waitForEvent("filechooser");
+    await page.locator("[data-connection-create-menu]").getByText("上传本地文件").click();
+    const linkedSave = page.waitForRequest(req => req.url().endsWith("/api/canvas") && req.method() === "PUT" && req.postDataJSON().connections?.length === 1);
+    await (await linkedChooser).setFiles({ name: "linked.png", mimeType: "image/png", buffer: png });
+    const linked = (await linkedSave).postDataJSON();
+    assert.equal(linked.connections[0].to_node_id, "poster");
+    assert.equal(linked.connections[0].from_node_id, linked.nodes.find(n => n.type === "image" && n.id !== "poster").id);
+    await page.mouse.click(1000, 105);
+    await page.keyboard.press("Control+z");
+    await page.locator("[data-canvas-node-type=image]").nth(1).waitFor({ state: "hidden" });
+    assert.equal(await page.locator("[data-connection-id]").count(), 0);
+    console.log("PASS linked upload and undo");
+    await page.mouse.dblclick(925, 250);
+    await button("从资产库选择").click();
+    await button("插入资产：香氛素材").click();
+    const asset = page.locator("[data-canvas-node-type=text]").filter({ hasText: "海盐与松木" });
+    await asset.waitFor();
+    const position = await asset.boundingBox();
+    assert.ok(Math.abs(position.x + position.width / 2 - 925) < 2 && Math.abs(position.y + position.height / 2 - 250) < 2);
+    await page.mouse.click(1000, 105);
+    await page.keyboard.press("Control+z");
+    await asset.waitFor({ state: "hidden" });
+    console.log("PASS asset picker uses double-click position");
+    await page.route("**/api/creation-tasks/chat-completions", route => {
+      const { client_task_id: id } = route.request().postDataJSON();
+      const task = tasks.length === 1 ? { id, status: "error", error: "模拟失败", data: [] }
+        : { id, status: "success", data: [{ text_response: tasks.length ? "让海风，停留在身上。" : "把海岸的清晨，装进一瓶香气。" }] };
+      tasks.push(task);
+      return route.fulfill({ json: task });
+    });
+    await page.route(url => url.pathname === "/api/creation-tasks", route => route.fulfill({ json: { items: tasks } }));
+    await page.route(url => url.pathname === "/api/creation-tasks/events", route => route.fulfill({ contentType: "text/event-stream", body: "data: " + JSON.stringify({ type: "snapshot", items: tasks, deleted_ids: [] }) + "\n\n" }));
+    const writing = page.locator("[data-node-id=writing]");
+    await writing.click();
+    await button("生成版本数").click();
+    await page.getByRole("menuitemradio", { name: "2 版", exact: true }).click();
+    await button("开始生成").click();
+    await writing.getByText("把海岸的清晨，装进一瓶香气。").waitFor();
+    await button("展开文本版本").click();
+    await page.locator("[data-canvas-node-type=text]").getByRole("button", { name: "重试", exact: true }).click();
+    await button("设为主版本").waitFor();
+    await page.mouse.move(100, 100);
+    await page.waitForTimeout(400);
+    await snap("versions");
+    await button("设为主版本").click();
+    await writing.getByText("让海风，停留在身上。").waitFor();
+    assert.equal(tasks.length, 3);
+    await page.keyboard.press("Control+z");
+    await writing.getByText("把海岸的清晨，装进一瓶香气。").waitFor();
+    await page.keyboard.press("Control+Shift+z");
+    await writing.getByText("让海风，停留在身上。").waitFor();
+    await button("收起文本版本").click();
+    await page.keyboard.press("f");
+    await page.waitForTimeout(500);
+    const box = await writing.boundingBox(), panel = await page.locator("[data-canvas-agent-panel]").boundingBox();
+    assert.ok(box.width > 340 && box.x + box.width < panel.x);
+    await snap("focus");
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await writing.getByText("让海风，停留在身上。").waitFor({ timeout: 30000 });
+    await button("展开文本版本").click();
+    await button("设为主版本").waitFor();
+    assert.equal(tasks.length, 3);
+    assert.deepEqual(errors, []);
+    console.log("PASS text versions, retry, set primary and F");
+  } catch (cause) {
+    await snap("debug");
+    console.error(errors, tasks, requests.map(r => r.kind), (await page.locator("body").innerText()).slice(-700));
+    throw cause;
+  } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
+}
+
+async function verifyCreativeReuse() {
+  const { context, page, errors, requests } = await fixture({ idle: true, viewport: { width: 1650, height: 940 } });
+  const drafts = [], saves = [];
+  const button = name => page.getByRole("button", { name, exact: true });
+  try {
+    page.setDefaultTimeout(9000);
+    await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+    await page.route("**/api/creation-tasks/chat-completions", route => {
+      const body = route.request().postDataJSON();
+      drafts.push(JSON.parse(body.messages[1].content));
+      return route.fulfill({ json: { id: body.client_task_id, status: "success", data: [{ text_response: JSON.stringify({
+        name: "香氛产品海报", description: "为不同香型制作系列海报", content: "1. 提取产品的主色与香调。\n2. 用柔和的侧光拍摄主体。\n3. 以 1:1 构图，保留品牌留白。",
+      }) }] } });
+    });
+    await page.route("**/api/profile/agent-skills", route => {
+      if (route.request().method() === "POST") saves.push(route.request().postDataJSON());
+      return route.fulfill({ json: { items: [] } });
+    });
+    await button("创作技能").click();
+    await button("管理").click();
+    const dialog = page.getByRole("dialog", { name: "Skill 管理" });
+    for (const source of ["对话", "画布"]) {
+      await button("生成草稿").click();
+      if (source === "对话" && screenshotDir) {
+        await page.getByRole("menuitem", { name: "从当前对话生成" }).waitFor();
+        await page.locator('[role="dialog"]').screenshot({ animations: "disabled", path: screenshotDir + "/skill-sources.png" });
+      }
+      await page.getByRole("menuitem", { name: "从当前" + source + "生成" }).click();
+      const editor = dialog.getByRole("textbox", { name: "创作规则" });
+      await editor.waitFor();
+      assert.match(await editor.inputValue(), /构图/);
+      assert.equal(saves.length, 0);
+      if (source === "对话") await dialog.getByRole("button", { name: "取消" }).click();
+      else {
+        if (screenshotDir) await dialog.screenshot({ path: screenshotDir + "/skill-draft.png" });
+        await editor.fill("替换产品名称，沿用海报构图。");
+        await dialog.getByRole("button", { name: "保存", exact: true }).click();
+        await editor.waitFor({ state: "hidden" });
+      }
+    }
+    assert.equal(saves[0].content, "替换产品名称，沿用海报构图。");
+    assert.equal(drafts[0].conversation[0].text, "创建海报");
+    assert.equal(drafts[1].nodes[0].prompt, "海盐香氛产品海报");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    console.log("PASS editable personal Skill drafts from conversation and canvas, cancel and save");
+    await page.route(url => url.origin !== new URL(baseURL).origin, route => route.abort());
+    const disabled = await page.evaluate(async () => (await import("/src/app/image/banana-prompts.ts")).DEFAULT_PROMPT_MARKET_SOURCES.map(({ id }) => ({ id, enabled: false })));
+    await page.route("**/api/prompt-sources", route => route.fulfill({ json: { sources: [...disabled,
+      { id: "fixture", label: "摄影", url: baseURL + "/api/test-covers", format: "generic-json", enabled: true },
+    ] } }));
+    await page.route("**/api/test-covers", route => route.fulfill({ json: { items: [
+      { title: "海报", prompt: "深蓝夜空下的星际探索海报", coverUrl: baseURL + "/presets/stellar-poster.webp" },
+    ] } }));
+    await page.route("**/api/files", route => route.fulfill({ json: { object: {
+      url: "/presets/stellar-poster.webp", storageKey: "fixture-poster", width: 768, height: 1024, mimeType: "image/webp",
+    } } }));
+    await button("生成历史").click();
+    await page.locator('[data-canvas-panel-tab="prompts"]').click();
+    const nodes = page.locator("[data-canvas-node]");
+    const initial = await nodes.count();
+    for (const choice of ["插入提示词", "插入图片", "图文一起插入"]) {
+      if (choice === "插入图片") {
+        await button("查看 海报").click();
+        await button(choice).click();
+      } else {
+        await button("插入 海报").click();
+        if (screenshotDir && choice === "图文一起插入") {
+          await page.getByRole("menuitem", { name: choice }).waitFor();
+          await page.screenshot({ animations: "disabled", clip: { x: 0, y: 0, width: 380, height: 400 }, path: screenshotDir + "/insert-menu.png" });
+        }
+        await page.getByRole("menuitem", { name: choice }).click();
+      }
+      await nodes.nth(initial).waitFor();
+      if (choice === "图文一起插入") break;
+      assert.equal(await nodes.count(), initial + 1);
+      assert.equal(await nodes.last().getAttribute("data-canvas-node-type"), choice === "插入图片" ? "image" : "text");
+      await button("撤销").click();
+      await nodes.nth(initial).waitFor({ state: "detached" });
+    }
+    const box = page.locator("[data-canvas-selection]");
+    const toolbar = page.getByRole("group", { name: "多选节点操作" });
+    await toolbar.waitFor();
+    await page.getByText("正在插入案例图片", { exact: true }).waitFor({ state: "hidden" });
+    async function checkSelectionToolbar() {
+      const bounds = await box.boundingBox();
+      const actions = await toolbar.boundingBox();
+      assert.ok(Math.abs(bounds.y - actions.y - actions.height - 12) < 1, "Multi-select actions stay 12px above the selection");
+      assert.ok(Math.abs(bounds.x + bounds.width / 2 - actions.x - actions.width / 2) < 1, "Multi-select actions stay centered");
+      return bounds;
+    }
+    const before = await checkSelectionToolbar();
+    if (screenshotDir) await page.screenshot({ path: screenshotDir + "/multi-selection.png" });
+    await toolbar.getByRole("button", { name: "复制所选节点" }).click();
+    await page.waitForFunction(async () => (await navigator.clipboard.readText()).includes("yunmian-canvas-nodes"));
+    const copied = JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+    assert.equal(copied.nodes.length, 2);
+    assert.equal(copied.connections.length, 1);
+    assert.equal(copied.connections[0].from_node_id, copied.nodes.find(node => node.type === "text").id);
+    assert.equal(copied.connections[0].to_node_id, copied.nodes.find(node => node.type === "image").id);
+    await page.mouse.move(before.x + 20, before.y + 40);
+    await page.mouse.wheel(0, -80);
+    await page.waitForFunction(width => document.querySelector("[data-canvas-selection]")?.getBoundingClientRect().width !== width, before.width);
+    const [download] = await Promise.all([page.waitForEvent("download"), button("下载 2 个成品").click()]);
+    assert.match(download.suggestedFilename(), /\.zip$/);
+    const zoomed = await checkSelectionToolbar();
+    const host = await page.locator("[data-canvas-export-root]").boundingBox();
+    await page.mouse.move(host.x + 60, host.y + 150);
+    await page.keyboard.down("Space");
+    await page.mouse.down();
+    await page.mouse.move(host.x + 85, host.y + 175, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.up("Space");
+    await page.waitForFunction(x => Math.abs(document.querySelector("[data-canvas-selection]").getBoundingClientRect().x - x) > 15, zoomed.x);
+    await checkSelectionToolbar();
+    await button("编组").click();
+    await page.locator('[data-canvas-node-type="group"]').waitFor();
+    await button("撤销").click();
+    await page.locator('[data-canvas-node-type="group"]').waitFor({ state: "detached" });
+    await button("撤销").click();
+    await nodes.nth(initial).waitFor({ state: "detached" });
+    await button("重做").click();
+    await nodes.nth(initial + 1).waitFor();
+    await page.locator("[data-canvas-export-root]").focus();
+    await page.keyboard.press("Control+a");
+    await toolbar.getByRole("button", { name: "删除所选节点" }).click();
+    await nodes.first().waitFor({ state: "detached" });
+    await button("撤销").click();
+    await nodes.nth(initial + 1).waitFor();
+    assert.deepEqual(errors, []);
+    console.log("PASS standalone text, image, linked insertion, undo, multi-select zoom, pan, copy, archive, grouping and deletion");
+  } catch (error) {
+    console.error(errors, requests.map(item => item.kind), (await page.locator("body").innerText()).slice(-1000));
+    throw error;
+  } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
+}
+
 try {
+  if (process.argv.includes("--ranges")) { await verifyCanvasRanges(); await browser.close(); process.exit(0); }
+  if (process.argv.includes("--canvas-six")) { await verifyCanvasSix(); await browser.close(); process.exit(0); }
+  if (process.argv.includes("--creative-reuse-only")) { await verifyCreativeReuse(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--questions-only")) { await verifyQuestionBatch(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--navigation-goal-only")) { await verifyNavigationAndGoal(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--title-and-history-only")) { await verifyTitleAndHistory(); await browser.close(); process.exit(0); }
@@ -1007,16 +1314,21 @@ async function verifyComposerLayout() {
       const verify = async () => {
         const bounds = await page.locator('[data-canvas-agent-composer-toolbar]').evaluate(toolbar => {
           const outer = toolbar.getBoundingClientRect();
-          const items = Array.from(toolbar.querySelectorAll('button')).map(item => { const r = item.getBoundingClientRect(); return { left: r.left, right: r.right, center: r.y + r.height / 2, width: r.width }; });
-          return { left: outer.left, right: outer.right, scroll: toolbar.scrollWidth, width: toolbar.clientWidth, items };
+          const items = Array.from(toolbar.querySelectorAll('button')).map(item => { const r = item.getBoundingClientRect(); return { label: item.getAttribute("aria-label"), left: r.left, right: r.right, center: r.y + r.height / 2, width: r.width }; });
+          const style = getComputedStyle(toolbar);
+          return { left: outer.left + parseFloat(style.paddingLeft), right: outer.right - parseFloat(style.paddingRight), scroll: toolbar.scrollWidth, width: toolbar.clientWidth, items };
         });
         assert.ok(bounds.scroll <= bounds.width + 1, `no overflow at ${width}: ${JSON.stringify(bounds)}`);
         assert.equal(bounds.items.length, 7);
+        assert.equal(bounds.items[0].label, "添加 Agent 资产");
+        assert.equal(bounds.items.at(-1).label, "发送");
+        assert.ok(Math.abs(bounds.items[0].left - bounds.left) <= 1, 'add assets stays on the left');
+        assert.ok(Math.abs(bounds.items.at(-1).right - bounds.right) <= 1, 'send stays on the right');
         assert.ok(bounds.items.every(item => item.left >= bounds.left - 1 && item.right <= bounds.right + 1));
         assert.ok(bounds.items.every(item => Math.abs(item.center - bounds.items[0].center) <= 1), 'all controls stay on one line');
         for (let i = 1; i < bounds.items.length; i++) {
           assert.ok(bounds.items[i].left >= bounds.items[i - 1].right - 1, `controls never overlap: ${width} ${JSON.stringify(bounds)}`);
-          if (i < bounds.items.length - 1) assert.ok(bounds.items[i].left - bounds.items[i - 1].right <= 7, 'toolbar controls retain consistent gaps');
+          if (i > 1) assert.ok(bounds.items[i].left - bounds.items[i - 1].right <= 7, 'all tools stay together beside send');
         }
         for (const button of [chooser, page.getByRole('button', { name: /^Agent 模式：/ })]) {
           assert.equal(await button.evaluate(el => { const style = getComputedStyle(el); return parseFloat(style.borderTopWidth) > 0 && style.borderTopColor !== 'rgba(0, 0, 0, 0)'; }), true, 'text selectors have a visible outline');
@@ -1037,7 +1349,7 @@ async function verifyComposerLayout() {
         assert.ok(Math.abs(bounds.x - initialBounds.x) <= 1, 'changing effort never moves the model button');
       }
       await page.keyboard.press('Escape');
-      assert.match(await page.getByRole('button', { name: '查看上下文', exact: true }).getAttribute('title'), /上下文用量：.+%/);
+      assert.match(await page.getByRole('button', { name: '查看上下文', exact: true }).getAttribute('data-tooltip'), /上下文用量：.+%/);
       if (screenshotDir) {
         await page.locator('[data-canvas-agent-panel]').screenshot({ path: `${screenshotDir}/composer-${width}.png` });
         await page.locator('[data-agent-composer]').screenshot({ path: `${screenshotDir}/toolbar-${width}.png` });
@@ -1075,7 +1387,7 @@ async function verifyComposerLayout() {
       assert.deepEqual(f.errors, []);
     } finally { await f.context.unrouteAll({ behavior: 'ignoreErrors' }); await f.context.close(); }
   }
-  console.log('PASS single-row composer, combined model/reasoning and directly accessible media/Skill tools at 320/420/760px and mobile');
+  console.log('PASS single-row composer, combined model/reasoning and directly accessible media/Skill tools at 320/420/520/760px and mobile');
 }
 
 async function verifyWorkflowBorder() {
@@ -1144,13 +1456,13 @@ async function verifyTitleAndHistory() {
     const releaseRun = early.pauseRuns();
     await early.page.locator('[data-agent-composer-scroll] [contenteditable="true"][role="textbox"]').fill('请创建蓝调灯塔海盐香氛的品牌短片');
     await early.page.locator('[data-agent-send]').click();
-    await early.page.getByTitle('蓝调灯塔品牌短片', { exact: true }).waitFor();
+    await early.page.locator('[data-canvas-agent-drag-handle]').getByText('蓝调灯塔品牌短片', { exact: true }).waitFor();
     assert.equal(await early.page.getByRole('button', { name: '新对话', exact: true }).isDisabled(), true, 'title can finish while the main conversation is still running');
     releaseRun();
     await early.page.waitForFunction(() => !document.querySelector('button[aria-label="新对话"]')?.disabled);
-    await early.page.getByTitle('蓝调灯塔品牌短片', { exact: true }).waitFor();
+    await early.page.locator('[data-canvas-agent-drag-handle]').getByText('蓝调灯塔品牌短片', { exact: true }).waitFor();
     await early.page.reload();
-    await early.page.getByTitle('蓝调灯塔品牌短片', { exact: true }).waitFor();
+    await early.page.locator('[data-canvas-agent-drag-handle]').getByText('蓝调灯塔品牌短片', { exact: true }).waitFor();
     assert.deepEqual(early.errors, []);
   } finally { await early.context.unrouteAll({ behavior: 'ignoreErrors' }); await early.context.close(); }
   for (const failure of [false, true]) {
@@ -1164,18 +1476,18 @@ async function verifyTitleAndHistory() {
       await page.waitForFunction(() => !document.querySelector('button[aria-label="新对话"]')?.disabled);
       assert.equal(requests.filter(item => item.kind === 'run').length, 1, 'main conversation starts before title task finishes');
       assert.equal(requests.filter(item => item.kind === 'title').length, 1);
-      await page.locator('header').filter({ has: page.getByTitle(prompt, { exact: true }) }).waitFor();
+      await page.locator('[data-canvas-agent-drag-handle]').getByText(prompt, { exact: true }).waitFor();
       releaseTitle();
       if (!failure) {
-        await page.getByTitle('蓝调灯塔品牌短片', { exact: true }).waitFor();
+        await page.locator('[data-canvas-agent-drag-handle]').getByText('蓝调灯塔品牌短片', { exact: true }).waitFor();
         await page.waitForTimeout(500);
         assert.ok(requests.filter(item => item.kind === 'save').some(item => item.body.agent_sessions?.some(session => session.title === '蓝调灯塔品牌短片')));
       } else {
         await page.waitForTimeout(300);
-        await page.getByTitle(prompt, { exact: true }).waitFor();
+        await page.locator('[data-canvas-agent-drag-handle]').getByText(prompt, { exact: true }).waitFor();
       }
       await page.reload();
-      await page.getByTitle(failure ? prompt : '蓝调灯塔品牌短片', { exact: true }).waitFor();
+      await page.locator('[data-canvas-agent-drag-handle]').getByText(failure ? prompt : '蓝调灯塔品牌短片', { exact: true }).waitFor();
       await page.locator('[data-agent-composer-scroll] [contenteditable="true"][role="textbox"]').fill('继续');
       await page.locator('[data-agent-send]').click();
       await page.waitForFunction(() => !document.querySelector('button[aria-label="新对话"]')?.disabled);

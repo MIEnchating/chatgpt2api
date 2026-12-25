@@ -3,7 +3,7 @@ import test from "node:test";
 import { googleImageCapabilities, imageModelRoute, supportsImageResolution } from "../src/lib/image-model-capabilities.ts";
 import { normalizeImageGenerationOptions, imageGenerationRequestOptions } from "../src/lib/image-generation-options.ts";
 import { calculateImageSize, parseImageSizeDimensions, imageWorkbenchQualityOptions } from "../src/lib/image-options.ts";
-import { taskDataToStoredImage } from "../src/app/image/studio-task-results.ts";
+import { imageTaskOutputIndices, taskDataToStoredImage } from "../src/app/image/studio-task-results.ts";
 import { expandImageTaskOutputSlots } from "../src/lib/image-task-state.ts";
 import { workflowImageSettings } from "../src/app/workflows/workflow-image-parameters.ts";
 import { installImageModelDefinitions, imageAdapterDefaults } from "../src/lib/image-model-definitions.ts";
@@ -101,4 +101,22 @@ test("workflow Google settings restore native 8K and explicit search controls", 
   assert.equal(settings.resolution, "8k");
   assert.equal(settings.aspectRatio, "16:9");
   assert.deepEqual(settings.imageOptions, { web_search: false, image_search: true, thinking_level: "high" });
+});
+
+test("interleaved outputs expand after each task's final slot in one pass", () => {
+  let reads = 0;
+  const images = Array.from({ length: 100 }, (_, i) => ({ id: "slot" + i, get taskId() { reads++; return "t" + i % 50; }, status: "loading" }));
+  const tasks = new Map(Array.from({ length: 50 }, (_, i) => ["t" + i, { status: "success", data: [{}, {}, {}] }]));
+  const result = expandImageTaskOutputSlots(images, tasks);
+  assert.equal(result.length, 150);
+  assert.deepEqual(result.slice(49, 55).map(item => item.id), ["slot49", "slot50", "t0-output-2", "slot51", "t1-output-2", "slot52"]);
+  assert.ok(reads < images.length * 6, `read task IDs ${reads} times`);
+});
+
+test("output positions include preceding finished images of the same task only", () => {
+  const images = [
+    { id: "a", status: "success" }, { id: "other", taskId: "b" },
+    { id: "third", taskId: "a" }, { id: "fourth", taskId: "b" }, { id: "last", taskId: "a" },
+  ];
+  assert.deepEqual(imageTaskOutputIndices(images), [0, 0, 1, 1, 2]);
 });

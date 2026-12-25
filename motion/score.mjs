@@ -165,7 +165,7 @@ function ambience(left, right, rate) {
 }
 
 // Schedule the score first so notes and transition tails can overlap a cut.
-export function score(film, rate) {
+export function scoreChannels(film, rate) {
   const { seconds, music, scenes, volume, bpm } = film;
   const cuts = motionTimeline(film);
   const n = rate * seconds;
@@ -247,11 +247,21 @@ export function score(film, rate) {
     }
   });
   if (music === "foley" || pulse) ambience(left,right,rate);
-  const pcm = Buffer.alloc(n*4);
+
   for(let k=0;k<n;k++){
     const gain = 280 * volume * Math.min(1,k/(rate*0.008),(n-k)/(rate*0.19));
-    pcm.writeInt16LE(Math.round(Math.tanh(left[k]*1.4)*gain), k*4);
-    pcm.writeInt16LE(Math.round(Math.tanh(right[k]*1.4)*gain), k*4+2);
+    left[k] = Math.round(Math.tanh(left[k]*1.4)*gain)/32768;
+    right[k] = Math.round(Math.tanh(right[k]*1.4)*gain)/32768;
+  }
+  return { left, right };
+}
+
+export function score(film, rate) {
+  const { left, right } = scoreChannels(film, rate);
+  const pcm = Buffer.alloc(left.length*4);
+  for(let k=0;k<left.length;k++){
+    pcm.writeInt16LE(left[k]*32768, k*4);
+    pcm.writeInt16LE(right[k]*32768, k*4+2);
   }
   return pcm;
 }

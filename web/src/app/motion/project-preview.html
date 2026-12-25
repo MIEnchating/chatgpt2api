@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>代码动画 · 工程预览</title>
+<style>
+  body { color-scheme: light dark; font: 16px system-ui; margin: auto; padding: 2rem; max-width: 60rem }
+  canvas { display: block; width: 100%; max-height: 65vh; object-fit: contain; margin-block: 1rem }
+  input[type=range] { width: 100% }
+</style>
+<h1>工程预览</h1>
+<p>选择解压后的工程源码和图片，可一次全选。修改源码后重新选择即可预览。</p>
+<input id="files" type="file" multiple>
+<canvas hidden></canvas>
+<button disabled>播放</button> <output></output>
+<input type="range" min="0" value="0" disabled aria-label="预览帧">
+<script type="module">
+import { openFilm } from "./film-sandbox.js";
+import worker from "virtual:film-worker";
+const project = PROJECT_SETTINGS;
+const files = document.querySelector("#files");
+const canvas = document.querySelector("canvas");
+const range = document.querySelector("[type=range]");
+const button = document.querySelector("button");
+const output = document.querySelector("output");
+canvas.width = project.width;
+canvas.height = project.height;
+range.max = project.fps * project.seconds - 1;
+const context = canvas.getContext("2d", { alpha: false });
+let film, audio, sound, playing = false, drawing = false;
+function stop() {
+  playing = false;
+  button.textContent = "播放";
+  sound?.stop();
+  sound = undefined;
+}
+async function draw() {
+  if (drawing) return;
+  drawing = true;
+  try {
+    let frame;
+    do {
+      frame = Number(range.value);
+      await film.draw(context, frame);
+      output.textContent = (frame / project.fps).toFixed(2) + " 秒";
+    } while (frame !== Number(range.value));
+  } catch (error) {
+    stop();
+    output.textContent = error.message;
+  } finally {
+    drawing = false;
+  }
+}
+files.onchange = async () => {
+  stop();
+  film?.close();
+  button.disabled = range.disabled = files.disabled = true;
+  try {
+    const data = new Map(Array.from(files.files, file => [file.name, file]));
+    const sources = {};
+    for (const name of project.names) {
+      if (!data.has(name)) throw new Error("缺少 " + name);
+      sources[name] = await data.get(name).text();
+    }
+    const images = project.assets.map(name => {
+      if (!data.has(name)) throw new Error("缺少 " + name);
+      return data.get(name);
+    });
+    film = await openFilm(worker, { ...project, files: sources, images }, new AbortController().signal, "./motion-sandbox.html");
+    button.disabled = range.disabled = false;
+    await draw();
+  } catch (error) {
+    output.textContent = error.message;
+  } finally {
+    files.disabled = false;
+  }
+};
+range.oninput = () => { stop(); draw(); };
+button.onclick = async () => {
+  if (playing) return stop();
+  if (range.value === range.max) range.value = 0;
+  playing = true;
+  button.textContent = "暂停";
+  const offset = Number(range.value) / project.fps;
+  if (film.audio) {
+    audio ??= new AudioContext();
+    await audio.resume();
+    sound = audio.createBufferSource();
+    sound.buffer = film.audio;
+    sound.connect(audio.destination);
+    sound.start(0, offset);
+  }
+  const start = performance.now();
+  async function tick() {
+    if (!playing) return;
+    range.value = Math.floor((offset + (performance.now() - start) / 1000) * project.fps);
+    await draw();
+    if (range.value === range.max) stop();
+    else requestAnimationFrame(tick);
+  }
+  tick();
+};
+</script>
+</html>

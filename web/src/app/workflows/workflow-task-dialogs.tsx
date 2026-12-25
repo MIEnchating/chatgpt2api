@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/CaretRight";
-import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
 import { ClipboardTextIcon as ClipboardList } from "@phosphor-icons/react/dist/csr/ClipboardText";
 import { ClockIcon as Clock3 } from "@phosphor-icons/react/dist/csr/Clock";
 import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
@@ -10,7 +9,8 @@ import { toast } from "sonner";
 
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { ManagementPagination } from "@/components/management-page";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -21,6 +21,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { EmptyState } from "@/components/ui/empty-state";
 import { Item } from "@/components/ui/item";
 import { Label } from "@/components/ui/label";
+import { GenerationDots } from "@/components/generation/generation-progress";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { Spinner } from "@/components/ui/spinner";
@@ -121,7 +122,7 @@ export function WorkflowTaskHistoryDialog({
       <Dialog open={open} onOpenChange={(nextOpen) => !nextOpen && !clearing && onClose()}>
         <DialogContent className="max-h-[min(94dvh,780px)] w-[min(96vw,920px)] max-w-none gap-2 sm:max-w-none sm:gap-4" showCloseButton={!clearing}>
           <DialogHeader >
-            <DialogTitle className="flex items-center"><ClipboardList className="size-5" />任务记录</DialogTitle>
+            <DialogTitle className="flex items-center"><ClipboardList className="size-5" /><span>任务记录</span></DialogTitle>
             <DialogDescription>{counts.running ? `${counts.running} 个工作流任务正在执行` : counts.all ? `共 ${counts.all} 条工作流运行记录` : "运行工作流后，任务记录会显示在这里"}</DialogDescription>
           </DialogHeader>
           <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b pb-2">
@@ -138,15 +139,15 @@ export function WorkflowTaskHistoryDialog({
                   className="shrink-0"
                 >
                   {option.label}
-                  <span className="tabular-nums text-[10px] opacity-70">{counts[option.value]}</span>
+                  <span className="tabular-nums opacity-70">{counts[option.value]}</span>
                 </ToggleGroupItem>
               ))}
             </ToggleGroup>
             {counts.success + counts.failed > 0 ? <Button size="sm" variant="ghost"  disabled={clearing} onClick={() => setClearConfirmOpen(true)}>{clearing ? <Spinner /> : <Trash2 />}{clearing ? "清理中" : "清理历史"}</Button> : null}
           </div>
           <ScrollArea key={`${filter}:${page}:${pageSize}`} data-slot="dialog-body" aria-busy={loading} className="min-h-0 max-h-[min(62dvh,560px)] flex-1">
-            {recoveryError ? <Alert variant="destructive" className="mb-3"><CircleAlert /><AlertTitle>运行中的任务恢复失败</AlertTitle><AlertDescription>{recoveryError}<Button size="sm" variant="outline" onClick={onRetryRecovery}>重试恢复</Button></AlertDescription></Alert> : null}
-            {error ? <Alert variant="destructive" className="mb-3"><CircleAlert /><AlertTitle>任务记录加载失败</AlertTitle><AlertDescription>{error}<Button size="sm" variant="outline" onClick={onRetry}>重试</Button></AlertDescription></Alert> : null}
+            {recoveryError ? <ErrorAlert className="mb-3"><AlertTitle>运行中的任务恢复失败</AlertTitle><AlertDescription>{recoveryError}</AlertDescription><Button size="sm" variant="outline" onClick={onRetryRecovery}>重试恢复</Button></ErrorAlert> : null}
+            {error ? <ErrorAlert className="mb-3"><AlertTitle>任务记录加载失败</AlertTitle><AlertDescription>{error}</AlertDescription><Button size="sm" variant="outline" onClick={onRetry}>重试</Button></ErrorAlert> : null}
             {visibleTasks.length ? (
               <div data-workflow-task-list>
                 {visibleTasks.map((task) => <WorkflowTaskRow key={task.id} task={task} onOpen={() => onOpenTask(task)} />)}
@@ -211,29 +212,31 @@ export function WorkflowTaskRow({ task, onOpen }: { task: WorkflowTask; onOpen: 
   const duration = workflowTaskDuration(task, now);
   const title = task.series_title ? `${task.workflow_name} · ${task.series_title}` : task.workflow_name;
   return (
-    <Item asChild className="flex-nowrap gap-1"><article>
+    <Item asChild className="flex-nowrap gap-1 max-sm:px-0"><article>
       <Button type="button" variant="ghost" aria-label={`查看任务：${title}`} onClick={onOpen}
-        className="group grid h-auto min-w-0 flex-1 grid-cols-[56px_minmax(0,1fr)_auto] items-center justify-start gap-3 whitespace-normal text-left sm:grid-cols-[64px_minmax(0,1fr)_auto]">
-      <Card className="grid aspect-square size-14 shrink-0 place-items-center overflow-hidden sm:size-16 gap-0 p-0">
-        {task.images[0]?.url ? <AuthenticatedImage src={task.images[0].url} alt="" className="size-full object-cover" placeholderClassName="min-h-0" /> : task.status === "running" ? <Spinner className="size-5 animate-spin text-muted-foreground" /> : <ImageIcon className="size-5 text-muted-foreground" />}
-      </Card>
-      <div className="min-w-0">
-        <div className="flex min-w-0 items-center gap-2">
-          <h3 className="truncate text-sm font-semibold">{title}</h3>
-          <WorkflowTaskStatus task={task} />
+        className="group grid h-auto min-w-0 flex-1 grid-cols-[3rem_minmax(0,1fr)] items-center justify-start gap-2 whitespace-normal text-left max-sm:px-0 sm:gap-3 sm:grid-cols-[64px_minmax(0,1fr)_auto]">
+        <Card className="grid aspect-square size-12 shrink-0 place-items-center overflow-hidden sm:size-16 gap-0 p-0">
+          {task.images[0]?.url ? <AuthenticatedImage src={task.images[0].url} alt="" className="size-full object-cover" placeholderClassName="min-h-0" /> : task.status === "running" ? <Spinner className="size-5 animate-spin text-muted-foreground" /> : <ImageIcon className="size-5 text-muted-foreground" />}
+        </Card>
+        <div className="min-w-0 max-sm:contents">
+          <div className="min-w-0">
+            <div className="flex min-w-0 items-center gap-2">
+              <h3 className="truncate text-sm font-semibold">{title}</h3>
+              <WorkflowTaskStatus task={task} />
+            </div>
+            <p className="mt-1 truncate text-xs text-muted-foreground">{task.prompt || "未记录提示词"}</p>
+          </div>
+          <div className="col-span-full flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground sm:mt-1.5">
+            <span>{new Date(task.started_at).toLocaleString("zh-CN")}</span>
+            <span className="inline-flex items-center gap-1"><Clock3 className="size-3" /><span>{duration}</span></span>
+            <span className="truncate">{task.model || "默认模型"}</span>
+            <span>{task.count} 张</span>
+            {task.images.length ? <span>{task.images.length} 个结果</span> : null}
+          </div>
         </div>
-        <p className="mt-1 truncate text-xs text-muted-foreground">{task.prompt || "未记录提示词"}</p>
-        <div className="mt-1.5 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
-          <span>{new Date(task.started_at).toLocaleString("zh-CN")}</span>
-          <span className="inline-flex items-center gap-1"><Clock3 className="size-3" />{duration}</span>
-          <span className="truncate">{task.model || "默认模型"}</span>
-          <span>{task.count} 张</span>
-          {task.images.length ? <span>{task.images.length} 个结果</span> : null}
-        </div>
-      </div>
-      <ChevronRight className="size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        <ChevronRight className="hidden size-4 text-muted-foreground transition-transform group-hover:translate-x-0.5 sm:block" />
       </Button>
-      <TooltipHint content="复制提示词"><CodeBlockCopyButton type="button" aria-label="复制提示词" size="icon" value={task.prompt} /></TooltipHint>
+      <TooltipHint content="复制提示词"><CodeBlockCopyButton type="button" aria-label="复制提示词" size="icon" className="max-sm:mt-2 max-sm:self-start" value={task.prompt} /></TooltipHint>
     </article></Item>
   );
 }
@@ -286,11 +289,11 @@ export function WorkflowTaskDialog({ task, onClose }: { task: WorkflowTask | nul
                   <p className="mt-1 text-xs text-muted-foreground">{activeImage.width && activeImage.height ? `${activeImage.width} × ${activeImage.height}` : "尺寸未记录"}{activeImage.bytes ? ` · ${formatWorkflowBytes(activeImage.bytes)}` : ""}</p>
                 </>
               ) : (
-                task.status === "running" ? <LoadingState className="min-h-72 lg:min-h-[520px]" label={`任务生成中，已运行 ${duration}`} /> : <EmptyState className="min-h-72 lg:min-h-[520px]" icon={ImageIcon} title="任务没有返回图片" />
+                task.status === "running" ? <LoadingState className="relative min-h-72 lg:min-h-[520px]" label={`任务生成中，已运行 ${duration}`} indicator={<GenerationDots active />} /> : <EmptyState className="min-h-72 lg:min-h-[520px]" icon={ImageIcon} title="任务没有返回图片" />
               )}
             </section>
             <aside className="min-w-0 pt-4 lg:pl-4 lg:pt-0">
-              {task.error ? <Alert variant="destructive" className="mb-4"><AlertTitle>失败原因</AlertTitle><AlertDescription className="whitespace-pre-wrap">{task.error}</AlertDescription></Alert> : null}
+              {task.error ? <ErrorAlert className="mb-4"><AlertTitle>失败原因</AlertTitle><AlertDescription className="whitespace-pre-wrap">{task.error}</AlertDescription></ErrorAlert> : null}
               <section className="border-b border-border pb-4">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">

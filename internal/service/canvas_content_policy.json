@@ -1,0 +1,17 @@
+{
+  "tags": [
+    "html", "head", "title", "body", "style", "main", "section", "article", "aside", "header", "footer", "nav", "div", "span",
+    "h1", "h2", "h3", "h4", "h5", "h6", "p", "br", "hr", "strong", "b", "em", "i", "small", "s", "u", "mark", "sub", "sup", "pre", "code", "blockquote",
+    "ul", "ol", "li", "dl", "dt", "dd", "figure", "figcaption", "table", "thead", "tbody", "tfoot", "tr", "th", "td", "caption",
+    "svg", "g", "defs", "desc", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text", "tspan", "lineargradient", "radialgradient", "stop", "clippath", "mask", "pattern"
+  ],
+  "attributes": [
+    "id", "class", "style", "title", "lang", "dir", "role", "aria-label", "aria-hidden", "colspan", "rowspan", "start", "scope",
+    "viewbox", "preserveaspectratio", "version", "x", "y", "dx", "dy", "width", "height", "x1", "x2", "y1", "y2", "cx", "cy", "r", "rx", "ry", "fx", "fy", "d", "points",
+    "fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linejoin", "stroke-linecap", "stroke-dasharray", "stroke-dashoffset",
+    "transform", "opacity", "color", "font-family", "font-size", "font-weight", "font-style", "letter-spacing", "text-anchor", "dominant-baseline", "alignment-baseline",
+    "offset", "stop-color", "stop-opacity", "gradientunits", "gradienttransform", "clip-path", "clip-rule", "mask", "patternunits", "patterntransform", "vector-effect"
+  ],
+  "unsafeStyle": "@|\\\\|/\\*|(?:url|image(?:-set)?|src)\\s*\\(|(?:https?|javascript|data):",
+  "localPaint": "url\\(#[a-zA-Z0-9_-]+\\)"
+}

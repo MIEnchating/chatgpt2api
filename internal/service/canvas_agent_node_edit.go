@@ -21,6 +21,12 @@ func (w *canvasAgentWorker) updateNode(args map[string]any) (map[string]any, err
 		return agentError("node_busy", "节点正在生成，请先等待原任务完成，再原位修改"), nil
 	}
 	next := *node
+	if format, ok := args["documentFormat"].(string); ok {
+		next.DocumentFormat = format
+	}
+	if source, ok := args["documentSource"].(string); ok {
+		next.DocumentSource = source
+	}
 	if title, ok := args["title"].(string); ok {
 		next.Title = title
 	}
@@ -48,8 +54,11 @@ func (w *canvasAgentWorker) updateNode(args map[string]any) (map[string]any, err
 		}
 		for _, id := range ids {
 			source := w.node(id)
-			if id == node.ID || source == nil || source.Type == "group" {
-				return agentError("invalid_reference", "来源不能是节点自身、分组或其他画布的节点"), nil
+			if id == node.ID || source == nil {
+				return agentError("invalid_reference", "来源不能是节点自身或其他画布的节点"), nil
+			}
+			if !node.acceptsContentSource(*source) {
+				return agentError("invalid_reference", "内容节点只接受文字来源"), nil
 			}
 		}
 		refs, err := w.resolveMediaReferences(ids, agentStrings(args["attachmentIds"]))
@@ -66,7 +75,7 @@ func (w *canvasAgentWorker) updateNode(args map[string]any) (map[string]any, err
 			next.GenerationVideoReferenceImages = refs.Images
 			next.GenerationVideoReferenceURLs = refs.Videos
 			next.GenerationVideoReferenceAudio = refs.Audios
-		case "text", "script", "audio":
+		case "text", "script", "audio", "document":
 			if attachmentsProvided {
 				return agentError("invalid_reference", "此节点不支持媒体参考附件"), nil
 			}
@@ -75,7 +84,7 @@ func (w *canvasAgentWorker) updateNode(args map[string]any) (map[string]any, err
 		}
 		if sourcesProvided {
 			connections = slices.DeleteFunc(connections, func(edge CanvasConnection) bool {
-				return edge.ToNodeID == node.ID && !slices.Contains(ids, edge.FromNodeID)
+				return edge.ToNodeID == node.ID && (node.Type == "document" || !slices.Contains(ids, edge.FromNodeID))
 			})
 			for _, id := range ids {
 				if !slices.ContainsFunc(connections, func(edge CanvasConnection) bool { return edge.FromNodeID == id && edge.ToNodeID == node.ID }) {

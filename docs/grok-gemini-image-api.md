@@ -1,12 +1,12 @@
 # Grok 与 Gemini 生图接口及参数
 
-核对日期：2026-09-20；Grok 与 Gemini 参数于 2026-12-10 复核。官方接口部分依据对应日期的公开文档；项目部分依据当前仓库实现。示例用于说明请求格式，未调用收费生图接口验证。模型可用性、额度和限流以账号及实际渠道为准。
+Grok 与 Gemini 参数于 2026-12-24 复核。官方接口部分依据对应日期的公开文档；项目部分依据当前仓库实现。示例用于说明请求格式，未调用收费生图接口验证。模型可用性、额度和限流以账号及实际渠道为准。
 
 ## 1. 接口速查
 
 | 调用目标 | 文生图 | 参考图编辑 | 认证 |
 | --- | --- | --- | --- |
-| xAI 官方 | `POST https://api.x.ai/v1/images/generations` | `POST https://api.x.ai/v1/images/edits`，JSON | `Authorization: Bearer <XAI_API_KEY>` |
+| xAI 官方 | `POST https://api.grok.com/v1/images/generations` | `POST https://api.grok.com/v1/images/edits`，JSON | `Authorization: Bearer <XAI_API_KEY>` |
 | Google 官方 Interactions | `POST https://generativelanguage.googleapis.com/v1beta/interactions` | 同一接口，在 `input` 中加入图片 | `x-goog-api-key: <GEMINI_API_KEY>` |
 | Google 官方 generateContent | `POST https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent` | 同一接口，在 `contents[].parts` 中加入图片 | `x-goog-api-key: <GEMINI_API_KEY>` |
 | 本项目 → NewAPI：Grok | `POST {NEWAPI_BASE_URL}/v1/images/generations` | `POST {NEWAPI_BASE_URL}/v1/images/edits`，JSON | 上游 Key 的 Bearer 认证 |
@@ -46,10 +46,10 @@ auto, 1:1, 16:9, 9:16, 4:3, 3:4, 3:2, 2:3,
 2:1, 1:2, 19.5:9, 9:19.5, 20:9, 9:20, 21:9, 5:2
 ```
 
-`resolution` 与 `quality` 是两个独立参数；不要用 OpenAI Images 的 `size=1024x1024` 代替官方画幅及分辨率字段。项目对 `stream`、`partial_images` 的透传用于支持这些字段的渠道，不应据此推断 xAI 官方生图接口支持同样的流式合同。
+`resolution` 与 `quality` 是两个独立参数；不要用 OpenAI Images 的 `size=1024x1024` 代替官方画幅及分辨率字段。内置 Grok 适配不发送 `stream` 和 `partial_images`。
 
 ```bash
-curl https://api.x.ai/v1/images/generations \
+curl https://api.grok.com/v1/images/generations \
   -H "Authorization: Bearer $XAI_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{
@@ -90,7 +90,7 @@ base64 -w 0 ./reference.png | jq -Rs '{
   response_format: "b64_json"
 }' > /tmp/grok-image-edit.json
 
-curl https://api.x.ai/v1/images/edits \
+curl https://api.grok.com/v1/images/edits \
   -H "Authorization: Bearer $XAI_API_KEY" \
   -H 'Content-Type: application/json' \
   --data-binary @/tmp/grok-image-edit.json
@@ -121,9 +121,11 @@ curl https://api.x.ai/v1/images/edits \
 | `gemini-3.1-flash-lite-image` | Nano Banana 2 Lite，速度优先 | 仅 `1K` | Gemini 3 系列总量上限 14；官方说明此型号未针对多参考图及多轮连续编辑优化。 |
 | `gemini-3.1-flash-image` | Nano Banana 2，通用生图 | 512px、`1K`、`2K`、`4K` | 最多 14；指南给出的保真能力包括最多 10 个物体、4 个角色。 |
 | `gemini-3-pro-image` | Nano Banana Pro，复杂视觉任务 | `1K`、`2K`、`4K` | 最多 14；物体、角色、风格参考的保真能力不同，不能视为任意 14 张都具有同等效果。 |
+| `gemini-nano-banana-2.1` | 支持网页和图片搜索，思考等级 minimal、medium、high | 1K、2K、4K | 最多 14 张 |
+| `gemini-nano-banana-3` | 在 2.1 的控制项上增加透明背景、放大和 SVG 分层 | 1K、2K、4K、8K | 最多 14 张，放大需要参考图 |
 | `gemini-2.5-flash-image` | Nano Banana | 默认图片尺寸 | 官方建议输入不超过 3 张以获得较好效果；项目前端也按 3 张限制。 |
 
-项目另外识别 `gemini-3.1-flash-image-preview`，但本次官方指南使用正式 ID。使用 preview 名称时须由渠道提供支持，本项目不会自动替换名称。
+Google 已于 2026-06-25 [停用两个预览 ID](https://ai.google.dev/gemini-api/docs/deprecations)。中转若继续提供 `gemini-3.1-flash-image-preview` 或 `gemini-3-pro-image-preview`，项目会保留原名称，分别按 Flash 和 Pro 的能力处理。Flash 支持 minimal、high 思考及网页、图片搜索。Pro 自动管理思考，仅支持网页搜索。
 
 标准画幅：
 
@@ -131,7 +133,7 @@ curl https://api.x.ai/v1/images/edits \
 1:1, 2:3, 3:2, 3:4, 4:3, 4:5, 5:4, 9:16, 16:9, 21:9
 ```
 
-`gemini-3.1-flash-image` 另支持 `1:4`、`4:1`、`1:8`、`8:1`。默认画幅通常匹配输入图，没有输入图时为 `1:1`。分辨率是档位，实际像素尺寸随画幅变化，不代表固定宽高。Gemini 生成图片含 SynthID 水印。
+3.1 Flash Image、Nano Banana 2.1 和 3 另支持 `1:4`、`4:1`、`1:8`、`8:1`。默认画幅通常匹配输入图，没有输入图时为 `1:1`。分辨率是档位，实际像素尺寸随画幅变化，不代表固定宽高。Gemini 生成图片含 SynthID 水印。
 
 ### 3.2 Interactions 请求参数
 
@@ -282,13 +284,13 @@ curl "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-i
 | 项目参数 / 能力 | Gemini | Grok |
 | --- | --- | --- |
 | `size` | 内置适配根据比例或像素尺寸选择最接近的支持画幅，写入 `aspect_ratio`。 | 转换为支持的 `aspect_ratio`，不发送原始 `size`。 |
-| 默认内置适配的 `quality` | 当前主执行链在构造 Gemini 请求前删除该字段，不能依赖它控制分辨率；2.5 模型省略 `image_size`。 | Grok 2.0 保留原生 `low/medium/auto`，与分辨率独立；其他 Grok 模型仅在未指定分辨率时使用旧质量到分辨率换算，随后删除 `quality`。 |
-| `image_resolution` | 内置适配支持 `512/1k/2k/4k/8k`（依模型而定），优先于质量及尺寸预设，转换为大写写入原生 `generationConfig.imageConfig.imageSize`；2.5 模型省略该字段。自定义定义按声明的分辨率校验后发送。 | 优先于 `resolution` 和旧质量换算，写入小写 `resolution`；内置支持 `1k/2k`。 |
+| 默认内置适配的 `quality` | 当前主执行链在构造 Gemini 请求前删除该字段，不能依赖它控制分辨率；2.5 模型省略 `image_size`。 | Grok 2.0 保留原生 `low/medium/auto`，与分辨率独立；其他内置 Grok 模型不提供质量选项。 |
+| `image_resolution` | 内置适配支持 `512/1k/2k/4k/8k`（依模型而定），优先于质量及尺寸预设，转换为大写写入原生 `generationConfig.imageConfig.imageSize`；2.5 模型省略该字段。自定义定义按声明的分辨率校验后发送。 | 优先于 `resolution`，写入小写 `resolution`；内置支持 `1k/2k`。 |
 | 配置模型定义后的 `quality` | Gemini 协议不提供质量档位。 | 根据配置直接发送 `quality`，不再用它换算分辨率。 |
-| `n` | 项目底层接受 `1–15`，通过多次上游请求完成。 | 项目底层接受 `1–15`，但 xAI 官方文生图范围为 `1–10`，需遵守更小的渠道上限。 |
-| 参考图 | 内置前端能力：Gemini 3 为 14，2.5 为 3。 | 内置前端能力仍为 4；官方当前多图指南为 5。 |
-| 画幅差异 | 标准 10 种；3.1 Flash Image 额外支持 4 种。 | 内置枚举包含官方 `21:9`、`5:2`，像素尺寸会匹配最接近的支持比例。 |
-| `stream` / `partial_images` | 专用 Gemini 适配不提供图片流式输出。 | 可为支持的渠道保留；内部任务仍通过轮询读取状态。 |
+| `n` | 项目底层接受 `1–15`，通过多次上游请求完成。 | 内置 Grok Imagine Image 单次为 `1–10`。 |
+| 参考图 | 内置前端能力：Gemini 3 为 14，2.5 为 3。 | 内置 Grok Imagine Image 最多 5 张。 |
+| 画幅差异 | 标准 10 种；3.1 Flash Image、Nano Banana 2.1 和 3 额外支持 4 种。 | 内置枚举包含官方 `21:9`、`5:2`，像素尺寸会匹配最接近的支持比例。 |
+| `stream` / `partial_images` | 专用 Gemini 适配不提供图片流式输出。 | 内置适配删除这两个字段。自定义渠道按配置处理。 |
 | `mask` | 不支持，提交会报错。 | 不支持，提交会报错。 |
 
 没有自定义定义时，Gemini 主执行链会删除 `quality`；使用明确的 `image_resolution` 控制分辨率，未指定时才从特定尺寸预设识别 2K/4K。`gemini-nano-banana-2.1` 使用原生 Gemini 协议，模型名原样传递，不会因包含 `nano-banana` 而进入 KIE Images 适配。Flash Lite 的官方能力只有 1K，不能因为工作台提供 `high` 就向它要求 4K。
@@ -375,7 +377,7 @@ curl 'http://127.0.0.1:8090/api/creation-tasks?ids=gemini-image-example-001,grok
 | 现象 | 优先检查 |
 | --- | --- |
 | 模型不存在 / 不可用 | 本项目模型列表、NewAPI 渠道模型及映射是否一致；preview 名称不能假设与正式名称通用。 |
-| Grok `quality=high` 被拒绝 | 官方 2.0 只有 `low/medium/auto`；本项目工作台的 `high` 属于另一层语义。 |
+| Grok `quality=high` 被拒绝 | 2.0 支持 `low/medium/auto`，其他内置型号请省略质量参数。 |
 | Grok 编辑返回请求格式错误 | 直连 xAI 或 NewAPI 使用 JSON；调用本项目内部编辑接口才上传 multipart。 |
 | Gemini 没有按 2K/4K 输出 | 检查型号能力、参数大小写，以及当前使用的是 Interactions、generateContent、NewAPI 还是本项目任务接口。 |
 | Gemini 只返回文字 | 遍历全部输出块，确认使用图片模型、提示词明确要求绘图，并检查响应中的停止原因或阻止信息。 |
@@ -385,11 +387,11 @@ curl 'http://127.0.0.1:8090/api/creation-tasks?ids=gemini-image-example-001,grok
 
 ## 7. 核对来源
 
-官方资料（访问日期：2026-09-20）：
+官方资料（生图参数于 2026-12-24 复核）
 
-- [xAI Image Generation](https://docs.x.ai/developers/model-capabilities/images/generation)：生成路径、张数、画幅、分辨率、质量及返回格式。
-- [xAI Image Editing](https://docs.x.ai/developers/model-capabilities/images/editing)：JSON 编辑请求与单图输入。
-- [xAI Multi-Image Editing](https://docs.x.ai/developers/model-capabilities/images/multi-image-editing)：5 张参考图及多图输入格式。
+- [xAI Image Generation](https://docs.grok.com/developers/model-capabilities/images/generation)：生成路径、张数、画幅、分辨率、质量及返回格式。
+- [xAI Image Editing](https://docs.grok.com/developers/model-capabilities/images/editing)：JSON 编辑请求与单图输入。
+- [xAI Multi-Image Editing](https://docs.grok.com/developers/model-capabilities/images/multi-image-editing)：5 张参考图及多图输入格式。
 - [Google Gemini Image Generation](https://ai.google.dev/gemini-api/docs/image-generation)：当前模型、Interactions 生图示例、分辨率和参考图能力。
 - [Google Migrate to Interactions](https://ai.google.dev/gemini-api/docs/migrate-to-interactions)：推荐入口及 generateContent 仍受支持的说明。
 - [Google generateContent API Reference](https://ai.google.dev/api/generate-content)：`generationConfig`、`imageConfig` 和 REST 字段定义。

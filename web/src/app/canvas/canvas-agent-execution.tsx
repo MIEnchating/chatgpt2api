@@ -1,8 +1,9 @@
+import { ErrorAlert } from "@/components/error-alert";
 import { CanvasAgentPromptSearch } from "./canvas-agent-prompt-search";
 import { Badge } from "@/components/ui/badge";
 import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
 import { CheckCircleIcon as CircleCheck } from "@phosphor-icons/react/dist/csr/CheckCircle";
-import { ClockCounterClockwiseIcon as Clock } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
+import { ClockIcon } from "@phosphor-icons/react/dist/csr/Clock";
 import { TerminalWindowIcon as Terminal } from "@phosphor-icons/react/dist/csr/TerminalWindow";
 import { WrenchIcon as Wrench } from "@phosphor-icons/react/dist/csr/Wrench";
 
@@ -34,7 +35,7 @@ export function CanvasAgentExecution({ entry, nodes, running, onFocusNode, onUse
   const detail = detailLines.join("\n");
   const nodeOperation = Boolean(node && ["create", "generate", "edit"].includes(entry.kind));
   const status = entry.status === "running" && !running ? "waiting" : entry.status;
-  const Icon = status === "error" ? CircleAlert : status === "waiting" ? Clock : entry.kind === "command" ? Terminal : status === "running" ? Wrench : CircleCheck;
+  const Icon = status === "error" ? CircleAlert : status === "waiting" ? ClockIcon : entry.kind === "command" ? Terminal : status === "running" ? Wrench : CircleCheck;
   const statusLabel = entry.resolvedBy ? "已修正" : AGENT_STEP_STATUS[status].label;
   const nodeLabel = status === "error" ? canvasAgentOperationLabel(entry.label, status) : status === "running" ? entry.kind === "generate" ? "生成中" : entry.kind === "edit" ? "更新节点中" : "创建节点中" : status === "waiting" ? "节点" : entry.kind === "edit" ? "已更新" : entry.kind === "generate" ? "已完成" : "已创建节点";
   const plan = entry.kind === "plan" && status !== "error" ? canvasAgentToolPlan(entry.tool?.input) : undefined;
@@ -50,7 +51,7 @@ export function CanvasAgentExecution({ entry, nodes, running, onFocusNode, onUse
     <Tool title={target ? `${title} · ${target}` : title} state={status === "running" ? "input-available" : status === "error" ? "output-error" : status === "waiting" ? "pending" : "output-available"} statusLabel={nodeOperation && status === "waiting" ? "待生成" : statusLabel} icon={<AgentStepIcon icon={Icon} status={status} />} expandOnRunning={false} expandOnSuccess={entry.kind === "workflow"}>
       {details ? <>
         {entry.resolvedBy ? <p className="mb-2 text-xs text-muted-foreground">后续操作已恢复，以下保留本次未通过的原始记录。</p> : null}
-        {toolMessage ? <p role="status" className="text-sm leading-6 text-destructive">{toolMessage}</p> : null}
+        {toolMessage ? <ErrorAlert role="status">{toolMessage}</ErrorAlert> : null}
         {operationDetails.length ? <div className="mb-2 text-sm leading-6"><p className="text-muted-foreground">{entry.tool?.name === "create_canvas_workflow" ? "创建的节点及依赖" : "执行的节点"}</p><ul className="list-inside list-disc">{operationDetails.map((item, index) => <li key={index} className="break-words">{item}</li>)}</ul></div> : null}
         {entry.terminal ? <TerminalOutput {...entry.terminal} /> : subagent ? <Subagent {...subagent} /> : plan ? <Plan {...plan} running={status === "running"} /> : visibleDetail && visibleDetail !== toolMessage ? <CodeBlock size="sm" variant={status === "error" ? "destructive" : "default"}>
           <CodeBlockActions><CodeBlockCopyButton value={visibleDetail} aria-label="复制工具详情" /></CodeBlockActions>

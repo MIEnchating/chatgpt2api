@@ -11,7 +11,8 @@ import { panoramaProxyURL } from "@/app/canvas/canvas-panorama";
 import { TooltipButton } from "@/components/ui/tooltip";
 import { Card } from "@/components/ui/card";
 import { LoadingState } from "@/components/ui/loading-state";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 
 type CanvasPanoramaViewerProps = {
   src: string;
@@ -132,7 +133,7 @@ function PanoramaSurface({ src, alt, proxyGeneratedPanorama, viewerEntry }: { sr
       {status === "error" ? <img src={src} alt={alt} draggable={false} className="pointer-events-none absolute inset-0 size-full select-none object-contain" /> : null}
       <div ref={containerRef} className="absolute inset-0 transition-opacity duration-200" style={{ opacity: status === "ready" ? 1 : 0 }} />
       {status === "loading" ? <Card className="pointer-events-none absolute left-1/2 top-1/2 max-w-full -translate-x-1/2 -translate-y-1/2 p-3"><LoadingState compact label="正在加载全景图…" /></Card> : null}
-      {status === "error" ? <Alert variant="destructive" className="pointer-events-none absolute inset-x-3 bottom-3 w-auto"><AlertDescription>全景图加载失败</AlertDescription></Alert> : null}
+      {status === "error" ? <ErrorAlert className="pointer-events-none absolute inset-x-3 bottom-3 w-auto"><AlertDescription>全景图加载失败</AlertDescription></ErrorAlert> : null}
     </div>
   );
 }

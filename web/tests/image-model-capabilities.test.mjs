@@ -31,12 +31,13 @@ const OFFICIAL_XAI_IMAGE_MODELS = [
 test("all current official xAI image model IDs expose official generation parameters", () => {
   for (const model of OFFICIAL_XAI_IMAGE_MODELS) {
     assert.equal(imageModelRoute(model), "xai-image", model);
-    assert.equal(imageReferenceImageLimit(model), 4, model);
+    assert.equal(imageReferenceImageLimit(model), 5, model);
+    assert.equal(imageOutputCountLimit(model), 10, model);
     assert.equal(supportsImageEditing(model), true, model);
     assert.equal(supportsImageExactDimensions(model), false, model);
     assert.equal(supportsImageMask(model), false, model);
     assert.equal(supportsImageOutputControls(model), false, model);
-    assert.equal(supportsImageStreaming(model), true, model);
+    assert.equal(supportsImageStreaming(model), false, model);
     assert.equal(supportsImageSize(model), true, model);
     assert.equal(supportsStructuredImageParameters(model), true, model);
     assert.equal(supportsImageAspectRatio(model, "19.5:9"), true, model);
@@ -61,7 +62,7 @@ test("NewAPI's built-in legacy xAI image model uses the same constrained route",
   assert.equal(supportsImageMask(model), false);
   assert.equal(supportsImageOutputControls(model), false);
   assert.equal(supportsImageQuality(model), false);
-  assert.equal(supportsImageStreaming(model), true);
+  assert.equal(supportsImageStreaming(model), false);
   assert.equal(supportsImageSize(model), false);
   assert.equal(supportsStructuredImageParameters(model), false);
 });
@@ -238,12 +239,21 @@ test("official and KIE image IDs are not inferred as APIMart without a provider 
 });
 
 test("image output limit follows the reference API while reference limits follow provider capabilities", () => {
-  assert.equal(imageOutputCountLimit("gpt-image-2"), 15);
+  assert.equal(imageOutputCountLimit("gpt-image-2"), 10);
   assert.equal(imageReferenceImageLimit("gpt-image-2"), 16);
   assert.equal(imageOutputCountLimit("gpt-image-1.5"), 15);
   assert.equal(imageReferenceImageLimit("gpt-image-1.5"), 16);
   assert.equal(imageOutputCountLimit("gemini-3.1-flash-image"), 15);
-  assert.equal(imageOutputCountLimit("grok-imagine-image-2.0"), 15);
+  assert.equal(imageOutputCountLimit("grok-imagine-image-2.0"), 10);
   assert.equal(imageOutputCountLimit("custom-image-channel"), 15);
   assert.equal(imageReferenceImageLimit("codex-gpt-image-2"), 16);
+});
+
+test("the relay's Pro Image preview uses native Gemini options", () => {
+  const model = "gemini-3-pro-image-preview";
+  assert.equal(imageModelRoute(model), "google-gemini-image");
+  assert.equal(imageReferenceImageLimit(model), 14);
+  assert.equal(supportsImageResolution(model, "4k"), true);
+  assert.equal(supportsImageResolution(model, "512"), false);
+  assert.equal(supportsImageAspectRatio(model, "1:8"), false);
 });

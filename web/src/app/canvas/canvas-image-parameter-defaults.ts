@@ -6,7 +6,7 @@ export function defaultCanvasImageParameters(
   preferences?: ImageGenerationPreferences,
 ): Partial<CanvasNode> {
   const workbench = preferences?.workbench;
-  const size = workbench?.image_size || "";
+  const size = workbench?.image_size_mode === "auto" ? "" : workbench?.image_size || "";
   const quality = workbench?.image_quality;
   const outputFormat = workbench?.image_output_format;
   const compressionValue = workbench?.image_output_compression;
@@ -14,7 +14,7 @@ export function defaultCanvasImageParameters(
   const canvasImageCount = preferences?.canvas_default_image_count ?? 1;
   return {
     generation_size: size,
-    generation_resolution: getImageSizeSelectionFromSize(size).resolution,
+    generation_resolution: getImageSizeSelectionFromSize(size, workbench?.image_resolution).resolution,
     generation_quality: isImageQuality(quality) ? quality : undefined,
     generation_count: Number.isFinite(canvasImageCount) ? Math.max(1, Math.min(15, Math.floor(canvasImageCount))) : 1,
     generation_output_format: isImageOutputFormat(outputFormat) ? outputFormat : "png",

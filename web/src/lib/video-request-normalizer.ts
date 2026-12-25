@@ -46,7 +46,7 @@ export type VideoGenerationTaskRequestInput = VideoRequestInput & {
   projectId?: string;
   imageIds?: string[];
   motion?: import("./motion").MotionOptions;
-  production?: { brief: import("./motion").MotionBrief; files?: Record<string, string>; resume?: boolean };
+  production?: { brief: import("./motion").MotionBrief; files?: Record<string, string>; resume?: boolean; inspection?: import("./motion").MotionInspection };
   planOnly?: boolean;
   reasoningEffort?: import("./reasoning-effort").ReasoningEffort;
   dialogue?: { role: "user" | "assistant"; content: string }[];

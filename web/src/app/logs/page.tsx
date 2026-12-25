@@ -24,6 +24,7 @@ import { Item, ItemGroup, ItemSeparator } from "@/components/ui/item";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { LabeledField } from "@/components/labeled-field";
@@ -32,6 +33,7 @@ import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/com
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { fetchSystemLogs, type LogView, type SystemLog, type SystemLogFilters } from "@/lib/api";
+import { PageLoading } from "@/components/page-loading";
 import { LoadingState } from "@/components/ui/loading-state";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 
@@ -558,7 +560,7 @@ function LogsContent() {
             <span className={`size-1.5 rounded-full ${levelDotClass("warning")}`} />
             本页警告 <strong className="text-foreground">{warningCount}</strong>
           </span>
-          <span title="慢请求（≥ 3 秒）">慢请求<span className="max-sm:sr-only">（≥ 3 秒）</span> <strong className="text-foreground">{slowRequestCount}</strong></span>
+          <span data-tooltip="慢请求（≥ 3 秒）">慢请求<span className="max-sm:sr-only">（≥ 3 秒）</span> <strong className="text-foreground">{slowRequestCount}</strong></span>
         </div>
       } />
       <ManagementPanel className="flex-1">
@@ -588,18 +590,18 @@ function LogsContent() {
                   onClick={retryLogs}
                   disabled={isLoading}
                   size="icon"
-                  title="刷新"
+                  data-tooltip="刷新"
                   aria-label="刷新"
                 >
                   {isLoading ? <Spinner /> : <RefreshCw />}
                 </Button>
-                {activeFilters ? <Button type="button" variant="outline" size="icon" aria-label="清空筛选" title="清空筛选" onClick={clearFilters}><X /></Button> : null}
+                {activeFilters ? <Button type="button" variant="outline" size="icon" aria-label="清空筛选" data-tooltip="清空筛选" onClick={clearFilters}><X /></Button> : null}
               </div>
           </form>
         </ManagementToolbar>
 
         {loadError && items.length === 0 ? (
-          <EmptyState role="alert" compact title="日志加载失败" description={loadError} className="flex-1" action={<Button type="button" variant="outline" onClick={retryLogs}>重试</Button>} />
+          <PageError headingLevel={2} title="日志加载失败" description={loadError}><PageErrorRetry onClick={retryLogs}>重试</PageErrorRetry></PageError>
         ) : (
           <ScrollArea className="flex-1" contentClassName="@container/logs min-h-full [&_[data-slot=table-container]]:overflow-visible">
             <div className="hidden min-h-full flex-col @[1040px]/logs:flex">
@@ -630,9 +632,9 @@ function LogsContent() {
                       <TableCell className="min-w-0">
                         <div className="flex min-w-0 items-center gap-2">
                           {method ? <Badge variant={methodBadgeVariant(method)} className="shrink-0">{method}</Badge> : null}
-                          <span className="truncate font-medium" title={eventText(item)}>{eventText(item)}</span>
+                          <span className="truncate font-medium" data-tooltip={eventText(item)}>{eventText(item)}</span>
                         </div>
-                        {eventPath ? <div className="mt-1 truncate font-mono text-xs text-muted-foreground" title={eventPath}>{eventPath}</div> : null}
+                        {eventPath ? <div className="mt-1 truncate font-mono text-xs text-muted-foreground" data-tooltip={eventPath}>{eventPath}</div> : null}
                       </TableCell>
                       <TableCell className="min-w-0">
                         <div className="truncate text-foreground">{actorText(item)}</div>
@@ -700,7 +702,7 @@ function LogsContent() {
                       <span className="break-all">{moduleText(item)}</span>
                       <span>{levelLabel(logLevel(item))}</span>
                     </div>
-                    <Button data-item-action variant="ghost" size="icon" className="col-start-2 row-start-1" onClick={() => openDetail(item)} aria-label="查看日志详情" title="查看详情"><Eye /></Button>
+                    <Button data-item-action variant="ghost" size="icon" className="col-start-2 row-start-1" onClick={() => openDetail(item)} aria-label="查看日志详情" data-tooltip="查看详情"><Eye /></Button>
                   </Item>
                 </Fragment>
               ))}
@@ -888,7 +890,7 @@ function LogsContent() {
 export default function LogsPage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/logs");
   if (isCheckingAuth || !session) {
-    return <LoadingState label="正在加载请求日志" />;
+    return <PageLoading label="正在加载请求日志" />;
   }
   return <LogsContent key={session.key} />;
 }

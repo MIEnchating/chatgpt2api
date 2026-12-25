@@ -10,6 +10,14 @@
 - 模型厂商标识使用 `ModelProviderIcon`，由 `lib/model-providers.ts` 统一映射；本地资源位于 `web/public/providers/`，来自 MIT 许可的 `@lobehub/icons-static-svg` 1.107.0，许可证随资源保留。品牌标识保留原色，单色标识在深色主题反相；功能按钮继续使用 Phosphor。
 - 分组图标自动识别只读取分组名称，不读取组内模型；管理员可选择内置厂商或通用图标，选择保存在 `model_groups.icons` 中，手动配置优先，重命名时迁移、合并时保留目标分组配置。
 
+## 输入框与常用操作
+
+- 画布、工作流、创作台智能生成与子代理共用 `components/agent/agent-icon.ts` 导出的 `AgentIcon`（`Infinity`）。画布入口同时显示「Agent」文字。提示词优化使用 `Sparkle`。
+- 添加附件、上传或替换文件、从资产中选择内容的入口靠左。参考图和附件用 `Paperclip`，文件上传用 `UploadSimple`，同时提供多种添加方式的菜单用 `PlusCircle`。
+- 提示词库、创作技能、模型、参数、思考强度和发送组成右侧工具组，换行时每行靠右。提示词库用 `BookOpenText`，创作技能用 `PuzzlePiece`，参数用 `SlidersHorizontal`，设置用 `GearSix`。素材库和我的资产分别沿用导航的 `Books` 和 `Images`。
+- 发送用 `ArrowUp`，加入消息队列用 `ListPlus`，取消发送用 `X`，暂停和继续用 `PauseCircle` 与 `PlayCircle`，停止生成用实心 `Square`。重试或刷新用 `ArrowClockwise`，重置用 `ArrowCounterClockwise`，复用提示词用 `Quotes`。
+- 画布引用、附件和结果复用 `canvas-node-icons.ts` 的 `nodeMeta`。普通音频用 `Waveform`，配乐用 `MusicNotes`，单张图片用 `ImageSquare`，视频用 `VideoCamera`。
+
 ## 第三方界面
 
 3D 导演台是独立的预构建应用。`node web/scripts/update-director-icons.mjs` 从安装的 Phosphor 包生成全部 39 个图标的描边路径，只替换图标工厂及图标定义，保留场景与消息桥接代码。`--check` 验证产物可重复生成。许可证保留在导演台目录。

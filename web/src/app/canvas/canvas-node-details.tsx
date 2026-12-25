@@ -1,89 +1,141 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { CameraIcon as Camera } from "@phosphor-icons/react/dist/csr/Camera";
-import { CompassIcon as Compass } from "@phosphor-icons/react/dist/csr/Compass";
-import { SquaresFourIcon as Grid2X2 } from "@phosphor-icons/react/dist/csr/SquaresFour";
-import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
-import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
-import { TextTIcon as Type } from "@phosphor-icons/react/dist/csr/TextT";
-import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
+import { GenerationErrorCopy } from "@/components/generation/generation-error-copy";
+import type { ReactNode } from "react";
+import { CheckCircleIcon } from "@phosphor-icons/react/dist/csr/CheckCircle";
 
+import { ImagePreview } from "@/components/image-preview";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
-import { CodeBlock, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";
-import { ItemMedia } from "@/components/ui/item";
+import { CodeBlock, CodeBlockContent, CodeBlockCopyButton, CodeBlockHeader, CodeBlockTitle } from "@/components/ui/code-block";
+import { DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Separator } from "@/components/ui/separator";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipHint } from "@/components/ui/tooltip";
-import { cn } from "@/lib/utils";
+import { formatImageSizeDisplay, IMAGE_QUALITY_OPTIONS } from "@/lib/image-options";
 import type { CanvasNode } from "@/services/api/canvas";
 import { canvasConfigPromptDisplay, type CanvasConfigInput } from "./canvas-config-inputs";
-import { canvasGenerationStatusLabel, canvasNodeFallbackTitle, canvasNodeInfoJSON } from "./canvas-node-info";
+import { contentFormats } from "./canvas-content";
+import { nodeMeta } from "./canvas-node-icons";
+import { canvasGenerationStatusLabel, canvasNodeInfoJSON } from "./canvas-node-info";
 
 export function CanvasNodeInfoContent({ node, configInputs }: { node: CanvasNode; configInputs: CanvasConfigInput[] }) {
-  const [view, setView] = useState<"info" | "json">("info");
-  const json = useMemo(() => view === "json" ? canvasNodeInfoJSON(node) : "", [node, view]);
-  const typeLabel = canvasNodeFallbackTitle(node.type);
-  const NodeIcon = { image: ImagePlus, video: Video, audio: Music, panorama: Compass, director: Camera, config: Settings2, group: Grid2X2, script: Type, text: Type }[node.type];
-  const statusLabel = node.generation_status ? canvasGenerationStatusLabel(node.generation_status) : "普通节点";
-  return (
-    <Tabs value={view} onValueChange={(value) => setView(value === "json" ? "json" : "info")} className="min-w-0 gap-4 pb-2">
-      <TabsList aria-label="节点数据" className="sticky top-0 z-10">
-        <TabsTrigger value="info">信息</TabsTrigger>
-        <TabsTrigger value="json">JSON</TabsTrigger>
-      </TabsList>
-      <TabsContent value="info">
-          <div className="space-y-4 text-sm">
-            <div className="flex min-w-0 items-center gap-3">
-              <ItemMedia variant="icon" className="grid size-10 shrink-0 place-items-center [&>svg]:size-4.5"><NodeIcon /></ItemMedia>
-              <div className="min-w-0 flex-1">
-                <p className="truncate font-semibold text-foreground">{node.title || canvasNodeFallbackTitle(node.type)}</p>
-                <p className="mt-1 text-xs text-muted-foreground">{typeLabel}</p>
-              </div>
-              {node.generation_status ? <Badge variant="secondary" className="shrink-0">{statusLabel}</Badge> : null}
-            </div>
+  const { icon: NodeIcon, label: typeLabel } = nodeMeta[node.type];
+  const preview = (node.type === "image" || node.type === "panorama") && node.url;
+  const dimensions = node.natural_width && node.natural_height ? `${node.natural_width} × ${node.natural_height} px` : "";
+  const fileSize = node.bytes ? formatCanvasFileBytes(node.bytes) : "";
+  const quality = IMAGE_QUALITY_OPTIONS.find(option => option.value === node.generation_quality)?.label;
+  const title = node.title && node.title !== node.prompt ? node.title : typeLabel;
+  return <>
+    <DialogHeader className="min-w-0 flex-row items-center gap-2 py-3 pr-12 pl-4 sm:gap-3 sm:pl-5">
+      <DialogTitle className="flex shrink-0 items-center gap-2 leading-6"><NodeIcon className="size-5" /><span>节点详情</span></DialogTitle>
+      <Separator orientation="vertical" className="my-1" />
+      <DialogDescription className="min-w-0 flex-1 truncate" data-tooltip={title}>{title}</DialogDescription>
+      {node.generation_status && <Badge variant={node.generation_status === "error" ? "destructive" : "secondary"}>
+        {node.generation_status === "success" && <CheckCircleIcon />}
+        {canvasGenerationStatusLabel(node.generation_status)}
+      </Badge>}
+    </DialogHeader>
+    <Separator />
+    <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+      {preview && <figure className="canvas-grid canvas-image-preview-grid flex h-[min(30dvh,260px)] shrink-0 flex-col gap-3 p-3 md:h-auto md:w-[52%] md:gap-5 md:p-6">
+        <ImagePreview src={preview} alt={node.title || typeLabel} className="min-h-0 w-full flex-1 object-contain" />
+        {(dimensions || fileSize) && <figcaption className="text-center text-xs text-muted-foreground tabular-nums">
+          {[dimensions, fileSize].filter(Boolean).join(" · ")}
+        </figcaption>}
+      </figure>}
+      <Tabs defaultValue="info" className="min-h-0 min-w-0 flex-1 gap-0">
+        <TabsList variant="line" aria-label="节点数据" className="mx-3 mt-2 mb-1 shrink-0 gap-3 sm:mx-5">
+          <TabsTrigger value="info">概览</TabsTrigger>
+          <TabsTrigger value="resources">资源与 ID</TabsTrigger>
+          <TabsTrigger value="json">JSON</TabsTrigger>
+        </TabsList>
+        <Separator />
+        <TabsContent value="info" className="min-h-0 data-active:flex data-active:flex-col">
+          <ScrollArea contentClassName="grid gap-5 p-4 sm:p-6">
+            {node.generation_error && <ErrorAlert>
+              <AlertTitle>失败原因</AlertTitle>
+              <AlertDescription className="whitespace-pre-wrap [overflow-wrap:anywhere]">{node.generation_error}<GenerationErrorCopy node={node} /></AlertDescription>
+            </ErrorAlert>}
+            {node.prompt && <PromptSection label="提示词" value={node.prompt} />}
+            {node.composer_content && <PromptSection label="组装提示词" value={canvasConfigPromptDisplay(node.composer_content, configInputs)} />}
+            {(node.generation_model || node.generation_type || node.generation_size || quality || node.generation_resolution) && <InfoSection title="生成信息">
+              {node.generation_model && <InfoRow label="模型" value={node.generation_model} />}
+              {node.generation_type && <InfoRow label="请求类型" value={node.generation_type === "edit" ? "图片编辑" : "图片生成"} />}
+              {node.generation_size && <InfoRow label={node.generation_size.includes(":") ? "画面比例" : "请求尺寸"} value={formatImageSizeDisplay(node.generation_size)} />}
+              {node.generation_resolution && <InfoRow label="分辨率" value={node.generation_resolution} />}
+              {quality && <InfoRow label="画质" value={quality} />}
+            </InfoSection>}
             <InfoSection title="基础信息">
-              <InfoRow label="节点 ID" value={node.id} mono copyable />
+              {!preview && dimensions && <InfoRow label="原始尺寸" value={dimensions} />}
+              {!preview && fileSize && <InfoRow label="文件大小" value={fileSize} />}
               <InfoRow label="画布尺寸" value={`${Math.round(node.width)} × ${Math.round(node.height)}`} />
-              {node.natural_width && node.natural_height ? <InfoRow label="原始尺寸" value={`${node.natural_width} × ${node.natural_height}`} /> : null}
-              {node.bytes ? <InfoRow label="文件大小" value={formatCanvasFileBytes(node.bytes)} /> : null}
               <InfoRow label="位置" value={`${Math.round(node.x)}, ${Math.round(node.y)}`} />
-              {node.type === "text" ? <InfoRow label="字号" value={`${node.font_size || 14}px`} /> : null}
-              {node.batch_child_ids && node.batch_child_ids.length > 1 ? <InfoRow label="图片组" value={`${node.batch_child_ids.length} 张`} /> : null}
-              {node.created_at ? <InfoRow label="创建时间" value={new Date(node.created_at).toLocaleString("zh-CN")} /> : null}
+              {node.document_format && <InfoRow label="内容格式" value={contentFormats[node.document_format]} />}
+              {node.type === "text" && <InfoRow label="字号" value={`${node.font_size || 14}px`} />}
+              {node.batch_child_ids && node.batch_child_ids.length > 1 && <InfoRow label={node.type === "text" ? "文本版本" : "图片组"} value={`${node.batch_child_ids.length} ${node.type === "text" ? "版" : "张"}`} />}
+              {node.created_at && <InfoRow label="创建时间" value={new Date(node.created_at).toLocaleString("zh-CN")} />}
             </InfoSection>
-            {node.prompt || node.composer_content ? <InfoSection title="内容">
-              {node.prompt ? <InfoRow label="提示词" value={node.prompt} /> : null}
-              {node.composer_content ? <InfoRow label="组装提示词" value={canvasConfigPromptDisplay(node.composer_content, configInputs)} /> : null}
-            </InfoSection> : null}
-            {node.task_id || node.generation_model || node.generation_type || node.generation_status || node.generation_error ? <InfoSection title="生成信息">
-              {node.generation_model ? <InfoRow label="模型" value={node.generation_model} mono /> : null}
-              {node.generation_type ? <InfoRow label="请求类型" value={node.generation_type === "edit" ? "图片编辑" : "图片生成"} /> : null}
-              {node.generation_status ? <InfoRow label="状态" value={statusLabel} /> : null}
-              {node.task_id ? <InfoRow label="任务 ID" value={node.task_id} mono copyable /> : null}
-              {node.generation_error ? <InfoRow label="失败原因" value={node.generation_error} /> : null}
-            </InfoSection> : null}
-            {node.url ? <InfoSection title="资源">
-              <InfoRow label={node.type === "video" ? "视频地址" : node.type === "audio" ? "音频地址" : node.type === "panorama" ? "全景图地址" : "图片地址"} value={node.url} mono copyable />
-            </InfoSection> : null}
-          </div>
-      </TabsContent>
-      <TabsContent value="json" className="min-w-0">
-        <CodeBlock className="min-w-0">
-          <div className="flex justify-end px-2 pt-2">
-            <TooltipHint content="复制 JSON"><CodeBlockCopyButton size="icon-sm" aria-label="复制 JSON" value={json} /></TooltipHint>
-          </div>
-          <CodeBlockContent wrap>{json}</CodeBlockContent>
-        </CodeBlock>
-      </TabsContent>
-    </Tabs>
-  );
+          </ScrollArea>
+        </TabsContent>
+        <TabsContent value="resources" className="min-h-0 data-active:flex data-active:flex-col">
+          <ScrollArea contentClassName="grid gap-5 p-4 sm:p-6">
+            <ResourceField label="节点 ID" value={node.id} />
+            {node.task_id && <ResourceField label="任务 ID" value={node.task_id} />}
+            {node.url && <ResourceField label={`${typeLabel}地址`} value={node.url} />}
+          </ScrollArea>
+        </TabsContent>
+        <TabsContent value="json" className="min-h-0 p-3 data-active:flex sm:p-4">
+          <NodeJSON node={node} />
+        </TabsContent>
+      </Tabs>
+    </div>
+  </>;
+}
+
+function PromptSection({ label, value }: { label: string; value: string }) {
+  return <section className="min-w-0 space-y-2">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="font-medium">{label}</h3>
+      <TooltipHint content={`复制${label}`}><CodeBlockCopyButton size="icon-sm" aria-label={`复制${label}`} value={value} /></TooltipHint>
+    </div>
+    <p className="leading-6 whitespace-pre-wrap [overflow-wrap:anywhere]">{value}</p>
+  </section>;
 }
 
 function InfoSection({ title, children }: { title: string; children: ReactNode }) {
-  return <section><h3 className="mb-1.5 text-[11px] font-semibold uppercase text-muted-foreground">{title}</h3><div className="divide-y divide-border/65 border-y border-border/65">{children}</div></section>;
+  return <section className="min-w-0 space-y-3 not-first:border-t not-first:pt-5">
+    <h3 className="font-medium">{title}</h3>
+    <dl className="grid grid-cols-[4rem_minmax(0,1fr)] gap-x-4 gap-y-2.5">{children}</dl>
+  </section>;
 }
 
-function InfoRow({ label, value, mono = false, copyable = false }: { label: string; value: string; mono?: boolean; copyable?: boolean }) {
-  return <div className="grid min-h-10 grid-cols-[76px_minmax(0,1fr)] items-start gap-3 py-2.5"><span className="text-xs leading-5 text-muted-foreground">{label}</span><span className="flex min-w-0 items-start gap-1.5"><span className={cn("min-w-0 flex-1 leading-5 [overflow-wrap:anywhere]", mono && "font-mono text-xs")}>{value}</span>{copyable ? <TooltipHint content={`复制${label}`}><CodeBlockCopyButton size="icon-sm" className="shrink-0" aria-label={`复制${label}`} value={value} /></TooltipHint> : null}</span></div>;
+function InfoRow({ label, value }: { label: string; value: string }) {
+  return <>
+    <dt className="text-muted-foreground">{label}</dt>
+    <dd className="tabular-nums [overflow-wrap:anywhere]">{value}</dd>
+  </>;
+}
+
+function ResourceField({ label, value }: { label: string; value: string }) {
+  return <CodeBlock size="sm">
+    <CodeBlockHeader>
+      <CodeBlockTitle>{label}</CodeBlockTitle>
+      <TooltipHint content={`复制${label}`}><CodeBlockCopyButton className="ml-auto" aria-label={`复制${label}`} value={value} /></TooltipHint>
+    </CodeBlockHeader>
+    <CodeBlockContent wrap className="[&>code]:wrap-anywhere">{value.startsWith("data:") ? "内嵌资源" : value}</CodeBlockContent>
+  </CodeBlock>;
+}
+
+function NodeJSON({ node }: { node: CanvasNode }) {
+  const json = canvasNodeInfoJSON(node);
+  return <CodeBlock size="sm">
+    <CodeBlockHeader>
+      <CodeBlockTitle>原始数据</CodeBlockTitle>
+      <CodeBlockCopyButton size="sm" className="ml-auto" aria-label="复制 JSON" value={json}>复制 JSON</CodeBlockCopyButton>
+    </CodeBlockHeader>
+    <CodeBlockContent wrap className="[&>code]:wrap-anywhere">{json}</CodeBlockContent>
+  </CodeBlock>;
 }
 
 function formatCanvasFileBytes(bytes: number) {

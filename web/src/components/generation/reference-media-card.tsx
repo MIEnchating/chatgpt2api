@@ -12,26 +12,27 @@ import { AuthenticatedImage } from "@/components/authenticated-image";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { cn } from "@/lib/utils";
 
-export function ReferenceMediaCard({ kind, src, label, uploading = false, compact = false, thumbnailOnly = false, removeDisabled = false, onRemove, onPreview }: {
+export function ReferenceMediaCard({ kind, src, label, uploading = false, compact = false, inline = false, thumbnailOnly = false, removeDisabled = false, onRemove, onPreview }: {
   kind: "image" | "video" | "audio";
   src: string;
   label: string;
   uploading?: boolean;
   compact?: boolean;
+  inline?: boolean;
   thumbnailOnly?: boolean;
   removeDisabled?: boolean;
   onRemove?: () => void;
   onPreview?: () => void;
 }) {
   const [open, setOpen] = useState(false);
-  return <Attachment data-reference-card={kind} orientation="vertical" state={uploading ? "uploading" : "done"} aria-busy={uploading} className={cn("w-full has-data-[slot=attachment-content]:w-full", compact && "w-28 has-data-[slot=attachment-content]:w-28 [@media(max-height:600px)]:w-36 [@media(max-height:600px)]:has-data-[slot=attachment-content]:w-36 [@media(max-height:600px)]:flex-row")}>
-      <AttachmentMedia variant={kind === "audio" ? "icon" : "image"} className={cn("h-16 aspect-auto", thumbnailOnly && "h-24", compact && "[@media(max-height:600px)]:h-10 [@media(max-height:600px)]:w-14!")}>
-        {kind === "image" ? <AuthenticatedImage src={src} alt={label} className="size-full object-cover" placeholderClassName="min-h-0" /> : kind === "video" ? <VideoFirstFrame key={src} src={src} /> : <AudioLines />}
-        {kind !== "image" ? <Badge variant="secondary" className="absolute bottom-1.5 left-1.5 flex items-center gap-1"><Play  />{kind === "video" ? "视频" : "音频"}</Badge> : null}
+  return <Attachment size={inline ? "xs" : undefined} data-reference-card={kind} orientation="vertical" state={uploading ? "uploading" : "done"} aria-busy={uploading} className={cn(inline ? "w-10" : "w-full has-data-[slot=attachment-content]:w-full", compact && "w-28 has-data-[slot=attachment-content]:w-28 [@media(max-height:600px)]:w-36 [@media(max-height:600px)]:has-data-[slot=attachment-content]:w-36 [@media(max-height:600px)]:flex-row")}>
+      <AttachmentMedia variant={kind === "audio" ? "icon" : "image"} className={cn(!inline && "h-16 aspect-auto", thumbnailOnly && "h-24", compact && "[@media(max-height:600px)]:h-10 [@media(max-height:600px)]:w-14!")}>
+        {kind === "image" ? <AuthenticatedImage src={src} alt={label} className="size-full object-cover" placeholderClassName="min-h-0" /> : kind === "video" ? inline ? <Play /> : <VideoFirstFrame key={src} src={src} /> : <AudioLines />}
+        {!inline && kind !== "image" ? <Badge variant="secondary" className="absolute bottom-1.5 left-1.5 flex items-center gap-1"><Play  />{kind === "video" ? "视频" : "音频"}</Badge> : null}
         {uploading ? <span className="absolute inset-0 flex items-center justify-center"><Spinner aria-label={`正在上传${label}`} /></span> : null}
       </AttachmentMedia>
-      {!thumbnailOnly ? <AttachmentContent className={compact ? "[@media(max-height:600px)]:pr-7" : undefined}><AttachmentTitle title={label}>{label}</AttachmentTitle></AttachmentContent> : null}
-    <AttachmentTrigger disabled={uploading} onClick={() => onPreview ? onPreview() : setOpen(true)} aria-label={`预览${label}`} />
+      {!inline && !thumbnailOnly ? <AttachmentContent className={compact ? "[@media(max-height:600px)]:pr-7" : undefined}><AttachmentTitle>{label}</AttachmentTitle></AttachmentContent> : null}
+    <AttachmentTrigger data-tooltip={label} disabled={uploading} onClick={() => onPreview ? onPreview() : setOpen(true)} aria-label={`预览${label}`} />
     {!uploading && onRemove ? <AttachmentActions className="group-data-[orientation=vertical]/attachment:top-1 group-data-[orientation=vertical]/attachment:right-1"><AttachmentAction type="button" disabled={removeDisabled} onClick={onRemove} aria-label={`移除${label}`}><X /></AttachmentAction></AttachmentActions> : null}
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogContent className="sm:max-w-2xl" aria-describedby={undefined}>

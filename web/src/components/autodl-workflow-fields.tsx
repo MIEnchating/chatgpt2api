@@ -1,6 +1,6 @@
 import { LabeledField } from "@/components/labeled-field";
 import { LoadingState } from "@/components/ui/loading-state";
-import { Alert } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
 import { Card } from "@/components/ui/card";
 import { useEffect, useState, type ReactNode } from "react";
 import { Input } from "@/components/ui/input";
@@ -55,7 +55,7 @@ export function AutoDLWorkflowFields({ tokenName, model, value, onChange, disabl
   }, [tokenName, model]);
   if (!tokenName.startsWith("__custom_relay__:") || active === false) return children;
   if (loading) return <LoadingState compact label="正在读取 AutoDL 工作流参数…" />;
-  if (error) return <Alert variant="destructive" role="alert">{error}</Alert>;
+  if (error) return <ErrorAlert role="alert">{error}</ErrorAlert>;
   if (!workflow) return null;
   const update = (key: string, next: string | number | boolean | undefined) => {
     const fields = { ...value };

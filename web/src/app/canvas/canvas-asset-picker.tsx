@@ -21,13 +21,17 @@ import { useMyAssets } from "@/lib/use-my-assets";
 import { canvasInsertPayloadFromMyAsset } from "@/app/canvas/agent/canvas-agent-starter";
 import type { CanvasInsertAssetPayload } from "@/app/canvas/agent/canvas-agent-types";
 import { ImagePreview } from "@/components/image-preview";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { SearchInput } from "@/components/ui/search-input";
-import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
+import { CanvasAssetTile, CanvasAssetView } from "./canvas-asset-view";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { MultiSelect } from "@/components/ui/multi-select";
+import { assetGroupKeys, assetGroupRows } from "@/lib/asset-group-tree";
 import { fetchAssetGroups, type AssetGroup } from "@/lib/asset-groups";
 import { fetchManagedImages } from "@/lib/api";
 import { fetchVisibleMyAssets, type MyAsset, type MyAssetKind } from "@/lib/my-assets";
@@ -43,12 +47,21 @@ const kinds: Array<{ value: "all" | MyAssetKind; label: string }> = [
   { value: "audio", label: "音频" },
 ];
 
-export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
+type AssetSource = "my-assets" | "library";
+type PickerProps = {
   open: boolean;
   session: StoredAuthSession;
   onInsert: (payload: CanvasInsertAssetPayload) => void;
   onClose: () => void;
-}) {
+  sidebar?: {
+    source: AssetSource;
+    grid: boolean;
+    disabledModules: readonly string[];
+    onDrag: (payload: CanvasInsertAssetPayload | null) => void;
+  };
+};
+
+export function CanvasAssetPicker({ open, session, onInsert, onClose, sidebar }: PickerProps) {
   const { assets, upsertAsset, loading, loadError, reload } = useMyAssets(session.key, open);
   const [sharedAssets, setSharedAssets] = useState<MyAsset[]>([]);
   const [managedAssets, setManagedAssets] = useState<MyAsset[]>([]);
@@ -60,7 +73,8 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
   const [sharedAttempt, setSharedAttempt] = useState(0);
   const [managedAttempt, setManagedAttempt] = useState(0);
   const [groupAttempt, setGroupAttempt] = useState(0);
-  const [tab, setTab] = useState<"my-assets" | "library">("my-assets");
+  const [selectedTab, setTab] = useState<AssetSource>("my-assets");
+  const tab = sidebar?.source ?? selectedTab;
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState<"all" | MyAssetKind>("all");
   const [page, setPage] = useState(1);
@@ -142,10 +156,8 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
   }, [managedAttempt, open, session.key, session.role, session.subjectId]);
 
   const labelsByAsset = useMemo(() => indexAssetLabels(groups), [groups]);
-  const selectedGroupKeys = useMemo(() => {
-    const selected = new Set(groupFilters);
-    return new Set(groups.filter((group) => selected.has(group.id)).flatMap((group) => group.assetKeys));
-  }, [groupFilters, groups]);
+  const rows = useMemo(() => assetGroupRows(groups), [groups]);
+  const selectedGroupKeys = useMemo(() => assetGroupKeys(rows, groupFilters), [groupFilters, rows]);
   const tabAssets = useMemo(() => {
     const source = tab === "my-assets"
       ? [...assets, ...managedAssets.filter((asset) => asset.owned === true)]
@@ -189,6 +201,64 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
     onInsert(payload);
   };
 
+  const cards = visible.map(asset => <CanvasAssetCard key={assetListKey(asset)} asset={asset} sidebar={sidebar} onInsert={() => insert(asset)} />);
+  const content = (
+    <>
+      <div className={sidebar ? "shrink-0 px-3 pb-2" : "shrink-0 space-y-3 border-b border-border/60 pb-3"}>
+        {!sidebar && <div className="flex flex-wrap items-center justify-between gap-2">
+          <div role="group" aria-label="资产来源" className="inline-flex shrink-0 gap-1 p-1">
+            {([{"value":"my-assets","label":"我的资产"},{"value":"library","label":"资产库"}] as const).map((item) => (
+              <Toggle  key={item.value} type="button" pressed={tab === item.value} onClick={() => setTab(item.value)} >{item.label}</Toggle>
+            ))}
+          </div>
+          {tab === "my-assets" ? <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setCreateOpen(true)}><Plus  />新增资产</Button> : null}
+        </div>}
+        <div className={cn("flex min-w-0 gap-2", sidebar ? "flex-wrap" : "items-center")}>
+          <SearchInput containerClassName={sidebar ? "w-full" : "min-w-0 flex-1"}  value={query} onValueChange={setQuery} placeholder="搜索名称、内容或标签" aria-label="搜索资产" />
+          {sidebar && <Select value={kind} onValueChange={value => setKind(value as typeof kind)}>
+            <SelectTrigger className="w-fit" aria-label="资产类型"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {kinds.map(item => <SelectItem key={item.value} value={item.value}>{item.value === "all" ? "全部类型" : item.label}</SelectItem>)}
+            </SelectContent>
+          </Select>}
+          <MultiSelect aria-label="资产标签" className={sidebar ? "min-w-0 flex-1" : "w-36 shrink-0 sm:w-48"} value={groupFilters} onValueChange={setGroupFilters} disabled={!groupsLoaded} placeholder="全部标签" options={[{ value: "ungrouped", label: "未分类资产" }, ...rows.map(({ group, path }) => ({ value: group.id, label: path }))]} />
+        </div>
+        {!sidebar && <ScrollAreaRoot role="group" data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden max-w-full" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain" aria-label="资产类型"><div className="min-w-0 flex w-max min-w-full gap-1">
+          {kinds.map((item) => <Toggle  key={item.value} type="button" pressed={kind === item.value} onClick={() => setKind(item.value)} className="shrink-0">{item.label}</Toggle>)}
+        </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>}
+      </div>
+      <ScrollArea className="flex-1" contentClassName={sidebar ? "px-1.5 pt-1 pb-3" : "py-1"} onWheel={event => event.stopPropagation()}>
+        {sourceErrors.map(({ name, error, retry }) => error ? (
+          <ErrorAlert key={name} role="alert" className="mb-3 flex flex-wrap items-center gap-2">
+            <AlertDescription className="min-w-0 flex-1 break-words">{name}读取失败：{error}</AlertDescription>
+            <Button variant="outline" size="sm" aria-label={`重试读取${name}`} onClick={retry}><RefreshCw />重试</Button>
+          </ErrorAlert>
+        ) : null)}
+        {sourceLoading && !tabAssets.length ? (
+          <LoadingState className="h-72" label="正在加载资产" />
+        ) : visible.length ? (
+          sidebar ? <CanvasAssetView grid={sidebar.grid}>{cards}</CanvasAssetView> : <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">{cards}</div>
+        ) : !tabAssets.length && (managedError || (tab === "my-assets" ? loadError : sharedError)) ? null : (
+          <EmptyState icon={Search} title={query || kind !== "all" || groupFilters.length > 0 ? "没有匹配的资产" : "暂无可用资产"} description={query || kind !== "all" || groupFilters.length > 0 ? "调整关键词、类型或标签后再试。" : "新增资产后，可以从这里插入画布。"} action={query || kind !== "all" || groupFilters.length > 0 ? <Button variant="outline" size="sm" onClick={() => { setQuery(""); setKind("all"); setGroupFilters([]); }}>清除筛选</Button> : !sidebar && tab === "my-assets" ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus />新增资产</Button> : undefined} />
+        )}
+      </ScrollArea>
+    </>
+  );
+  const pagination = (
+    <>
+        <span className="shrink-0 tabular-nums" role="status">{filtered.length} 个结果</span>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" size="icon"  aria-label="上一页" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft  /></Button>
+          <span className="min-w-14 text-center tabular-nums">第 {page} / {totalPages} 页</span>
+          <Button type="button" variant="ghost" size="icon"  aria-label="下一页" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}><ChevronRight  /></Button>
+        </div>
+    </>
+  );
+  if (sidebar) return <div className="flex min-h-0 flex-1 flex-col">
+    {content}
+    {totalPages > 1 && <div className="flex shrink-0 flex-wrap items-center justify-between gap-1 border-t px-3 py-1 text-xs">{pagination}</div>}
+  </div>;
+
   return (
     <>
       <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
@@ -197,47 +267,9 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
             <DialogTitle >选择资产</DialogTitle>
             <DialogDescription >选择文本、图片、视频或音频，点击即可插入画布。</DialogDescription>
           </DialogHeader>
-          <div className="shrink-0 space-y-3 border-b border-border/60 pb-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div role="group" aria-label="资产来源" className="inline-flex shrink-0 gap-1 p-1">
-                {([{"value":"my-assets","label":"我的资产"},{"value":"library","label":"资产库"}] as const).map((item) => (
-                  <Toggle  key={item.value} type="button" pressed={tab === item.value} onClick={() => setTab(item.value)} >{item.label}</Toggle>
-                ))}
-              </div>
-              {tab === "my-assets" ? <Button type="button" variant="outline" size="sm" className="shrink-0" onClick={() => setCreateOpen(true)}><Plus  />新增资产</Button> : null}
-            </div>
-            <div className="flex min-w-0 items-center gap-2">
-              <SearchInput containerClassName="min-w-0 flex-1"  value={query} onValueChange={setQuery} placeholder="搜索名称、内容或标签" aria-label="搜索资产" />
-              <MultiSelect className="w-36 shrink-0 sm:w-48" value={groupFilters} onValueChange={setGroupFilters} disabled={!groupsLoaded} placeholder="全部标签" options={[{ value: "ungrouped", label: "未标签" }, ...groups.map(group => ({ value: group.id, label: group.name }))]} />
-            </div>
-            <ScrollAreaRoot role="group" data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden max-w-full" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-x-contain" aria-label="资产类型"><div className="min-w-0 flex w-max min-w-full gap-1">
-              {kinds.map((item) => <Toggle  key={item.value} type="button" pressed={kind === item.value} onClick={() => setKind(item.value)} className="shrink-0">{item.label}</Toggle>)}
-            </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
-          </div>
-          <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0 py-1">
-            {sourceErrors.map(({ name, error, retry }) => error ? (
-              <Alert key={name} variant="destructive" role="alert" className="mb-3 flex flex-wrap items-center gap-2">
-                <AlertDescription className="min-w-0 flex-1 break-words">{name}读取失败：{error}</AlertDescription>
-                <Button variant="outline" size="sm" aria-label={`重试读取${name}`} onClick={retry}><RefreshCw />重试</Button>
-              </Alert>
-            ) : null)}
-            {sourceLoading && !tabAssets.length ? (
-              <LoadingState className="h-72" label="正在加载资产" />
-            ) : visible.length ? (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-                {visible.map((asset) => <CanvasAssetCard key={assetListKey(asset)} asset={asset} onInsert={() => insert(asset)} />)}
-              </div>
-            ) : !tabAssets.length && (managedError || (tab === "my-assets" ? loadError : sharedError)) ? null : (
-              <EmptyState icon={Search} title={query || kind !== "all" || groupFilters.length > 0 ? "没有匹配的资产" : "暂无可用资产"} description={query || kind !== "all" || groupFilters.length > 0 ? "调整关键词、类型或标签后再试。" : "新增资产后，可以从这里插入画布。"} action={query || kind !== "all" || groupFilters.length > 0 ? <Button variant="outline" size="sm" onClick={() => { setQuery(""); setKind("all"); setGroupFilters([]); }}>清除筛选</Button> : tab === "my-assets" ? <Button size="sm" onClick={() => setCreateOpen(true)}><Plus />新增资产</Button> : undefined} />
-            )}
-          </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+          {content}
           <DialogFooter className="m-0 shrink-0 min-h-14 flex-row items-center justify-between sm:justify-between">
-            <span className="shrink-0 tabular-nums" role="status">{filtered.length} 个结果</span>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="ghost" size="icon"  aria-label="上一页" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}><ChevronLeft  /></Button>
-              <span className="min-w-14 text-center tabular-nums">第 {page} / {totalPages} 页</span>
-              <Button type="button" variant="ghost" size="icon"  aria-label="下一页" disabled={page >= totalPages} onClick={() => setPage((value) => value + 1)}><ChevronRight  /></Button>
-            </div>
+            {pagination}
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -253,23 +285,38 @@ export function CanvasAssetPicker({ open, session, onInsert, onClose }: {
   );
 }
 
-function CanvasAssetCard({ asset, onInsert }: { asset: MyAsset; onInsert: () => void }) {
+function CanvasAssetCard({ asset, sidebar, onInsert }: { asset: MyAsset; sidebar?: PickerProps["sidebar"]; onInsert: () => void }) {
   const Icon = asset.kind === "image" ? ImageIcon : asset.kind === "video" ? Video : asset.kind === "audio" ? AudioLines : FileText;
   const preview = asset.coverUrl || asset.url || "";
   const kindLabel = { text: "文本", image: "图片", video: "视频", audio: "音频" }[asset.kind];
+  const video = asset.kind === "video" && (!asset.coverUrl || asset.coverUrl === asset.url);
+  const media = asset.kind === "text" && (!sidebar || sidebar.grid)
+    ? <p className="line-clamp-4 w-full whitespace-pre-wrap wrap-anywhere px-2 text-xs leading-5 font-normal">{asset.content || "暂无文本内容"}</p>
+    : preview && (asset.kind === "image" || asset.kind === "video")
+      ? <PickerMediaPreview key={preview} src={preview} kind={video ? "video" : "image"} title={asset.title} />
+      : <ItemMedia variant="icon" className="grid size-10 place-items-center"><Icon className="size-5" /></ItemMedia>;
+  if (sidebar) return (
+    <CanvasAssetTile title={asset.title} grid={sidebar.grid} kind={asset.kind} disabled={sidebar.disabledModules.includes(asset.kind)}
+      onInsert={onInsert}
+      onDragStart={event => {
+        event.dataTransfer.setData("application/x-canvas-asset", "internal");
+        event.dataTransfer.effectAllowed = "copy";
+        sidebar.onDrag(canvasInsertPayloadFromMyAsset(asset));
+      }}
+      onDragEnd={() => sidebar.onDrag(null)}>
+      {media}
+    </CanvasAssetTile>
+  );
   return (
-    <Button variant="outline" type="button" aria-label={`插入资产：${asset.title}`} title={asset.title} className="block h-auto justify-start whitespace-normal p-0 group min-w-0 overflow-hidden text-left" onClick={onInsert}>
+    <Button variant="outline" type="button"
+      aria-label={`插入资产：${asset.title}`} data-tooltip={asset.title} className="block h-auto justify-start whitespace-normal p-0 group min-w-0 overflow-hidden text-left" onClick={onInsert}>
       <div className="relative flex aspect-[16/10] items-center justify-center overflow-hidden border-b border-border/40 bg-muted/35">
-        {asset.kind === "image" && preview ? <PickerMediaPreview key={preview} src={preview} kind="image" title={asset.title} /> : null}
-        {asset.kind === "video" && asset.coverUrl && asset.coverUrl !== asset.url ? <PickerMediaPreview key={asset.coverUrl} src={asset.coverUrl} kind="image" title={asset.title} /> : null}
-        {asset.kind === "video" && (!asset.coverUrl || asset.coverUrl === asset.url) && asset.url ? <PickerMediaPreview key={asset.url} src={asset.url} kind="video" title={asset.title} /> : null}
-        {asset.kind === "text" ? <p className="line-clamp-4 w-full whitespace-pre-wrap break-words px-3 text-xs leading-5 text-muted-foreground">{asset.content || "暂无文本内容"}</p> : null}
-        {asset.kind === "audio" || (!preview && asset.kind !== "text") ? <ItemMedia variant="icon" className="grid size-12 place-items-center"><Icon  /></ItemMedia> : null}
+        {media}
         <Badge variant="secondary" className="pointer-events-none absolute right-2 top-2 size-6 p-0 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"><Plus /></Badge>
       </div>
       <div className="space-y-1.5 p-2.5 sm:p-3">
         <span className="line-clamp-2 min-h-8 break-words text-xs font-medium leading-4">{asset.title || "未命名资产"}</span>
-        <span className="flex items-center gap-1 text-[10px] text-muted-foreground"><Icon  />{kindLabel}</span>
+        <span className="flex items-center gap-1 text-[10px] text-muted-foreground"><Icon  /><span>{kindLabel}</span></span>
       </div>
     </Button>
   );
@@ -280,6 +327,6 @@ function PickerMediaPreview({ src, kind, title }: { src: string; kind: "image" |
   const mediaClass = cn("absolute inset-0 size-full object-cover", status !== "loaded" && "opacity-0");
   return <>
     {status === "loading" ? <LoadingState label="正在加载缩略图" className="absolute inset-0 min-h-0 gap-2 p-2" /> : status === "error" ? <EmptyState compact role="status" title="缩略图加载失败" className="absolute inset-0 min-h-0 p-2" /> : null}
-    {kind === "image" ? <ImagePreview src={src} alt={title} loading="lazy" onLoad={() => setStatus("loaded")} onError={() => setStatus("error")} className={mediaClass} /> : <video src={`${src}#t=0.1`} muted playsInline preload="metadata" onLoadedData={() => setStatus("loaded")} onError={() => setStatus("error")} className={mediaClass} />}
+    {kind === "image" ? <ImagePreview src={src} alt={title} draggable={false} loading="lazy" onLoad={() => setStatus("loaded")} onError={() => setStatus("error")} className={mediaClass} /> : <video src={`${src}#t=0.1`} muted playsInline preload="metadata" onLoadedData={() => setStatus("loaded")} onError={() => setStatus("error")} className={mediaClass} />}
   </>;
 }

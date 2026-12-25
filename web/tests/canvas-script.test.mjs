@@ -741,3 +741,28 @@ test("replacing a media file clears its inherited measurements but layout retain
   assert.equal(actual.media_silent_clips,undefined);
   assert.equal(previous[0].media_metadata.duration_ms,15020);
 });
+
+test("moving a node does not reread each shot for every asset", () => {
+  let reads = 0;
+  const shot = { id: "shot", dialogue: [], get asset_ids() { reads++; return ["a"]; } };
+  const script = { id: "script", type: "script", script_project: {
+    shots: [shot], assets: Array.from({ length: 100 }, (_, index) => ({ id: String(index), image_node_id: String(index) })),
+  } };
+  const node = { id: "image", type: "image", x: 20 };
+  const result = reconcileScriptMediaDependencies([script, { ...node, x: 100 }], [script, node]);
+  assert.equal(result[0], script);
+  assert.ok(reads <= 1, `Read a single shot's references ${reads} times`);
+});
+
+test("linked shots resolve only their referenced assets in project order", () => {
+  let reads = 0;
+  const assets = Array.from({ length: 100 }, (_, i) => ({ get id() { reads++; return String(i); }, image_node_id: "asset" + i }));
+  const shots = Array.from({ length: 40 }, (_, i) => ({ id: "s" + i, asset_ids: ["2", "1"], dialogue: [], image_node_id: "frame" + i, video_node_id: "clip" + i }));
+  const script = { id: "script", type: "script", script_project: { assets, shots } };
+  const previous = [script, { id: "asset1", url: "/old" }, { id: "asset2", url: "/old" },
+    { id: "frame0", type: "image", generation_reference_urls: ["/old", "/independent"] }];
+  const next = [script, { id: "asset1", url: "/one" }, { id: "asset2", url: "/two" }, previous[3]];
+  const result = reconcileScriptMediaDependencies(next, previous);
+  assert.deepEqual(result[3].generation_reference_urls, ["/one", "/two", "/independent"]);
+  assert.ok(reads < 1000, "Each linked shot scanned the entire asset list");
+});

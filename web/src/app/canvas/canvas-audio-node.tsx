@@ -1,3 +1,4 @@
+import { CanvasAudioPlayer } from "./canvas-audio-player";
 import { ModelPicker } from "@/components/model-picker";
 import { LabeledField } from "@/components/labeled-field";
 import { Spinner } from "@/components/ui/spinner";
@@ -24,23 +25,23 @@ import { AUDIO_FORMAT_OPTIONS, AUDIO_VOICE_OPTIONS, GEMINI_TTS_VOICE_OPTIONS, GL
 import { WaveformIcon as AudioLines } from "@phosphor-icons/react/dist/csr/Waveform";
 import type { CanvasNode } from "@/services/api/canvas";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ItemMedia } from "@/components/ui/item";
 import { canvasGenerationNeedsRecovery } from "./canvas-generation-context";
 
 export function CanvasAudioNode({ node }: { node: CanvasNode }) {
   if (node.generation_status !== "loading" && canvasGenerationNeedsRecovery(node)) return <EmptyState compact title="待同步" description={node.generation_error || "正在恢复原任务结果"} className="size-full min-h-0 px-4" />;
-  return node.url ? <div className="flex size-full flex-col items-center justify-center gap-3 px-4"><ItemMedia variant="icon" className="grid size-12 shrink-0 place-items-center"><AudioLines /></ItemMedia><audio aria-label={node.title || "画布音频"} data-canvas-no-pan data-canvas-no-zoom src={node.url} controls preload="metadata" className="w-full min-w-0" onMouseDown={event => event.stopPropagation()} /></div> : <EmptyState compact icon={AudioLines} title="空音频节点" description="可上传音频，或添加文字合成语音" className="size-full min-h-0 px-4" />;
+  return node.url ? <CanvasAudioPlayer key={node.url} url={node.url} storageKey={node.storage_key} title={node.title || "画布音频"} /> : <EmptyState compact icon={AudioLines} title="空音频节点" description="可上传音频，或添加文字合成语音" className="size-full min-h-0 px-4" />;
 }
 
 export function CanvasAudioPromptPanel({ node, mentionReferences, onReferenceSelect, models, audioReferences, relayTokenName, running, optimization, busy, uploading, canGenerate, onChange, onPromptChange, onUpload, onGenerate, onStop }: { node: CanvasNode; mentionReferences: readonly CanvasResourceReference[]; onReferenceSelect: (reference: CanvasResourceReference) => void; models: string[]; audioReferences: CanvasAudioReference[]; relayTokenName: string; running: boolean; optimization: CanvasPromptOptimizationAction; busy: boolean; uploading: boolean; canGenerate: boolean; onChange: (patch: Partial<CanvasNode>) => void; onPromptChange: (value: string, commit?: boolean) => void; onUpload: () => void; onGenerate: () => void; onStop: () => void }) {
   const prompt = node.prompt || "";
   const model = node.generation_audio_model || models[0] || "";
   return (
-    <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar action={<CanvasGenerationFooter running={running} optimization={optimization} disabled={!running && (busy || !canGenerate)} onGenerate={onGenerate} onStop={onStop} />}>
-        <CanvasInlineModelSelect value={model} models={models} label="音频模型" onChange={(value) => onChange({ generation_audio_model: value })} />
+    <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar
+        upload={node.url && <Button variant="ghost" size="icon-sm" type="button" aria-label="替换音频" data-tooltip="替换音频" disabled={uploading || running} onClick={onUpload} className="grid shrink-0 place-items-center disabled:opacity-50">{uploading ? <Spinner /> : <Upload />}</Button>}
+        action={<CanvasGenerationFooter running={running} optimization={optimization} disabled={!running && (busy || !canGenerate)} onGenerate={onGenerate} onStop={onStop} />}>
+        <CanvasInlineModelSelect priceKind="audio" value={model} models={models} label="音频模型" onChange={(value) => onChange({ generation_audio_model: value })} />
         <CanvasParameterPopover icon={<SlidersHorizontal />} label="音频参数"><div className="space-y-3"><CanvasAudioSettingsFields node={node} models={models} audioReferences={audioReferences} relayTokenName={relayTokenName} onChange={onChange} showModel={false} /></div></CanvasParameterPopover>
         <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} />
-        <Button variant="ghost" size="icon-sm" type="button" aria-label={node.url ? "替换音频" : "上传音频"} title={node.url ? "替换音频" : "上传音频"} disabled={uploading || running} onClick={onUpload} className="grid shrink-0 place-items-center disabled:opacity-50">{uploading ? <Spinner /> : <Upload  />}</Button>
       </CanvasNodeInputToolbar>}>
       <PromptTextareaFrame value={prompt} className="min-h-0 flex-1">
         <CanvasResourceMentionTextarea references={mentionReferences} onReferenceSelect={onReferenceSelect} value={prompt} onChange={onPromptChange} onBlur={(event) => onPromptChange(event.target.value, true)} placeholder="输入需要合成的旁白、对白或音频内容" containerClassName="min-h-full" className="min-h-full resize-none overflow-hidden py-0" />
@@ -55,7 +56,7 @@ export function CanvasAudioSettingsFields({ node, models, audioReferences, relay
   const cloneNodeID = node.generation_audio_mimo_voice_clone_node_id || (audioReferences.length === 1 ? audioReferences[0].nodeID : "");
   return (
     <>
-      {showModel ? <LabeledField className="grid gap-1 text-xs" label={<span className="text-muted-foreground">模型</span>}>{(fieldId) => <><ModelPicker id={fieldId} label="音频模型" value={model} options={models} onValueChange={(value) => onChange({ generation_audio_model: value })} /></>}</LabeledField> : null}
+      {showModel ? <LabeledField className="grid gap-1 text-xs" label={<span className="text-muted-foreground">模型</span>}>{(fieldId) => <><ModelPicker priceKind="audio" id={fieldId} label="音频模型" value={model} options={models} onValueChange={(value) => onChange({ generation_audio_model: value })} /></>}</LabeledField> : null}
       <AutoDLWorkflowFields tokenName={relayTokenName} model={model} value={node.generation_workflow_inputs || {}} onChange={(generation_workflow_inputs) => onChange({ generation_workflow_inputs })}>
       {provider === "gemini" ? <AudioSelect label="声音" value={node.generation_audio_gemini_voice || "Kore"} options={GEMINI_TTS_VOICE_OPTIONS} onChange={(value) => onChange({ generation_audio_gemini_voice: value })} /> : null}
       {provider === "minimax" ? <><AudioVoiceSelect model={model} relayTokenName={relayTokenName} value={node.generation_audio_voice || "female-yujie"} onChange={(value) => onChange({ generation_audio_voice: value })} /><LabeledField className="grid gap-1 text-xs" label={<span className="text-muted-foreground">自定义音色 ID</span>}>{(fieldId) => <><Input id={fieldId} value={node.generation_audio_voice || ""} placeholder="female-yujie" onChange={(event) => onChange({ generation_audio_voice: event.target.value })} /></>}</LabeledField><div className="grid grid-cols-2 gap-2"><AudioSelect label="格式" value={node.generation_audio_format || "mp3"} options={["mp3", "wav", "flac"]} onChange={(value) => onChange({ generation_audio_format: value as "mp3" | "wav" | "flac" })} /><AudioSpeedInput label="语速" value={node.generation_audio_speed || 1} min={0.5} max={2} onChange={(value) => onChange({ generation_audio_speed: value })} /></div></> : null}

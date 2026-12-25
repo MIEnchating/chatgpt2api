@@ -21,8 +21,10 @@ import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashS
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -310,6 +312,7 @@ export function AnnouncementsCard({ sessionKey }: { sessionKey: string }) {
     <>
       <SettingsPanel
         title="公告发布"
+        contentScrollable={!loadError || items.length > 0}
         description="向所有已登录用户发布系统通知。"
         action={
           <Button type="button" size="sm" onClick={openCreate}>
@@ -318,18 +321,22 @@ export function AnnouncementsCard({ sessionKey }: { sessionKey: string }) {
           </Button>
         }
       >
-        {loadError ? (
+        {loadError && items.length > 0 ? (
           <EmptyState compact role="alert" icon={Megaphone} title="无法加载公告" description={loadError}
-            action={<Button variant="outline" size="sm" onClick={() => void loadAnnouncements(sessionKey, items.length === 0)}><RefreshCw />重试</Button>} />
+            action={<Button variant="outline" size="sm" onClick={() => void loadAnnouncements(sessionKey, false)}><RefreshCw />重试</Button>} />
         ) : null}
         {isLoading ? (
           <LoadingState className="h-auto" label="正在加载公告" />
+        ) : loadError && !items.length ? (
+          <PageError headingLevel={2} icon={Megaphone} title="无法加载公告" description={loadError}>
+            <PageErrorRetry onClick={() => void loadAnnouncements(sessionKey, true)} />
+          </PageError>
         ) : items.length === 0 ? (
-          !loadError ? <SettingsEmptyState
+          <SettingsEmptyState
             icon={Megaphone}
             title="暂无公告"
             description="添加后会显示在所有已登录用户的导航下方。"
-          /> : null
+          />
         ) : (
           <div className="grid min-w-0 gap-3 @[44rem]/settings:grid-cols-2">
             {items.map((item) => {
@@ -438,7 +445,7 @@ export function AnnouncementsCard({ sessionKey }: { sessionKey: string }) {
               />
               保存后立即展示
             </Label></Item>
-            {formError ? <Alert variant="destructive" role="alert"><AlertDescription>{formError}</AlertDescription></Alert> : null}
+            {formError ? <ErrorAlert role="alert"><AlertDescription>{formError}</AlertDescription></ErrorAlert> : null}
           </div>
           </ScrollArea><DialogFooter>
             <Button type="button" variant="outline" onClick={() => setDialogOpen(false)} disabled={isSaving}>

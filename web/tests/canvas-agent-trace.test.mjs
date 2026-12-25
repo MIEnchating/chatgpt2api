@@ -227,3 +227,19 @@ test("long execution traces retain their earliest records through serialization"
  assert.equal(restored[0].id,"step-0");
  assert.equal(restored[0].detail,"updated original");
 });
+
+test("agent includes direct upstream resources once, respecting explicit chips, groups and exclusions", async () => {
+  const { canvasAgentUpstreamReferences } = await import("../src/app/canvas/agent/canvas-agent-reference.ts");
+  const { buildAllCanvasResourceReferences } = await import("../src/app/canvas/canvas-resources.ts");
+  const nodes = [
+    { id: "g", type: "group" }, { id: "a", group_id: "g", type: "image", url: "/a" },
+    { id: "b", group_id: "g", type: "text", prompt: "scene" }, { id: "c", type: "video", url: "/c" },
+    { id: "audio", type: "audio", url: "/audio" }, { id: "indirect", type: "image", url: "/indirect" },
+  ];
+  const edges = [["indirect","a"],["g","c"],["a","c"],["audio","c"]].map(([from_node_id, to_node_id]) => ({ from_node_id, to_node_id }));
+  const resources = new Map(buildAllCanvasResourceReferences(nodes).map(r => [r.nodeID, r]));
+  const ids = (roots, explicit, excluded) => canvasAgentUpstreamReferences(nodes, edges, roots, explicit, new Set(excluded), resources).map(r => r.nodeID);
+  assert.deepEqual(ids(["c"], [], []), ["a", "b", "audio"]);
+  assert.deepEqual(ids(["c"], ["a"], ["audio"]), ["b"]);
+  assert.deepEqual(ids([], ["c"], []), []);
+});

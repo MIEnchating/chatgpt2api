@@ -20,7 +20,7 @@ type agentModelLogUsageKey struct{}
 
 func (a *App) runLoggedChatTask(ctx context.Context, identity service.Identity, payload map[string]any) (map[string]any, error) {
 	if project, ok := payload["motion_project_id"].(string); ok {
-		images, err := a.motionImages(ctx, identity, util.AsStringSlice(payload["motion_image_ids"]), "")
+		images, err := a.motionImages(ctx, identity, util.AsStringSlice(payload["motion_image_ids"]))
 		if err != nil {
 			return nil, err
 		}

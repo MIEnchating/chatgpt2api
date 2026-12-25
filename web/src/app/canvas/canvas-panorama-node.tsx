@@ -38,11 +38,12 @@ export function CanvasPanoramaPromptPanel({ node, mentionReferences, onReference
   const prompt = node.panorama_source_prompt ?? node.prompt ?? "";
   const selectedModel = node.generation_model?.trim() || imageModel;
   return (
-    <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar action={<CanvasGenerationFooter running={running} optimization={optimization} disabled={!running && (busy || !canGenerate || !imageModels.includes(selectedModel))} onGenerate={onGenerate} onStop={onStop} />}>
-        <CanvasInlineModelSelect value={selectedModel} models={imageModels} label="全景图模型" onChange={(value) => onChange({ generation_model: value, generation_size: "2:1" })} />
+    <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar
+        upload={node.url && <Button variant="ghost" size="icon-sm" type="button" aria-label="替换图片" data-tooltip="替换图片" disabled={uploading || running} onClick={onUpload} className="grid shrink-0 place-items-center disabled:opacity-50">{uploading ? <Spinner /> : <Upload />}</Button>}
+        action={<CanvasGenerationFooter running={running} optimization={optimization} disabled={!running && (busy || !canGenerate || !imageModels.includes(selectedModel))} onGenerate={onGenerate} onStop={onStop} />}>
+        <CanvasInlineModelSelect priceKind="image" value={selectedModel} models={imageModels} label="全景图模型" onChange={(value) => onChange({ generation_model: value, generation_size: "2:1" })} />
         <CanvasImageParameterPopover node={{ ...node, generation_size: "2:1" }} imageModel={imageModel} imageModels={imageModels} onChange={(patch) => onChange({ ...patch, generation_size: "2:1" })} showModel={false} showSize={false} />
         <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} />
-        <Button variant="ghost" size="icon-sm" type="button" aria-label="替换图片" title="替换图片" disabled={uploading || running} onClick={onUpload} className="grid shrink-0 place-items-center disabled:opacity-50">{uploading ? <Spinner /> : <Upload  />}</Button>
       </CanvasNodeInputToolbar>}>
       <PromptTextareaFrame value={prompt} className="min-h-0 flex-1">
         <CanvasResourceMentionTextarea references={mentionReferences} onReferenceSelect={onReferenceSelect} value={prompt} onChange={onPromptChange} onBlur={(event) => onPromptChange(event.target.value, true)} placeholder="描述一个完整的 360 度环境，包括前后左右、地面与天空" containerClassName="min-h-full" className="min-h-full resize-none overflow-hidden py-0" />

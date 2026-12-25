@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdir } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { mkdir, readFile } from 'node:fs/promises';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const baseURL = process.env.CANVAS_BROWSER_URL || 'http://127.0.0.1:8002';
@@ -14,7 +15,9 @@ const {ImageSettingsPanel}=await import('/src/components/generation/image-settin
 const {CanvasImageParameterPopover}=await import('/src/app/canvas/canvas-image-parameters.tsx');
 const {WorkflowImageSettings}=await import('/src/app/workflows/workflow-image-settings.tsx');
 const {TooltipProvider}=await import('/src/components/ui/tooltip.tsx');
-const {installImageModelDefinitions,imageAdapterDefaults}=await import('/src/lib/image-model-definitions.ts');
+// Load the same module instance as the panel, including Vite's HMR timestamp.
+const definitionsURL=performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname==='/src/lib/image-model-definitions.ts').name;
+const {installImageModelDefinitions,imageAdapterDefaults}=await import(definitionsURL);
 const e=React.createElement;
 const surface=new URLSearchParams(location.search).get('surface');
 const model=surface==='configured'?'configured-image':'gpt-image-2.6-sunburst';
@@ -41,18 +44,32 @@ try {
     page.on('pageerror', error => { errors.push(error.message); console.error(error.message); });
     const stamp = '2026-12-04T00:00:00Z';
     const prompt = ['设计一个包装', '主体为纸质礼盒', '使用明亮的背景色', '添加细线插画', '用柔和的侧光', '增加几张设计草图', '保留品牌文字的空白区域'].join('\n');
-    const conversation = { id: 'parameter-history', revision: 1, title: '参数验证', composerMode: 'image', createdAt: stamp, updatedAt: stamp, turns: [{ id: 'turn', prompt, model: 'gpt-image-2.6-sunburst', mode: 'generate', referenceImages: [], count: 3, size: '1008x784', sizeSelection: { mode: 'custom', aspectRatio: '', resolution: 'auto', customWidth: '1008', customHeight: '784' }, quality: 'high', outputFormat: 'png', images: [{ id: 'result', status: 'success', text_response: '已完成' }], status: 'success', createdAt: stamp }] };
+    const conversation = { id: 'parameter-history', revision: 1, title: '参数验证', composerMode: 'image', createdAt: stamp, updatedAt: stamp, turns: [{ id: 'turn', prompt, model: 'gpt-image-2.6-sunburst', mode: 'image', referenceImages: [{ name: 'source.webp', type: 'image/webp', dataUrl: '/presets/stellar-poster.webp', source: 'upload' }], count: 3, size: '1008x784', sizeSelection: { mode: 'custom', aspectRatio: '', resolution: 'auto', customWidth: '1008', customHeight: '784' }, quality: 'high', outputFormat: 'png', images: [{ id: 'result', status: 'success', url: `${baseURL}/presets/qinghua-museum-infographic.webp`, width: 720, height: 576, outputFormat: 'webp', generationDurationMs: 39000, taskUpdatedAt: stamp, qualityCheck: { size_matched: false, requested_size: '1008x784', actual_size: '720x576' } }], status: 'success', createdAt: stamp }] };
+    const { contracts } = JSON.parse(await readFile(new URL('../../internal/protocol/video_model_contracts.json', import.meta.url), 'utf8'));
+    const video = contracts.find(item => item.models.includes('seedance2.0-A'));
+    await page.route(url => url.origin !== new URL(baseURL).origin, route => route.abort());
     const history = { items: [conversation], has_more: false, next_cursor: null, generation: '1' };
     await studioContext.route(url => url.origin === new URL(baseURL).origin, async route => {
       const pathname = new URL(route.request().url()).pathname;
       if (!/^\/(api|auth)\//.test(pathname)) { const response = await route.fetch({ maxRetries: 2 }); return route.fulfill({ response }); }
       let json = { items: [], config: {}, preferences: {}, data: [] };
       if (pathname === '/auth/session') json = { credential_id: 'parameter-fixture', role: 'admin', subject_id: 'parameter-fixture', name: '参数验证', menus: [] };
-      if (pathname === '/api/model-config') json = { config: { image_models: ['gpt-image-2.6-sunburst'], text_models: ['gpt-6.1-sol'], video_models: [], audio_models: [], image_model_definitions: {} } };
+      if (pathname === '/api/model-config') json = { config: { image_models: ['gpt-image-2.6-sunburst'], text_models: ['gpt-6.1-sol'], video_models: ['seedance2.0-A'], video_model_contracts: [video], audio_models: [], image_model_definitions: {} } };
+      if (pathname === '/api/prompt-sources') json = { sources: [{ id: 'fixture', label: '分镜图库', url: baseURL + '/api/test-covers', format: 'generic-json', enabled: true }] };
+      if (pathname === '/api/test-covers') json = { items: [{ title: '空案例', prompt: '没有图片' }, { title: '海报', prompt: '案例原文', coverUrl: baseURL + '/presets/stellar-poster.webp' },
+        ...Array.from({ length: 75 }, (_, i) => ({ id: 'sample-' + i, title: '样本' + i, prompt: '案例' + i, coverUrl: baseURL + '/presets/stellar-poster.webp' }))] };
+      if (pathname === '/api/creation-tasks/video-image-reference-uploads') json = { url: baseURL + '/presets/stellar-poster.webp', content_type: 'image/webp', name: '海报.webp' };
       if (pathname === '/api/profile/image-conversations/window') json = { first_page: history, active_page: { ...history, items: [] } };
-      if (pathname === '/api/profile/image-conversations') json = history;
+      if (pathname === '/api/profile/image-conversations') {
+        json = history;
+        if (route.request().method() === 'POST') {
+          const [{ id, revision }] = route.request().postDataJSON().items;
+          json = { id, revision, accepted: true, generation: '1' };
+        }
+      }
       if (pathname === '/api/profile/image-conversations/parameter-history') json = { item: conversation, generation: '1' };
       if (pathname === '/api/profile/image-generation-preferences') json = { preferences: { image_model: 'gpt-image-2.6-sunburst' } };
+      if (pathname === '/api/profile/image-conversation-assets') json = { items: [{ name: 'result.webp', type: 'image/webp', url: '/presets/qinghua-museum-infographic.webp' }] };
       if (route.request().method() !== 'GET') writes.push(pathname);
       await route.fulfill({ json });
     });
@@ -64,36 +81,267 @@ try {
     assert.equal(await collapsePrompt.getAttribute('aria-expanded'), 'true');
     await collapsePrompt.press('Enter');
     assert.equal(await expandPrompt.getAttribute('aria-expanded'), 'false');
-    await page.getByRole('button', { name: '编辑生成设置', exact: true }).click();
-    await page.getByRole('button', { name: '编辑生成参数', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    assert.equal(await dialog.getByRole('textbox', { name: '提示词', exact: true }).inputValue(), prompt);
-    await dialog.getByRole('button', { name: '自定义尺寸', exact: true }).waitFor();
-    assert.equal(await dialog.getByRole('button', { name: '自定义尺寸', exact: true }).getAttribute('aria-expanded'), 'false');
-    assert.equal(await dialog.getByRole('button', { name: '输出设置', exact: true }).getAttribute('aria-expanded'), 'false');
-    assert.deepEqual(await dialog.getByRole('radiogroup', { name: '编辑图片质量', exact: true }).getByRole('radio').allTextContents(), ['自动','低','中','高','超高','最高']);
-    assert.equal(await dialog.locator('[data-aspect-ratio]').count(), 15);
-    await dialog.getByRole('button', { name: '自定义尺寸', exact: true }).click();
-    const inputs = dialog.locator('input[type=number]');
-    assert.equal(await inputs.first().inputValue(), '1008');
-    await dialog.getByRole('button', { name: '自定义尺寸', exact: true }).click();
-    await dialog.getByRole('button', { name: '输出设置', exact: true }).click();
-    assert.equal(await dialog.getByRole('spinbutton', { name: '编辑生成数量', exact: true }).inputValue(), '3');
-    await dialog.getByRole('button', { name: '输出设置', exact: true }).click();
-    if (screenshotDir) await dialog.screenshot({ path: `${screenshotDir}/history-edit-parameters.png` });
-    await dialog.getByRole('button', { name: '取消', exact: true }).click();
+    const user = page.locator('[data-message-role=user]');
+    const composer = page.locator('[data-creation-composer]');
+    const textarea = composer.getByRole('textbox', { name: '图片提示词' });
+    const reuse = user.getByRole('button', { name: '复用提示词' });
+    const result = page.locator('[data-image-result-card] [data-slot=attachment-trigger]');
+    assert.doesNotMatch(await user.innerText(), /第 1 轮|图生图|文生图|12\/04/);
+    assert.equal(await user.getByRole('button', { name: /编辑生成设置|重新生成/ }).count(), 0);
+    await reuse.click();
+    assert.equal(await textarea.inputValue(), prompt);
+    assert.equal(await textarea.evaluate(el => document.activeElement === el), true);
+    await composer.getByRole('button', { name: '移除参考图 source.webp' }).waitFor();
+    assert.equal(writes.includes('/api/profile/image-conversation-assets'), false);
+    await textarea.fill('保留当前输入');
+    await result.dragTo(textarea);
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).waitFor();
+    assert.equal(await textarea.inputValue(), '保留当前输入');
+    assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 2);
+    assert.equal(writes.filter(path => path === '/api/profile/image-conversation-assets').length, 1);
+    assert.equal(await page.locator('[data-image-result-card]').getAttribute('data-selected'), 'false');
+    if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/studio-prompt-reuse.png` });
+    await reuse.click();
+    assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 1);
+    const market = page.getByRole('dialog');
+    const marketViewport = market.locator('[data-slot="scroll-area-viewport"]').filter({ has: page.locator('[data-prompt-library-grid]') });
+    const chooseImage = composer.getByRole('button', { name: '从素材库选择参考图' });
+    const chooseText = composer.getByRole('button', { name: '打开提示词' });
+    const closeLibrary = async () => {
+      await page.keyboard.press('Escape');
+      await market.waitFor({ state: 'hidden' });
+    };
+    await chooseImage.click();
+    await marketViewport.waitFor();
+    assert.equal(await market.getByRole('button', { name: /查看提示词：空案例/ }).count(), 0);
+    await page.waitForFunction(() => document.querySelector('[data-prompt-library-grid]')?.children.length >= 3);
+    const firstVisible = el => [...el.querySelectorAll('[data-prompt-key]')].find(card => card.getBoundingClientRect().bottom > el.getBoundingClientRect().top)?.dataset.promptKey;
+    await marketViewport.evaluate(el => { el.scrollTop = 1250; });
+    const anchor = await marketViewport.evaluate(firstVisible);
+    await closeLibrary();
+    await chooseText.click();
+    assert.equal(await marketViewport.evaluate(el => el.scrollTop), 0);
+    await marketViewport.evaluate(el => { el.scrollTop = 500; });
+    await closeLibrary();
+    await page.setViewportSize({ width: 960, height: 900 });
+    await chooseImage.click();
+    await page.waitForFunction(key => {
+      const grid = document.querySelector('[data-prompt-library-grid]');
+      const card = grid?.querySelector('[data-prompt-key="' + key + '"]');
+      if (!card || grid.children.length !== 3) return false;
+      const view = grid.closest('[data-slot="scroll-area-viewport"]').getBoundingClientRect();
+      return card.getBoundingClientRect().bottom > view.top && card.getBoundingClientRect().top < view.bottom && grid.closest('[data-slot="scroll-area-viewport"]').scrollTop > 0;
+    }, anchor);
+    if (screenshotDir) await market.screenshot({ path: screenshotDir + '/restored-library.png' });
+    await page.setViewportSize({ width: 1280, height: 960 });
+    await market.getByPlaceholder('搜索提示词').fill('海报');
+    const applyRef = market.getByRole('button', { name: '用作参考图' });
+    await applyRef.waitFor();
+    assert.equal(await marketViewport.evaluate(el => el.scrollTop), 0);
+    await applyRef.click();
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).waitFor();
+    assert.equal(await textarea.inputValue(), prompt);
+    assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 2);
+    assert.equal(writes.filter(path => path === '/api/profile/image-conversation-assets').length, 2);
+    if (screenshotDir) await composer.screenshot({ path: screenshotDir + '/image-reference.png' });
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).click();
+    console.log('PASS image references append without replacing text, independent library positions and filter reset');
+    const card = page.locator('[data-image-result-card]');
+    const resultHeader = await page.locator('[data-result-header]').innerText();
+    assert.match(resultHeader, /尺寸不一致/);
+    assert.doesNotMatch(resultHeader, /已生成|720 × 576|耗时/);
+    assert.match(await card.innerText(), /720 × 576[\s\S]*耗时 00:39/);
+    await card.getByRole('button', { name: '查看生成详情' }).click();
+    const details = page.getByRole('dialog', { name: '生成详情' });
+    await details.getByText('尺寸不一致', { exact: true }).waitFor();
+    assert.equal(await details.getByRole('button', { name: /编辑|重新生成/ }).count(), 0);
+    for (const label of ['720 × 576', 'WEBP', '00:39', '完成时间', 'gpt-image-2.6-sunburst', '1008 × 784']) {
+      assert.ok((await details.innerText()).includes(label), label);
+    }
+    if (screenshotDir) await details.screenshot({ path: `${screenshotDir}/studio-generation-details.png` });
+    await page.keyboard.press('Escape');
+    await details.waitFor({ state: 'hidden' });
+    const publish = card.getByRole('button', { name: '公开图片', exact: true });
+    const sharing = page.getByRole('dialog', { name: '公开图片' });
+    const sharePrompt = sharing.getByRole('checkbox', { name: '公开提示词和生成参数' });
+    const shareReferences = sharing.getByRole('checkbox', { name: '公开原始参考图' });
+    await publish.click();
+    assert.equal(await sharePrompt.isChecked(), false);
+    assert.equal(await shareReferences.isDisabled(), true);
+    await sharing.getByText(/请先勾选/).waitFor();
+    await sharing.getByText('公开提示词和生成参数', { exact: true }).click();
+    assert.equal(await shareReferences.isEnabled(), true);
+    await shareReferences.press('Space');
+    assert.equal(await shareReferences.isChecked(), true);
+    await sharePrompt.click();
+    assert.equal(await shareReferences.isChecked(), false);
+    assert.equal(await shareReferences.isDisabled(), true);
+    await sharePrompt.click();
+    await sharing.getByRole('button', { name: '取消' }).click();
+    await sharing.waitFor({ state: 'hidden' });
+    await publish.click();
+    assert.equal(await sharePrompt.isChecked(), false);
+    await page.keyboard.press('Escape');
+    await sharing.waitFor({ state: 'hidden' });
+    assert.equal(writes.includes('/api/images/visibility'), false);
     await page.getByRole('button', { name: '打开图像设置', exact: true }).click();
     const parameters = page.locator('[data-slot=popover-content]').filter({ has: page.getByText('图片参数', { exact: true }) });
-    await parameters.getByRole('button', { name: '自定义尺寸', exact: true }).waitFor();
-    assert.equal(await parameters.getByRole('button', { name: '自定义尺寸', exact: true }).getAttribute('aria-expanded'), 'false');
+    await parameters.getByRole('spinbutton', { name: '图片宽度', exact: true }).waitFor();
+    const resolution = parameters.getByRole('radiogroup', { name: '图片分辨率' });
+    assert.deepEqual(await resolution.getByRole('radio').allTextContents(), ['自动', '1080P', '2K', '4K']);
+    await parameters.getByRole('button', { name: '图片 16:9', exact: true }).click();
+    await resolution.getByRole('radio', { name: '2K' }).click();
+    assert.equal(await parameters.getByRole('spinbutton', { name: '图片宽度' }).inputValue(), '2048');
+    assert.equal(await parameters.getByRole('spinbutton', { name: '图片高度' }).inputValue(), '1152');
     assert.equal(await parameters.getByRole('button', { name: '输出设置', exact: true }).getAttribute('aria-expanded'), 'false');
     assert.deepEqual(await parameters.getByRole('radiogroup', { name: '图片质量', exact: true }).getByRole('radio').allTextContents(), ['自动','低','中','高','超高','最高']);
-    assert.equal(await parameters.locator('[data-aspect-ratio]').count(), 15);
+    assert.equal(await parameters.locator('[data-aspect-ratio]').count(), 8);
     if (screenshotDir) await parameters.screenshot({ path: `${screenshotDir}/studio-parameters-popover.png` });
     await page.keyboard.press('Escape');
+    const modes = page.getByRole('tablist', { name: '创作类型' });
+    const imageMode = modes.getByRole('tab', { name: '图片' });
+    const videoMode = modes.getByRole('tab', { name: '视频' });
+    const draft = await textarea.inputValue();
+    const promptElement = await textarea.elementHandle();
+    await videoMode.click();
+    const videoPrompt = composer.getByRole('textbox', { name: '视频提示词' });
+    await videoPrompt.waitFor();
+    assert.equal(await videoPrompt.evaluate((el, previous) => el === previous, promptElement), true);
+    assert.equal(await videoPrompt.inputValue(), draft);
+    assert.equal(await videoMode.getAttribute('aria-selected'), 'true');
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await videoMode.press('ArrowLeft');
+    await textarea.waitFor();
+    assert.equal(await textarea.inputValue(), draft);
+    assert.equal(await composer.locator('[data-studio-composer]').evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.effect.getTiming().duration > 1)), false);
+    assert.equal(await imageMode.getAttribute('aria-selected'), 'true');
+    assert.equal(await imageMode.evaluate(el => document.activeElement === el), true);
+    assert.equal(await modes.evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.effect.getTiming().duration > 1)), false);
     assert.deepEqual(errors, []);
     assert.equal(writes.some(path => path.startsWith('/api/creation-tasks')), false);
-    console.log('PASS actual studio history editor: ordered quality, ratio previews, collapsed custom size and output controls');
+    await composer.getByRole('button', { name: /移除参考图/ }).click();
+    await videoMode.click();
+    await videoPrompt.fill('保持构图，镜头慢慢推进');
+    const materials = async () => {
+      await composer.getByRole('button', { name: '打开视频设置' }).click();
+      const tab = page.getByRole('radiogroup', { name: '视频设置分区' }).getByRole('radio', { name: /^参考资产/ });
+      const popover = page.locator('[data-slot=popover-content]').filter({ has: tab });
+      if (await tab.getAttribute('aria-checked') !== 'true') {
+        const timeline = popover.getByRole('slider', { name: '视频时长' });
+        await timeline.press('ArrowRight');
+        assert.equal(await timeline.getAttribute('aria-valuetext'), '5 秒');
+        await popover.getByRole('button', { name: '视频自动尺寸' }).click();
+        const portrait = popover.getByRole('button', { name: /竖屏 · 9:16/ });
+        await portrait.click();
+        assert.equal(await portrait.getAttribute('aria-pressed'), 'true');
+        if (screenshotDir) await popover.screenshot({ path: `${screenshotDir}/video-parameters.png` });
+        await tab.click();
+        await popover.getByRole('button', { name: '上传首帧' }).waitFor();
+        if (screenshotDir) await popover.screenshot({ path: `${screenshotDir}/video-materials.png` });
+        await popover.getByRole('button', { name: '添加链接' }).click();
+        await popover.getByRole('textbox', { name: '参考视频公网 URL' }).waitFor();
+        await popover.getByRole('button', { name: '收起链接' }).click();
+      }
+    };
+    const library = page.getByRole('dialog');
+    const positions = [];
+    for (const [index, target] of ['首帧', '尾帧', '参考图'].entries()) {
+      await materials();
+      await page.getByRole('button', { name: '从素材库选择' + target }).click();
+      if (!index) await library.getByPlaceholder('搜索提示词').fill('');
+      await page.waitForFunction(() => document.querySelectorAll('[data-prompt-key]').length >= 30);
+      assert.equal(await marketViewport.evaluate(el => el.scrollTop), 0);
+      await page.waitForFunction(() => [...document.querySelectorAll('[data-prompt-key] img')].slice(0, 5).every(img => img.naturalWidth));
+      await marketViewport.evaluate((el, index) => { el.scrollTop = 900 + index * 1250; }, index);
+      positions.push(await marketViewport.evaluate(firstVisible));
+      await closeLibrary();
+    }
+    assert.equal(new Set(positions).size, 3);
+    for (const [index, target] of ['首帧', '尾帧', '参考图'].entries()) {
+      await materials();
+      await page.getByRole('button', { name: '从素材库选择' + target }).click();
+      await marketViewport.waitFor();
+      await page.waitForFunction(key => {
+        const card = document.querySelector('[data-prompt-key="' + key + '"]');
+        const viewport = card?.closest('[data-slot="scroll-area-viewport"]');
+        if (!viewport || !viewport.scrollTop) return false;
+        const view = viewport.getBoundingClientRect();
+        return card.getBoundingClientRect().bottom > view.top && card.getBoundingClientRect().top < view.bottom;
+      }, positions[index], { timeout: 5000 }).catch(async error => {
+        console.error(target, positions, await marketViewport.evaluate(firstVisible), await marketViewport.evaluate(el => el.scrollTop));
+        throw error;
+      });
+      if (index === 2) await library.getByPlaceholder('搜索提示词').fill('海报');
+      await closeLibrary();
+    }
+    console.log('PASS separate first-frame, last-frame and reference library positions');
+    for (const target of ['首帧', '尾帧', '参考图']) {
+      await materials();
+      await page.getByRole('button', { name: '从素材库选择' + target }).click();
+      const apply = library.getByRole('button', { name: '用作' + target });
+      await apply.waitFor();
+      assert.equal(await apply.count(), 1);
+      await apply.click();
+      await library.waitFor({ state: 'hidden' });
+      await composer.getByRole('button', { name: new RegExp('移除' + target) }).first().waitFor();
+      assert.equal(await videoPrompt.inputValue(), '保持构图，镜头慢慢推进');
+      if (target === '尾帧') {
+        await materials();
+        await library.getByRole('button', { name: '移除首帧' }).click();
+        await library.getByRole('button', { name: '移除尾帧' }).click();
+        await page.keyboard.press('Escape');
+      }
+    }
+    assert.equal(writes.filter(path => path.endsWith('/video-image-reference-uploads')).length, 3);
+    assert.deepEqual(errors, []);
+    console.log('PASS studio video cover selection keeps the prompt and uploads only the chosen images');
+    console.log('PASS studio result metadata, read-only details, sharing options, prompt reuse, drag, image settings and mode switching');
+
+    const clip = execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=s=320x180:d=2:r=10',
+      '-an', '-c:v', 'libx264', '-movflags', 'frag_keyframe+empty_moov', '-f', 'mp4', 'pipe:1']);
+    await page.route('**/videos/*.mp4', route => route.fulfill({ contentType: 'video/mp4', body: clip }));
+    await page.route('**/api/creation-tasks/video-reference-uploads', route => {
+      writes.push('/api/creation-tasks/video-reference-uploads');
+      return route.fulfill({ json: { url: '/videos/uploaded.mp4' } });
+    });
+    conversation.composerMode = 'video';
+    conversation.turns = [{
+      id: 'video-turn', mode: 'video', model: 'seedance2.0-A', status: 'success', prompt, createdAt: stamp,
+      size: '16:9', count: 2, videoResolution: '720p', videoSeconds: 4, videoGenerateAudio: false,
+      referenceImages: [], videoReferenceImageURLs: ['/presets/stellar-poster.webp'],
+      videoReferenceVideoURLs: ['/videos/input.mp4'], videoReferenceAudioURLs: ['/audio/input.wav'],
+      images: [39000, 80000].map((generationDurationMs, index) => ({
+        id: 'clip-' + index, mediaType: 'video', videoUrl: '/videos/clip-' + index + '.mp4',
+        resolution: '720p', status: 'success', bytes: clip.length, generationDurationMs, taskUpdatedAt: stamp,
+      })),
+    }];
+    await page.setViewportSize({ width: 1360, height: 980 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    const clips = page.locator('[data-video-result-card]');
+    await clips.last().getByText('320 × 180').waitFor();
+    assert.doesNotMatch(await page.locator('[data-result-header]').innerText(), /已生成/);
+    assert.match(await clips.first().innerText(), /耗时 00:39/);
+    await clips.last().getByRole('button', { name: '查看生成详情' }).click();
+    await details.getByText('01:20').waitFor();
+    assert.match(await details.innerText(), /MP4 · .* KB/);
+    assert.doesNotMatch(await details.innerText(), /检测|编辑|重新生成/);
+    await page.keyboard.press('Escape');
+    await clips.last().getByRole('checkbox').click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: /下载已选/ }).click();
+    assert.match((await download).suggestedFilename(), /-02\.mp4$/);
+    await reuse.click();
+    for (const name of ['移除参考图 1', '移除参考视频 1', '移除参考音频 1']) {
+      await composer.getByRole('button', { name, exact: true }).waitFor();
+    }
+    assert.equal(await videoPrompt.inputValue(), prompt);
+    await videoPrompt.fill('保留当前视频提示词');
+    await clips.first().locator('[data-app-video-player]').dragTo(videoPrompt);
+    await composer.getByRole('button', { name: '移除参考视频 2' }).waitFor();
+    assert.equal(await videoPrompt.inputValue(), '保留当前视频提示词');
+    assert.equal(writes.filter(path => path.endsWith('/video-reference-uploads')).length, 1);
+    assert.deepEqual(errors, []);
+    console.log('PASS studio video metadata, selected download, prompt reuse and dragging a clip into the draft');
   } finally { await studioContext.unrouteAll({ behavior: 'ignoreErrors' }); await studioContext.close(); }
   }
   if (!process.argv.includes('--studio-only')) for (const surface of (process.argv.includes('--configured-only') ? ['configured'] : ['studio', 'canvas', 'workflow', 'workflow-readonly', 'configured'])) {
@@ -109,18 +357,17 @@ try {
     try {
       await page.goto(`${baseURL}/__image-parameters?surface=${surface}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.documentElement.classList.add('dark'));
-      const custom = page.getByRole('button', { name: '自定义尺寸', exact: true });
+      const width = page.getByRole('spinbutton', { name: '图片宽度', exact: true });
       const output = page.getByRole('button', { name: '输出设置', exact: true });
-      await custom.waitFor(); await output.waitFor();
+      await width.waitFor(); await output.waitFor();
       const quality = page.locator('[aria-label="图片质量"]');
       assert.deepEqual(await quality.locator('button').allTextContents(), surface === 'configured' ? ['自动','低','高','最高'] : ['自动','低','中','高','超高','最高']);
-      assert.equal(await custom.getAttribute('aria-expanded'), 'false');
       assert.equal(await output.getAttribute('aria-expanded'), 'false');
-      assert.equal(await page.getByRole('spinbutton', { name: '图片宽度', exact: true }).count(), 0);
+      assert.equal(await width.isVisible(), true);
       assert.equal(await page.getByRole('spinbutton', { name: '生成数量', exact: true }).count(), 0);
       assert.equal(await page.evaluate(() => window.testState.writes.length), 0);
       if (surface === 'workflow-readonly') {
-        await custom.click(); await output.click();
+        await output.click();
         assert.equal(await page.getByRole('spinbutton', { name: '图片宽度', exact: true }).isDisabled(), true);
         assert.equal(await page.getByRole('spinbutton', { name: '生成数量', exact: true }).isDisabled(), true);
         assert.equal(await page.evaluate(() => window.testState.writes.length), 0);
@@ -129,7 +376,7 @@ try {
       }
       if (surface !== 'configured') {
         const glyphs = page.locator('[data-aspect-ratio]');
-        assert.equal(await glyphs.count(), 15);
+        assert.equal(await glyphs.count(), 8);
         const previews = page.getByRole('group', { name: '图片常用比例', exact: true }).getByRole('button');
         assert.deepEqual((await previews.allTextContents()).map(text => text.trim()), ['1:1','3:2','2:3','4:3','3:4','16:9','9:16','21:9'], 'ratio previews retain numeric ratios without descriptive captions');
         const dimensions = await glyphs.evaluateAll(elements => elements.map(el => ({ ratio: el.dataset.aspectRatio, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height })));
@@ -146,16 +393,16 @@ try {
         assert.equal(await ratio.locator('[data-aspect-ratio]').count(), 1);
         await ratio.click();
       }
-      const beforeOpen = await page.evaluate(() => window.testState.writes.length);
-      await custom.click();
-      const width = page.getByRole('spinbutton', { name: '图片宽度', exact: true });
-      await width.waitFor();
-      assert.equal(await page.evaluate(() => window.testState.writes.length), beforeOpen);
+      const resolution = page.getByRole('radiogroup', { name: '图片分辨率' });
+      await resolution.getByRole('radio', { name: '4K' }).click();
+      assert.equal(await width.inputValue(), '3840');
+      await resolution.getByRole('radio', { name: '自动' }).click();
+      assert.equal(await width.inputValue(), '1920');
+      const beforeFocus = await page.evaluate(() => window.testState.writes.length);
+      await width.focus(); await width.press('Tab');
+      assert.equal(await page.evaluate(() => window.testState.writes.length), beforeFocus);
       await width.fill('1001'); await width.press('Tab');
       assert.equal(await width.inputValue(), '1008');
-      await custom.click(); await custom.click();
-      assert.equal(await width.inputValue(), '1008');
-      await custom.click();
       await output.click();
       const count = page.getByRole('spinbutton', { name: '生成数量', exact: true });
       await count.fill('4'); await count.press('Tab');
@@ -177,7 +424,7 @@ try {
       await page.setViewportSize({ width: 390, height: 1000 });
       if (screenshotDir && surface === 'studio') await page.locator('main').screenshot({ path: `${screenshotDir}/studio-parameters-light.png` });
       assert.deepEqual(errors, []);
-      console.log(`PASS ${surface}: ascending quality, visible ratio examples, collapsed sections preserve values and fit mobile`);
+      console.log(`PASS ${surface}: ascending quality, visible ratio examples, resolution and custom dimensions preserve values and fit mobile`);
     } finally { await context.unrouteAll({ behavior: 'ignoreErrors' }); await context.close(); }
   }
 } finally { await browser.close(); }

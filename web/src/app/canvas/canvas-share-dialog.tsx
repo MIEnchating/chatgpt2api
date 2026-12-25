@@ -1,5 +1,6 @@
 
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
 
 import { LoadingState } from "@/components/ui/loading-state";
 import { LabeledField } from "@/components/labeled-field";
@@ -61,7 +62,7 @@ export function CanvasShareDialog({ projectID, beforeShare, onClose, onShareChan
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
     <DialogContent className="sm:max-w-lg">
       <DialogHeader><DialogTitle>分享画布</DialogTitle><DialogDescription>拥有链接的人无需登录即可查看最新保存的画布，无法编辑或生成内容。Agent 对话和调用配置不会分享。</DialogDescription></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-      {loading ? <LoadingState compact label="正在读取分享状态" /> : error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : <>
+      {loading ? <LoadingState compact label="正在读取分享状态" /> : error ? <ErrorAlert><AlertDescription>{error}</AlertDescription></ErrorAlert> : <>
         {link ? <div className="space-y-3">
           <LabeledField className="grid gap-2 text-sm" label={<span>只读分享链接</span>}>{(fieldId) => <><Input id={fieldId} readOnly value={link} onFocus={(event) => event.currentTarget.select()} /></>}</LabeledField>
           <CodeBlockCopyButton variant="default" size="default" className="w-full" value={link}>复制链接</CodeBlockCopyButton>

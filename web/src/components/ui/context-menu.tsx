@@ -3,6 +3,7 @@
 
 import * as React from "react"
 import { ContextMenu as ContextMenuPrimitive } from "radix-ui"
+import { wrapControlLabels } from "./icon-label"
 import { cn } from "@/lib/utils"
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer"
 
@@ -50,6 +51,7 @@ function ContextMenuContent({
 }
 
 function ContextMenuItem({
+  children,
   className,
   inset,
   variant = "default",
@@ -68,7 +70,9 @@ function ContextMenuItem({
         className
       )}
       {...props}
-    />
+    >
+      {wrapControlLabels(children)}
+    </ContextMenuPrimitive.Item>
   )
 }
 

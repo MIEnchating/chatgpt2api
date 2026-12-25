@@ -1,4 +1,8 @@
 {
+  "list_generation_tasks": "查询生成任务",
+  "save_node_asset": "正在保存画布资产",
+  "create_asset_node": "正在插入资产",
+  "search_assets": "正在搜索资产库",
   "generate_node": "正在继续节点生成",
   "ask_user_question": "等待你补充信息",
   "update_plan": "正在更新执行计划",

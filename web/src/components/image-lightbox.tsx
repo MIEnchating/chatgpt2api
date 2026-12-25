@@ -3,6 +3,7 @@
 import { Badge } from "@/components/ui/badge";
 
 import { Button } from "@/components/ui/button";
+import { DialogOverlay } from "@/components/ui/dialog";
 
 
 import { OverlayLayerProvider, useOverlayLayer } from "@/lib/use-overlay-layer";
@@ -12,9 +13,9 @@ import { CaretRightIcon as ChevronRight } from "@phosphor-icons/react/dist/csr/C
 import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { FlipHorizontalIcon as FlipHorizontal2 } from "@phosphor-icons/react/dist/csr/FlipHorizontal";
 import { FlipVerticalIcon as FlipVertical2 } from "@phosphor-icons/react/dist/csr/FlipVertical";
-import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
-import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
-import { ArrowClockwiseIcon as RotateCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowArcLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowArcLeft";
+import { ArrowArcRightIcon } from "@phosphor-icons/react/dist/csr/ArrowArcRight";
 import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { MagnifyingGlassPlusIcon as ZoomIn } from "@phosphor-icons/react/dist/csr/MagnifyingGlassPlus";
 import { MagnifyingGlassMinusIcon as ZoomOut } from "@phosphor-icons/react/dist/csr/MagnifyingGlassMinus";
@@ -283,7 +284,7 @@ export function ImageLightbox({
     <OverlayLayerProvider value={layer}>
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay style={{ zIndex: layer - 1 }} className="fixed inset-y-0 left-0 h-dvh w-screen bg-black/50 data-[state=open]:animate-in data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0" />
+        <DialogOverlay style={{ zIndex: layer - 1 }} className="h-dvh w-screen bg-black/90" />
         <DialogPrimitive.Content
           data-overlay-layer={layer}
           style={{ zIndex: layer }}
@@ -409,11 +410,11 @@ export function ImageLightbox({
                 aria-label="重置图片"
                 tooltip="重置图片"
               >
-                <RefreshCw />
+                <ArrowCounterClockwiseIcon />
               </TooltipButton>
             </div>
-            <TooltipButton type="button" onClick={() => setRotation((value) => value - 90)} aria-label="向左旋转" tooltip="向左旋转"><RotateCcw /></TooltipButton>
-            <TooltipButton type="button" onClick={() => setRotation((value) => value + 90)} aria-label="向右旋转" tooltip="向右旋转"><RotateCw /></TooltipButton>
+            <TooltipButton type="button" onClick={() => setRotation((value) => value - 90)} aria-label="向左旋转" tooltip="向左旋转"><ArrowArcLeftIcon /></TooltipButton>
+            <TooltipButton type="button" onClick={() => setRotation((value) => value + 90)} aria-label="向右旋转" tooltip="向右旋转"><ArrowArcRightIcon /></TooltipButton>
             <TooltipButton type="button" onClick={() => setFlippedX((value) => !value)} aria-label="水平翻转" aria-pressed={flippedX} tooltip="水平翻转"><FlipHorizontal2 /></TooltipButton>
             <TooltipButton type="button" onClick={() => setFlippedY((value) => !value)} aria-label="垂直翻转" aria-pressed={flippedY} tooltip="垂直翻转"><FlipVertical2 /></TooltipButton>
             <TooltipButton type="button" onClick={handleDownload} aria-label="下载图片" tooltip="下载图片"><Download /></TooltipButton>

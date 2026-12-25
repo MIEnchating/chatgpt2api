@@ -4,10 +4,12 @@ import { useReasoningChoice } from "@/lib/use-reasoning-choice";
 import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
 import { Spinner } from "@/components/ui/spinner";
 import { useSearchParams } from "react-router-dom";
-import { LibraryScopeFilter, LibraryToolbar, LibraryViewSwitch, LibraryWorkspace } from "@/components/library-workspace";
+import { LibraryIllustration, LibraryResults, LibrarySkeleton, LibraryScopeFilter, LibraryToolbar, LibraryViewSwitch, LibraryWorkspace } from "@/components/library-workspace";
 import { WorkflowList } from "./workflow-list";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
-import { Alert, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription } from "@/components/ui/alert";
+import { ArrowLeftIcon } from "@phosphor-icons/react/dist/csr/ArrowLeft";
 import { ClockIcon } from "@phosphor-icons/react/dist/csr/Clock";
 import { Card, CardFooter } from "@/components/ui/card";
 import { TooltipButton } from "@/components/ui/tooltip";
@@ -15,11 +17,10 @@ import { watchCreationTasks, waitForCreationTask } from "@/lib/creation-task-eve
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
 import { FolderSimpleIcon } from "@phosphor-icons/react/dist/csr/FolderSimple";
-import { ImageIcon as WorkflowImageIcon } from "@phosphor-icons/react/dist/csr/Image";
 import { PlusCircleIcon } from "@phosphor-icons/react/dist/csr/PlusCircle";
 import { SquaresFourIcon } from "@phosphor-icons/react/dist/csr/SquaresFour";
 import { StackIcon } from "@phosphor-icons/react/dist/csr/Stack";
-import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
+import { AgentIcon } from "@/components/agent/agent-icon";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
 import { GlobeIcon as Globe2 } from "@phosphor-icons/react/dist/csr/Globe";
@@ -45,17 +46,19 @@ import { freezeWorkflowReferences, ownedWorkflowTaskReferences, settleWorkflowRe
 import { runCurrentWorkflowAgentDraft } from "@/app/workflows/workflow-agent-draft-lifecycle";
 import { assetListKey, managedImageAsset, mergeAssetLibrary } from "@/app/assets/asset-library";
 import { Button } from "@/components/ui/button";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { AuthenticatedImage } from "@/components/authenticated-image";
 import { ManagementPage, ManagementPagination } from "@/components/management-page";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
+import { ContentLoading, FormLoading, PageLoading } from "@/components/page-loading";
 import { LoadingState } from "@/components/ui/loading-state";
 import { SearchInput } from "@/components/ui/search-input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useMyAssets } from "@/lib/use-my-assets";
-import { createChatGenerationTask, createImageEditTask, createImageGenerationTask, deleteManagedImages, fetchManagedImages, fetchModelConfig, imageReferenceImageLimit, type CreationTask, type ImageGenerationPreferences, type ImageQuality, type ModelConfig } from "@/lib/api";
+import { createChatGenerationTask, createImageEditTask, createImageGenerationTask, deleteManagedImages, fetchManagedImages, fetchModelConfig, imageReferenceImageLimit, type CreationTask, type ImageGenerationPreferences, isImageQuality, type ModelConfig } from "@/lib/api";
 import { deleteStoredImages, imageToDataURL, uploadImage } from "@/services/image-storage";
 import { clearWorkflowTaskHistory, deleteWorkflow, draftWorkflowWithAgent, fetchWorkflowTaskHistory, fetchWorkflows, initializeWorkflows, saveWorkflow, touchWorkflowLastRun, type CreativeWorkflow, type WorkflowTaskHistoryPage, type WorkflowTaskHistoryQuery } from "@/services/api/workflows";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
@@ -137,11 +140,13 @@ function taskText(task: CreationTask) {
     .join("\n\n");
 }
 
+const workflowGridClassName = "grid grid-cols-1 gap-section @min-[36rem]/workflows:grid-cols-2 @min-[56rem]/workflows:grid-cols-3 @min-[80rem]/workflows:grid-cols-4";
+
 export function CreativeWorkflowWorkspace(props: CreativeWorkflowWorkspaceProps = {}) {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/workflows");
   const sessionRevision = useAuthSessionRevision();
   if (isCheckingAuth || !session || getCachedAuthSession()?.key !== session.key) {
-    return <LoadingState label="正在加载工作流" />;
+    return props.embedded ? <ContentLoading label="正在加载工作流" /> : <PageLoading label="正在加载工作流" />;
   }
   return <CreativeWorkflowWorkspaceContent key={`${session.key}:${sessionRevision}`} {...props} session={session} />;
 }
@@ -214,8 +219,9 @@ function CreativeWorkflowWorkspaceContent({
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentScope, setAgentScope] = useState<"private" | "public">("private");
-  const agentReasoning = useReasoningChoice(models?.agent_reasoning_efforts, preferences.default_text_reasoning_effort);
-  const promptReasoning = useReasoningChoice(models?.text_reasoning_efforts, preferences.default_text_reasoning_effort);
+  const agentReasoning = useReasoningChoice(models?.agent_reasoning_efforts);
+  const seriesTextModel = running ? resolveWorkflowTextModel(running, models, preferences) : "";
+  const promptReasoning = useReasoningChoice(models?.text_reasoning_efforts);
   const [agentModel, setAgentModel] = useState("");
   const [agentReferences, setAgentReferences] = useState<WorkflowReference[]>([]);
   const [agentBusy, setAgentBusy] = useState(false);
@@ -462,10 +468,10 @@ function CreativeWorkflowWorkspaceContent({
   }, [clearingTaskHistory, isCurrentWorkspace, taskHistoryAttempt, taskHistoryOpen, taskHistoryQuery, taskHistoryRevision]);
 
   const historyTasks = useMemo(() => {
-    if (!taskHistoryPage) return [];
+    if (!taskHistoryOpen || !taskHistoryPage) return [];
     const local = new Map(tasks.map((task) => [task.id, task]));
     return restoreWorkflowTasks(taskHistoryPage.items).map((task) => local.get(task.id) || task);
-  }, [taskHistoryPage, tasks]);
+  }, [taskHistoryOpen, taskHistoryPage, tasks]);
   const localHistoryTasks = useMemo(() => tasks.filter((task) => !task.backend_task_ids.length), [tasks]);
 
   useEffect(() => {
@@ -478,11 +484,17 @@ function CreativeWorkflowWorkspaceContent({
     if (nextModel !== agentModel) setAgentModel(nextModel);
   }, [agentModel, models, preferences.default_text_model]);
 
-  const directTaskPollIDSet = new Set(directTaskPollIDs);
-  const recoveryBatchKey = JSON.stringify(tasks
-    .filter(task => task.status === "running" && task.backend_task_ids.some(id => !directTaskPollIDSet.has(id)))
-    .map(task => task.id).sort());
-  const runningTaskCount = tasks.filter((task) => task.status === "running").length;
+  const { recoveryBatchKey, runningTaskCount } = useMemo(() => {
+    const directTaskPollIDSet = new Set(directTaskPollIDs);
+    const batchIDs: string[] = [];
+    let runningTaskCount = 0;
+    for (const task of tasks) {
+      if (task.status !== "running") continue;
+      runningTaskCount++;
+      if (task.backend_task_ids.some(id => !directTaskPollIDSet.has(id))) batchIDs.push(task.id);
+    }
+    return { recoveryBatchKey: JSON.stringify(batchIDs.sort()), runningTaskCount };
+  }, [directTaskPollIDs, tasks]);
 
   useEffect(() => {
     const batchIDs: string[] = JSON.parse(recoveryBatchKey);
@@ -932,8 +944,8 @@ function CreativeWorkflowWorkspaceContent({
       throw new Error("管理员尚未配置可用的图片模型");
     }
     const count = Math.max(1, Math.min(10, countOverride || runtime.count));
-    const quality = ["low", "medium", "high"].includes(runtime.quality)
-      ? (runtime.quality as ImageQuality)
+    const quality = isImageQuality(runtime.quality)
+      ? runtime.quality
       : undefined;
     const stream = preferences.stream;
     const partialImages = preferences.partial_images || undefined;
@@ -1052,8 +1064,8 @@ function CreativeWorkflowWorkspaceContent({
             generationSource: "workflow" as const,
           };
           const submitted = imageFiles.length
-            ? await createImageEditTask(clientTaskID, imageFiles, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, undefined, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal })
-            : await createImageGenerationTask(clientTaskID, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, undefined, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal });
+            ? await createImageEditTask(clientTaskID, imageFiles, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, runtime.output_format, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal })
+            : await createImageGenerationTask(clientTaskID, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, runtime.output_format, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal });
           taskController.signal.throwIfAborted();
           updateTasks((current) => current.map((task) =>
             task.id === localTaskID
@@ -1478,12 +1490,6 @@ function CreativeWorkflowWorkspaceContent({
     setAgentOpen(false);
   }
 
-  if (loading) {
-    return (
-      <LoadingState label="正在加载工作流" />
-    );
-  }
-
   const createWorkflow = (mode: CreativeWorkflow["mode"]) =>
     replaceEditor(
       createBlankWorkflow(
@@ -1513,7 +1519,7 @@ function CreativeWorkflowWorkspaceContent({
           : "全部工作流";
   const workflowActions = (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
+      <DropdownMenuTrigger asChild disabled={loading}>
         <Button>
           <PlusCircleIcon className="size-4.5" aria-hidden="true" />
           创建
@@ -1522,10 +1528,10 @@ function CreativeWorkflowWorkspaceContent({
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-48">
         <DropdownMenuItem onSelect={() => setAgentOpen(true)}>
-          <Bot />Agent 创建
+          <AgentIcon />Agent 创建
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => createWorkflow("single_image")}>
-          <WorkflowImageIcon className="size-4.5" aria-hidden="true" />
+          <ImageIcon className="size-4.5" aria-hidden="true" />
           新建工作流
         </DropdownMenuItem>
         <DropdownMenuItem onSelect={() => createWorkflow("multi_image_series")}>
@@ -1540,13 +1546,17 @@ function CreativeWorkflowWorkspaceContent({
     </DropdownMenu>
   );
 
+  const workflowError = loadError ? (
+    <PageError icon={WorkflowIcon} title="无法加载工作流" description={loadError} headingLevel={editorRoute ? 1 : 2}>
+      <PageErrorRetry onClick={() => setLoadAttempt((n) => n + 1)} />
+    </PageError>
+  ) : null;
+
   return (
     <ManagementPage aria-label="工作流">
       {editorRoute ? (
-        loadError ? (
-          <EmptyState role="alert" title="无法加载工作流" description={loadError} action={<Button variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} />
-        ) : resolvedEditorRoute !== editorRouteKey ? (
-          <LoadingState label="正在加载工作流编辑器" />
+        loadError ? workflowError : loading || resolvedEditorRoute !== editorRouteKey ? (
+          <FormLoading label="正在加载工作流编辑器" className="p-page" />
         ) : editing ? (
           <WorkflowEditor
             key={editorRouteKey}
@@ -1564,17 +1574,15 @@ function CreativeWorkflowWorkspaceContent({
             onClose={() => replaceEditor(null)}
           />
         ) : (
-          <EmptyState
-            title="无法打开工作流"
-            description="工作流不存在，或当前账号没有编辑权限。"
-            action={<Button onClick={() => replaceEditor(null)}>返回工作流</Button>}
-          />
+          <PageError icon={LockKeyhole} title="无法打开工作流" description="工作流不存在，或当前账号没有编辑权限。">
+            <Button size="lg" onClick={() => replaceEditor(null)}><ArrowLeftIcon aria-hidden="true" />返回工作流</Button>
+          </PageError>
         )
       ) : (
         <LibraryWorkspace
           title="工作流"
           sidebarAction={
-            <TooltipButton tooltip="创建工作流" onClick={() => createWorkflow("single_image")}>
+            <TooltipButton disabled={loading} tooltip="创建工作流" onClick={() => createWorkflow("single_image")}>
               <PlusCircleIcon />
             </TooltipButton>
           }
@@ -1584,7 +1592,7 @@ function CreativeWorkflowWorkspaceContent({
                 {(
                   [
                     { value: "all", label: "全部工作流", icon: SquaresFourIcon },
-                    { value: "single_image", label: "单图工作流", icon: WorkflowImageIcon },
+                    { value: "single_image", label: "单图工作流", icon: ImageIcon },
                     { value: "multi_image_series", label: "多图系列", icon: StackIcon },
                   ] as const
                 ).map(({ value, label, icon: Icon }) => {
@@ -1632,7 +1640,7 @@ function CreativeWorkflowWorkspaceContent({
           }
           footer={
             !hideTaskList ? (
-              <Button variant="ghost" className="h-10 w-full justify-start gap-2 px-3" aria-label="任务记录" onClick={() => setTaskHistoryOpen(true)}>
+              <Button variant="ghost" className="h-10 w-full justify-start gap-2 px-3" disabled={loading} aria-label="任务记录" onClick={() => setTaskHistoryOpen(true)}>
                 {runningTaskCount ? <Spinner className="size-4.5" /> : <FileTextIcon className="size-4.5" aria-hidden="true" />}任务记录
                 {runningTaskCount ? <Badge variant="secondary">{runningTaskCount}</Badge> : null}
               </Button>
@@ -1654,18 +1662,14 @@ function CreativeWorkflowWorkspaceContent({
                 <LibraryScopeFilter label="工作流范围" value={scopeFilter} onChange={setScopeFilter} />
                 <LibraryViewSwitch label="工作流视图" value={view} onChange={setView} />
               </LibraryToolbar>
-              <ScrollArea
-                className="min-h-0 min-w-0 flex-1"
-                contentClassName="p-page pr-page-end"
-                onWheel={(event) => event.stopPropagation()}
-              >
-                <div className="flex w-full flex-col gap-section">
-                  {loading && !items.length ? (
-                    <LoadingState label="正在加载工作流" />
-                  ) : loadError && !items.length ? (
-                    <EmptyState role="alert" title="无法加载工作流" description={loadError} action={<Button variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} />
+              {!items.length && loadError ? workflowError : (
+                <LibraryResults>
+                  {loading ? (
+                    <ContentLoading label="正在加载工作流" className="@container/workflows p-page pr-page-end">
+                      <LibrarySkeleton gridClassName={workflowGridClassName} view={view} />
+                    </ContentLoading>
                   ) : visibleWorkflows.length ? (
-                    <section aria-label="工作流列表" className="@container/workflows">
+                    <section aria-label="工作流列表" className="@container/workflows p-page pr-page-end">
                       {view === "list" ? (
                         <WorkflowList
                           items={visibleWorkflows}
@@ -1677,7 +1681,7 @@ function CreativeWorkflowWorkspaceContent({
                       ) : (
                         <div
                           data-workflow-grid
-                          className="grid grid-cols-1 gap-section @min-[36rem]/workflows:grid-cols-2 @min-[56rem]/workflows:grid-cols-3 @min-[80rem]/workflows:grid-cols-4"
+                          className={workflowGridClassName}
                         >
                           {visibleWorkflows.map((workflow) => (
                             <WorkflowCard
@@ -1694,12 +1698,12 @@ function CreativeWorkflowWorkspaceContent({
                     </section>
                   ) : (
                     <EmptyState
-                      icon={WorkflowIcon}
+                      headingLevel={2}
+                      media={<LibraryIllustration icon={WorkflowIcon} />}
                       title={items.length ? "没有匹配的工作流" : "还没有工作流"}
                       description={
                         items.length ? "试试其他关键词，或清除筛选查看全部工作流。" : "创建一个模板，开始组织你的创作步骤。"
                       }
-                      className="min-h-72"
                       action={
                         items.length ? (
                           <Button
@@ -1714,18 +1718,7 @@ function CreativeWorkflowWorkspaceContent({
                             清除筛选
                           </Button>
                         ) : (
-                          <Button
-                            onClick={() =>
-                              replaceEditor(
-                                createBlankWorkflow(
-                                  models,
-                                  preferences,
-                                  "single_image",
-                                  workflowGenerationDefaults(preferences, generationDefaults, sessionTextChannelID),
-                                ),
-                              )
-                            }
-                          >
+                          <Button onClick={() => createWorkflow("single_image")}>
                             <Plus />
                             新建工作流
                           </Button>
@@ -1733,18 +1726,20 @@ function CreativeWorkflowWorkspaceContent({
                       }
                     />
                   )}
-                </div>
-              </ScrollArea>
-              <ManagementPagination
-                page={safePage}
-                totalPages={totalPages}
-                totalItems={filteredItems.length}
-                pageSize={pageSize}
-                pageSizeOptions={[12, 24, 48]}
-                itemLabel="个"
-                onPageChange={setPage}
-                onPageSizeChange={setPageSize}
-              />
+                </LibraryResults>
+              )}
+              {filteredItems.length > 0 ? (
+                <ManagementPagination
+                  page={safePage}
+                  totalPages={totalPages}
+                  totalItems={filteredItems.length}
+                  pageSize={pageSize}
+                  pageSizeOptions={[12, 24, 48]}
+                  itemLabel="个"
+                  onPageChange={setPage}
+                  onPageSizeChange={setPageSize}
+                />
+              ) : null}
             </>
           )}
         </LibraryWorkspace>
@@ -1819,7 +1814,7 @@ function CreativeWorkflowWorkspaceContent({
         onReferencesAdd={(files) => void addReferences(files, "workflow")}
         onReferenceRemove={removeWorkflowReference}
         onRun={() => void runWorkflow()}
-        reasoningPicker={running && <ReasoningEffortPicker {...promptReasoning(resolveWorkflowTextModel(running, models, preferences))} disabled={seriesDraftLoading} />}
+        reasoningPicker={running && <ReasoningEffortPicker label="提示词生成模型" model={seriesTextModel} choice={promptReasoning(seriesTextModel)} disabled={seriesDraftLoading} />}
         onGenerateDrafts={() => void generateSeriesDrafts()}
         onRunAll={() => void runAllSeriesDrafts()}
         onRunDraft={(draft, index) => void runOneSeriesDraft(draft, index)}
@@ -1835,7 +1830,7 @@ function CreativeWorkflowWorkspaceContent({
         prompt={agentPrompt}
         scope={agentScope}
         model={agentModel}
-        reasoningPicker={<ReasoningEffortPicker {...agentReasoning(agentModel)} disabled={agentBusy || referenceBusy} />}
+        reasoning={agentReasoning(agentModel)}
         models={models}
         references={agentReferences}
         draft={agentDraft}
@@ -1881,10 +1876,10 @@ function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow:
           {isSeries ? <StackIcon /> : <ImageIcon />}
           {isSeries ? "多图生成" : "单图生成"}
         </Badge>
-        <span className="truncate text-xs text-muted-foreground" title={workflow.category}>{workflow.category || "未分类"}</span>
+        <span className="truncate text-xs text-muted-foreground" data-tooltip={workflow.category}>{workflow.category || "未分类"}</span>
         <span className="ml-auto flex shrink-0 items-center gap-1 text-xs text-muted-foreground">
           {workflow.scope === "public" ? <Globe2 className="size-3.5" /> : <LockKeyhole className="size-3.5" />}
-          {workflow.scope === "public" ? "公开" : "个人"}
+          <span>{workflow.scope === "public" ? "公开" : "个人"}</span>
         </span>
       </div>
       <div className="min-w-0 flex-1 space-y-1 px-4">
@@ -1894,7 +1889,7 @@ function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow:
             variant="ghost"
             className="h-auto w-full justify-start p-0 text-left text-base font-semibold whitespace-normal"
             aria-label={`运行工作流：${workflow.name}`}
-            title={workflow.name}
+            data-tooltip={workflow.name}
             onClick={onRun}
           >
             <span className="line-clamp-2 [overflow-wrap:anywhere]">{workflow.name}</span>
@@ -1911,13 +1906,13 @@ function WorkflowCard({ workflow, onRun, onEdit, onCopy, onDelete }: { workflow:
           <time
             className="ml-auto flex items-center gap-1 tabular-nums"
             dateTime={workflow.last_run_at}
-            title={`最近运行 ${lastRun.toLocaleString("zh-CN")}`}
+            data-tooltip={`最近运行 ${lastRun.toLocaleString("zh-CN")}`}
           >
             <ClockIcon className="size-3.5" />
             <span className="sr-only">最近运行</span>
-            {lastRun.toLocaleString("zh-CN", {
+            <span>{lastRun.toLocaleString("zh-CN", {
               year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
-            })}
+            })}</span>
           </time>
         ) : <span className="ml-auto">尚未运行</span>}
       </div>
@@ -1948,7 +1943,7 @@ function WorkflowAssetPicker({ assets, loading, error, onRetry, imageOnly = fals
         <DialogHeader><DialogTitle>选择资产</DialogTitle><DialogDescription>{imageOnly ? "选择图片作为工作流的持久风格模板。" : "选择文本填入变量或提示词，选择图片作为参考图。"}</DialogDescription></DialogHeader>
         <SearchInput value={query} onValueChange={setQuery} placeholder="搜索资产名称、内容或标签" />
         <ScrollArea data-slot="dialog-body" className="min-h-0 max-h-[min(58dvh,560px)] flex-1" contentClassName="grid gap-3 py-1">
-          {error ? <Alert variant="destructive" role="alert" className="flex flex-wrap items-center gap-2"><AlertDescription className="min-w-0 flex-1">{error}</AlertDescription><Button variant="outline" size="sm" onClick={onRetry} disabled={loading}>重试</Button></Alert> : null}
+          {error ? <ErrorAlert role="alert" className="flex flex-wrap items-center gap-2"><AlertDescription className="min-w-0 flex-1">{error}</AlertDescription><Button variant="outline" size="sm" onClick={onRetry} disabled={loading}>重试</Button></ErrorAlert> : null}
           {loading && !filtered.length ? (
             <LoadingState className="h-48" label="正在加载资产" />
           ) : filtered.length ? (

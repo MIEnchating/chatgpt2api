@@ -1,3 +1,4 @@
+import { ErrorAlert } from "@/components/error-alert";
 import { useId, useState } from "react";
 import { nanoid } from "nanoid";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
@@ -123,7 +124,7 @@ export function CanvasAgentGoalControl({ goal, busy, canAutoContinue, onSave, on
               </SelectContent>
             </Select>
           </Field> : null}
-          {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
+          {error ? <ErrorAlert role="alert">{error}</ErrorAlert> : null}
         </ScrollArea>
         <DialogFooter className="flex-row flex-wrap items-center">
           {goal ? <Button type="button" variant="ghost" className="mr-auto" disabled={busy || saving} onClick={() => { void save(); }}>清除目标</Button> : null}

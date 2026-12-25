@@ -1,6 +1,6 @@
 import type { CanvasDocument } from "@/services/api/canvas";
 import { canvasAgentHistoryChanges, canvasAgentHistoryReceipt } from "./agent/canvas-agent-history";
-import { isCanvasAgentSession } from "./agent/canvas-agent-sessions";
+import { isCanvasAgentSession, parseCanvasAgentSessions } from "./agent/canvas-agent-sessions";
 import { mergeCanvasDocuments } from "./canvas-document-merge";
 
 type SubmitCanvasSaveOptions = {
@@ -52,4 +52,28 @@ export async function flushCanvasSaves({ save, getChangeVersion, getProjectID, m
     if (getChangeVersion() === version) return true;
   }
   return false;
+}
+
+export function canvasRecoveryCopy(local: CanvasDocument, complete: CanvasDocument): CanvasDocument {
+  if (local.id !== complete.id || complete.agent_history_partial) throw new Error("无法读取完整画布，当前修改仍保留在本页");
+  const sessions = new Map(parseCanvasAgentSessions(complete.agent_sessions).map(session => [session.id, session]));
+  for (const session of parseCanvasAgentSessions(local.agent_sessions)) sessions.set(session.id, session);
+  const encoder = new TextEncoder();
+  let title = "";
+  for (const char of local.title || "未命名画布") {
+    if (encoder.encode(title + char + " 副本").length > 200) break;
+    title += char;
+  }
+  for (const id of local.deleted_agent_session_ids || []) sessions.delete(id);
+  return {
+    ...local,
+    title: title + " 副本",
+    agent_run: undefined,
+    pending_agent_request: undefined,
+    agent_sessions: [...sessions.values()],
+    agent_history_partial: undefined,
+    agent_session_summaries: undefined,
+    agent_session_updates: undefined,
+    deleted_agent_session_ids: undefined,
+  };
 }

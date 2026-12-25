@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   CANVAS_MAX_ZOOM,
   CANVAS_MIN_ZOOM,
+  focusCanvasSelectionViewport,
   canvasGridMetrics,
   canvasConnectionInViewport,
   buildCanvasConnectionIndex,
@@ -157,4 +158,18 @@ test("incremental connection indexes retain geometry without copying media or sc
   const current = { ...geometry, x: 100, url: "data:image/png;base64,large-media", script_project: { shots: [{ prompt: "large script" }] } };
   updateCanvasConnectionGeometry(index, new Map([["a", current]]));
   assert.deepEqual(index.geometryByNode.get("a"), { x: 100, y: 0, width: 300, height: 200 });
+});
+
+test("manual selection focus fits all selected nodes outside the floating Agent and dock", () => {
+  const nodes = [{ x: -900, y: -100, width: 300, height: 200 }, { x: 120, y: 240, width: 320, height: 100 }];
+  for (const panel of [{ left: 800, right: 1200 }, { left: 0, right: 400 }]) {
+    const view = focusCanvasSelectionViewport(nodes, 1200, 720, 92, panel);
+    for (const node of nodes) {
+      const x = view.x + node.x * view.zoom, y = view.y + node.y * view.zoom;
+      assert.ok(x >= 0 && (x >= panel.right || x + node.width * view.zoom <= panel.left));
+      assert.ok(x + node.width * view.zoom <= 1200 && y >= 0 && y + node.height * view.zoom < 628);
+    }
+  }
+  assert.equal(focusCanvasSelectionViewport([], 960, 640, 80), null);
+  assert.equal(focusCanvasSelectionViewport(nodes, 400, 640, 80, { left: 0, right: 400 }), null);
 });

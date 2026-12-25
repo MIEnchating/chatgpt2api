@@ -316,6 +316,7 @@ func NewApp() (*App, error) {
 	app.modelPricingCache = service.NewRelayModelPricingCache(storageBackend)
 	app.fileLifecycle = fileLifecycle
 	canvas.SetFileReferenceProtector(fileLifecycle)
+	canvas.SetModuleRestrictions(auth.CanvasModuleRestrictions)
 	workflows.SetFileReferenceProtector(fileLifecycle)
 	myAssets.SetFileReferenceProtector(fileLifecycle)
 	app.history.SetFileReferenceProtector(fileLifecycle)
@@ -360,6 +361,8 @@ func NewApp() (*App, error) {
 	app.canvasAgent = service.NewCanvasAgentService(ctx, app.agentExecutions, canvas, app.agentSkills, app.runAgentModel, app.runCanvasAgentMedia)
 	app.canvasAgent.SetWorkflowService(workflows)
 	app.canvasAgent.SetPromptCatalog(app.canvasAgentPromptCatalog)
+	app.canvasAgent.SetGenerationTasks(app.tasks, app.history)
+	app.canvasAgent.SetAssetLibrary(app.myAssets, app.myAssetOwners)
 	app.canvasAgent.SetVideoModels(app.canvasAgentVideoModels)
 	app.canvasAgent.SetVideoMerger(app.mergeCanvasVideos)
 	app.canvasAgent.SetVideoAnalyzer(app.analyzeCanvasVideo)
@@ -1078,11 +1081,17 @@ func firstString(values []string, fallback string) string {
 
 // The built SPA only loads same-origin scripts and styles. Media and API
 // calls may reach other HTTPS origins (object storage, upstream image hosts).
-const webContentSecurityPolicy = `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
+const webContentSecurityPolicy = `default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: http: https:; media-src 'self' data: blob: http: https:; font-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
 
 func (a *App) serveWeb(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Security-Policy", webContentSecurityPolicy)
-	w.Header().Set("X-Frame-Options", "DENY")
+	if r.URL.Path == "/motion-sandbox.html" {
+		// Only the opaque film worker host accepts project scripts.
+		w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline' 'unsafe-eval'; worker-src blob:; connect-src 'none'; base-uri 'none'; form-action 'none'")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	} else {
+		w.Header().Set("Content-Security-Policy", webContentSecurityPolicy)
+		w.Header().Set("X-Frame-Options", "DENY")
+	}
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
 	frontend.Handler().ServeHTTP(w, r)

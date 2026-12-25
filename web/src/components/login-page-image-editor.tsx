@@ -239,14 +239,15 @@ export function LoginPageImageEditor({
         />
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs leading-5 text-muted-foreground">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
         <span>
           水平 {transform.positionX.toFixed(0)}% / 垂直 {transform.positionY.toFixed(0)}%
         </span>
         <Button
           type="button"
           variant="ghost"
-
+          size="xs"
+          className="h-7 px-0"
           onClick={() => commitTransform(LOGIN_PAGE_IMAGE_DEFAULT_TRANSFORM)}
         >
           <RotateCcw  />

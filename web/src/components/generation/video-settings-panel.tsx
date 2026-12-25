@@ -1,8 +1,10 @@
 import { videoSupportsDraft } from "@/lib/video-model-capabilities";
 import { Label } from "@/components/ui/label";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { InputGroup, InputGroupInput, InputGroupAddon } from "@/components/ui/input-group";
 
+import { Toggle } from "@/components/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { VideoParameterInputs } from "./video-parameter-inputs";
 import type { VideoParameterValues } from "@/lib/video-model-contracts";
@@ -53,6 +55,20 @@ export type VideoSettingsValue = {
   taskCount: number;
 };
 
+export type VideoSettingsSection = "parameters" | "materials";
+
+export function VideoSettingsSections({ value, count, onChange }: {
+  value: VideoSettingsSection;
+  count?: number;
+  onChange: (section: VideoSettingsSection) => void;
+}) {
+  return <ToggleGroup type="single" aria-label="视频设置分区" className="grid w-full grid-cols-2" value={value}
+    onValueChange={section => { if (section === "parameters" || section === "materials") onChange(section); }}>
+    <ToggleGroupItem value="parameters"><SlidersHorizontalIcon />生成参数</ToggleGroupItem>
+    <ToggleGroupItem value="materials"><PaperclipIcon />参考资产{count ? ` · ${count}` : ""}</ToggleGroupItem>
+  </ToggleGroup>;
+}
+
 export function VideoSettingsPanel({
   model,
   value,
@@ -70,8 +86,12 @@ export function VideoSettingsPanel({
   ruleValues?: VideoModelContractRuleValues;
   contract?: VideoModelContract;
 }) {
-  const capabilitySource: VideoModelCapabilitySource = contract ?? model;
+  const activeContract = contract ?? videoModelContract(model);
+  const supportsDraft = videoSupportsDraft(model, activeContract);
+  const capabilitySource: VideoModelCapabilitySource = activeContract ?? model;
   const sizeOptions = videoSizeOptions(capabilitySource);
+  const automaticSize = sizeOptions.find(size => videoWorkbenchRatioForSize(size) === "adaptive");
+  const explicitSizes = sizeOptions.filter(size => size !== automaticSize);
   const dimensionOptions = sizeOptions.filter((item) => /^\d+x\d+$/i.test(item));
   const usesDimensionInputs = dimensionOptions.length > 0 && dimensionOptions.length === sizeOptions.length;
   const secondsOptions = videoSecondsOptions(capabilitySource);
@@ -84,7 +104,6 @@ export function VideoSettingsPanel({
     ? "自动"
     : (/^\d+x\d+$/i.test(displaySize) ? displaySize : [displayResolution, displayRatio].filter(Boolean).join(" · ")).replace(/x/gi, "×");
   const allowsCustomDuration = videoAllowsCustomDuration(capabilitySource);
-  const activeContract = contract ?? videoModelContract(model);
   const range = activeContract?.capability.seconds_range;
   const minimumSeconds = range?.min ?? positiveSeconds[0] ?? 1;
   const maximumSeconds = range ? range.max ?? undefined : positiveSeconds.at(-1) || minimumSeconds;
@@ -98,7 +117,7 @@ export function VideoSettingsPanel({
   const resolutionOptions = videoWorkbenchResolutionOptions(capabilitySource);
   const audioDisabled = audioControl === "always";
   const taskCount = Math.max(1, Math.min(6, Math.floor(value.taskCount || 1)));
-  const contractUI = videoContractUIState(contract ?? videoModelContract(model), {
+  const contractUI = videoContractUIState(activeContract, {
     ...ruleValues,
     size: displaySize,
     resolution: displayResolution,
@@ -106,62 +125,80 @@ export function VideoSettingsPanel({
     generate_audio: audioControl === "always" || value.generateAudio,
     watermark: value.watermark,
   });
+  const referenceCount = Number(ruleValues?.reference_image || 0) + Number(ruleValues?.reference_video || 0) + Number(ruleValues?.reference_audio || 0);
+  const mode = referenceCount > 0 ? "reference" : ruleValues?.first_frame || ruleValues?.last_frame ? "image" : "text";
+  const parameters = activeContract?.capability.parameters?.filter(parameter => !parameter.modes?.length || parameter.modes.includes(mode)) || [];
   const hidden = (field: "size" | "resolution" | "duration" | "generate_audio" | "watermark") => contractUI.hidden.has(field);
   const disabled = (field: "size" | "resolution" | "duration" | "generate_audio" | "watermark") => contractUI.disabled.has(field);
 
   return (
     <div className="@container flex min-w-0 flex-col gap-4">
-      {videoSupportsDraft(model, contract) ? <Label className="flex items-center justify-between gap-3">先生成样片（480p）<Switch aria-label="先生成样片" checked={value.draft === true} onCheckedChange={draft => onChange({ draft, ...(draft ? { resolution: "480p" } : {}) })} /></Label> : null}
-      {(!hidden("resolution") && resolutionOptions.length > 0) || (!hidden("size") && sizeOptions.length > 0) || (!coreOnly && !hidden("duration")) ? <Card size="sm" role="group" aria-label="画面设置">
-        <CardHeader><CardTitle>画面设置</CardTitle></CardHeader>
-        <CardContent className="grid min-w-0 gap-4">
-          {!hidden("resolution") && resolutionOptions.length > 0 ? <section className={resolutionOptions.length === 1 && resolutionValid ? "flex items-center justify-between gap-3" : "space-y-2.5"}>
-            <ImageParameterLabel help="更高清晰度通常需要更长生成时间。">清晰度</ImageParameterLabel>
-            <ToggleGroup type="single" value={displayResolution} onValueChange={(resolution) => { if (resolution) onChange({ resolution }); }} disabled={disabled("resolution")} aria-label="视频清晰度" className={cn("w-full grid", resolutionOptions.length === 1 ? "w-24 grid-cols-1" : resolutionOptions.length === 3 ? "grid-cols-3" : "grid-cols-2")}>
-              {resolutionOptions.map((resolution) => <ToggleGroupItem key={resolution} value={resolution} disabled={videoSupportsDraft(model, contract) && value.draft && resolution !== "480p"} className="min-w-0 uppercase">{resolution}</ToggleGroupItem>)}
-            </ToggleGroup>
-            {!resolutionValid ? <p className="text-[11px] text-destructive">当前模型不支持该清晰度</p> : null}
+      {supportsDraft ? <Label className="flex items-center justify-between gap-3">先生成样片（480p）<Switch aria-label="先生成样片" checked={value.draft === true} onCheckedChange={draft => onChange({ draft, ...(draft ? { resolution: "480p" } : {}) })} /></Label> : null}
+      {(!hidden("resolution") && resolutionOptions.length > 0) || (!hidden("size") && sizeOptions.length > 0) || (!coreOnly && !hidden("duration")) ? <div role="group" aria-label="画面设置" className="grid min-w-0 gap-4">
+          {!hidden("resolution") && resolutionOptions.length > 0 ? <section className={resolutionOptions.length === 1 ? "flex flex-wrap items-center justify-between gap-2" : "grid gap-2"}>
+            <ImageParameterLabel>分辨率</ImageParameterLabel>
+            {resolutionOptions.length === 1
+              ? <span className="text-sm font-medium uppercase tabular-nums">{displayResolution}</span>
+              : <ToggleGroup type="single" size="sm" variant="outline" spacing={0} value={displayResolution}
+                  onValueChange={resolution => { if (resolution) onChange({ resolution }); }}
+                  disabled={disabled("resolution")} aria-label="视频清晰度" className="grid w-full auto-cols-fr grid-flow-col">
+                  {resolutionOptions.map(resolution => <ToggleGroupItem key={resolution} value={resolution}
+                    disabled={supportsDraft && value.draft && resolution !== "480p"} className="h-8 min-w-0 px-1 uppercase">{resolution}</ToggleGroupItem>)}
+                </ToggleGroup>}
+            {!resolutionValid ? <p className="text-xs text-destructive">当前模型不支持该清晰度</p> : null}
           </section> : null}
 
-          {!hidden("size") && (sizeOptions.length > 0 || usesDimensionInputs) ? <section className="space-y-2.5">
+          {!hidden("size") && sizeOptions.length > 0 ? <section className="space-y-2.5">
             <div className="flex items-center justify-between gap-3">
               <ImageParameterLabel help={usesDimensionInputs ? "输入视频宽高，或从下方选择画幅比例。" : "选择视频输出的画幅比例。"}>画幅比例</ImageParameterLabel>
-              <GenerationSizeBadge>{videoSizePreview}</GenerationSizeBadge>
+              <div className="flex items-center gap-2">
+                {!automaticSize && <GenerationSizeBadge>{videoSizePreview}</GenerationSizeBadge>}
+                {automaticSize && <Toggle size="sm" disabled={disabled("size")} pressed={displaySize === automaticSize} aria-label="视频自动尺寸" onClick={() => onChange({ size: automaticSize })}>自动</Toggle>}
+              </div>
             </div>
             {usesDimensionInputs ? <div className="space-y-2">
               <VideoDimensionInputs value={displaySize} options={dimensionOptions} disabled={displaySize === "auto" || disabled("size")} onChange={(size) => onChange({ size })} />
-            </div> : <div className="grid grid-cols-3 gap-1.5 @min-[24rem]:grid-cols-4" role="group" aria-label="视频画幅比例">{sizeOptions.map((size) => { const ratio = videoWorkbenchRatioForSize(size); return <AspectRatioOptionButton key={size} active={displaySize === size} disabled={disabled("size")} label={videoComposerSizeLabel(size)} description={ratio === "adaptive" ? "自动匹配" : ratio} ratio={videoComposerAspectRatio(size)} layout="preview" onClick={() => onChange({ size })} />; })}</div>}
+            </div> : <div className={cn("grid gap-1.5", explicitSizes.length <= 2 ? "grid-flow-col auto-cols-fr" : explicitSizes.length % 3 === 0 ? "grid-cols-3" : "grid-cols-4")} role="group" aria-label="视频画幅比例">
+              {explicitSizes.map(size => {
+                const ratio = videoWorkbenchRatioForSize(size);
+                return <AspectRatioOptionButton key={size} active={displaySize === size} disabled={disabled("size")}
+                  label={videoComposerSizeLabel(size)} description={ratio === "adaptive" ? "自动匹配" : ratio}
+                  ratio={videoComposerAspectRatio(size)} layout="preview" onClick={() => onChange({ size })} />;
+              })}
+            </div>}
           </section> : null}
 
-          {!coreOnly && !hidden("duration") ? <section className="space-y-2.5">
-            <ImageParameterLabel help="时长越长，通常需要更久的生成时间。">视频时长</ImageParameterLabel>
-            {!allowsCustomDuration || secondsOptions.includes(-1) ? <div className="flex items-center justify-between gap-3 text-xs">
-              {!allowsCustomDuration || displaySeconds === "-1" ? <span className="font-medium tabular-nums">{displaySeconds === "-1" ? "智能时长" : `${displaySeconds} 秒`}</span> : null}
-              {secondsOptions.includes(-1) ? <Label className="flex items-center gap-2"><span>智能时长</span><Switch aria-label="智能时长" disabled={disabled("duration")} checked={displaySeconds === "-1"} onCheckedChange={(checked) => onChange({ seconds: checked ? "-1" : String(minimumSeconds) })} /></Label> : null}
-            </div> : null}
-            {displaySeconds !== "-1" ? <div className="flex items-center gap-3">
-              {maximumSeconds != null && (range ? maximumSeconds > minimumSeconds : durationSteps.length > 1) ? <Slider aria-label="视频时长" aria-valuetext={`${displaySeconds} 秒`} min={range ? minimumSeconds : 0} max={range ? maximumSeconds : durationSteps.length - 1} step={range?.step || 1} value={[range ? Number(displaySeconds) : sliderIndex]} disabled={disabled("duration")} onValueChange={([nextValue]) => onChange({ seconds: String(range ? Number(String(nextValue)) : durationSteps[Number(String(nextValue))]) })} /> : null}
+          {!coreOnly && !hidden("duration") ? <section className="grid min-w-0 gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ImageParameterLabel>视频时长</ImageParameterLabel>
+              {secondsOptions.includes(-1) ? <Label className="ml-auto flex items-center gap-2 text-xs">智能时长<Switch aria-label="智能时长" disabled={disabled("duration")} checked={displaySeconds === "-1"} onCheckedChange={checked => onChange({ seconds: checked ? "-1" : String(minimumSeconds) })} /></Label> : null}
+              {displaySeconds !== "-1" && !allowsCustomDuration && <span className="text-sm font-medium tabular-nums">{displaySeconds} 秒</span>}
+            </div>
+            {displaySeconds !== "-1" && <div className="flex items-center justify-end gap-3">
+              {maximumSeconds != null && (range ? maximumSeconds > minimumSeconds : durationSteps.length > 1) ? <div className="flex min-w-0 flex-1 items-center gap-3 py-1 text-xs text-muted-foreground tabular-nums">
+                <span>{minimumSeconds}s</span>
+                <Slider aria-label="视频时长" aria-valuetext={`${displaySeconds} 秒`} min={range ? minimumSeconds : 0} max={range ? maximumSeconds : durationSteps.length - 1} step={range?.step || 1} value={[range ? Number(displaySeconds) : sliderIndex]} disabled={disabled("duration")} onValueChange={([next]) => onChange({ seconds: String(range ? next : durationSteps[next]) })} />
+                <span>{maximumSeconds}s</span>
+              </div> : null}
               {allowsCustomDuration ? <VideoDurationInput value={displaySeconds} min={minimumSeconds} max={maximumSeconds} disabled={disabled("duration")} placeholder={maximumSeconds == null ? `${minimumSeconds} 秒起` : `${minimumSeconds}-${maximumSeconds}`} onChange={(seconds) => onChange({ seconds })} /> : null}
-            </div> : null}
-            {!secondsValid ? <p className="text-[11px] text-destructive">请输入当前模型支持的时长</p> : null}
+            </div>}
+            {!secondsValid ? <p className="text-xs text-destructive">请输入当前模型支持的时长</p> : null}
           </section> : null}
-        </CardContent>
-      </Card> : null}
+      </div> : null}
 
-      {showTaskCount || (!coreOnly && ((showAudio && !hidden("generate_audio")) || (showWatermark && !hidden("watermark")))) ? <Card size="sm" role="group" aria-label="生成设置">
-        <CardHeader><CardTitle>生成设置</CardTitle></CardHeader>
-        <CardContent className="grid min-w-0 gap-4">
-          {showTaskCount ? <section className="flex items-center justify-between gap-3">
-            <div className="min-w-0"><ImageParameterLabel help="一次创建多个相同参数的独立视频任务。">生成数量</ImageParameterLabel><p className="mt-1 text-[11px] leading-5 text-muted-foreground">每个视频独立生成</p></div>
+      {showTaskCount || (!coreOnly && ((showAudio && !hidden("generate_audio")) || (showWatermark && !hidden("watermark")))) ? <div role="group" aria-label="生成设置" className="grid min-w-0 gap-3 border-t pt-4">
+          {showTaskCount ? <section className="flex flex-wrap items-center justify-between gap-2">
+            <ImageParameterLabel help="一次创建多个相同参数的独立视频任务。">生成数量</ImageParameterLabel>
             <NumberInput value={taskCount} min={1} max={6} controlsLayout="split" suffix="个" aria-label="视频任务数" className="w-32 shrink-0" inputClassName="px-0 text-right text-xs font-semibold" onValueChange={(raw) => { const next = Number(raw); if (Number.isFinite(next)) onChange({ taskCount: Math.max(1, Math.min(6, Math.round(next))) }); }} />
           </section> : null}
 
-          {!coreOnly && showAudio && !hidden("generate_audio") ? <section className="flex items-center justify-between gap-3"><div><ImageParameterLabel>同步生成声音</ImageParameterLabel><p className="mt-1 text-[11px] leading-5 text-muted-foreground">{audioDisabled ? "当前模型默认生成声音" : "为画面添加同步音频"}</p></div><Switch aria-label="同步生成声音" checked={audioControl === "always" || (value.generateAudio && !audioDisabled)} disabled={audioDisabled || disabled("generate_audio")} onCheckedChange={(generateAudio) => onChange({ generateAudio })} /></section> : null}
-          {!coreOnly && showWatermark && !hidden("watermark") ? <section className="flex items-center justify-between gap-3"><div><ImageParameterLabel>添加水印</ImageParameterLabel><p className="mt-1 text-[11px] leading-5 text-muted-foreground">在视频中保留供应商水印</p></div><Switch aria-label="添加水印" checked={value.watermark} disabled={disabled("watermark")} onCheckedChange={(watermark) => onChange({ watermark })} /></section> : null}
-        </CardContent>
-      </Card> : null}
+          {!coreOnly && showAudio && !hidden("generate_audio") ? <section className="flex items-center justify-between gap-3"><ImageParameterLabel help={audioDisabled ? "当前模型默认生成声音" : "为画面添加同步音频"}>同步生成声音</ImageParameterLabel><Switch aria-label="同步生成声音" checked={audioControl === "always" || (value.generateAudio && !audioDisabled)} disabled={audioDisabled || disabled("generate_audio")} onCheckedChange={(generateAudio) => onChange({ generateAudio })} /></section> : null}
+          {!coreOnly && showWatermark && !hidden("watermark") ? <section className="flex items-center justify-between gap-3"><ImageParameterLabel help="在视频中保留供应商水印">添加水印</ImageParameterLabel><Switch aria-label="添加水印" checked={value.watermark} disabled={disabled("watermark")} onCheckedChange={(watermark) => onChange({ watermark })} /></section> : null}
+      </div> : null}
 
-      {!coreOnly && activeContract?.capability.parameters?.length ? <Card size="sm" role="group" aria-label="附加参数"><CardHeader><CardTitle>附加参数</CardTitle></CardHeader><CardContent><VideoParameterInputs parameters={activeContract.capability.parameters.filter(parameter => !parameter.modes?.length || parameter.modes.includes(Number(ruleValues?.reference_image || 0) + Number(ruleValues?.reference_video || 0) + Number(ruleValues?.reference_audio || 0) > 0 ? "reference" : Number(ruleValues?.first_frame || 0) + Number(ruleValues?.last_frame || 0) > 0 ? "image" : "text"))} value={value.parameters || {}} onChange={parameters => onChange({parameters})} /></CardContent></Card> : null}
+      {!coreOnly && parameters.length > 0 && <div role="group" aria-label="附加参数" className="border-t pt-4">
+        <VideoParameterInputs parameters={parameters} value={value.parameters || {}} onChange={parameters => onChange({ parameters })} />
+      </div>}
     </div>
   );
 }

@@ -27,6 +27,7 @@ import { PromptTextareaFrame } from "@/components/generation/prompt-textarea-fra
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
+import { GenerationDots } from "@/components/generation/generation-progress";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -100,7 +101,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
       <DialogContent className={cn("sm:max-w-none", cn("@container/runner h-[min(92dvh,900px)]", "w-[min(96vw,1120px)] max-w-none"))}>
         <DialogHeader>
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <DialogTitle title={workflow.name} className="line-clamp-2 min-w-0 wrap-anywhere">{workflow.name}</DialogTitle>
+            <DialogTitle data-tooltip={workflow.name} className="line-clamp-2 min-w-0 wrap-anywhere">{workflow.name}</DialogTitle>
             <Badge variant="secondary">{workflow.mode === "multi_image_series" ? "多图生成" : "单图生成"}</Badge>
           </div>
           <DialogDescription>{workflow.description || "填写内容，确认提示词后启动生成任务。"}</DialogDescription>
@@ -203,14 +204,14 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
             <section data-workflow-series-workspace className="min-w-0 border-t col-span-full">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3.5 sm:px-5">
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
-                  <h3 ref={draftHeadingRef} tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold"><Layers3 className="size-4" />多图提示词</h3>
+                  <h3 ref={draftHeadingRef} tabIndex={-1} className="flex items-center gap-2 text-sm font-semibold"><Layers3 className="size-4" /><span>多图提示词</span></h3>
                   <Badge variant="outline">{drafts.length} 条</Badge>
                   {completedDraftCount > 0 ? <Badge variant="default">已完成 {completedDraftCount}</Badge> : null}
                   {runningDraftCount > 0 ? <Badge variant="secondary"><Spinner />生成中 {runningDraftCount}</Badge> : null}
                 </div>
-                {drafts.length ? (
-                  <div className="flex flex-wrap items-center gap-2">
-                    {reasoningPicker}
+                <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
+                  {reasoningPicker}
+                  {drafts.length ? <>
                     <Button size="sm" variant="outline" disabled={!textModelAvailable || draftLoading || runningDraftCount > 0} onClick={onGenerateDrafts}>
                       {draftLoading ? <Spinner /> : null}
                       重新生成提示词
@@ -218,8 +219,8 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                     <Button size="sm" disabled={!imageModelAvailable || !runnableDraftCount || runningDraftCount > 0} onClick={onRunAll}>
                       <Play />生成{runnableDraftCount ? `剩余 ${runnableDraftCount} 张` : "图片"}
                     </Button>
-                  </div>
-                ) : null}
+                  </> : null}
+                </div>
               </div>
               <div className="p-4">
                 <div data-workflow-series-steps className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -336,7 +337,7 @@ export function SeriesDraftCard({ draft, index, first, last, generationDisabled,
             <Badge variant="secondary" className="absolute right-2 bottom-2">生成结果</Badge>
           </Card>
         ) : running ? (
-          <LoadingState label="正在生成图片" className="min-h-32" />
+          <LoadingState label="正在生成图片" className="relative min-h-32" indicator={<GenerationDots active />} />
         ) : null}
         <div className="min-w-0">
           <div className="mb-1.5 flex items-center justify-between gap-3 text-xs font-medium text-muted-foreground"><span>图片提示词</span><span className="font-normal tabular-nums">{draft.prompt.length} 字</span></div>

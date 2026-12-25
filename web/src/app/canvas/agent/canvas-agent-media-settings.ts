@@ -15,7 +15,7 @@ export function canvasAgentMediaCapabilities(imageModel: string, videoModel: str
     image: {
       aspectRatios: image?.aspect_ratios || IMAGE_ASPECT_RATIO_OPTIONS.map((item) => item.value).filter((value) => value && supportsImageAspectRatio(imageModel, value)),
       qualities: IMAGE_QUALITY_OPTIONS.map((item) => item.value).filter((value) => supportsImageQualityValue(imageModel, value)),
-      resolutions: image?.resolutions || ["512", "1k", "1080p", "2k", "4k"].filter((value) => supportsImageResolution(imageModel, value)),
+      resolutions: image?.resolutions || ["512", "1k", "1080p", "2k", "4k", "8k"].filter((value) => supportsImageResolution(imageModel, value)),
       exactDimensions: supportsImageExactDimensions(imageModel),
       maxCount: imageOutputCountLimit(imageModel),
       maxReferenceImages: imageReferenceImageLimit(imageModel),
@@ -71,7 +71,7 @@ export function resolveCanvasAgentMediaSettings(action: CanvasAgentAction, model
   if (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > capabilities.maxCount) return { ok: false, code: "unsupported_image_count", message: "图片数量超出当前模型单次上限。请在用户已确认的总数量内拆分调用，不得静默减少交付数量。", supported: { min: 1, max: capabilities.maxCount } };
   const quality = typeof action.arguments.quality === "string" ? action.arguments.quality.trim() : "";
   const resolution = typeof action.arguments.resolution === "string" ? action.arguments.resolution.trim() : "";
-  if (quality && !capabilities.qualities.includes(quality as "low" | "medium" | "high")) return { ok: false, code: "unsupported_image_quality", message: "当前图片模型不支持此画质，请根据支持列表选择或省略画质参数。", supported: capabilities.qualities };
+  if (quality && !capabilities.qualities.some(value => value === quality)) return { ok: false, code: "unsupported_image_quality", message: "当前图片模型不支持此画质，请根据支持列表选择或省略画质参数。", supported: capabilities.qualities };
   if (resolution && !capabilities.resolutions.includes(resolution)) return { ok: false, code: "unsupported_image_resolution", message: "当前图片模型不支持此分辨率，请根据支持列表选择。", supported: capabilities.resolutions };
   // The existing image adapter translates dimensions to aspect ratio/resolution when needed.
   if (size && size !== "auto" && !capabilities.aspectRatios.includes(size) && !parseImageSizeDimensions(size)) {

@@ -2,8 +2,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { recoverConversationHistory } from "../src/app/image/studio-history-recovery.ts";
+import { mergeImageConversationItems } from "../src/store/image-conversations.ts";
 import { imageConversationHasActiveTurn, mergeImageConversationSnapshot, nextImageConversationRevision } from "../src/lib/image-task-state.ts";
-import { isGPTImage26, googleImageCapabilities } from "../src/lib/image-model-capabilities.ts";
+import { isGPTImage2, googleImageCapabilities } from "../src/lib/image-model-capabilities.ts";
 import { usesNativeGeminiImageConversation } from "../src/lib/gemini-image-conversation.ts";
 import { videoWorkbenchDisplaySeconds } from "../src/lib/video-model-capabilities.ts";
 
@@ -38,13 +40,9 @@ function deferred() {
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-test("durable conversation writes serialize per conversation and discard queued writes after clearing", async () => {
-  const a = { id: "a", title: "initial", revision: 1, updatedAt: "2026-01-01T00:00:00Z", turns: [] };
-  const b = { ...a, id: "b" };
-  const receipt = deferred();
-  const requests = [];
+function conversationWriter(items, saveImageConversation) {
   const state = {
-    conversations: { current: [b, a] }, active: { current: true }, pending: { current: 0 }, destructiveEpoch: { current: 0 },
+    conversations: { current: items }, active: { current: true }, pending: { current: 0 }, destructiveEpoch: { current: 0 },
     deletedIDs: { current: new Set() }, chains: new Map(), reservations: new Map(),
     onCommit: (items) => { state.conversations.current = items; },
     onFinish: () => { state.pending.current--; }, onSaveError: () => assert.fail("No save failed"),
@@ -54,11 +52,62 @@ test("durable conversation writes serialize per conversation and discard queued 
   const write = compile(declaration.getText(writes).replace(/^export\s+/, ""), {
     nextImageConversationRevision, mergeImageConversationSnapshot,
     compareImageConversations: compile(compareDeclaration.getText(store).replace(/^export\s+/, ""), {}),
-    saveImageConversation: async (item) => {
-      requests.push(item);
-      if (item.id === "a") await receipt.promise;
-      return item;
-    },
+    saveImageConversation,
+  });
+  return { state, write };
+}
+
+test("background progress, completion and renaming preserve order through reload until a new message", async () => {
+  const older = { ...complete(), revision: 1, updatedAt: "2026-01-01T00:00:00.000Z" };
+  const newer = { ...older, id: "newer", updatedAt: "2026-01-02T00:00:00.000Z" };
+  const stored = new Map([[newer.id, newer], [older.id, older]]);
+  const { state, write } = conversationWriter([...stored.values()], async item => {
+    stored.set(item.id, item);
+    return item;
+  });
+  const ids = () => state.conversations.current.map(item => item.id);
+  for (const [status, persist] of [["generating", false], ["success", true]]) {
+    await write(state, older.id, current => ({
+      ...current, turns: current.turns.map(turn => ({ ...turn, status })),
+    }), { persist });
+    assert.deepEqual(ids(), [newer.id, older.id]);
+  }
+  await write(state, older.id, current => ({ ...current, title: "renamed" }), { persist: "durable" });
+  assert.equal(stored.get(older.id).title, "renamed");
+  assert.equal(stored.get(older.id).updatedAt, older.updatedAt);
+  state.conversations.current = mergeImageConversationItems([...stored.values()]);
+  assert.deepEqual(ids(), [newer.id, older.id]);
+
+  const fixture = submissionFixture(stored.get(older.id));
+  fixture.context.conversationsRef = state.conversations;
+  fixture.context.updateConversation = write.bind(null, state);
+  await submit(fixture.context)();
+  assert.deepEqual(fixture.errors, []);
+  assert.deepEqual(ids(), [older.id, newer.id]);
+  const sent = stored.get(older.id);
+  assert.equal(sent.updatedAt, sent.turns.at(-1).createdAt);
+  assert.equal(mergeImageConversationItems([...stored.values()])[0].id, older.id);
+});
+
+test("history recovery persists task errors without changing the last send time", async () => {
+  const conversation = { id: "interrupted", revision: 5, updatedAt: "2026-01-01T00:00:00.000Z",
+    turns: [{ id: "turn", status: "generating", images: [{ id: "slot", status: "loading" }] }] };
+  const { items, saves } = await recoverConversationHistory([conversation], {}, "test");
+  assert.equal(saves[0].revision, 6);
+  assert.equal(saves[0].turns[0].status, "error");
+  assert.equal(saves[0].updatedAt, conversation.updatedAt);
+  assert.equal(items[0].updatedAt, conversation.updatedAt);
+});
+
+test("durable conversation writes serialize per conversation and discard queued writes after clearing", async () => {
+  const a = { id: "a", title: "initial", revision: 1, updatedAt: "2026-01-01T00:00:00Z", turns: [] };
+  const b = { ...a, id: "b" };
+  const receipt = deferred();
+  const requests = [];
+  const { state, write } = conversationWriter([b, a], async (item) => {
+    requests.push(item);
+    if (item.id === "a") await receipt.promise;
+    return item;
   });
   const pending = write(state, "a", current => ({ ...current, title: "waiting" }), { persist: "durable" });
   const queued = write(state, "a", () => assert.fail("Old mutation must not run"), { persist: "durable" });
@@ -80,7 +129,7 @@ function submissionFixture(conversation) {
   let cleared = 0, id = 0;
   const snapshot = { selectedConversationId: conversation?.id ?? null, imagePrompt: "next request" };
   const context = {
-    isGPTImage26,
+    isGPTImage2,
     selectedConversationId: snapshot.selectedConversationId, isLoadingHistory: false, historyError: "",
     conversationsRef: { current: conversation ? [conversation] : [] },
     imageConversationHasActiveTurn, isImageConversationHistorySummaryOnly: isSummary,

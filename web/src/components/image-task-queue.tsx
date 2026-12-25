@@ -31,8 +31,7 @@ import {
   type CanvasTaskQueueItem,
 } from "@/store/canvas-task-queue";
 import {
-  ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY,
-  IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT,
+  requestStudioConversation,
   IMAGE_CONVERSATIONS_CHANGED_EVENT,
   deleteImageConversation,
   getEffectiveImageTurnStatus,
@@ -255,7 +254,8 @@ function QueueItem({
   now: number;
   onOpenConversation: (conversationId: string) => void;
 }) {
-  const progress = getImageTurnProgressSnapshot()[imageTurnProgressKey(item.conversationId, item.turn.id)];
+  const readProgress = () => getImageTurnProgressSnapshot(item.conversationId)[imageTurnProgressKey(item.conversationId, item.turn.id)];
+  const progress = useSyncExternalStore(subscribeImageTurnProgress, readProgress, readProgress);
   const settledCount = item.completedCount + item.failedCount + item.cancelledCount;
   const effectiveStatus = getEffectiveImageTurnStatus(item.turn);
   const loadingPhase: ImageTurnLoadingPhase =
@@ -301,7 +301,7 @@ function QueueItem({
           {item.turn.prompt || "无提示词内容"}
         </p>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{[...detailParts, `${item.completedCount + item.failedCount + item.cancelledCount}/${item.totalCount}`].join(" · ")}</span>
           {item.queuedCount > 0 ? (
             <Badge variant="secondary" className="shrink-0 font-mono tabular-nums">
@@ -400,11 +400,6 @@ function CanvasQueueItem({ item, now, onOpenCanvas }: { item: CanvasTaskQueueIte
 export function ImageTaskQueue({ className, side }: { className?: string; side: "right" | "bottom" }) {
   const navigate = useNavigate();
   const conversations = useImageConversationsForQueue();
-  const progressByTurnKey = useSyncExternalStore(
-    subscribeImageTurnProgress,
-    getImageTurnProgressSnapshot,
-    getImageTurnProgressSnapshot,
-  );
   const canvasTasks = useSyncExternalStore(subscribeCanvasTaskQueue, getCanvasTaskQueueSnapshot, getCanvasTaskQueueSnapshot);
   const queueItems = useMemo(() => getTaskQueueItems(conversations), [conversations]);
   const activeCanvasTasks = useMemo(() => canvasTasks.filter((item) => item.status === "generating"), [canvasTasks]);
@@ -465,19 +460,10 @@ export function ImageTaskQueue({ className, side }: { className?: string; side: 
     };
   }, [recentCompletions]);
 
-  const now = useNow(open || activeCount > 0 || Object.keys(progressByTurnKey).length > 0 || hasRecentCompletion);
+  const now = useNow(open && hasRunningTasks);
 
   const handleOpenConversation = (conversationId: string) => {
-    try {
-      window.localStorage.setItem(ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY, conversationId);
-    } catch {
-      // Navigation and the active-conversation event still work without browser storage.
-    }
-    window.dispatchEvent(
-      new CustomEvent(IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT, {
-        detail: { conversationId },
-      }),
-    );
+    requestStudioConversation(conversationId);
     setOpen(false);
     navigate("/studio");
   };

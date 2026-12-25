@@ -2,12 +2,11 @@ import { useId, type ReactNode } from "react";
 import { Questionnaire, QuestionnaireItem, QuestionnaireChoices, QuestionnaireChoice, QuestionnaireChoiceDescription } from "@/components/ui/questionnaire";
 import { PromptInput } from "@/components/ai-elements/prompt-input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { PencilSimpleLineIcon } from "@phosphor-icons/react/dist/csr/PencilSimpleLine";
-import { InputGroupAddon, InputGroupTextarea } from "@/components/ui/input-group";
+import { InputGroupTextarea } from "@/components/ui/input-group";
 
 export function AgentAnswerInput({ prompt, options, value, onChange, onSelect, onSubmitAnswer, maxLength, actions, disabled = false, label = "你的回答" }: {
   prompt: ReactNode;
-  options: readonly { label: string; description?: string }[];
+  options: readonly { label: string; title?: string; description?: string }[];
   value: string;
   onChange: (value: string) => void;
   onSelect: (value: string) => void;
@@ -29,12 +28,12 @@ export function AgentAnswerInput({ prompt, options, value, onChange, onSelect, o
     onSubmit={event => { event.preventDefault(); choose(value, onSubmitAnswer); }}
   >
     {/* Disabled questionnaire items become inactive and hidden; disable their controls instead. */}
-    <QuestionnaireItem className="min-h-0 flex-1 gap-2" name={id} aria-disabled={disabled}>
-      <ScrollArea data-agent-question-scroll className="min-h-0 shrink" contentClassName="space-y-2 py-1 pl-1">
+    <QuestionnaireItem className="min-h-0 min-w-0 flex-1 gap-3" name={id} aria-disabled={disabled}>
+      <ScrollArea data-agent-question-scroll className="min-h-0 shrink" contentClassName="space-y-3 py-1 pl-1">
         {prompt}
-        {options.length ? <QuestionnaireChoices className="gap-1" aria-label="回答选项">
+        {options.length ? <QuestionnaireChoices className="gap-2" aria-label="回答选项">
           {options.map(option => <QuestionnaireChoice
-            className="min-h-9 items-center py-1.5 [&>[data-slot=questionnaire-choice-shortcut]]:order-first [&>[data-slot=questionnaire-choice-shortcut]]:ms-0 [&>[data-slot=questionnaire-choice-shortcut]]:translate-y-0 [&>[data-slot=questionnaire-choice-indicator]]:hidden"
+            className="min-h-10 py-2 [&>[data-slot=questionnaire-choice-shortcut]]:hidden"
             key={option.label}
             value={option.label}
             checked={value === option.label}
@@ -48,7 +47,7 @@ export function AgentAnswerInput({ prompt, options, value, onChange, onSelect, o
               choose(option.label);
             }}
           >
-            <span className="wrap-anywhere">{option.label}</span>
+            <span className="wrap-anywhere">{option.title ?? option.label}</span>
             {option.description ? <QuestionnaireChoiceDescription className="wrap-anywhere">{option.description}</QuestionnaireChoiceDescription> : null}
           </QuestionnaireChoice>)}
         </QuestionnaireChoices> : null}
@@ -57,14 +56,13 @@ export function AgentAnswerInput({ prompt, options, value, onChange, onSelect, o
         if (event.defaultPrevented || disabled || (event.target as HTMLElement).closest("button, textarea")) return;
         event.currentTarget.querySelector("textarea")?.focus();
       }}>
-        <InputGroupAddon><PencilSimpleLineIcon aria-hidden="true" /></InputGroupAddon>
         <InputGroupTextarea rows={1} maxLength={maxLength} aria-label={label} placeholder={options.length ? "或自行撰写回复" : "输入你的回答…"} disabled={disabled} value={value} onChange={(event) => { onChange(event.target.value); }} onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229 || event.key !== "Enter" || event.shiftKey) return;
           event.preventDefault();
           choose(value, onSubmitAnswer);
-        }} className="max-h-[min(12cqh,7rem)] min-h-9 min-w-0 resize-none px-1.5" />
-        {actions ? <InputGroupAddon align="inline-end" className="shrink-0 gap-1">{actions}</InputGroupAddon> : null}
+        }} className="max-h-[min(12cqh,7rem)] min-h-11 min-w-0 resize-none px-3 py-2.5" />
       </PromptInput>
+      {actions && <div className="flex shrink-0 items-center justify-end gap-2">{actions}</div>}
     </QuestionnaireItem>
   </Questionnaire>;
 }

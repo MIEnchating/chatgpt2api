@@ -1,3 +1,6 @@
+import { nodeSpecs } from "./canvas-node-specs";
+import { validContentFields } from "./canvas-content";
+import { canCreateCanvasConnection } from "./canvas-connections";
 import { detachScriptNodes, isCanvasScriptProject } from "./canvas-script.ts";
 import type { CanvasConnection, CanvasNode } from "@/services/api/canvas";
 import { CANVAS_CONFIG_REFERENCE_PATTERN } from "./canvas-config-inputs";
@@ -10,7 +13,7 @@ export type CanvasClipboard = {
 const CANVAS_CLIPBOARD_NODE_FIELDS = new Set<keyof CanvasNode>([
   "id", "type", "x", "y", "width", "height", "font_size", "natural_width", "natural_height", "bytes", "media_metadata", "media_silent_clips", "media_probe_error",
   "free_resize", "scale_x", "scale_y", "angle", "url", "storage_key", "thumbnail_url", "title", "prompt",
-  "composer_content", "exclude_upstream_text", "group_id", "task_id", "generation_model", "generation_size",
+  "document_format", "document_source", "composer_content", "exclude_upstream_text", "group_id", "task_id", "generation_model", "generation_size",
   "generation_resolution", "generation_quality", "generation_count", "generation_output_format",
   "generation_image_options", "generation_output_compression", "generation_stream", "generation_partial_images", "generation_snap_to_multiple_16",
   "generation_response_format_b64_json", "generation_codex_cli_compatibility", "generation_status",
@@ -33,6 +36,44 @@ const CANVAS_CLIPBOARD_CONNECTION_FIELDS = new Set<keyof CanvasConnection>([
   "id", "from_node_id", "to_node_id",
 ]);
 
+const generationSettings = [
+  "generation_model", "generation_size", "generation_resolution", "generation_quality", "generation_count",
+  "generation_image_options", "generation_output_format", "generation_output_compression", "generation_stream",
+  "generation_partial_images", "generation_snap_to_multiple_16", "generation_response_format_b64_json",
+  "generation_codex_cli_compatibility", "generation_video_draft", "generation_video_parameters",
+  "generation_video_model", "generation_video_size", "generation_video_seconds", "generation_video_resolution",
+  "generation_video_audio", "generation_video_watermark", "generation_video_reference_mode", "generation_text_model",
+  "generation_audio_model", "generation_audio_voice", "generation_audio_format", "generation_audio_speed",
+  "generation_audio_instructions", "generation_audio_grok_voice", "generation_audio_grok_language",
+  "generation_audio_grok_format", "generation_audio_grok_speed", "generation_audio_glm_voice",
+  "generation_audio_glm_format", "generation_audio_glm_speed", "generation_audio_mimo_voice",
+  "generation_audio_mimo_format", "generation_audio_mimo_voice_design_prompt", "generation_audio_gemini_voice",
+  "camera_control", "generation_workflow_inputs",
+] satisfies (keyof CanvasNode)[];
+
+export function canCopyCanvasSettings(type: CanvasNode["type"]): type is "text" | "image" | "video" | "panorama" | "audio" {
+  return type === "text" || type === "image" || type === "video" || type === "panorama" || type === "audio";
+}
+
+export function copyCanvasSettings(source: CanvasNode, imageDraft?: string): Partial<CanvasNode> {
+  const settings: Partial<CanvasNode> = {};
+  for (const key of generationSettings) {
+    if (source[key] !== undefined) Object.assign(settings, { [key]: structuredClone(source[key]) });
+  }
+  const input = source.type === "text" ? source.composer_content
+    : source.type === "panorama" ? source.panorama_source_prompt ?? source.prompt
+    : source.type === "image" ? imageDraft?.trim() || source.prompt : source.prompt;
+  const prompt = (input || "").replace(CANVAS_CONFIG_REFERENCE_PATTERN, "").trim();
+  if (source.type === "text") return { ...settings, composer_content: prompt };
+  if (source.type === "panorama") return { ...settings, panorama_source_prompt: prompt };
+  return { ...settings, prompt };
+}
+
+export function copyCanvasInputs(connections: readonly CanvasConnection[], originalID: string, copyID: string, newID: () => string) {
+  return connections.filter(edge => edge.to_node_id === originalID)
+    .map(edge => ({ ...edge, id: newID(), to_node_id: copyID }));
+}
+
 export function remapCanvasNodeReferences(node: CanvasNode, idMap: ReadonlyMap<string, string>): CanvasNode {
   const childIDs = node.batch_child_ids?.flatMap((id) => idMap.has(id) ? [idMap.get(id)!] : []);
   const project = node.script_project ? detachScriptNodes(node.script_project, new Set(
@@ -40,6 +81,13 @@ export function remapCanvasNodeReferences(node: CanvasNode, idMap: ReadonlyMap<s
   )) : undefined;
   return {
     ...node,
+    // Pasting reuses the content, not the originating project's generation task.
+    task_id: undefined,
+    audio_task_id: undefined,
+    audio_task_result_id: undefined,
+    generation_started_at: undefined,
+    generation_progress: undefined,
+    generation_status: node.generation_status === "loading" ? "idle" : node.generation_status,
     script_project: project ? { ...project,
       merged_video_node_id: idMap.get(project.merged_video_node_id || ""),
       merged_video_fingerprint: undefined,
@@ -79,6 +127,7 @@ export function normalizeCanvasClipboard(value: unknown): CanvasClipboard | null
     if (!raw || typeof raw !== "object") return null;
     const source = raw as Partial<CanvasNode>;
     if (Object.keys(source).some((key) => !CANVAS_CLIPBOARD_NODE_FIELDS.has(key as keyof CanvasNode))) return null;
+    if (!validContentFields(source)) return null;
     if (source.script_project !== undefined && (source.type !== "script" || !isCanvasScriptProject(source.script_project))) return null;
     if (source.media_metadata !== undefined) {
       const metadata=source.media_metadata;
@@ -87,7 +136,7 @@ export function normalizeCanvasClipboard(value: unknown): CanvasClipboard | null
     if (source.media_silent_clips!==undefined && (!Number.isInteger(source.media_silent_clips) || source.media_silent_clips<0 || source.media_silent_clips>200)) return null;
     const id = String(source.id || "").trim();
     const type = source.type;
-    if (!id || id.length > 128 || ids.has(id) || !["image", "video", "audio", "panorama", "director", "script", "group", "text", "config"].includes(type || "")) return null;
+    if (!id || id.length > 128 || ids.has(id) || typeof type !== "string" || !Object.hasOwn(nodeSpecs, type)) return null;
     if (!isFiniteNumber(source.x) || !isFiniteNumber(source.y) || Math.abs(source.x) > 1e7 || Math.abs(source.y) > 1e7) return null;
     if (!isFiniteNumber(source.width) || !isFiniteNumber(source.height) || source.width <= 0 || source.height <= 0 || source.width > 20000 || source.height > 20000) return null;
     if (source.font_size !== undefined && (!isFiniteNumber(source.font_size) || source.font_size < 10 || source.font_size > 32)) return null;
@@ -129,6 +178,7 @@ export function normalizeCanvasClipboard(value: unknown): CanvasClipboard | null
     const toNodeID = String(source.to_node_id || "").trim();
     const pair = `${fromNodeID}\u0000${toNodeID}`;
     if (!id || id.length > 128 || connectionIDs.has(id) || !ids.has(fromNodeID) || !ids.has(toNodeID) || fromNodeID === toNodeID || connectionPairs.has(pair)) return null;
+    if (!canCreateCanvasConnection(fromNodeID, toNodeID, [], nodes)) return null;
     connectionIDs.add(id);
     connectionPairs.add(pair);
     normalizedConnections.push({ ...source, id, from_node_id: fromNodeID, to_node_id: toNodeID } as CanvasConnection);

@@ -13,6 +13,7 @@ import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
 import { SettingsPanel, SettingsSection } from "@/components/settings-panel";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { LoadingState } from "@/components/ui/loading-state";
 import { Input } from "@/components/ui/input";
@@ -72,7 +73,15 @@ export function StorageProviderCard() {
   }, [loadAttempt]);
 
   if (loading) return <SettingsPanel title="资产存储"><LoadingState label="正在读取存储配置" /></SettingsPanel>;
-  if (loadError) return <SettingsPanel title="资产存储"><EmptyState role="alert" title="无法读取存储配置" description={loadError} action={<Button variant="outline" onClick={() => setLoadAttempt((n) => n + 1)}>重试</Button>} /></SettingsPanel>;
+  if (loadError) {
+    return (
+      <SettingsPanel title="资产存储" contentScrollable={false}>
+        <PageError headingLevel={2} icon={HardDrive} title="无法读取存储配置" description={loadError}>
+          <PageErrorRetry onClick={() => setLoadAttempt((n) => n + 1)} />
+        </PageError>
+      </SettingsPanel>
+    );
+  }
   if (!allowed) return <SettingsPanel title="资产存储"><EmptyState icon={HardDrive} title="使用服务器本机存储" description="管理员暂未开放个人外部存储配置" /></SettingsPanel>;
 
   const provider: UserStorageProvider = activeType === "s3" ? s3 : webdav;

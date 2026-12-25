@@ -2,12 +2,13 @@ import path from "node:path";
 import { TLSSocket } from "node:tls";
 import { fileURLToPath } from "node:url";
 import react from "@vitejs/plugin-react";
+import { build } from "esbuild";
 import compression from "compression";
 import { defineConfig } from "vite";
 import type { Connect, Plugin, ProxyOptions } from "vite";
 
 const webRoot = path.dirname(fileURLToPath(import.meta.url));
-const motionSources = new Set(["animation.js", "kinetic.js", "optics.js", "fonts.css"].map(file => path.join("..", "motion", file)));
+const motionSources = new Set(["animation.js", "kinetic.js", "optics.js", "score.mjs", "fonts.css"].map(file => path.join("..", "motion", file)));
 const backendTarget = process.env.VITE_BACKEND_URL || "http://127.0.0.1:8090";
 const backendProxyPaths = [
   "/api",
@@ -76,15 +77,33 @@ function rejectLocalV1Routes(): Plugin {
   };
 }
 
+// The opaque sandbox cannot fetch module imports, including during development.
+function filmWorker(): Plugin {
+  const entry = path.join(webRoot, "src/app/motion/film-worker.js");
+  return {
+    name: "film-worker",
+    resolveId(id) { if (id === "virtual:film-worker") return "\0" + id; },
+    async load(id) {
+      if (id !== "\0virtual:film-worker") return;
+      this.addWatchFile(entry);
+      const bundle = await build({
+        entryPoints: [entry], platform: "browser", bundle: true, format: "iife",
+        write: false, minify: true, define: { "process.env.NODE_ENV": '"production"' },
+      });
+      return "export default " + JSON.stringify(bundle.outputFiles[0].text);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [rejectLocalV1Routes(), compressDevelopmentAssets(), react()],
+  plugins: [filmWorker(), rejectLocalV1Routes(), compressDevelopmentAssets(), react()],
   resolve: {
     alias: {
       "@": path.resolve(webRoot, "src"),
     },
   },
   optimizeDeps: {
-    include: ["@videojs/react/i18n", "@videojs/react/video"],
+    include: ["mediabunny", "@mediabunny/aac-encoder", "@videojs/react/i18n", "@videojs/react/video"],
   },
   server: {
     host: "127.0.0.1",

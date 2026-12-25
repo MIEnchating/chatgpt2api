@@ -1,18 +1,22 @@
+import type { AgentSkill } from "@/services/api/agent-skills";
+import { Button } from "@/components/ui/button";
+import { XIcon } from "@phosphor-icons/react/dist/csr/X";
+import { PuzzlePieceIcon } from "@phosphor-icons/react/dist/csr/PuzzlePiece";
+import { toast } from "sonner";
+import { nodeMeta } from "./canvas-node-icons";
 import { CanvasMentionMenu } from "./canvas-mention-menu";
 import { ItemMedia } from "@/components/ui/item";
 
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
-import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { MusicNotesIcon as Music2 } from "@phosphor-icons/react/dist/csr/MusicNotes";
-import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 
 import {
   appendContentEditableInline,
+  canvasSkillQuery,
   contentEditableTextBeforeCaret,
   copyContentEditableSelection,
-  deleteAdjacentContentEditableReference,
+  selectAdjacentReference,
+  selectReference,
   getContentEditableMentionKeyAction,
   moveContentEditableMentionIndex,
   placeContentEditableCaretAtEnd,
@@ -30,9 +34,12 @@ import type { CanvasAssistantReference } from "./agent/canvas-agent-types";
 const EMPTY_ATTACHMENTS: CanvasAssistantReference[] = [];
 
 type CanvasAgentPromptChipInputProps = {
+  skills?: AgentSkill[];
+  selectedSkillIDs?: string[];
+  onSkillsChange?: (ids: string[]) => void;
   active?: boolean;
   attachments?: CanvasAssistantReference[];
-  onRemoveAttachments?: (ids: string[]) => void;
+  onRemoveAttachments?: (ids: string[]) => void | (() => void);
   value: string;
   references: CanvasResourceReference[];
   onChange: (value: string) => void;
@@ -46,6 +53,7 @@ type CanvasAgentPromptChipInputProps = {
 };
 
 type MentionState = {
+  skill?: boolean;
   query: string;
 };
 
@@ -74,7 +82,7 @@ export function CanvasAgentPromptContent({ value, references, active = true }: P
   </div>;
 }
 
-export function CanvasAgentPromptChipInput({ value, references, active = true, onChange, onReferenceIDsChange, onSubmit, onPasteImages, pendingReferences, attachments = EMPTY_ATTACHMENTS, onRemoveAttachments, className, style, placeholder }: CanvasAgentPromptChipInputProps) {
+export function CanvasAgentPromptChipInput({ skills = [], selectedSkillIDs = [], onSkillsChange, value, references, active = true, onChange, onReferenceIDsChange, onSubmit, onPasteImages, pendingReferences, attachments = EMPTY_ATTACHMENTS, onRemoveAttachments, className, style, placeholder }: CanvasAgentPromptChipInputProps) {
   const editorRef = useRef<HTMLDivElement>(null);
   const referenceTargets = useContentEditableReferenceTargets(editorRef, "[data-ref-node-id]");
   const composingRef = useRef(false);
@@ -84,6 +92,7 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
   const initializedRef = useRef(false);
   const caretRef = useRef<Range | null>(null);
   const [attachmentTargets, setAttachmentTargets] = useState<Map<string, HTMLElement>>(new Map());
+  const attachmentUndo = useRef(new WeakMap<HTMLElement, () => void>());
   const lastEmittedRef = useRef(value);
   const [mention, setMention] = useState<MentionState | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
@@ -100,7 +109,7 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
     if (!active || imagePreview && (!imagePreview.trigger.isConnected || !activeReferences.some(item => item.id === imagePreview.id && item.previewURL === imagePreview.src) && !attachments.some(item => item.id === imagePreview.id && (item.url || item.dataUrl) === imagePreview.src))) setImagePreview(null);
   }, [active, imagePreview, activeReferences, attachments, value]);
   const candidates = useMemo(() => {
-    if (!mention) return [];
+    if (!mention || mention.skill) return [];
     const query = mention.query.trim().toLowerCase();
     if (!query) return activeReferences;
     return activeReferences.filter((reference) => `${reference.label} ${reference.title} ${reference.kind} ${reference.text || ""}`.toLowerCase().includes(query));
@@ -216,7 +225,13 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
       onReferenceIDsChange?.(referenceIDsFromEditor(editorRef.current));
       const remaining = new Set(Array.from(editorRef.current.querySelectorAll<HTMLElement>("[data-attachment-id]")).map((chip) => chip.dataset.attachmentId));
       const removed = attachments.filter((item) => !remaining.has(item.id)).map((item) => item.id);
-      if (removed.length) onRemoveAttachments?.(removed);
+      if (removed.length) {
+        const restore = onRemoveAttachments?.(removed);
+        if (restore) for (const id of removed) {
+          const chip = attachmentTargets.get(id);
+          if (chip) attachmentUndo.current.set(chip, restore);
+        }
+      }
     }
   }
 
@@ -238,8 +253,28 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
     setActiveIndex(0);
   }
 
+  const skillMatches = mention?.skill ? skills.filter(skill => !selectedSkillIDs.includes(skill.id) &&
+    [skill.name, skill.description].some(value => value?.toLowerCase().includes(mention.query.toLowerCase()))) : [];
+  const optionCount = mention?.skill ? skillMatches.length : candidates.length;
+
+  function selectSkill(skill: AgentSkill) {
+    closeMention();
+    if (!onSkillsChange || selectedSkillIDs.includes(skill.id)) return;
+    if (selectedSkillIDs.length >= 5) return toast.error("最多同时选择 5 个 Skill");
+    if (!removeActiveContentEditableMention("/")) return;
+    syncFromEditor();
+    onSkillsChange([...selectedSkillIDs, skill.id]);
+  }
+
   function syncMention() {
+    if (composingRef.current || !active || !window.getSelection()?.isCollapsed) return closeMention();
     const text = contentEditableTextBeforeCaret();
+    const query = onSkillsChange && skills.length ? canvasSkillQuery(text) : undefined;
+    if (query !== undefined) {
+      setMention({ skill: true, query });
+      setActiveIndex(0);
+      return;
+    }
     const match = /@([^\s@]*)$/.exec(text);
     if (!match || !activeReferences.length) {
       closeMention();
@@ -297,7 +332,17 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
 
   return (
     <div className="relative w-full">
-      {showPlaceholder && placeholder ? <div aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2 text-base text-muted-foreground md:text-sm">{placeholder}</div> : null}
+      {selectedSkillIDs.length > 0 && <div className="flex flex-wrap gap-1 px-2.5 pt-2">
+        {selectedSkillIDs.map(id => {
+          const skill = skills.find(item => item.id === id);
+          return skill && <Button key={id} type="button" variant="outline" size="xs" className="max-w-full"
+            aria-label={"移除 Skill " + skill.name} disabled={!onSkillsChange}
+            onClick={() => onSkillsChange?.(selectedSkillIDs.filter(value => value !== id))}>
+            <PuzzlePieceIcon /><span className="truncate">{skill.name}</span><XIcon />
+          </Button>;
+        })}
+      </div>}
+      {showPlaceholder && !selectedSkillIDs.length && placeholder ? <div aria-hidden="true" className="pointer-events-none absolute left-2.5 top-2 text-base text-muted-foreground md:text-sm">{placeholder}</div> : null}
       <div
         data-slot="input-group-control" ref={editorRef}
         contentEditable
@@ -311,6 +356,15 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
         onPointerDown={commitPendingReferences}
         onInput={(event) => {
           if (composingRef.current) return;
+          if ((event.nativeEvent as InputEvent).inputType === "historyUndo") {
+            const restorations = new Set<() => void>();
+            event.currentTarget.querySelectorAll<HTMLElement>("[data-attachment-id]").forEach(chip => {
+              const restore = attachmentUndo.current.get(chip);
+              if (restore) restorations.add(restore);
+              attachmentUndo.current.delete(chip);
+            });
+            restorations.forEach(restore => restore());
+          }
           const selection = window.getSelection();
           const tail = event.currentTarget.lastChild;
           if (selection?.isCollapsed && selection.anchorNode === tail && selection.anchorOffset === 0 && tail instanceof Text && tail.data === "\n") tail.data = "\uFEFF";
@@ -351,19 +405,18 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
           const isComposing = composingRef.current || nativeEvent.isComposing || nativeEvent.keyCode === 229;
           if (isComposing) return;
           const committed = commitPendingReferences();
-          const mentionAction = mention ? getContentEditableMentionKeyAction(event.key, candidates.length) : null;
+          const mentionAction = mention ? getContentEditableMentionKeyAction(event.key, optionCount) : null;
           if (mentionAction) {
             event.preventDefault();
-            if (mentionAction.type === "move") setActiveIndex((index) => moveContentEditableMentionIndex(index, candidates.length, mentionAction.offset));
-            else if (mentionAction.type === "select") insertReference(candidates[Math.min(activeIndex, candidates.length - 1)]);
-            else closeMention();
+            if (mentionAction.type === "move") setActiveIndex((index) => moveContentEditableMentionIndex(index, optionCount, mentionAction.offset));
+            else if (mentionAction.type === "select") {
+              const index = Math.min(activeIndex, optionCount - 1);
+              if (mention?.skill) selectSkill(skillMatches[index]);
+              else insertReference(candidates[index]);
+            } else closeMention();
             return;
           }
-          if ((event.key === "Backspace" || event.key === "Delete") && (deleteAdjacentContentEditableReference(event.key, "attachmentId", { trimAdjacentWhitespace: true }) || deleteAdjacentContentEditableReference(event.key, "refLabel", { trimAdjacentWhitespace: true }))) {
-            event.preventDefault();
-            syncFromEditor();
-            return;
-          }
+          if (event.key === "Backspace" || event.key === "Delete") selectAdjacentReference(event, event.currentTarget);
           if (event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey && onSubmit) {
             event.preventDefault();
             onSubmit(committed.value, committed.referenceIDs);
@@ -386,18 +439,22 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
         return target ? createPortal(<CanvasAgentAttachmentChip attachment={attachment} onPreview={(src, trigger) => setImagePreview({ id: attachment.id, src, trigger })} onRemove={() => {
           const editor = editorRef.current;
           if (!editor) return;
-          const caret = document.createRange();
-          caret.setStartBefore(target);
-          caret.collapse(true);
-          target.remove();
-          caretRef.current = caret;
           editor.focus({ preventScroll: true });
-          const selection = window.getSelection();
-          selection?.removeAllRanges();
-          selection?.addRange(caret.cloneRange());
-          syncFromEditor();
+          selectReference(target);
+          document.execCommand("delete");
         }} />, target, attachment.id) : null;
       })}
+      {mention?.skill && skillMatches.length > 0 && editorRef.current && <CanvasMentionMenu
+        label="选择 Skill" editor={editorRef.current}
+        getAnchorRect={() => getCaretRect() || editorRef.current!.getBoundingClientRect()}
+        items={skillMatches} getKey={item => item.id}
+        activeIndex={Math.min(activeIndex, skillMatches.length - 1)}
+        onActiveIndexChange={setActiveIndex} onSelect={selectSkill} onClose={closeMention}
+        renderItem={skill => <><PuzzlePieceIcon /><span className="min-w-0">
+          <span className="block truncate">{skill.name}</span>
+          <span className="block truncate text-muted-foreground">{skill.description}</span>
+        </span></>}
+      />}
       {mention && candidates.length && editorRef.current ? <CanvasMentionMenu
         editor={editorRef.current}
         getAnchorRect={() => getCaretRect() || editorRef.current!.getBoundingClientRect()}
@@ -423,7 +480,7 @@ export function CanvasAgentPromptChipInput({ value, references, active = true, o
 function ReferencePreview({ reference }: { reference: CanvasResourceReference }) {
   if (reference.kind === "image" && reference.previewURL) return <AuthenticatedImage src={reference.thumbnailURL || reference.previewURL} loading="lazy" alt="" className="size-9 shrink-0 rounded-md object-cover" />;
   if (reference.kind === "video" && reference.previewURL) return <video src={reference.previewURL} className="size-9 shrink-0 rounded-md bg-black object-cover" muted preload="metadata" />;
-  const Icon = reference.kind === "audio" ? Music2 : reference.kind === "video" ? Video : reference.kind === "image" ? ImageIcon : FileText;
+  const Icon = nodeMeta[reference.kind].icon;
   return <ItemMedia variant="icon" className="grid size-9 shrink-0 place-items-center"><Icon className="size-4" /></ItemMedia>;
 }
 

@@ -45,7 +45,8 @@ export async function writeStudioConversation(
       ? Math.max(Number(current?.revision || 0), Number(candidate.revision || 0)) || 0
       : nextImageConversationRevision(current?.revision, candidate.revision, state.reservations.get(id));
     if (persist !== false) state.reservations.set(id, revision);
-    const next = { ...candidate, revision, updatedAt: new Date().toISOString() };
+    // Only appending a turn advances updatedAt. Background saves advance the revision.
+    const next = { ...candidate, revision };
     const commit = (conversation: ImageConversation) => state.onCommit([
       conversation,
       ...state.conversations.current.filter((item) => item.id !== id),

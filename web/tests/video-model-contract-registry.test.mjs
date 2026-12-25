@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { canvasVideoModelPatch, canvasVideoParameters } from "../src/app/canvas/canvas-video-parameters.ts";
+import { filterModelsByCapability } from "../src/lib/model-capabilities.ts";
 import contractDocument from "../../internal/protocol/video_model_contracts.json" with { type: "json" };
 
 import {
@@ -286,4 +288,30 @@ test("forced values cannot fabricate material presence", () => {
   const contract = structuredClone(contractDocument.contracts[0]);
   contract.rules = [{ when: { field: "duration", operator: "present" }, force_values: { reference_video: "1" }, require: ["reference_video"], message: "video input is required" }];
   assert.equal(videoContractRuleError(contract, { duration: 5, reference_video: 0 }), "video input is required");
+});
+
+test("canvas video settings read one current contract and model filtering needs no copies", () => {
+  const previous = activeVideoModelContracts();
+  const contract = structuredClone(contractDocument.contracts[0]);
+  contract.models = ["custom-profile", "profile-*"];
+  const clone = globalThis.structuredClone;
+  let copies = 0;
+  try {
+    installVideoModelContracts([contract]);
+    globalThis.structuredClone = (value, options) => {
+      copies++;
+      return clone(value, options);
+    };
+    const models = ["custom-profile", "profile-other", "unrelated"];
+    assert.deepEqual(filterModelsByCapability(models, "video"), models.slice(0, 2));
+    assert.equal(copies, 0);
+    const params = canvasVideoParameters({ generation_video_model: models[0] });
+    assert.equal(params.generation_video_size, contract.capability.default_size);
+    assert.equal(copies, 1);
+    assert.equal(canvasVideoModelPatch(models[1]).generation_video_size, contract.capability.default_size);
+    assert.equal(copies, 2);
+  } finally {
+    globalThis.structuredClone = clone;
+    installVideoModelContracts(previous);
+  }
 });

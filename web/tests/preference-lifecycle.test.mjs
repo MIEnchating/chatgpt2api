@@ -27,6 +27,13 @@ const apiSource = await readFile(
 );
 
 describe("preference lifecycle", () => {
+  test("canvas image display defaults to original and keeps an explicit thumbnail preference", async () => {
+    for (const [value, expected] of [[undefined, "original"], ["original", "original"], ["thumbnail", "thumbnail"]]) {
+      const result = await loadImageGenerationPreferences(async () => ({ preferences: { canvas_image_display: value } }));
+      expect(result.status).toBe("ready");
+      expect(result.preferences.canvas_image_display).toBe(expected);
+    }
+  });
   test("a failed preference read is not reported as authoritative", async () => {
     const result = await loadImageGenerationPreferences(async () => {
       throw new Error("database unavailable");

@@ -1,4 +1,4 @@
-import { isGPTImage26, imageReferenceImageLimit, googleImageCapabilities } from "./image-model-capabilities";
+import { imageReferenceImageLimit, supportsImageQualityValue, supportsImageResolution, supportsImageSize, imageModelRoute, isGPTImage2 } from "./image-model-capabilities";
 import { configuredImageModel } from "./image-model-definitions";
 
 export const CUSTOM_IMAGE_ASPECT_RATIO = "custom";
@@ -31,25 +31,7 @@ export const IMAGE_ASPECT_RATIO_OPTIONS = [
 
 export type ImageAspectRatio = (typeof IMAGE_ASPECT_RATIO_OPTIONS)[number]["value"] | typeof CUSTOM_IMAGE_ASPECT_RATIO;
 
-const REFERENCE_IMAGE_ASPECT_RATIOS = ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] as const;
-
-export const IMAGE_ASPECT_RATIO_PRESET_OPTIONS = [
-  ...REFERENCE_IMAGE_ASPECT_RATIOS.map((aspectRatio) => ({
-    value: `${aspectRatio}-auto`,
-    label: aspectRatio,
-    aspectRatio,
-    resolution: "auto" as const,
-    size: aspectRatio,
-  })),
-  { value: "1:1-2k", label: "1:1(2k)", aspectRatio: "1:1", resolution: "2k" as const, size: "2048x2048" },
-  { value: "16:9-2k", label: "16:9(2k)", aspectRatio: "16:9", resolution: "2k" as const, size: "2048x1152" },
-  { value: "9:16-2k", label: "9:16(2k)", aspectRatio: "9:16", resolution: "2k" as const, size: "1152x2048" },
-  { value: "21:9-2k", label: "21:9(2k)", aspectRatio: "21:9", resolution: "2k" as const, size: "3136x1344" },
-  { value: "16:9-4k", label: "16:9(4k)", aspectRatio: "16:9", resolution: "4k" as const, size: "3840x2160" },
-  { value: "9:16-4k", label: "9:16(4k)", aspectRatio: "9:16", resolution: "4k" as const, size: "2160x3840" },
-  { value: "21:9-4k", label: "21:9(4k)", aspectRatio: "21:9", resolution: "4k" as const, size: "6272x2688" },
-  { value: "auto", label: "自动", aspectRatio: "" as const, resolution: "auto" as const, size: "auto" },
-] as const;
+export const REFERENCE_IMAGE_ASPECT_RATIOS = ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"] as const;
 
 const IMAGE_SIZE_MODE_OPTIONS = [
   { value: "auto", label: "自动" },
@@ -124,7 +106,7 @@ const REFERENCE_IMAGE_SIZE_PRESETS: Partial<Record<Exclude<ImageResolution, "aut
   "4k": {
     "16:9": "3840x2160",
     "9:16": "2160x3840",
-    "21:9": "6272x2688",
+    "21:9": "3808x1632",
   },
 };
 const REFERENCE_IMAGE_DEFAULT_SIZES: Record<string, string> = {
@@ -150,7 +132,7 @@ const EXACT_REFERENCE_IMAGE_SIZES = new Set([
   "3136x1344",
   "3840x2160",
   "2160x3840",
-  "6272x2688",
+  "3808x1632",
 ]);
 export const DEFAULT_IMAGE_CUSTOM_WIDTH = "1024";
 export const DEFAULT_IMAGE_CUSTOM_HEIGHT = "1024";
@@ -171,36 +153,29 @@ export const IMAGE_WORKBENCH_QUALITY_OPTIONS = [
 ] as const;
 
 export function imageWorkbenchQualityOptions(model: string) {
-  const definition = configuredImageModel(model);
-  if (googleImageCapabilities(model).enabled) return IMAGE_WORKBENCH_QUALITY_OPTIONS.slice(0, 1);
-  if (!definition && !isGPTImage26(model)) return IMAGE_WORKBENCH_QUALITY_OPTIONS;
-  const options = [...IMAGE_WORKBENCH_QUALITY_OPTIONS, { value: "xhigh", label: "超高" }, { value: "max", label: "最高" }];
-  return definition ? options.filter((option) => option.value === "" || definition.quality_values.includes(option.value)) : options;
+  return [IMAGE_WORKBENCH_QUALITY_OPTIONS[0], ...IMAGE_QUALITY_OPTIONS.filter(option => supportsImageQualityValue(model, option.value))];
 }
 
 export function imageWorkbenchAcceptsReferenceImages(model: string) {
-  const definition = configuredImageModel(model);
-  if (definition) return definition.max_reference_images > 0;
-  return true;
+  return imageWorkbenchReferenceImageLimit(model) > 0;
 }
 
 export function imageWorkbenchReferenceImageLimit(model: string) {
-  if (isGPTImage26(model)) return imageReferenceImageLimit(model);
-  const definition = configuredImageModel(model);
-  if (definition) return definition.max_reference_images;
+  const route = imageModelRoute(model);
+  if (configuredImageModel(model) || isGPTImage2(model) || route !== "openai-image") return imageReferenceImageLimit(model);
   return Number.POSITIVE_INFINITY;
 }
 
 export function imageWorkbenchSupportsSize(model: string) {
-  const definition = configuredImageModel(model);
-  if (definition) return definition.exact_dimensions || definition.aspect_ratios.length > 0 || definition.resolutions.length > 0;
-  return true;
+  return supportsImageSize(model);
 }
 
 const REFERENCE_IMAGE_QUALITY_BASE: Record<string, number> = {
   low: 1024,
   medium: 2048,
   high: 2880,
+  xhigh: 2880,
+  max: 2880,
   standard: 1024,
   hd: 2048,
 };
@@ -242,7 +217,8 @@ export function resolveReferenceImageRequestSize(qualityValue: unknown, sizeValu
   const basePixels = REFERENCE_IMAGE_QUALITY_BASE[quality] || REFERENCE_IMAGE_QUALITY_BASE.low;
   const divisor = greatestCommonDivisor(width, height);
   const unit = Math.round(Math.sqrt((basePixels * basePixels) / ((width / divisor) * (height / divisor))) / 16) * 16;
-  return `${(width / divisor) * unit}x${(height / divisor) * unit}`;
+  const pixels = `${(width / divisor) * unit}x${(height / divisor) * unit}`;
+  return normalizeImageSize(pixels);
 }
 
 function roundToMultiple(value: number, multiple: number) {
@@ -469,6 +445,18 @@ export function formatImageSizeDisplay(size: string) {
   return size.replace(/x/g, "×");
 }
 
+export function formatImageAspectRatio(size: string) {
+  if (!size || size === "auto") return "";
+  const dimensions = parseImageRatio(size);
+  if (!dimensions) return "";
+  const { width, height } = dimensions;
+  if (size.includes(":") || !Number.isInteger(width) || !Number.isInteger(height)) {
+    return `${width}:${height}`;
+  }
+  const divisor = greatestCommonDivisor(width, height);
+  return `${width / divisor}:${height / divisor}`;
+}
+
 export function getImageSizeRequirementLabel(
   size: string,
   selection?: { mode?: string; resolution?: string } | null,
@@ -491,6 +479,22 @@ export function isImageResolution(value: unknown): value is ImageResolution {
   return typeof value === "string" && IMAGE_RESOLUTION_VALUES.has(value);
 }
 
+export function supportsNativeImageRatio(model: string) {
+  const route = imageModelRoute(model);
+  if (route === "kie-image") return supportsImageResolution(model, "2k") && !model.toLowerCase().includes("bytedance/seedream-v4");
+  return route === "google-gemini-image" || route === "xai-image" || route === "apimart-image";
+}
+
+export function imageSizeSummary(model: string, selection: ImageSizeSelection, snapToMultiple16 = true) {
+  if (selection.mode === "auto") return "自动";
+  const size = buildImageSize(selection, { model, snapToMultiple16 });
+  if (selection.mode === "custom") return formatImageSizeDisplay(size) || "自定义";
+  const resolution = selection.resolution === "auto" ? "自动" : selection.resolution.toUpperCase();
+  const native = supportsNativeImageRatio(model);
+  const ratio = getActiveImageAspectRatio(selection) || (native || selection.resolution === "auto" ? "自动" : "1:1");
+  return [resolution, ratio, !native && selection.resolution !== "auto" ? formatImageSizeDisplay(size) : ""].filter(Boolean).join(" · ");
+}
+
 export function buildImageSize(
   {
     mode,
@@ -500,7 +504,7 @@ export function buildImageSize(
     customWidth,
     customHeight,
   }: ImageSizeSelection,
-  options: { preserveAspectRatio?: boolean; snapToMultiple16?: boolean } = {},
+  options: { model?: string; preserveAspectRatio?: boolean; snapToMultiple16?: boolean } = {},
 ) {
   if (mode === "auto") {
     return "";
@@ -511,6 +515,9 @@ export function buildImageSize(
   const activeAspectRatio = getActiveImageAspectRatio({ aspectRatio, customRatio });
   if (aspectRatio === CUSTOM_IMAGE_ASPECT_RATIO && !activeAspectRatio) {
     return "";
+  }
+  if (options.model && supportsNativeImageRatio(options.model)) {
+    return activeAspectRatio || "auto";
   }
   if (options.preserveAspectRatio && resolution === "auto" && aspectRatio !== CUSTOM_IMAGE_ASPECT_RATIO && activeAspectRatio) {
     return activeAspectRatio;
@@ -588,7 +595,11 @@ export function getImageSizeSelectionFromSize(size: string, preferredResolution?
       (rawDimensions.width !== normalizedDimensions.width || rawDimensions.height !== normalizedDimensions.height),
   );
   const customSize = rawSizeWasNormalized ? rawDimensions : normalizedDimensions;
-  const aspectRatio = rawSizeWasNormalized ? "" : getImageAspectRatioFromSize(normalized);
+  // Match the recorded resolution before applying the default pixel limits.
+  const preset = rawDimensions && isImageResolution(preferredResolution) && preferredResolution !== "auto"
+    ? IMAGE_ASPECT_RATIO_OPTIONS.find(({ value }) => value && calculateImageSize(preferredResolution, value) === `${rawDimensions.width}x${rawDimensions.height}`)
+    : undefined;
+  const aspectRatio = preset?.value ?? (rawSizeWasNormalized ? "" : getImageAspectRatioFromSize(normalized));
   const resolution = isImageResolution(preferredResolution)
     ? preferredResolution
     : getImageResolutionFromSize(normalized);
@@ -603,9 +614,9 @@ export function getImageSizeSelectionFromSize(size: string, preferredResolution?
 
   if (!normalized || normalized === "auto") {
     return {
-      mode: "auto",
+      mode: resolution === "auto" ? "auto" : "ratio",
       aspectRatio: "",
-      resolution: "auto",
+      resolution,
       customRatio: baseSelection.customRatio,
       customWidth: baseSelection.customWidth,
       customHeight: baseSelection.customHeight,

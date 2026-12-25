@@ -55,7 +55,7 @@ export function upsertCanvasAgentOperationTrace(entries: readonly CanvasAgentTra
   return upsertCanvasAgentTrace(entries, previous?.type === "operation" ? { ...entry, id: previous.id } : entry);
 }
 
-export function updateCanvasAgentQuestionTrace(entries: readonly CanvasAgentTraceEntry[] = [], questionID: string, update: { answer?: string; cancelled?: boolean }): CanvasAgentTraceEntry[] {
+export function updateCanvasAgentQuestionTrace(entries: readonly CanvasAgentTraceEntry[] = [], questionID: string, update: Pick<Extract<CanvasAgentTraceEntry, { type: "question" }>, "answer" | "responses" | "cancelled">): CanvasAgentTraceEntry[] {
   return entries.map((entry) => entry.type === "question" && entry.id === questionID ? { ...entry, ...update } : entry);
 }
 
@@ -89,7 +89,7 @@ export function canvasAgentActionTrace(action: CanvasAgentAction, result: Canvas
   if (!pending && typeof result.message === "string") details.push(result.message.slice(0, 2000));
   return {
     id: `tool:${action.id}`, type: "operation", label, status,
-    ...(action.name === "search_prompts" ? { tool: { name: action.name, input: action.arguments, output: result } } : {}),
+    ...(action.name === "search_prompts" || action.name === "list_generation_tasks" ? { tool: { name: action.name, input: action.arguments, output: result } } : {}),
     kind: canvasAgentToolKind(action.name),
     detail: clipTraceDetail(uniqueTraceDetails(details).join("\n")),
     ...(typeof result.nodeId === "string" ? { nodeId: result.nodeId } : typeof action.arguments.nodeId === "string" ? { nodeId: action.arguments.nodeId } : {}),

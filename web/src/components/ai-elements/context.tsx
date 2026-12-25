@@ -33,6 +33,7 @@ export function Context({
   const status = error ? "用量估算失败" : tokens === undefined ? pendingLabel : undefined;
   const percent =
     !error && tokens !== undefined && Number.isFinite(tokens) && tokens >= 0 && limit !== undefined && Number.isFinite(limit) && limit > 0 ? Math.round((tokens / limit) * 1000) / 10 : undefined;
+  const usageLabel = percent === undefined ? `上下文用量：${status || "上限未知"}` : `上下文用量：${percent}%`;
   const progress =
     percent === undefined ? undefined : Math.max(0, Math.min(100, percent));
   const circumference = 2 * Math.PI * 9.5;
@@ -48,7 +49,7 @@ export function Context({
           size="icon-sm"
           variant="ghost"
           aria-label="查看上下文"
-          title={percent === undefined ? `上下文用量：${status || "上限未知"}` : `上下文用量：${percent}%`}
+          data-tooltip={actions && !open ? usageLabel : undefined}
           onClick={actions ? undefined : () => setOpen(true)}
         >
           <svg

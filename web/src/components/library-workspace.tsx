@@ -1,3 +1,4 @@
+import type { Icon } from "@phosphor-icons/react";
 import { GlobeIcon } from "@phosphor-icons/react/dist/csr/Globe";
 import { ListIcon } from "@phosphor-icons/react/dist/csr/List";
 import { LockKeyIcon } from "@phosphor-icons/react/dist/csr/LockKey";
@@ -5,6 +6,9 @@ import { SidebarSimpleIcon } from "@phosphor-icons/react/dist/csr/SidebarSimple"
 import { SquaresFourIcon } from "@phosphor-icons/react/dist/csr/SquaresFour";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ManagementToolbar } from "@/components/management-page";
+import { GenerationDots } from "@/components/generation/generation-progress";
+import { Card } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { SearchInput } from "@/components/ui/search-input";
 import { Toggle } from "@/components/ui/toggle";
 import { Button } from "@/components/ui/button";
@@ -20,6 +24,73 @@ const scopeOptions = [
 
 type LibraryScope = (typeof scopeOptions)[number]["value"];
 type LibraryView = "grid" | "list";
+
+export function LibraryResults({ children }: { children: ReactNode }) {
+  return (
+    <ScrollArea
+      data-library-results
+      className="flex-1 [container-type:size]"
+      contentClassName="flex min-h-[100cqh] flex-col"
+      onWheel={(event) => event.stopPropagation()}
+    >
+      {children}
+    </ScrollArea>
+  );
+}
+
+export function LibrarySkeleton({ gridClassName, view = "grid", preview = false }: {
+  gridClassName: string;
+  view?: LibraryView;
+  preview?: boolean;
+}) {
+  if (view === "list") {
+    return (
+      <div className="grid gap-4">
+        {Array.from({ length: 7 }, (_, i) => (
+          <div key={i} className="flex items-center gap-4">
+            <Skeleton className="size-10 shrink-0" />
+            <Skeleton className="h-4 w-1/3" />
+            <Skeleton className="ml-auto h-3 w-1/5" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  return (
+    <div className={gridClassName}>
+      {Array.from({ length: 6 }, (_, i) => (
+        <Card key={i} className="min-w-0 gap-4 p-4">
+          <Skeleton className={preview ? "aspect-video w-full" : "h-5 w-1/4"} />
+          <Skeleton className="h-4 w-2/3" />
+          <Skeleton className="h-3 w-1/2" />
+          <div className="mt-2 flex justify-end gap-2">
+            <Skeleton className="size-8" />
+            <Skeleton className="size-8" />
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+export function LibraryIllustration({ icon: Icon }: { icon: Icon }) {
+  return (
+    <div className="relative grid h-32 w-full place-items-center">
+      <div className="absolute -inset-y-6 inset-x-0 mask-radial-from-25% mask-radial-to-70%">
+        <GenerationDots active={false} />
+      </div>
+      {["-translate-x-14 -rotate-12", "translate-x-14 rotate-12"].map((position) => (
+        <Card key={position} size="sm" className={cn("absolute w-20 translate-y-2 gap-2 p-2", position)}>
+          <Skeleton className="h-10 animate-none" />
+          <Skeleton className="h-1.5 w-3/4 animate-none" />
+        </Card>
+      ))}
+      <Card size="sm" className="relative size-24 items-center justify-center">
+        <Icon className="size-12" />
+      </Card>
+    </div>
+  );
+}
 
 export function LibraryToolbar({
   sidebarToggle,
@@ -52,7 +123,7 @@ export function LibraryToolbar({
       >
         <div className="flex min-w-0 items-center gap-2">
           {sidebarToggle}
-          <h1 className="truncate text-xl font-semibold" title={title}>{title}</h1>
+          <h1 className="truncate text-xl font-semibold" data-tooltip={title}>{title}</h1>
         </div>
         <SearchInput
           value={search}

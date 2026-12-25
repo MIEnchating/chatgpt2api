@@ -1,7 +1,6 @@
 "use client";
 
 import { useReasoningChoice } from "@/lib/use-reasoning-choice";
-import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
 import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
 import { useNavigate } from "react-router-dom";
 import { motionTurnFields } from "@/lib/motion";
@@ -13,38 +12,35 @@ import { ModelPicker } from "@/components/model-picker";
 
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 
-import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import { Field, FieldContent, FieldDescription, FieldGroup, FieldLabel, FieldError } from "@/components/ui/field";
+import { Field, FieldContent, FieldDescription, FieldError, FieldGroup, FieldLabel, FieldTitle } from "@/components/ui/field";
+import { ErrorAlert } from "@/components/error-alert";
 import { Alert } from "@/components/ui/alert";
 import { Attachment, AttachmentAction, AttachmentActions, AttachmentContent, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { Checkbox } from "@/components/ui/checkbox";
 
-import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput, InputGroupTextarea } from "@/components/ui/input-group";
+import { InputGroupButton, InputGroupTextarea } from "@/components/ui/input-group";
 import { PromptInput, PromptInputFooter } from "@/components/ai-elements/prompt-input";
-import { Item } from "@/components/ui/item";
-
-import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-
 
 import { TooltipHint } from "@/components/ui/tooltip";
 
 import { type ImageGenerationOptions, normalizeImageGenerationOptions, imageOutputSupportsStreaming } from "@/lib/image-generation-options";
-import { isGPTImage26, googleImageCapabilities } from "@/lib/image-model-capabilities";
+import { isGPTImage2, googleImageCapabilities } from "@/lib/image-model-capabilities";
 
-import { videoModelContract } from "@/lib/video-model-contracts";
+import { videoContractUIState, videoModelContract } from "@/lib/video-model-contracts";
 import { canRecoverVideoTask } from "@/lib/video-task-error";
 
 import "./image-workbench.css";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/dist/csr/BookOpenText";
+import { BooksIcon } from "@phosphor-icons/react/dist/csr/Books";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { WarningCircleIcon as CircleAlert } from "@phosphor-icons/react/dist/csr/WarningCircle";
 import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
-import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
+import { ImageSquareIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import { SidebarSimpleIcon as PanelLeftClose } from "@phosphor-icons/react/dist/csr/SidebarSimple";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
 import { ArrowClockwiseIcon as RefreshCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
@@ -58,9 +54,8 @@ import { CanvasMaskDialog as WorkbenchMaskDialog, type CanvasMaskEditPayload } f
 
 import { ImageComposer } from "@/app/image/components/image-composer";
 import { ImageSettingsPanel } from "@/components/generation/image-settings-panel";
-import { ImageSizePresetControls } from "@/components/generation/image-size-preset-controls";
 import { Switch } from "@/components/ui/switch";
-import { ImageParameterLabel, ImageParameterSection } from "@/components/generation/image-parameter-ui";
+import { promptPreviewFile } from "./prompt-preview-file";
 import { ImagePromptMarket } from "@/app/image/components/image-prompt-market";
 import {
   imageConversationHistoryGenerationChanged,
@@ -77,9 +72,7 @@ import {
   DEFAULT_IMAGE_CUSTOM_HEIGHT,
   DEFAULT_IMAGE_CUSTOM_RATIO,
   DEFAULT_IMAGE_CUSTOM_WIDTH,
-  imageWorkbenchQualityOptions,
   buildImageSize,
-  formatImageSizeDisplay,
   getImageSizeSelectionFromSize,
   getImageSizeRequirementLabel,
   imageWorkbenchAcceptsReferenceImages,
@@ -91,6 +84,7 @@ import {
   isImageSizeMode,
   parseImageRatio,
   resolveReferenceImageRequestSize,
+  supportsNativeImageRatio,
   type ImageAspectRatio,
   type ImageResolution,
   type ImageSizeMode,
@@ -108,10 +102,12 @@ import {
 import {
   deriveTurnStatus,
   deriveTurnStatusFromTaskMap,
-  imageDataIndexForTask,
+  imageTaskOutputIndices,
   imageMimeTypeForOutputFormat,
+  imageSelectionKey,
   imageTaskBatchId,
   imageTaskIdForImage,
+  isStoredVideo,
   isTurnInProgress,
   storedImageVisibilityPath,
   studioAgentTaskImages,
@@ -149,7 +145,6 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 
-import { NumberInput } from "@/components/ui/number-input";
 
 import {
   cancelCreationTask,
@@ -181,9 +176,11 @@ import {
   type CreationTaskRequestOptions,
   type ImageVisibility,
 } from "@/lib/api";
+import { resolveMediaURL } from "@/services/file-storage";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
 import { inspectAudioReferenceFile } from "@/lib/audio-reference-file";
-import { imageWorkbenchSettings, videoWorkbenchSettings, workbenchPreferenceSignature, WorkbenchPreferenceSaver } from "@/lib/workbench-preferences";
+import { reusedImageSettings, reusedVideoSettings } from "./studio-reuse";
+import { ReusedWorkbenchSettings, imageWorkbenchSettings, videoWorkbenchSettings, workbenchPreferenceSignature, WorkbenchPreferenceSaver } from "@/lib/workbench-preferences";
 import type { ImageWorkbenchSettings, VideoWorkbenchSettings } from "@/lib/api";
 import { dispatchImageGenerationPreferencesChanged } from "@/lib/image-generation-preferences-events";
 import { imageSourceToFile } from "@/lib/image-source-file";
@@ -200,13 +197,15 @@ import {
   normalizedImagePartialImages,
   normalizedImageWorkbenchCount,
 } from "@/lib/image-api-contract";
+import { resolveImageURL } from "@/services/image-storage";
 import { getManagedImageUrlFromPath } from "@/lib/image-path";
 import { isPublicHTTPSReferenceURL, isPublicReferenceURL } from "@/lib/public-reference-url";
 import { type RelayTokenKind } from "@/lib/relay-token-selection";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
 import { getCachedAuthSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
-import { LoadingState } from "@/components/ui/loading-state";
+import { useStableCallback } from "@/lib/use-stable-callback";
+import { PageLoading } from "@/components/page-loading";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { DEFAULT_CREATION_WORKBENCH_PREFERENCES, useImageGenerationPreferences } from "@/lib/use-image-generation-preferences";
 import { persistCreationTaskOutputs, type CreationTaskOutputPersistenceFailure } from "@/services/generation-result-storage";
@@ -216,7 +215,7 @@ import {
   imageTurnReferenceValidationError,
   imageTurnUsesReferenceImages as usesReferenceImages,
 } from "@/lib/image-turn-validation";
-import { AUTH_SESSION_CHANGE_EVENT, type StoredAuthSession } from "@/lib/auth-session";
+import { AUTH_SESSION_CHANGE_EVENT, canAccessPath, type StoredAuthSession } from "@/lib/auth-session";
 import {
   ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY,
   clearImageConversations,
@@ -468,20 +467,21 @@ function getPromptReferenceImageUrls(prompt: BananaPrompt) {
   return Array.from(new Set(prompt.referenceImageUrls.map((url) => url.trim()).filter(Boolean)));
 }
 
-async function buildReferenceImageFromStoredImage(image: StoredImage, fileName: string, assertCurrent: () => void) {
+async function buildReferenceImageFromStoredImage(image: StoredImage, fileName: string, assertCurrent: () => void, mode: ComposerMode) {
   assertCurrent();
   const mimeType = imageMimeTypeForOutputFormat(image.outputFormat);
   const source = image.b64_json
     ? `data:${mimeType};base64,${image.b64_json}`
     : image.path
       ? getManagedImageUrlFromPath(image.path)
-      : image.url;
+      : image.storageKey ? await resolveImageURL(image.storageKey, image.url) : image.url;
   if (!source) {
     return null;
   }
   const file = await dataUrlToFile(source, fileName, mimeType);
   assertCurrent();
-  return (await uploadReferenceFiles([file], "conversation"))[0] || null;
+  const uploaded = mode === "video" ? await uploadVideoMultimodalImages([file]) : await uploadReferenceFiles([file], "conversation");
+  return uploaded[0] || null;
 }
 
 async function ensureReferenceImageAsset(
@@ -521,13 +521,14 @@ function effectiveImageSizeSelection(model: ImageModel, selection: ImageSizeSele
 function buildEffectiveImageSizeRequest(model: ImageModel, selection: ImageSizeSelection, snapToMultiple16?: boolean, quality: unknown = "auto") {
   const effectiveSelection = effectiveImageSizeSelection(model, selection);
   const requestedSize = buildImageSize(effectiveSelection, {
+    model,
     preserveAspectRatio: true,
     snapToMultiple16: snapToMultiple16 ?? true,
   });
   return {
     selection: effectiveSelection,
     size: requestedSize,
-    upstreamSize: resolveReferenceImageRequestSize(quality, requestedSize),
+    upstreamSize: requestedSize.includes(":") && supportsNativeImageRatio(model) ? requestedSize : resolveReferenceImageRequestSize(quality, requestedSize),
   };
 }
 
@@ -781,7 +782,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const [smartContextEnabled, setSmartContextEnabled] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.smart_context_enabled);
   const [contextTextModel, setContextTextModel] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.context_text_model);
   const [agentEfforts, setAgentEfforts] = useState<ModelReasoningEfforts>({});
-  const agentChoice = useReasoningChoice(agentEfforts, imageGenerationPreferences.default_text_reasoning_effort)(contextTextModel);
+  const agentChoice = useReasoningChoice(agentEfforts)(contextTextModel);
   const [contextTextModels, setContextTextModels] = useState<string[]>([]);
   const [videoModelOptions, setVideoModelOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [videoSize, setVideoSize] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.video_size);
@@ -795,6 +796,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const initializedWorkbenchSessionRef = useRef("");
   const currentWorkbenchSignatureRef = useRef("");
   const workbenchBaselinePendingRef = useRef(true);
+  const reusedImageRef = useRef<ReusedWorkbenchSettings<ImageWorkbenchSettings> | null>(null);
+  const reusedVideoRef = useRef<ReusedWorkbenchSettings<VideoWorkbenchSettings> | null>(null);
   const imageModelSettingsRef = useRef<Record<string, ImageWorkbenchSettings>>({});
   const videoModelSettingsRef = useRef<Record<string, VideoWorkbenchSettings>>({});
   const workbenchSaverRef = useRef<WorkbenchPreferenceSaver | null>(null);
@@ -858,28 +861,61 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       }
     }
   }, [videoModel]);
-  const handleVideoReferenceFileChange = useCallback(async (file: File) => {
+  const handleVideoReferenceFileChange = useCallback(async (source: File | StoredImage) => {
+    const limitError = videoWorkbenchReferenceLimitError(
+      videoModel,
+      referenceImagesRef.current.length + referenceUploadPendingCountRef.current + videoReferenceImageURLs.length,
+      videoReferenceVideoURLs.length + videoReferenceUploadPendingCountRef.current + 1,
+      videoReferenceAudioURLsRef.current.length + audioReferenceUploadPendingCountRef.current,
+    );
+    if (limitError) {
+      toast.error(limitError);
+      return;
+    }
     const uploadEpoch = referenceUploadEpochRef.current;
     const isCurrent = () => pageActiveRef.current && uploadEpoch === referenceUploadEpochRef.current;
-    const mime = file.type.toLowerCase().split(";", 1)[0];
-    if (!(mime === "video/mp4" || mime === "video/quicktime" || /\.(mp4|mov)$/i.test(file.name))) {
-      toast.error("参考视频仅支持 MP4 或 MOV 格式");
-      return;
-    }
-    if (file.size > 50 * 1024 * 1024) {
-      toast.error("参考视频不能超过 50 MiB");
-      return;
-    }
     videoReferenceUploadPendingCountRef.current += 1;
     setVideoReferenceUploading(true);
     try {
-      const uploaded = await uploadVideoReference(file);
-      if (!isCurrent()) return;
-      if (videoModelRequiresHTTPSReferences(videoModel) && !isPublicHTTPSReferenceURL(uploaded.url)) {
+      let file: File | undefined;
+      let url = "";
+      if ("id" in source) {
+        if (source.bytes && source.bytes > 50 * 1024 * 1024) throw new Error("参考视频不能超过 50 MiB");
+        const src = await resolveMediaURL(source.storageKey, source.videoUrl || source.url);
+        if (!isCurrent()) return;
+        if (!src) throw new Error("未找到可用的成品视频");
+        if (isPublicReferenceURL(src)) {
+          url = src;
+        } else {
+          const response = await fetch(src);
+          if (!response.ok) throw new Error("读取成品视频失败");
+          if (Number(response.headers.get("content-length")) > 50 * 1024 * 1024) throw new Error("参考视频不能超过 50 MiB");
+          const blob = await response.blob();
+          if (!isCurrent()) return;
+          const type = source.mimeType || blob.type;
+          if (type && !["video/quicktime", "video/mp4", "application/octet-stream"].includes(type)) {
+            throw new Error("参考视频仅支持 MP4 或 MOV 格式");
+          }
+          file = new File([blob], type === "video/quicktime" ? "reference.mov" : "reference.mp4", { type });
+        }
+      } else {
+        file = source;
+      }
+      if (file) {
+        const mime = file.type.toLowerCase().split(";", 1)[0];
+        if (!(mime === "video/mp4" || mime === "video/quicktime" || /\.(mp4|mov)$/i.test(file.name))) {
+          throw new Error("参考视频仅支持 MP4 或 MOV 格式");
+        }
+        if (file.size > 50 * 1024 * 1024) throw new Error("参考视频不能超过 50 MiB");
+        url = (await uploadVideoReference(file)).url;
+        if (!isCurrent()) return;
+      }
+      if (videoModelRequiresHTTPSReferences(videoModel) && !isPublicHTTPSReferenceURL(url)) {
         throw new Error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
       }
-      setVideoReferenceVideoURLs((current) => [...current, uploaded.url].slice(0, 3));
-      toast.success("参考视频已上传");
+      setVideoReferenceVideoURLs(current => [...current, url]);
+      if ("id" in source) textareaRef.current?.focus();
+      toast.success("id" in source ? "已加入参考视频" : "参考视频已上传");
     } catch (error) {
       if (!isCurrent()) return;
       toast.error(error instanceof Error ? error.message : "参考视频上传失败");
@@ -889,7 +925,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         setVideoReferenceUploading(videoReferenceUploadPendingCountRef.current > 0);
       }
     }
-  }, [videoModel]);
+  }, [videoModel, videoReferenceImageURLs, videoReferenceVideoURLs]);
   const handleAudioReferenceFileChange = useCallback(async (file: File) => {
     const uploadEpoch = referenceUploadEpochRef.current;
     const isCurrent = () => pageActiveRef.current && uploadEpoch === referenceUploadEpochRef.current;
@@ -929,13 +965,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       }
     }
   }, [videoModel]);
-  const handleVideoModelChange = (model: string) => {
+  const handleVideoModelChange = useStableCallback((model: string) => {
     // Keep the previous model's async upload from racing with the new model.
     // References stay in the draft; each model restores its own settings.
     resetReferenceUploads();
     applyVideoWorkbenchSettings(videoModelSettingsRef.current[model] || defaultVideoWorkbenchSettings(model));
     setVideoModel(model);
-  };
+  });
   const { refreshTokenModels, routeForModel, nextTokenNameForModel } = useRelayTokenPreferences();
   const [relayTokenDialogKind, setRelayTokenDialogKind] = useState<RelayTokenKind | null>(null);
   const [relayImageModelOptions, setRelayImageModelOptions] = useState<ImageModelOption[]>(() =>
@@ -943,7 +979,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   );
   const [defaultImageVisibility, setDefaultImageVisibility] = useState<ImageVisibility>("private");
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
-  const [isPromptMarketOpen, setIsPromptMarketOpen] = useState(false);
+  const [marketTarget, setMarketTarget] = useState<"prompt" | "first" | "last" | "reference" | null>(null);
   const [referenceImages, setReferenceImages] = useState<StoredReferenceImage[]>([]);
   const [conversations, setConversations] = useState<ImageConversation[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
@@ -974,8 +1010,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const [deleteConfirm, setDeleteConfirm] = useState<{ type: "one"; id: string } | { type: "all" } | null>(null);
   const [editingTurnDraft, setEditingTurnDraft] = useState<EditingTurnDraft | null>(null);
   const [editReferenceUploadPendingCount, setEditReferenceUploadPendingCount] = useState(0);
-  const [progressByTurnKey, setProgressByTurnKey] = useState<Record<string, ImageTurnProgress>>(
-    getImageTurnProgressSnapshot,
+  const progressByTurnKey = useSyncExternalStore(
+    subscribeImageTurnProgress,
+    () => getImageTurnProgressSnapshot(selectedConversationId),
+    () => getImageTurnProgressSnapshot(selectedConversationId),
   );
   const [visibilityMutatingImageKey, setVisibilityMutatingImageKey] = useState("");
   const [publishImageTarget, setPublishImageTarget] = useState<PublishImageTarget | null>(null);
@@ -1040,73 +1078,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     },
     [imageAspectRatio, imageCustomHeight, imageCustomRatio, imageCustomWidth, imageModel, imageQuality, imageResolution, imageSizeMode, imageSnapToMultiple16],
   );
-  const editingDraftSizeRequest = useMemo(() => {
-    if (!editingTurnDraft || editingTurnDraft.mode === "chat") {
-      return null;
-    }
-    return buildEffectiveImageSizeRequest(editingTurnDraft.model, {
-      mode: editingTurnDraft.sizeMode,
-      aspectRatio: editingTurnDraft.aspectRatio,
-      resolution: editingTurnDraft.resolution,
-      customRatio: editingTurnDraft.customRatio,
-      customWidth: editingTurnDraft.customWidth,
-      customHeight: editingTurnDraft.customHeight,
-    }, imageSnapToMultiple16, editingTurnDraft.quality);
-  }, [editingTurnDraft, imageSnapToMultiple16]);
-  const editingDraftEffectiveSizeSelection = editingDraftSizeRequest?.selection;
-  const editingDraftDimensionsDisabled = editingDraftEffectiveSizeSelection?.mode === "auto";
-  const editingDraftImageSize = useMemo(() => {
-    return editingDraftSizeRequest?.size ?? "";
-  }, [editingDraftSizeRequest]);
-  const editingDraftDisplaySize = editingDraftEffectiveSizeSelection
-    ? buildImageSize(editingDraftEffectiveSizeSelection, { snapToMultiple16: imageSnapToMultiple16 })
-    : "";
-  const editingDraftStructuredParameters = editingTurnDraft
-    ? supportsStructuredImageParameters(editingTurnDraft.model)
-    : false;
-  const editingDraftSizeSupported = editingTurnDraft
-    ? imageWorkbenchSupportsSize(editingTurnDraft.model)
-    : false;
-  const editingDraftQualityOptions = editingTurnDraft
-    ? imageWorkbenchQualityOptions(editingTurnDraft.model)
-    : [];
-  const editingDraftQualitySupported = Boolean(editingTurnDraft);
-  const editingDraftCustomRatioInvalid = editingTurnDraft && editingDraftEffectiveSizeSelection
-    ? isInvalidCustomRatioSelection(
-        editingDraftEffectiveSizeSelection.mode,
-        editingDraftEffectiveSizeSelection.aspectRatio,
-        editingDraftEffectiveSizeSelection.customRatio,
-      )
-    : false;
-  const editingDraftSizePreviewLabel =
-    editingTurnDraft && editingTurnDraft.mode !== "chat" && editingDraftEffectiveSizeSelection
-      ? editingDraftImageSize
-        ? formatImageSizeDisplay(editingDraftImageSize)
-          : editingDraftEffectiveSizeSelection.mode === "auto" ||
-            (editingDraftEffectiveSizeSelection.mode === "ratio" &&
-              editingDraftEffectiveSizeSelection.resolution === "auto" &&
-              !editingDraftCustomRatioInvalid)
-          ? "自动"
-          : "尺寸无效"
-      : "";
-  const editingDraftSizeIsHighResolution = Boolean(
-    editingDraftStructuredParameters &&
-      editingDraftImageSize &&
-      isHighResolutionImageSize(editingDraftImageSize, editingDraftEffectiveSizeSelection),
-  );
-  const editingDraftDimensions = parseRequestedImageSizeDimensions(editingDraftDisplaySize);
-  const editingDraftDisplayedWidth =
-    editingDraftEffectiveSizeSelection?.mode === "custom"
-      ? editingTurnDraft?.customWidth || editingDraftDimensions?.width || ""
-      : editingDraftDimensions?.width || "1024";
-  const editingDraftDisplayedHeight =
-    editingDraftEffectiveSizeSelection?.mode === "custom"
-      ? editingTurnDraft?.customHeight || editingDraftDimensions?.height || ""
-      : editingDraftDimensions?.height || "1024";
-  const editingDraftCount = editingTurnDraft
-    ? normalizeRequestedImageCount(editingTurnDraft.count)
-    : 1;
-  const editingDraftCountLimit = 10;
   const imageCreationModelOptions = useMemo(
     () => relayImageModelOptions,
     [relayImageModelOptions],
@@ -1358,15 +1329,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       window.clearInterval(refreshTimer);
     };
   }, []);
-
-  useEffect(
-    () =>
-      subscribeImageTurnProgress(() => {
-        setProgressByTurnKey(getImageTurnProgressSnapshot());
-      }),
-    [],
-  );
-
 
   useEffect(() => {
     let cancelled = false;
@@ -1633,6 +1595,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     if (initializedWorkbenchSessionRef.current === session.key) return;
     initializedWorkbenchSessionRef.current = session.key;
     const workbench = imageGenerationPreferences.workbench;
+    reusedImageRef.current = null;
+    reusedVideoRef.current = null;
     imageModelSettingsRef.current = { ...imageGenerationPreferences.image_model_settings };
     videoModelSettingsRef.current = { ...imageGenerationPreferences.video_model_settings };
     applyImageWorkbenchSettings(imageModelSettingsRef.current[imageModel] || imageWorkbenchSettings(workbench.image_model === imageModel ? workbench : DEFAULT_CREATION_WORKBENCH_PREFERENCES));
@@ -1690,7 +1654,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       video_task_count: videoTaskCount,
       video_parameters: videoParameters,
       image_model: imageModel,
-      image_size: imageSize || DEFAULT_CREATION_WORKBENCH_PREFERENCES.image_size,
+      image_size: imageSize || "auto",
       image_size_mode: imageSizeMode,
       image_aspect_ratio: imageAspectRatio,
       image_resolution: imageResolution,
@@ -1712,6 +1676,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       video_generate_audio: videoGenerateAudio,
       video_watermark: videoWatermark,
     };
+    if (reusedImageRef.current?.model !== imageModel) reusedImageRef.current = null;
+    if (reusedVideoRef.current?.model !== videoModel) reusedVideoRef.current = null;
+    if (reusedImageRef.current) Object.assign(workbench, reusedImageRef.current.preferences(imageWorkbenchSettings(workbench), imageModelSettingsRef.current[imageModel]));
+    if (reusedVideoRef.current) Object.assign(workbench, reusedVideoRef.current.preferences(videoWorkbenchSettings(workbench), videoModelSettingsRef.current[videoModel]));
     imageModelSettingsRef.current[imageModel] = imageWorkbenchSettings(workbench);
     videoModelSettingsRef.current[videoModel] = videoWorkbenchSettings(workbench);
     const signature = workbenchPreferenceSignature(workbench);
@@ -2049,11 +2017,21 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
   }, [assertPageSessionCurrent, imageModel, replaceReferenceImages]);
 
+  const findReferenceModel = useCallback((count: number) => {
+    return [imageModel, ...imageCreationModelOptions.map((option) => option.value)]
+      .find((model, index, models) => (
+        models.indexOf(model) === index &&
+        imageCreationModelOptions.some((option) => option.value === model) &&
+        imageWorkbenchAcceptsReferenceImages(model) &&
+        imageWorkbenchReferenceImageLimit(model) >= count
+      ));
+  }, [imageCreationModelOptions, imageModel]);
+
   const handleApplyMarketPrompt = useCallback(async (prompt: BananaPrompt) => {
     if (composerMode === "video") {
       promptApplyRequestIdRef.current += 1;
       setImagePrompt(prompt.prompt);
-      setIsPromptMarketOpen(false);
+      setMarketTarget(null);
       textareaRef.current?.focus();
       toast.success("已套用视频提示词");
       return;
@@ -2081,7 +2059,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       setImageOutputCompression("");
       setDefaultImageVisibility("private");
       replaceReferenceImages(loadedReferences);
-      setIsPromptMarketOpen(false);
+      setMarketTarget(null);
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
@@ -2094,13 +2072,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       return;
     }
 
-    const referenceModel = [imageModel, ...imageCreationModelOptions.map((option) => option.value)]
-      .find((model, index, models) => (
-        models.indexOf(model) === index &&
-        imageCreationModelOptions.some((option) => option.value === model) &&
-        imageWorkbenchAcceptsReferenceImages(model) &&
-        imageWorkbenchReferenceImageLimit(model) >= referenceImageUrls.length
-      ));
+    const referenceModel = findReferenceModel(referenceImageUrls.length);
     applyPrompt([], referenceModel);
     if (!referenceModel) {
       toast.error(`提示词已套用，但当前模型列表没有支持 ${referenceImageUrls.length} 张参考图的模型`);
@@ -2124,7 +2096,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const message = error instanceof Error ? error.message : "未知错误";
       toast.error(`提示词已套用，但参考图读取失败：${message}`, { id: toastId });
     }
-  }, [assertPageSessionCurrent, composerMode, imageCreationModelOptions, imageModel, replaceReferenceImages]);
+  }, [assertPageSessionCurrent, composerMode, findReferenceModel, replaceReferenceImages]);
 
   useEffect(() => {
     if (!imageModelConfigReady) {
@@ -2297,7 +2269,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       return;
     }
     const limitMessage = imageConversationReferenceLimitMessage(
-      referenceImagesRef.current.length + referenceUploadPendingCountRef.current,
+      referenceImagesRef.current.length + referenceUploadPendingCountRef.current + (composerMode === "video" ? videoReferenceImageURLs.filter(Boolean).length : 0),
       files.length,
       composerMode === "video"
         ? videoWorkbenchReferenceLimits(videoModel).image
@@ -2337,7 +2309,27 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         }
       }
     }
-  }, [composerMode, imageModel, videoModel]);
+  }, [composerMode, imageModel, videoModel, videoReferenceImageURLs]);
+
+  async function pickMarketImage(prompt: BananaPrompt) {
+    if (!marketTarget || marketTarget === "prompt") return;
+    if (composerMode !== "video" && !(composerMode === "image" && marketTarget === "reference")) return;
+    const epoch = referenceUploadEpochRef.current;
+    const request = ++promptApplyRequestIdRef.current;
+    const toastId = toast.loading("正在读取素材图片");
+    try {
+      const file = await promptPreviewFile(prompt);
+      assertPageSessionCurrent();
+      if (request !== promptApplyRequestIdRef.current || epoch !== referenceUploadEpochRef.current) return;
+      setMarketTarget(null);
+      if (marketTarget === "reference") await appendReferenceImages([file]);
+      else await handleVideoFrameFileChange(marketTarget, file);
+    } catch (error) {
+      if (request === promptApplyRequestIdRef.current && epoch === referenceUploadEpochRef.current) toast.error(error instanceof Error ? error.message : "素材图片读取失败");
+    } finally {
+      toast.dismiss(toastId);
+    }
+  }
 
   const handleReferenceImageChange = useCallback(
     async (files: File[]) => {
@@ -2406,52 +2398,91 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
   }, [assertPageSessionCurrent, imageCreationModelOptions]);
 
+  const handleReusePrompt = useCallback((turn: ImageTurn) => {
+    if (referenceUploadPendingCountRef.current || videoFrameUploadsRef.current.size
+      || videoReferenceUploadPendingCountRef.current || audioReferenceUploadPendingCountRef.current) {
+      toast.error("参考素材正在上传，请稍候再复用");
+      return;
+    }
+    const video = turn.mode === "video";
+    if (!workbenchPreferencesReady || !(video ? videoModel : imageModel)) {
+      toast.error("请先选择可用的模型");
+      return;
+    }
+    try {
+      if (video) {
+        const settings = reusedVideoSettings(turn, videoModel);
+        reusedVideoRef.current = new ReusedWorkbenchSettings(videoModel);
+        applyVideoWorkbenchSettings(settings);
+        setVideoDraft(Boolean(turn.videoDraft && videoSupportsDraft(videoModel)));
+      } else {
+        const size = restoreImageSizeSelection(turn.sizeSelection, turn.size);
+        const settings = reusedImageSettings(turn, imageModel, size, imageModelSettingsRef.current[imageModel]);
+        reusedImageRef.current = new ReusedWorkbenchSettings(imageModel);
+        applyImageWorkbenchSettings(settings);
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "当前模型无法复用这组参数");
+      return;
+    }
+    workbenchBaselinePendingRef.current = true;
+    promptApplyRequestIdRef.current += 1;
+    setComposerMode(video ? "video" : "image");
+    setImagePrompt(turn.prompt);
+    replaceReferenceImages(turn.referenceImages);
+    if (video) {
+      setVideoFirstFrameURL(turn.videoFirstFrameURL || "");
+      setVideoLastFrameURL(turn.videoLastFrameURL || "");
+      setVideoReferenceImageURLs(turn.videoReferenceImageURLs || []);
+      setVideoReferenceVideoURLs(turn.videoReferenceVideoURLs || []);
+      videoReferenceAudioURLsRef.current = turn.videoReferenceAudioURLs || [];
+      setVideoReferenceAudioURLs(videoReferenceAudioURLsRef.current);
+    }
+    textareaRef.current?.focus();
+  }, [imageModel, replaceReferenceImages, videoModel, workbenchPreferencesReady]);
+
   const handleContinueEdit = useCallback(
-    async (conversationId: string, image: StoredImage | StoredReferenceImage) => {
-      if (!imageWorkbenchAcceptsReferenceImages(imageModel)) {
+    async (image: StoredImage) => {
+      if (composerMode !== "video" && !imageWorkbenchAcceptsReferenceImages(imageModel)) {
         toast.error(`模型 ${imageModel} 暂不支持参考图编辑`);
         return;
       }
       const limitMessage = imageConversationReferenceLimitMessage(
-        referenceImagesRef.current.length + referenceUploadPendingCountRef.current,
+        referenceImagesRef.current.length + referenceUploadPendingCountRef.current + (composerMode === "video" ? videoReferenceImageURLs.filter(Boolean).length : 0),
         1,
-        imageWorkbenchReferenceImageLimit(imageModel),
+        composerMode === "video" ? videoWorkbenchReferenceLimits(videoModel).image : imageWorkbenchReferenceImageLimit(imageModel),
       );
       if (limitMessage) {
         toast.error(limitMessage);
         return;
       }
+      promptApplyRequestIdRef.current += 1;
       const uploadEpoch = referenceUploadEpochRef.current;
       referenceUploadPendingCountRef.current += 1;
-      const toastId = toast.loading("正在加入编辑");
+      const toastId = toast.loading("正在引用图片");
       try {
-        const nextReference =
-          "dataUrl" in image
-            ? await ensureReferenceImageAsset(image, "conversation", assertPageSessionCurrent)
-            : await buildReferenceImageFromStoredImage(
-                image,
-                `conversation-${conversationId}-${Date.now()}.${imageFileExtensionForOutputFormat(image.outputFormat)}`,
-                assertPageSessionCurrent,
-              );
+        const nextReference = await buildReferenceImageFromStoredImage(
+          image,
+          `conversation-${image.id}.${imageFileExtensionForOutputFormat(image.outputFormat)}`,
+          assertPageSessionCurrent,
+          composerMode,
+        );
         if (!nextReference || uploadEpoch !== referenceUploadEpochRef.current) {
           if (!nextReference) {
-            toast.error("未找到可用的结果图，无法加入编辑", { id: toastId });
+            toast.error("未找到可用的结果图", { id: toastId });
           } else {
             toast.dismiss(toastId);
           }
           return;
         }
 
-        setSelectedConversationId(conversationId);
-        setComposerMode("image");
         setReferenceImages((prev) => {
           const next = [...prev, nextReference];
           referenceImagesRef.current = next;
           return next;
         });
-        setImagePrompt("");
         textareaRef.current?.focus();
-        toast.success("已加入当前参考图，继续输入描述即可编辑", { id: toastId });
+        toast.success("已加入参考图", { id: toastId });
       } catch (error) {
         if (uploadEpoch !== referenceUploadEpochRef.current) {
           toast.dismiss(toastId);
@@ -2465,8 +2496,51 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         }
       }
     },
-    [assertPageSessionCurrent, imageModel],
+    [assertPageSessionCurrent, composerMode, imageModel, videoModel, videoReferenceImageURLs],
   );
+
+  const handleResultDrop = useCallback((key: string) => {
+    if (!displayedConversation || !key) return;
+    for (const turn of displayedConversation.turns) {
+      const image = turn.images.find(item =>
+        item.status === "success" && imageSelectionKey(displayedConversation.id, turn.id, item.id) === key,
+      );
+      if (!image) continue;
+      if (turn.mode !== "video" && !isStoredVideo(image)) {
+        void handleContinueEdit(image);
+        return;
+      }
+      if (!image.storageKey && !image.videoUrl && !image.url) return;
+      if (composerMode !== "video" && referenceUploadPendingCountRef.current > 0) {
+        toast.error("参考图正在上传，请稍候再引用视频");
+        return;
+      }
+      const contract = videoModelContract(videoModel);
+      const materials = contract?.generation.modes.find(mode => mode.kind === "reference")?.materials;
+      if (!materials?.video.max) {
+        toast.error("当前模型不支持参考视频，请切换到支持视频参考的模型");
+        return;
+      }
+      const fields = videoContractUIState(contract, {
+        first_frame: videoFirstFrameURL, last_frame: videoLastFrameURL,
+        reference_image: referenceImagesRef.current.length + videoReferenceImageURLs.length,
+        reference_video: videoReferenceVideoURLs.length + 1, reference_audio: videoReferenceAudioURLsRef.current.length,
+        size: videoSize, resolution: videoResolution, duration: Number(videoSeconds),
+        generate_audio: videoGenerateAudio, watermark: videoWatermark,
+      });
+      if (fields.hidden.has("reference_video") || fields.disabled.has("reference_video")
+        || (videoFirstFrameURL && !materials.first_frame.max) || (videoLastFrameURL && !materials.last_frame.max)) {
+        toast.error("当前设置与参考视频冲突，请先调整参考素材或视频参数");
+        return;
+      }
+      promptApplyRequestIdRef.current += 1;
+      if (composerMode !== "video") handleComposerModeChange("video");
+      void handleVideoReferenceFileChange(image);
+      return;
+    }
+  }, [composerMode, displayedConversation, handleComposerModeChange, handleContinueEdit, handleVideoReferenceFileChange,
+    videoFirstFrameURL, videoGenerateAudio, videoLastFrameURL, videoModel, videoReferenceImageURLs, videoReferenceVideoURLs,
+    videoResolution, videoSeconds, videoSize, videoWatermark]);
 
   const openLightbox = useCallback((images: ImageLightboxItem[], index: number) => {
     if (images.length === 0) {
@@ -2525,7 +2599,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           const conversation = current ?? targetConversation;
           return {
             ...conversation,
-            updatedAt: new Date().toISOString(),
             turns: conversation.turns.map((turn) =>
               turn.id === turnId
                 ? {
@@ -2587,6 +2660,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
     if (targetTurn.mode === "video") {
       if (targetTurn.videoRenderer) {
+        if (!canAccessPath(session, "/motion")) return;
         navigate("/motion", { state: { prompt: targetTurn.prompt } });
         return;
       }
@@ -2643,7 +2717,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       visibility: targetTurn.visibility || "private",
       referenceImages: targetTurn.referenceImages,
     });
-  }, [defaultImageModel, imageCreationModelOptions, navigate, replaceReferenceImages]);
+  }, [defaultImageModel, imageCreationModelOptions, navigate, replaceReferenceImages, session]);
 
   const handleEditReferenceImageChange = useCallback(async (files: File[]) => {
     const draft = editingTurnDraft;
@@ -2763,7 +2837,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           const conversation = current ?? snapshot;
           return {
             ...conversation,
-            updatedAt: new Date().toISOString(),
             turns: conversation.turns.map((turn) =>
               turn.id === activeTurn.id
                 ? {
@@ -2810,24 +2883,16 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         const currentTurn = conversationsRef.current
           .find((conversation) => conversation.id === conversationId)
           ?.turns.find((turn) => turn.id === activeTurn.id);
-        const shouldPersistTaskSnapshot = tasks.some((task) => !isTaskActive(task.status)) || tasks.some(
-          (task) =>
-            task.status === "running" &&
-            currentTurn?.images.some(
-              (image) =>
-                image.status === "loading" &&
-                (image.taskId || image.id) === task.id &&
-                image.taskStatus !== "running",
-            ),
-        ) || Boolean(currentTurn?.images.some((image, imageIndex) => {
-          if (image.status !== "loading") {
-            return false;
-          }
+        const runningIDs = new Set(tasks.filter(task => task.status === "running").map(task => task.id));
+        const currentIndices = currentTurn && imageTaskOutputIndices(currentTurn.images);
+        const shouldPersistTaskSnapshot = tasks.some(task => !isTaskActive(task.status)) || Boolean(currentTurn && currentIndices && currentTurn.images.some((image, imageIndex) => {
+          if (image.status !== "loading") return false;
+          if (image.taskStatus !== "running" && runningIDs.has(image.taskId || image.id)) return true;
           const task = taskMap.get(image.taskId || image.id);
           if (!task || !isTaskActive(task.status)) {
             return false;
           }
-          const dataIndex = imageDataIndexForTask(currentTurn.images, imageIndex);
+          const dataIndex = currentIndices[imageIndex];
           const slotStatus = effectiveTaskSlotStatus(
             task.status,
             task.output_statuses?.[dataIndex],
@@ -2837,13 +2902,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         }));
         await updateConversation(conversationId, (current) => {
           const conversation = current ?? snapshot;
-          let completedActiveTurn = false;
           let conversationChanged = false;
           const turns = conversation.turns.map((turn) => {
             if (turn.id !== activeTurn.id) {
               return turn;
             }
             const outputSlots = expandImageTaskOutputSlots(turn.images, taskMap);
+            const outputIndices = currentIndices && outputSlots === currentTurn?.images ? currentIndices : imageTaskOutputIndices(outputSlots);
             let turnChanged = outputSlots !== turn.images;
             const images = outputSlots.map((image, imageIndex) => {
               const taskId = image.taskId || image.id;
@@ -2852,7 +2917,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 return image;
               }
               const taskImage = image.taskId === taskId ? image : { ...image, taskId };
-              const nextImage = taskDataToStoredImage(taskImage, task, imageDataIndexForTask(outputSlots, imageIndex), turn.visibility);
+              const nextImage = taskDataToStoredImage(taskImage, task, outputIndices[imageIndex], turn.visibility);
               if (nextImage !== image) {
                 turnChanged = true;
               }
@@ -2876,33 +2941,20 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             const plan = turn.videoRenderer === "hyperframes" && images[0]?.taskId
               ? taskMap.get(images[0].taskId)?.data?.[0]?.motion_plan
               : undefined;
-            const nextTurn = {
+            conversationChanged = true;
+            return {
               ...turn,
               ...(plan && motionTurnFields(plan)),
               ...derived,
               processingStartedAt: nextProcessingStartedAt,
               images,
             };
-            if (isTurnInProgress(turn) && !isTurnInProgress(nextTurn)) {
-              completedActiveTurn = true;
-            }
-            conversationChanged = true;
-            return nextTurn;
           });
           // A displayed video may already match the final result when asset storage fails.
           if (!conversationChanged && !(persistSnapshot && shouldPersistTaskSnapshot)) {
             return conversation;
           }
-          const nextConversation = {
-            ...conversation,
-            turns,
-          };
-          return completedActiveTurn
-            ? {
-                ...nextConversation,
-                updatedAt: new Date().toISOString(),
-              }
-            : nextConversation;
+          return { ...conversation, turns };
         }, { persist: persistSnapshot && shouldPersistTaskSnapshot ? "coalesced" : false });
       };
       const applyTasks = async (tasks: CreationTask[]) => {
@@ -3380,7 +3432,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           const conversation = current ?? snapshot;
           return {
             ...conversation,
-            updatedAt: new Date().toISOString(),
             turns: conversation.turns.map((turn) =>
               turn.id === activeTurn.id
                 ? {
@@ -3503,7 +3554,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           const conversation = current ?? targetConversation;
           return {
             ...conversation,
-            updatedAt: new Date().toISOString(),
             turns: conversation.turns.map((turn) => {
               if (turn.id !== turnId) {
                 return turn;
@@ -3576,11 +3626,11 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         const conversation = current ?? targetConversation;
         return {
           ...conversation,
-          updatedAt: new Date().toISOString(),
           turns: conversation.turns.map((turn) => {
             if (turn.id !== turnId) {
               return turn;
             }
+            const outputIndices = imageTaskOutputIndices(turn.images);
             const images = turn.images.map((image, imageIndex) => {
               if (image.status !== "loading") {
                 return image;
@@ -3588,7 +3638,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               const taskId = image.taskId || image.id;
               const task = taskMap.get(taskId);
               if (task) {
-                return taskDataToStoredImage({ ...image, taskId }, task, imageDataIndexForTask(turn.images, imageIndex), turn.visibility);
+                return taskDataToStoredImage({ ...image, taskId }, task, outputIndices[imageIndex], turn.visibility);
               }
               return {
                 ...image,
@@ -3734,7 +3784,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       }
       queueingTurnIdsRef.current.add(turnQueueKey);
       retryingImageIdsRef.current.add(retryKey);
-      const now = new Date().toISOString();
       const retryTaskId = imageTaskBatchId(`${targetTurn.id}-${createId()}`, imageIndex);
       try {
         const retryPersisted = await updateConversation(conversationId, (current) => {
@@ -3744,7 +3793,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           }
           return {
             ...conversation,
-            updatedAt: now,
             turns: conversation.turns.map((turn) => {
               if (turn.id !== turnId) {
                 return turn;
@@ -3839,130 +3887,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       void runConversationQueue(conversationId);
     } catch (error) { toast.error(error instanceof Error ? error.message : "正片生成未提交"); }
   }, [updateConversation, runConversationQueue]);
-
-  const handleRegenerateTurn = useCallback(
-    async (conversationId: string, turnId: string) => {
-      const targetConversation = conversationsRef.current.find((conversation) => conversation.id === conversationId);
-      const targetTurn = targetConversation?.turns.find((turn) => turn.id === turnId);
-      if (!targetConversation || !targetTurn) {
-        toast.error("未找到对应的生成记录");
-        return;
-      }
-      if (targetTurn.mode === "chat") {
-        toast.error("当前站点只支持图片生成");
-        return;
-      }
-      const { kind: retryKind, model: retryModel } = studioRetryRoute(targetTurn, imageModel, videoModel);
-      if (!targetTurn.prompt.trim() && !(retryKind === "video" && videoModelContract(retryModel)?.capability.prompt?.required === false)) {
-        toast.error("请输入提示词");
-        return;
-      }
-      if (imageConversationHasActiveTurn(targetConversation)) {
-        toast.error("当前会话正在生成，请等待完成后再重新生成");
-        return;
-      }
-      if (retryKind !== "text" && !isConfiguredCreationModel(targetTurn.mode, retryModel)) {
-        toast.error(targetTurn.mode === "video" ? "当前没有可用的视频模型" : "当前没有可用的图片模型");
-        return;
-      }
-      const referenceValidationError = imageTurnReferenceValidationError(targetTurn);
-      if (referenceValidationError) {
-        toast.error(referenceValidationError);
-        return;
-      }
-      let retryVideoFields: ReturnType<typeof normalizeRetryVideoTurnFields> | undefined;
-      if (retryKind === "video") {
-        try {
-          retryVideoFields = normalizeRetryVideoTurnFields(targetTurn, retryModel);
-        } catch (error) {
-          toast.error(error instanceof Error ? error.message : "当前模型不支持原任务参数");
-          return;
-        }
-      }
-      if (!requireRelayToken(retryKind, retryModel)) {
-        return;
-      }
-
-      const turnQueueKey = imageTurnProgressKey(conversationId, turnId);
-      if (queueingTurnIdsRef.current.has(turnQueueKey)) {
-        return;
-      }
-      queueingTurnIdsRef.current.add(turnQueueKey);
-      const now = new Date().toISOString();
-      const regenerationId = createId();
-      try {
-        const regenerationPersisted = await updateConversation(conversationId, (current) => {
-          const conversation = current ?? targetConversation;
-          if (isImageConversationHistorySummaryOnly(conversation) || imageConversationHasActiveTurn(conversation)) {
-            throw new Error("会话正在同步或生成，请稍后再试");
-          }
-          const isFirstTurn = conversation.turns[0]?.id === turnId;
-          return {
-            ...conversation,
-            title: isFirstTurn ? buildConversationTitle(targetTurn.prompt) : conversation.title,
-            updatedAt: now,
-            turns: conversation.turns.map((turn) => {
-              if (turn.id !== turnId) {
-                return turn;
-              }
-
-              const imageCount = turn.mode === "video"
-                ? Math.max(1, Math.min(6, Math.floor(Number(turn.count || turn.images.length || 1) || 1)))
-                : normalizeRequestedImageCount(turn.count || turn.images.length || 1);
-              const visibility = turn.visibility || "private";
-              return {
-                ...turn,
-                model: retryModel,
-                studioAgent: turn.studioAgent && !usesNativeGeminiImageConversation(retryModel, turn.mode) ? { ...turn.studioAgent, runId: `${turn.id}-${regenerationId}-agent` } : undefined,
-                ...retryVideoFields,
-                count: imageCount,
-                promptContext: turn.promptContext && !turn.promptContext.preparedPrompt
-                  ? { ...turn.promptContext, taskId: `${turn.id}-${regenerationId}-context` } : turn.promptContext,
-                status: "queued",
-                error: undefined,
-                processingStartedAt: undefined,
-                tokenGroup: undefined,
-                tokenName: relayTokenNameForKind(retryKind, retryModel) || undefined,
-                images: Array.from({ length: imageCount }, (_, index): StoredImage => {
-                  const imageId = `${turn.id}-${regenerationId}-${index}`;
-                  return {
-                    id: imageId,
-                    taskId: turn.mode === "video"
-                      ? `${turn.id}-${regenerationId}-video-${index}`
-                      : imageTaskBatchId(`${turn.id}-${regenerationId}`, index),
-                    taskStatus: "queued" as const,
-                    taskProgress: undefined,
-                    status: "loading" as const,
-                    mediaType: turn.mode === "video" ? "video" as const : "image" as const,
-                    visibility,
-                  };
-                }),
-              };
-            }),
-          };
-        }, { persist: "durable" });
-        if (!regenerationPersisted) {
-          return;
-        }
-      } catch (error) {
-        if (pageActiveRef.current) toast.error(formatCreationTaskError(error, "提交重新生成失败"));
-        return;
-      } finally {
-        queueingTurnIdsRef.current.delete(turnQueueKey);
-      }
-      void runConversationQueue(conversationId);
-      toast.success("已加入重新生成队列");
-    },
-    [
-      relayTokenNameForKind,
-      requireRelayToken,
-      runConversationQueue,
-      isConfiguredCreationModel,
-      updateConversation,
-      imageModel,
-      videoModel,
-    ],
-  );
 
   const handleSaveEditingTurn = useCallback(
     async (regenerate: boolean) => {
@@ -4064,7 +3988,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         return;
       }
       queueingTurnIdsRef.current.add(turnQueueKey);
-      const now = new Date().toISOString();
       const regenerationId = createId();
       try {
         const editPersisted = await updateConversation(draft.conversationId, (current) => {
@@ -4076,7 +3999,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           return {
             ...conversation,
             title: isFirstTurn ? buildConversationTitle(prompt) : conversation.title,
-            updatedAt: now,
             turns: conversation.turns.map((turn) => {
               if (turn.id !== draft.turnId) {
                 return turn;
@@ -4450,7 +4372,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         count: requestedCount,
         size: videoMode ? normalizedVideoTurnFields?.size || currentImageSize : currentImageSize,
         sizeSelection: currentImageSizeSelection,
-        imageOptions: isGPTImage26(effectiveModel) || googleImageCapabilities(effectiveModel).enabled ? imageOptions : undefined,
+        imageOptions: isGPTImage2(effectiveModel) || googleImageCapabilities(effectiveModel).enabled ? imageOptions : undefined,
         quality: effectiveImageQuality === "auto" ? undefined : effectiveImageQuality,
         outputFormat: effectiveOutputFormat,
         outputCompression: effectiveOutputCompression,
@@ -4681,9 +4603,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                                 <AuthenticatedImage src={image.dataUrl} alt={image.name || `参考图 ${index + 1}`} className="size-full object-cover" placeholderClassName="min-h-0" />
                               </AttachmentMedia>
                               <AttachmentContent>
-                                <AttachmentTitle title={image.name || `参考图 ${index + 1}`}>{image.name || `参考图 ${index + 1}`}</AttachmentTitle>
+                                <AttachmentTitle>{image.name || `参考图 ${index + 1}`}</AttachmentTitle>
                               </AttachmentContent>
                               <AttachmentTrigger
+                                data-tooltip={image.name || `参考图 ${index + 1}`}
                                 aria-label={`预览参考图 ${image.name || index + 1}`}
                                 onClick={() => openLightbox(editingTurnDraft.referenceImages.map((item, itemIndex) => ({ id: `${item.name}-${itemIndex}`, src: item.dataUrl })), index)}
                               />
@@ -4714,13 +4637,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                             aria-label={editReferenceUploadPendingCount > 0 ? "上传中" : "上传图片"}
                             onClick={() => editFileInputRef.current?.click()}
                           >
-                            {editReferenceUploadPendingCount > 0 ? <Spinner /> : <ImagePlus />}
+                            {editReferenceUploadPendingCount > 0 ? <Spinner /> : <PaperclipIcon />}
                             <span className="hidden sm:inline">{editReferenceUploadPendingCount > 0 ? "上传中" : "参考图"}</span>
                           </InputGroupButton>
                         </> : null}
                         <div className="ml-auto min-w-0 flex-1 max-w-64">
                           <FieldLabel className="sr-only" htmlFor="edit-generation-model">模型</FieldLabel>
-                          <ModelPicker id="edit-generation-model" label="编辑图片模型"
+                          <ModelPicker priceKind="image" id="edit-generation-model" label="编辑图片模型"
                             value={editingTurnDraft.model} options={editingTurnModelOptions}
                             disabled={editReferenceUploadPendingCount > 0}
                             isModelDisabled={(value) => editingTurnDraft.referenceImages.length > 0 && !imageWorkbenchAcceptsReferenceImages(value)}
@@ -4742,182 +4665,40 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                         <Switch id="edit-smart-context" className="self-center" checked={editingTurnDraft.useSmartContext} onCheckedChange={checked => setEditingTurnDraft(current => current ? { ...current, useSmartContext: checked } : current)} />
                       </Field>
                     ) : null}
-                    {editingTurnDraft.mode !== "chat" && editingDraftEffectiveSizeSelection && editingDraftSizeSupported ? (
+                    {editingTurnDraft.mode !== "chat" ? (
                       <CollapsibleTrigger asChild>
                         <Button type="button" variant="outline" size="sm" aria-label="编辑生成参数">生成参数<ChevronDown /></Button>
                       </CollapsibleTrigger>
                     ) : null}
                   </div>
                   <CollapsibleContent className="pt-4">
-                    {editingTurnDraft.mode !== "chat" && editingDraftEffectiveSizeSelection && editingDraftSizeSupported ? (
-                      <FieldGroup className="gap-4">
-                        {googleImageCapabilities(editingTurnDraft.model).enabled ? <ImageSettingsPanel model={editingTurnDraft.model} value={{
-                          mode: editingTurnDraft.sizeMode, aspectRatio: editingTurnDraft.aspectRatio, resolution: editingTurnDraft.resolution,
-                          customRatio: editingTurnDraft.customRatio, customWidth: editingTurnDraft.customWidth, customHeight: editingTurnDraft.customHeight,
-                          snapToMultiple16: imageSnapToMultiple16, quality: editingTurnDraft.quality, count: Number(editingTurnDraft.count) || 1,
+                    {editingTurnDraft.mode !== "chat" ? (
+                      <ImageSettingsPanel
+                        model={editingTurnDraft.model}
+                        showSize={imageWorkbenchSupportsSize(editingTurnDraft.model)}
+                        value={{
+                          mode: editingTurnDraft.sizeMode,
+                          aspectRatio: editingTurnDraft.aspectRatio,
+                          resolution: editingTurnDraft.resolution,
+                          customRatio: editingTurnDraft.customRatio,
+                          customWidth: editingTurnDraft.customWidth,
+                          customHeight: editingTurnDraft.customHeight,
+                          snapToMultiple16: imageSnapToMultiple16,
+                          quality: editingTurnDraft.quality,
+                          count: normalizeRequestedImageCount(editingTurnDraft.count),
                           imageOptions: editingTurnDraft.imageOptions,
-                        }} onChange={(patch) => setEditingTurnDraft((current) => current ? {
-                          ...current, ...(patch.mode !== undefined ? { sizeMode: patch.mode } : {}),
-                          ...(patch.aspectRatio !== undefined ? { aspectRatio: patch.aspectRatio } : {}),
-                          ...(patch.resolution !== undefined ? { resolution: patch.resolution } : {}),
-                          ...(patch.imageOptions !== undefined ? { imageOptions: patch.imageOptions } : {}),
-                          ...(patch.count !== undefined ? { count: String(patch.count) } : {}),
-                          ...(patch.quality !== undefined ? { quality: patch.quality } : {}),
-                        } : current)} /> : <>
-                        <ImageSizePresetControls
-                          className="order-2"
-                          ariaLabelPrefix="编辑图片"
-                          value={{
-                            mode: editingTurnDraft.sizeMode,
-                            aspectRatio: editingTurnDraft.aspectRatio,
-                            resolution: editingTurnDraft.resolution,
-                          }}
-                          previewLabel={editingDraftSizePreviewLabel}
-                          highResolution={editingDraftSizeIsHighResolution}
-                          onChange={(patch) =>
-                            setEditingTurnDraft((current) => current ? {
-                              ...current,
-                              ...(patch.mode !== undefined ? { sizeMode: patch.mode } : {}),
-                              ...(patch.aspectRatio !== undefined ? { aspectRatio: patch.aspectRatio } : {}),
-                              ...(patch.resolution !== undefined ? { resolution: patch.resolution } : {}),
-                            } : current)
-                          }
-                        />
-
-                        {editingDraftQualitySupported ? (
-                          <section className="order-1 space-y-1.5">
-                            <ImageParameterLabel help="质量档位同时参与参考项目的目标尺寸换算；厂商不支持的 quality 字段不会透传。">
-                              质量
-                            </ImageParameterLabel>
-                            <ToggleGroup type="single" value={editingTurnDraft.quality || "auto"} onValueChange={(quality) => { if (quality) setEditingTurnDraft((current) => current ? { ...current, quality: quality === "auto" ? "" : quality as ImageQuality } : current); }} aria-label="编辑图片质量" variant="outline" size="sm" spacing={1} className="grid w-full auto-cols-fr grid-flow-col">
-                              {editingDraftQualityOptions.map((option) => (
-                                <ToggleGroupItem key={option.value || "auto"} value={option.value || "auto"} className="min-w-0 px-1">
-                                  {option.label}
-                                </ToggleGroupItem>
-                              ))}
-                            </ToggleGroup>
-                          </section>
-                        ) : null}
-
-                        <ImageParameterSection className="order-4" title="输出设置" summary={`${editingDraftCount} 张`}>
-                        <section className="flex items-center justify-between gap-3">
-                          <ImageParameterLabel help={`当前模型单次请求支持 1-${editingDraftCountLimit} 张图片。`}>
-                            生成数量
-                          </ImageParameterLabel>
-                          <NumberInput
-                            value={editingDraftCount}
-                            min={1}
-                            max={editingDraftCountLimit}
-                            controlsLayout="split"
-                            suffix="张"
-                            aria-label="编辑生成数量"
-                            className="w-32"
-                            inputClassName="px-0 text-right text-xs font-semibold"
-                            onValueChange={(raw) => {
-                              const next = Number(raw);
-                              if (!Number.isFinite(next)) return;
-                              setEditingTurnDraft((current) =>
-                                current
-                                  ? {
-                                      ...current,
-                                      count: String(Math.max(1, Math.min(editingDraftCountLimit, Math.round(next)))),
-                                    }
-                                  : current,
-                              );
-                            }}
-                          />
-                        </section>
-                        </ImageParameterSection>
-
-                        <ImageParameterSection className="order-3" title="自定义尺寸" summary={editingTurnDraft.sizeMode === "custom" ? editingDraftSizePreviewLabel : undefined}>
-                          <div className="space-y-3">
-                            <section className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-3">
-                                <Label className="flex items-center gap-2 text-[11px] text-muted-foreground"><span>16倍数对齐</span><Switch checked={imageSnapToMultiple16} aria-label="16倍数对齐" onCheckedChange={setImageSnapToMultiple16} /></Label>
-                              </div>
-                              <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-1.5">
-                                <InputGroup
-                                  className="min-w-0"
-                                >
-                                  <InputGroupAddon align="inline-start">W</InputGroupAddon>
-                                  <InputGroupInput
-                                    type="number"
-                                    inputMode="numeric"
-                                    min="1"
-                                    step="1"
-                                    value={editingDraftDisplayedWidth}
-                                    placeholder="自动"
-                                    disabled={editingDraftDimensionsDisabled}
-                                    onFocus={() =>
-                                      setEditingTurnDraft((current) =>
-                                        current && current.sizeMode !== "custom"
-                                          ? {
-                                              ...current,
-                                              customWidth: editingDraftDimensions?.width || current.customWidth || "1024",
-                                              customHeight: editingDraftDimensions?.height || current.customHeight || "1024",
-                                              sizeMode: "custom",
-                                            }
-                                          : current,
-                                      )
-                                    }
-                                    onChange={(event) =>
-                                      setEditingTurnDraft((current) =>
-                                        current ? { ...current, customWidth: event.target.value, sizeMode: "custom" } : current,
-                                      )
-                                    }
-                                    onBlur={(event) => {
-                                      if (!imageSnapToMultiple16) return;
-                                      const value = Number(event.target.value);
-                                      if (Number.isFinite(value) && value > 0) setEditingTurnDraft((current) => current ? { ...current, customWidth: String(Math.max(16, Math.ceil(value / 16) * 16)) } : current);
-                                    }}
-                                    className="px-0 disabled:opacity-100"
-                                  />
-                                </InputGroup>
-                                <X className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                                <InputGroup
-                                  className="min-w-0"
-                                >
-                                  <InputGroupAddon align="inline-start">H</InputGroupAddon>
-                                  <InputGroupInput
-                                    type="number"
-                                    inputMode="numeric"
-                                    min="1"
-                                    step="1"
-                                    value={editingDraftDisplayedHeight}
-                                    placeholder="自动"
-                                    disabled={editingDraftDimensionsDisabled}
-                                    onFocus={() =>
-                                      setEditingTurnDraft((current) =>
-                                        current && current.sizeMode !== "custom"
-                                          ? {
-                                              ...current,
-                                              customWidth: editingDraftDimensions?.width || current.customWidth || "1024",
-                                              customHeight: editingDraftDimensions?.height || current.customHeight || "1024",
-                                              sizeMode: "custom",
-                                            }
-                                          : current,
-                                      )
-                                    }
-                                    onChange={(event) =>
-                                      setEditingTurnDraft((current) =>
-                                        current ? { ...current, customHeight: event.target.value, sizeMode: "custom" } : current,
-                                      )
-                                    }
-                                    onBlur={(event) => {
-                                      if (!imageSnapToMultiple16) return;
-                                      const value = Number(event.target.value);
-                                      if (Number.isFinite(value) && value > 0) setEditingTurnDraft((current) => current ? { ...current, customHeight: String(Math.max(16, Math.ceil(value / 16) * 16)) } : current);
-                                    }}
-                                    className="px-0 disabled:opacity-100"
-                                  />
-                                </InputGroup>
-                              </div>
-                            </section>
-
-                          </div>
-                        </ImageParameterSection>
-                        </>}
-                      </FieldGroup>
+                          outputFormat: editingTurnDraft.outputFormat,
+                        }}
+                        onChange={({ mode, count, snapToMultiple16, ...patch }) => {
+                          if (snapToMultiple16 !== undefined) setImageSnapToMultiple16(snapToMultiple16);
+                          setEditingTurnDraft(current => current ? {
+                            ...current,
+                            ...patch,
+                            sizeMode: mode ?? current.sizeMode,
+                            count: count === undefined ? current.count : String(count),
+                          } : current);
+                        }}
+                      />
                     ) : null}
                   </CollapsibleContent>
                 </Collapsible>
@@ -4950,13 +4731,12 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
         <section data-studio-main aria-label="创作工作区" className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden">
           {imageModelConfigError ? (
-            <Alert variant="destructive" className="mx-page flex w-auto items-center gap-2">
-              <CircleAlert className="size-4 shrink-0" />
+            <ErrorAlert className="mx-page flex w-auto items-center gap-2">
               <span className="min-w-0 flex-1 break-words">模型配置加载失败：{imageModelConfigError}</span>
               <Button type="button" variant="outline" size="sm" onClick={() => setImageModelConfigReloadKey((value) => value + 1)}>
                 <RefreshCw  />重试
               </Button>
-            </Alert>
+            </ErrorAlert>
           ) : null}
           <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b px-page py-1 sm:min-h-14 sm:gap-4" aria-label="当前会话">
             <div className="flex min-w-0 items-center gap-1 sm:gap-2">
@@ -4964,13 +4744,33 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               <TooltipHint content="历史记录"><Button variant="ghost" size="icon" className="lg:hidden" aria-label={`历史记录 (${conversations.length})`} onClick={() => setIsHistoryOpen(true)}><History /></Button></TooltipHint>
               <TooltipHint content="新建对话"><Button variant="ghost" size="icon" className="lg:hidden" aria-label="新建对话" onClick={handleCreateDraft}><Plus /></Button></TooltipHint>
               {isEmptyWorkspace ? <span className="truncate text-sm font-semibold">创作台</span> : (
-                <h1 className="truncate text-sm font-semibold" title={displayedConversation?.title}>{displayedConversation?.title || "创作台"}</h1>
+                <h1 className="truncate text-sm font-semibold" data-tooltip={displayedConversation?.title}>{displayedConversation?.title || "创作台"}</h1>
               )}
             </div>
             <Tabs value={composerMode} className="shrink-0" onValueChange={(mode) => { if (mode === "image" || mode === "video") handleComposerModeChange(mode); }}>
-              <TabsList aria-label="创作类型" className="w-26 sm:w-42">
-                <TabsTrigger value="image"><ImagePlus aria-hidden="true" className="hidden sm:block" />图片</TabsTrigger>
-                <TabsTrigger value="video"><Video aria-hidden="true" className="hidden sm:block" />视频</TabsTrigger>
+              <TabsList
+                aria-label="创作类型"
+                className="grid w-28 grid-cols-2 grid-rows-1 group-data-horizontal/tabs:h-9 min-[380px]:w-36 sm:w-46"
+                onPointerDownCapture={event => { event.currentTarget.dataset.pointer = ""; }}
+                onKeyDownCapture={event => { delete event.currentTarget.dataset.pointer; }}
+                onBlur={event => {
+                  if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer;
+                }}
+              >
+                <span
+                  aria-hidden="true"
+                  data-slot="tabs-indicator"
+                  className={cn(
+                    "pointer-events-none col-start-1 row-start-1 size-full rounded-md border motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
+                    composerMode === "video" && "translate-x-full",
+                  )}
+                />
+                <TabsTrigger value="image" className="col-start-1 row-start-1 h-full transition-colors motion-reduce:transition-none">
+                  <ImageSquareIcon aria-hidden="true" className="hidden min-[380px]:block" />图片
+                </TabsTrigger>
+                <TabsTrigger value="video" className="col-start-2 row-start-1 h-full transition-colors motion-reduce:transition-none">
+                  <Video aria-hidden="true" className="hidden min-[380px]:block" />视频
+                </TabsTrigger>
               </TabsList>
             </Tabs>
           </header>
@@ -4987,6 +4787,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           >
             <Conversation key={`${session.key}:${selectedConversationId ?? "draft"}:${Boolean(displayedConversation && !displayedConversation.historySummaryOnly)}`} ref={conversationViewportRef} aria-label="创作对话" className="size-full" contentClassName="studio-column gap-5 px-0 py-4 sm:gap-6 sm:py-5">
                 <ImageResults
+                  motionEnabled={canAccessPath(session, "/motion")}
                   conversationId={selectedConversationId}
                   selectedConversation={displayedConversation}
                   isLoadingHistory={isLoadingHistory}
@@ -4996,14 +4797,15 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                   onRetryConversationDetail={retryConversationDetail}
                   progressByTurnKey={progressByTurnKey}
                   onOpenLightbox={openLightbox}
+                  onReusePrompt={handleReusePrompt}
                   onContinueEdit={handleContinueEdit}
+                  onReferenceVideo={handleResultDrop}
                   onMaskEdit={handleOpenMaskEdit}
                   onEditTurn={openEditTurnDialog}
                   onCancelTurn={handleCancelTurn}
                   onResumeAgent={handleResumeAgent}
                   onAgentImageReady={handleAgentImageReady}
                   onConvertVideoDraft={handleConvertVideoDraft}
-                  onRegenerateTurn={handleRegenerateTurn}
                   onRetryImage={handleRetryImage}
                   onImageVisibilityChange={handleImageVisibilityChange}
                   visibilityMutatingImageKey={visibilityMutatingImageKey}
@@ -5037,7 +4839,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 contextSettingsReady={workbenchPreferencesReady}
                 smartContextEnabled={smartContextEnabled}
                 contextTextModel={contextTextModel}
-                agentReasoningPicker={<ReasoningEffortPicker {...agentChoice} />}
+                agentReasoning={agentChoice}
                 contextTextModels={contextTextModels}
                 onSmartContextEnabledChange={setSmartContextEnabled}
                 onContextTextModelChange={setContextTextModel}
@@ -5118,7 +4920,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 audioReferenceUploading={audioReferenceUploading}
                 onAudioReferenceFileChange={handleAudioReferenceFileChange}
                 onSubmit={handleSubmit}
-                onOpenPromptMarket={() => setIsPromptMarketOpen(true)}
+                onOpenPromptMarket={target => setMarketTarget(target ?? "prompt")}
+                onResultDrop={handleResultDrop}
                 onReferenceImageChange={handleReferenceImageChange}
                 onRemoveReferenceImage={handleRemoveReferenceImage}
               />
@@ -5127,7 +4930,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           {isEmptyWorkspace ? <section data-studio-suggestions aria-label={composerMode === "video" ? "视频灵感" : "图片灵感"} className="studio-column mt-6 shrink-0 sm:mt-8">
             <div className="mb-3 flex items-center justify-between gap-3">
               <h2 className="text-base font-semibold">{composerMode === "video" ? "试试这些场景" : "从灵感开始"}</h2>
-              <Button variant="ghost" size="sm" onClick={() => setIsPromptMarketOpen(true)}><span>素材库</span><BookOpenText /></Button>
+              <Button variant="ghost" size="sm" onClick={() => setMarketTarget("prompt")}><span>素材库</span><BooksIcon /></Button>
             </div>
             {composerMode === "video" ? <div className="grid grid-cols-1 gap-section sm:grid-cols-3">
               {[
@@ -5150,9 +4953,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       </div>
 
       <ImagePromptMarket
-        open={isPromptMarketOpen}
-        onOpenChange={setIsPromptMarketOpen}
-        onApplyPrompt={handleApplyMarketPrompt}
+        open={marketTarget !== null}
+        imageTarget={marketTarget && marketTarget !== "prompt" ? ({ first: "首帧", last: "尾帧", reference: "参考图" } as const)[marketTarget] : undefined}
+        onOpenChange={open => { if (!open) { promptApplyRequestIdRef.current++; setMarketTarget(null); } }}
+        onApplyPrompt={marketTarget === "prompt" ? handleApplyMarketPrompt : pickMarketImage}
       />
 
       {maskEdit ?
@@ -5187,50 +4991,62 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
 
       {publishImageTarget ? (
         <ConfirmDialog
-        open
-        onOpenChange={(open) => (!open && !visibilityMutatingImageKey ? setPublishImageTarget(null) : null)}
-        title="公开图片"
-        description="将这张图片加入公开图库。"
-        confirmLabel="公开"
-        busy={visibilityMutatingImageKey !== ""}
-        onConfirm={() => void handleConfirmPublishImage()}
-      ><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-            <div className="grid gap-3 py-1">
-              <Item variant="outline" asChild><Label className="flex items-start gap-3 px-3 py-3">
+          open
+          onOpenChange={(open) => { if (!open) setPublishImageTarget(null); }}
+          title="公开图片"
+          description="图片将加入公开图库，默认只公开成品图。"
+          confirmLabel="确认公开"
+          busy={visibilityMutatingImageKey !== ""}
+          onConfirm={() => void handleConfirmPublishImage()}
+        >
+          <FieldGroup className="gap-2">
+            <FieldLabel htmlFor="publish-prompt">
+              <Field orientation="horizontal" className="gap-3">
                 <Checkbox
-                  className="mt-0.5"
+                  id="publish-prompt"
+                  aria-labelledby="publish-prompt-title"
+                  aria-describedby="publish-prompt-description"
                   checked={publishRecipeOptions.sharePromptParameters}
+                  disabled={Boolean(visibilityMutatingImageKey)}
                   onCheckedChange={(checked) =>
                     setPublishRecipeOptions({
                       sharePromptParameters: checked === true,
-                      shareReferenceImages: checked === true ? publishRecipeOptions.shareReferenceImages : false,
+                      shareReferenceImages: checked === true && publishRecipeOptions.shareReferenceImages,
                     })
                   }
                 />
-                <span className="min-w-0">
-                  <span className="block font-medium text-foreground">公开原始提示词和生成参数</span>
-                  <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">公开图库会展示可复用的 prompt、模型、尺寸和输出设置。</span>
-                </span>
-              </Label></Item>
-              <Item variant="outline" asChild><Label className="flex items-start gap-3 px-3 py-3">
+                <FieldContent>
+                  <FieldTitle id="publish-prompt-title">公开提示词和生成参数</FieldTitle>
+                  <FieldDescription id="publish-prompt-description" className="text-xs">
+                    他人可复用原始提示词、模型、尺寸和输出设置。
+                  </FieldDescription>
+                </FieldContent>
+              </Field>
+            </FieldLabel>
+            <FieldLabel htmlFor="publish-references">
+              <Field orientation="horizontal" className="gap-3" data-disabled={!publishRecipeOptions.sharePromptParameters || undefined}>
                 <Checkbox
-                  className="mt-0.5"
+                  id="publish-references"
+                  aria-labelledby="publish-references-title"
+                  aria-describedby="publish-references-description"
                   checked={publishRecipeOptions.shareReferenceImages}
-                  disabled={!publishRecipeOptions.sharePromptParameters}
+                  disabled={!publishRecipeOptions.sharePromptParameters || Boolean(visibilityMutatingImageKey)}
                   onCheckedChange={(checked) =>
-                    setPublishRecipeOptions((current) => ({
-                      ...current,
-                      shareReferenceImages: checked === true,
-                    }))
+                    setPublishRecipeOptions((current) => ({ ...current, shareReferenceImages: checked === true }))
                   }
                 />
-                <span className="min-w-0">
-                  <span className="block font-medium text-foreground">公开原始参考图用于同款生成</span>
-                  <span className="mt-0.5 block text-xs leading-5 text-muted-foreground">其他用户复用时可以读取这些参考图；不勾选时会改用公开成品图。</span>
-                </span>
-              </Label></Item>
-            </div>
-            </ScrollArea></ConfirmDialog>
+                <FieldContent>
+                  <FieldTitle id="publish-references-title">公开原始参考图</FieldTitle>
+                  <FieldDescription id="publish-references-description" className="text-xs">
+                    {publishRecipeOptions.sharePromptParameters
+                      ? "他人可查看并复用参考图，未勾选则使用成品图。"
+                      : "请先勾选「公开提示词和生成参数」。"}
+                  </FieldDescription>
+                </FieldContent>
+              </Field>
+            </FieldLabel>
+          </FieldGroup>
+        </ConfirmDialog>
       ) : null}
 
       {deleteConfirm ? (
@@ -5253,7 +5069,7 @@ export default function ImagePage() {
 
   if (isCheckingAuth || !session) {
     return (
-      <LoadingState label="正在加载创作台" />
+      <PageLoading label="正在加载创作台" />
     );
   }
 

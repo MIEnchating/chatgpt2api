@@ -1,3 +1,6 @@
+import { cn } from "@/lib/utils";
+import type { ReasoningChoice } from "@/components/reasoning-effort-picker";
+import { reversePromptPresets } from "./canvas-text-generation";
 import { CanvasGenerationFooter, type CanvasPromptOptimizationAction } from "@/app/canvas/canvas-generation-footer";
 import { CanvasInlineModelSelect } from "@/app/canvas/canvas-inline-model-select";
 import { CanvasPromptLibrary } from "@/app/canvas/canvas-prompt-library";
@@ -15,16 +18,42 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { CanvasNodeGenerationError } from "./canvas-node-generation-error";
 import { Badge } from "@/components/ui/badge";
+import { ImagePreview } from "@/components/image-preview";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { EmptyState } from "@/components/ui/empty-state";
+import { TextTIcon } from "@phosphor-icons/react/dist/csr/TextT";
 
-export function CanvasTextNode({ node, onRetry, onActivate }: { node: CanvasNode; onRetry: () => void; onActivate: () => void }) {
+export function CanvasTextNode({ node, referenceImage, onRetry, onActivate }: { node: CanvasNode; referenceImage?: string; onRetry: () => void; onActivate: () => void }) {
   const [open, setOpen] = useState(false);
   const text = node.prompt || "";
-  if (node.generation_status === "error" && !text) return <CanvasNodeGenerationError node={node} onRetry={onRetry} />;
+  if (!node.batch_child_ids?.length && node.generation_status === "error" && (!text || node.batch_root_id)) return <CanvasNodeGenerationError node={node} onRetry={onRetry} />;
+  if (node.batch_child_ids?.length && node.generation_status === "error" && !text) {
+    return <EmptyState compact icon={TextTIcon} className="size-full min-h-0 px-4 py-2" title="全部版本生成失败" description="展开版本列表后，可单独重试。" />;
+  }
+  if (!text && node.composer_content?.trim() && node.generation_status !== "loading") {
+    if (referenceImage) {
+      const preset = reversePromptPresets.find(item => item.prompt === node.composer_content);
+      return <div className="grid size-full grid-cols-[32%_minmax(0,1fr)]">
+        <ImagePreview src={referenceImage} alt="文本生成参考图" draggable={false} className="size-full min-h-0 object-cover" />
+        <div className="flex min-h-0 min-w-0 flex-col justify-center gap-2 overflow-hidden px-5 py-3">
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">待生成</Badge>
+            <span className="truncate text-xs text-muted-foreground">{node.generation_text_model}</span>
+          </div>
+          <strong className="truncate text-lg font-medium">{preset?.label ?? "自定义要求"}</strong>
+          <p className="line-clamp-2 text-sm leading-6 wrap-anywhere text-muted-foreground">{preset?.focus ?? node.composer_content}</p>
+        </div>
+      </div>;
+    }
+    return <EmptyState compact icon={TextTIcon} className="size-full min-h-0 px-4 py-2"
+      title="等待生成结果" description="确认下方的生成要求后，点击箭头开始生成。" />;
+  }
   return <>
     <div className="flex size-full flex-col bg-card" onDoubleClick={(event) => { event.stopPropagation(); setOpen(true); }}>
       <div className="flex h-11 shrink-0 items-center justify-between gap-2 border-b border-border/60 bg-muted/25 px-3">
-        <span className="min-w-0 truncate text-[11px] tabular-nums text-muted-foreground">生成结果 · {text.length} 字</span>
-        {node.generation_status === "error" ? <Badge variant="destructive" title={node.generation_error}>生成失败</Badge> : null}
+        <span className={cn("min-w-0 truncate text-[11px] tabular-nums text-muted-foreground", node.batch_child_ids?.length && "mr-20", node.batch_root_id && "mr-28")}>{node.generation_status === "success" ? "生成结果" : "文本"} · {text.length} 字</span>
+        {node.generation_status === "error" ? <Badge variant="destructive" data-tooltip={node.generation_error}>生成失败</Badge> : null}
         <div data-canvas-no-pan className="flex shrink-0 items-center gap-1" onDoubleClick={event => event.stopPropagation()}>
           <CodeBlockCopyButton value={text} disabled={!text} size="icon-xs" aria-label="复制文本" />
           <Button variant="ghost" size="icon-xs" aria-label="打开文本节点" onClick={() => setOpen(true)}><Maximize2 /></Button>
@@ -52,7 +81,24 @@ export function CanvasTextNode({ node, onRetry, onActivate }: { node: CanvasNode
   </>;
 }
 
-export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSelect, model, models, reasoningPicker, running, cancelling, canGenerate, optimization, onPromptChange, onModelChange, onGenerate, onStop }: {
+export function CanvasReversePromptPresets({ value, disabled, onSelect }: {
+  value: string;
+  disabled: boolean;
+  onSelect: (value: string) => void;
+}) {
+  return <DropdownMenu>
+    <DropdownMenuTrigger asChild>
+      <Button type="button" variant="outline" size="sm" disabled={disabled}><SlidersHorizontalIcon />反推重点</Button>
+    </DropdownMenuTrigger>
+    <DropdownMenuContent>
+      <DropdownMenuRadioGroup value={value} onValueChange={onSelect}>
+        {reversePromptPresets.map(item => <DropdownMenuRadioItem key={item.label} value={item.prompt}>{item.label}</DropdownMenuRadioItem>)}
+      </DropdownMenuRadioGroup>
+    </DropdownMenuContent>
+  </DropdownMenu>;
+}
+
+export function CanvasTextPromptPanel({ node, onCountChange, mentionReferences, onReferenceSelect, model, models, reasoning, running, cancelling, canGenerate, optimization, onPromptChange, onModelChange, onGenerate, onStop }: {
   node: CanvasNode;
   mentionReferences: readonly CanvasResourceReference[];
   onReferenceSelect: (reference: CanvasResourceReference) => void;
@@ -63,7 +109,8 @@ export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSele
   canGenerate: boolean;
   optimization: CanvasPromptOptimizationAction;
   onPromptChange: (value: string, commit?: boolean) => void;
-  reasoningPicker: React.ReactNode;
+  reasoning: ReasoningChoice;
+  onCountChange: (count: number) => void;
   onModelChange: (value: string) => void;
   onGenerate: () => void;
   onStop: () => void;
@@ -72,10 +119,19 @@ export function CanvasTextPromptPanel({ node, mentionReferences, onReferenceSele
 
   return (
     <CanvasNodeInputContent toolbar={<CanvasNodeInputToolbar action={<CanvasGenerationFooter running={running} stopping={cancelling} disabled={running ? cancelling : !canGenerate} optimization={optimization} onGenerate={onGenerate} onStop={onStop} />}>
-        {reasoningPicker}
-        <CanvasInlineModelSelect value={model} models={models} label="文本模型" onChange={onModelChange} />
-        <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} />
-      </CanvasNodeInputToolbar>}>
+      <CanvasPromptLibrary onSelect={(value) => onPromptChange(value, true)} />
+      <CanvasInlineModelSelect value={model} models={models} label="文本模型" reasoning={reasoning} onChange={onModelChange} />
+      {!node.batch_root_id && <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" variant="outline" size="sm" disabled={running} aria-label="生成版本数">{node.generation_count || 1} 版</Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent side="top">
+          <DropdownMenuRadioGroup value={String(node.generation_count || 1)} onValueChange={value => onCountChange(Number(value))}>
+            {Array.from({ length: 15 }, (_, i) => <DropdownMenuRadioItem key={i} value={String(i + 1)}>{i + 1} 版</DropdownMenuRadioItem>)}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>}
+    </CanvasNodeInputToolbar>}>
       <PromptTextareaFrame value={content} className="min-h-0 flex-1">
         <CanvasResourceMentionTextarea
           value={content}

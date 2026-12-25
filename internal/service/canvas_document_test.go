@@ -2485,8 +2485,12 @@ func TestCanvasDocumentServiceValidatesGroupAndDirectorConnections(t *testing.T)
 	if _, err := saveCanvas(service, "owner", CanvasDocument{Nodes: base, Connections: []CanvasConnection{{ID: "panorama-director", FromNodeID: "panorama", ToNodeID: "director"}}}); err != nil {
 		t.Fatalf("Save(panorama director connection) error = %v", err)
 	}
+	if _, err := saveCanvas(service, "owner", CanvasDocument{Nodes: base, Connections: []CanvasConnection{{ID: "group-image", FromNodeID: "group", ToNodeID: "image"}}}); err != nil {
+		t.Fatal(err)
+	}
 	for _, connection := range []CanvasConnection{
-		{ID: "group-image", FromNodeID: "group", ToNodeID: "image"},
+		{ID: "image-group", FromNodeID: "image", ToNodeID: "group"},
+		{ID: "group-director", FromNodeID: "group", ToNodeID: "director"},
 		{ID: "text-director", FromNodeID: "text", ToNodeID: "director"},
 	} {
 		if _, err := saveCanvas(service, "owner", CanvasDocument{Nodes: base, Connections: []CanvasConnection{connection}}); !errors.Is(err, ErrInvalidCanvasDocument) {

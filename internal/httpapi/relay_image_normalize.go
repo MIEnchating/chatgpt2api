@@ -94,7 +94,7 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 		} else {
 			delete(payload, "aspect_ratio")
 		}
-		resolutionSource := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]), referenceGrokImageResolution(model, util.Clean(payload["quality"])))
+		resolutionSource := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]))
 		delete(payload, "image_resolution")
 		if resolution, ok := util.NormalizeXAIImageResolution(resolutionSource); ok && resolution != "" && resolution != "auto" {
 			payload["resolution"] = resolution
@@ -106,17 +106,8 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 		} else {
 			delete(payload, "quality")
 		}
-		if util.ToBool(payload["stream"]) {
-			payload["stream"] = true
-			if partialImages, ok := normalizeRelayImagePartialImages(payload["partial_images"]); ok {
-				payload["partial_images"] = partialImages
-			} else {
-				payload["partial_images"] = 1
-			}
-		} else {
-			delete(payload, "stream")
-			delete(payload, "partial_images")
-		}
+		delete(payload, "stream")
+		delete(payload, "partial_images")
 		allowed := map[string]struct{}{
 			"model":           {},
 			"prompt":          {},
@@ -125,8 +116,6 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 			"aspect_ratio":    {},
 			"resolution":      {},
 			"quality":         {},
-			"stream":          {},
-			"partial_images":  {},
 			"images":          {},
 		}
 		for key := range payload {
@@ -149,7 +138,7 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 		delete(payload, "partial_images")
 	}
 
-	if _, ok := payload["size"]; ok && !util.IsGPTImage26(model) {
+	if _, ok := payload["size"]; ok && !util.IsGPTImage2(model) {
 		if normalizedSize, ok := normalizeRelayImageSize(util.Clean(payload["size"])); ok && normalizedSize != "" {
 			payload["size"] = normalizedSize
 		} else {
@@ -157,12 +146,12 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 		}
 	}
 	qualities := map[string]string{"auto": "auto", "low": "low", "medium": "medium", "high": "high"}
-	if util.IsGPTImage26(model) {
+	if util.IsGPTImage25Or26(model) {
 		qualities["xhigh"], qualities["max"] = "xhigh", "max"
 	}
 	normalizeRelayImageEnum(payload, "quality", qualities)
 	backgrounds := map[string]string{"auto": "auto", "opaque": "opaque"}
-	if util.IsGPTImage26(model) {
+	if util.IsGPTImage2(model) {
 		backgrounds["transparent"] = "transparent"
 		delete(payload, "response_format")
 	}
@@ -188,7 +177,7 @@ func sanitizeRelayImagePayload(payload map[string]any) {
 
 func isKnownKIEImageModel(model string) bool {
 	value := strings.ToLower(strings.TrimSpace(model))
-	if util.IsGoogleGeminiImageModel(value) {
+	if util.IsGoogleGeminiImageModel(value) || util.IsGPTImage2(value) {
 		return false
 	}
 	if !strings.Contains(value, "/") {
@@ -257,7 +246,7 @@ func normalizeImagePayloadForModel(payload map[string]any) {
 		} else {
 			delete(payload, "aspect_ratio")
 		}
-		resolutionSource := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]), referenceGrokImageResolution(util.Clean(payload["model"]), util.Clean(payload["quality"])))
+		resolutionSource := firstNonEmpty(util.Clean(payload["image_resolution"]), util.Clean(payload["resolution"]))
 		if resolution, ok := util.NormalizeXAIImageResolution(resolutionSource); ok && resolution != "" && resolution != "auto" {
 			payload["resolution"] = resolution
 			payload["image_resolution"] = resolution
@@ -276,17 +265,8 @@ func normalizeImagePayloadForModel(payload map[string]any) {
 		} {
 			delete(payload, key)
 		}
-		if util.ToBool(payload["stream"]) {
-			payload["stream"] = true
-			if partialImages, ok := normalizeRelayImagePartialImages(payload["partial_images"]); ok {
-				payload["partial_images"] = partialImages
-			} else {
-				payload["partial_images"] = 1
-			}
-		} else {
-			delete(payload, "stream")
-			delete(payload, "partial_images")
-		}
+		delete(payload, "stream")
+		delete(payload, "partial_images")
 		normalizeRelayImageEnum(payload, "response_format", map[string]string{"url": "url", "b64_json": "b64_json"})
 	case util.ImageModelRouteZhipu:
 		if quality := util.NormalizeZhipuImageQuality(util.Clean(payload["model"]), util.Clean(payload["quality"])); quality != "" && quality != "auto" {
@@ -995,24 +975,6 @@ func normalizeRelayImagePartialImages(value any) (int, bool) {
 	return partialImages, true
 }
 
-func referenceGrokImageResolution(model, quality string) string {
-	model = strings.ToLower(strings.TrimSpace(model))
-	if !strings.HasPrefix(model, "grok-imagine-image") || model == "grok-imagine-image-2.0" {
-		return ""
-	}
-	switch strings.ToLower(strings.TrimSpace(quality)) {
-	case "low":
-		return "1k"
-	case "medium", "high":
-		if strings.Contains(model, "edit") {
-			return "1k"
-		}
-		return "2k"
-	default:
-		return ""
-	}
-}
-
 func normalizeRelayImageEnum(payload map[string]any, key string, allowed map[string]string) {
 	if _, ok := payload[key]; !ok {
 		return
@@ -1076,7 +1038,7 @@ func normalizeRelayImageSize(size string) (string, bool) {
 	case "4k":
 		return normalizeRelayImageDimensions(3840, 3840), true
 	case "2048x2048", "2048x1152", "1152x2048", "3136x1344",
-		"3840x2160", "2160x3840", "6272x2688":
+		"3840x2160", "2160x3840", "3808x1632":
 		// Preserve the exact high-resolution presets used by the reference
 		// project. Generic dimensions still pass through the safety normalizer.
 		return normalized, true

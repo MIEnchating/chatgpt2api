@@ -3,7 +3,7 @@ import type { CreationTask } from "@/lib/api";
 import type { CanvasNode } from "@/services/api/canvas";
 import { canvasGenerationNeedsRecovery } from "./canvas-generation-context.ts";
 import { taskDataIsPreview } from "../../lib/image-task-state.ts";
-import { normalizeGenerationProgress } from "../../lib/generation-task-contract.ts";
+import { generationOutputBytes, normalizeGenerationProgress } from "../../lib/generation-task-contract.ts";
 
 export type CanvasTaskImage = {
   url: string;
@@ -33,22 +33,24 @@ export type CanvasTaskInitialImage = {
 
 function canvasTaskVideo(item: NonNullable<CreationTask["data"]>[number] | undefined): CanvasTaskImage | undefined {
   const url = String(item?.video_url || item?.url || "").trim();
+  const bytes = generationOutputBytes(item);
   return url ? {
     url,
     ...((item?.storageKey || item?.storage_key) ? { storageKey: item.storageKey || item.storage_key } : {}),
     width: item?.width,
     height: item?.height,
-    ...((item?.bytes || item?.size) ? { bytes: item.bytes || item.size } : {}),
+    ...(bytes ? { bytes } : {}),
     mimeType: item?.mime_type || "video/mp4",
   } : undefined;
 }
 
 function canvasTaskAudio(item: NonNullable<CreationTask["data"]>[number] | undefined): CanvasTaskAudio | undefined {
   const url = String(item?.audio_url || item?.url || "").trim();
+  const bytes = generationOutputBytes(item);
   return url ? {
     url,
     ...((item?.storageKey || item?.storage_key) ? { storageKey: item.storageKey || item.storage_key } : {}),
-    ...((item?.bytes || item?.size) ? { bytes: item.bytes || item.size } : {}),
+    ...(bytes ? { bytes } : {}),
     ...(item?.mime_type ? { mimeType: item.mime_type } : {}),
   } : undefined;
 }
@@ -61,12 +63,13 @@ function canvasTaskText(item: NonNullable<CreationTask["data"]>[number] | undefi
 function canvasTaskImage(item: NonNullable<CreationTask["data"]>[number] | undefined, includePreview = true): CanvasTaskImage | undefined {
   if (!includePreview && taskDataIsPreview(item)) return undefined;
   const url = String(item?.url || item?.video_url || "").trim();
+  const bytes = generationOutputBytes(item);
   if (url) return {
     url,
     ...((item?.storageKey || item?.storage_key) ? { storageKey: item.storageKey || item.storage_key } : {}),
     width: item?.width,
     height: item?.height,
-    ...((item?.bytes || item?.size) ? { bytes: item.bytes || item.size } : {}),
+    ...(bytes ? { bytes } : {}),
     ...(item?.mime_type ? { mimeType: item.mime_type } : {}),
   };
   const b64 = String(item?.b64_json || "").trim();

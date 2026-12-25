@@ -6,23 +6,11 @@ import { Switch } from "@/components/ui/switch";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Slider } from "@/components/ui/slider";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Choice } from "./choice";
 import { fonts, frames, motionDimensions, motionTitleLimit, musicStyles, ratios, resolutions, shapes, styles, transitions, usesMotionCamera, usesMotionCues, validMotionScene, type MotionPlan, type MotionOptions, type MotionScene } from "@/lib/motion";
 import { storyboardFrames } from "./project";
 import { Frame } from "./motion-frame";
 import { motionCamera } from "../../../../motion/kinetic.js";
-
-function Choice<T extends string>({ label, options, value, change }: {
-  label: string; options: Partial<Record<T, string>>; value: T; change: (value: T) => void;
-}) {
-  return <Field>
-    <FieldLabel>{label}</FieldLabel>
-    <Select value={value} onValueChange={v => change(v as T)}>
-      <SelectTrigger aria-label={label} className="w-full"><SelectValue /></SelectTrigger>
-      <SelectContent>{Object.keys(options).map(id => <SelectItem key={id} value={id}>{options[id as T]}</SelectItem>)}</SelectContent>
-    </Select>
-  </Field>;
-}
 
 function Range({ label, value, min, max, change }: {
   label: string; value: number; min: number; max: number; change: (value: number) => void;

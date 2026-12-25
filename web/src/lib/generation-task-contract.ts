@@ -1,3 +1,5 @@
+import type { CreationTaskData } from "./api";
+
 /** Media-neutral task vocabulary shared by image and video creation flows. */
 export type GenerationMediaType = "image" | "video" | "audio";
 export type GenerationTaskStatus = "queued" | "running" | "success" | "error" | "cancelled";
@@ -9,6 +11,12 @@ export type GenerationTaskSlot = {
 };
 
 export type GenerationTaskMode = "generate" | "edit" | "chat" | "video" | "audio";
+
+// Image tasks can report pixel dimensions (e.g. "1536x864") in size.
+export function generationOutputBytes(item?: Pick<CreationTaskData, "bytes" | "size">) {
+  const value = item?.bytes || item?.size;
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
 
 export function normalizeGenerationProgress(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value)

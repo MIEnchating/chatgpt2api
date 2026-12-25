@@ -229,7 +229,7 @@ type AwesomePromptDraft = BananaPrompt & {
   mergeKey: string;
 };
 
-const EMPTY_PROMPT_PREVIEW = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
+export const EMPTY_PROMPT_PREVIEW = "data:image/gif;base64,R0lGODlhAQABAAD/ACwAAAAAAQABAAACADs=";
 
 function normalizePromptMode(value: unknown): BananaPromptMode | undefined {
   return value === "edit" || value === "generate" ? value : undefined;

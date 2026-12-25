@@ -1,6 +1,11 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { ModelSelector, ModelSelectorContent, ModelSelectorEmpty, ModelSelectorGroup, ModelSelectorInput, ModelSelectorItem, ModelSelectorList, ModelSelectorName, ModelSelectorTrigger } from "@/components/ai-elements/model-selector";
+import { ModelProviderIcon } from "@/components/model-provider-icon";
+import { modelGroupProvider } from "@/lib/model-providers";
+import { configuredModelGroups } from "@/lib/model-call-methods";
+import { useModelPrices } from "@/lib/use-model-prices";
+import type { RelayTokenKind } from "@/lib/relay-token-selection";
 import { Button } from "@/components/ui/button";
 import { groupModelsByFamily, resolveModelGroupConfig } from "@/lib/model-groups";
 import { cn } from "@/lib/utils";
@@ -9,7 +14,7 @@ import type { ModelGroups } from "@/lib/model-groups";
 
 type ModelOption = string | { value: string; label: string };
 
-export function ModelPicker({ id, label, value, options, onValueChange, disabled = false, placeholder = "暂无可用模型", className, isModelDisabled, renderDescription, onOpenChange }: {
+export function ModelPicker({ id, label, value, options, onValueChange, disabled = false, placeholder = "暂无可用模型", className, isModelDisabled, priceKind, onOpenChange }: {
   id?: string;
   label: string;
   value: string;
@@ -19,11 +24,12 @@ export function ModelPicker({ id, label, value, options, onValueChange, disabled
   placeholder?: string;
   className?: string;
   isModelDisabled?: (model: string) => boolean;
-  renderDescription?: (model: string) => ReactNode;
+  priceKind?: RelayTokenKind;
   onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
-  const [groupConfig, setGroupConfig] = useState<ModelGroups>();
+  const [groupConfig, setGroupConfig] = useState<ModelGroups | undefined>(configuredModelGroups);
+  const prices = useModelPrices(priceKind, open);
   const models = useMemo(() => {
     const unique = new Map<string, { value: string; label: string }>();
     for (const option of options) {
@@ -69,7 +75,12 @@ export function ModelPicker({ id, label, value, options, onValueChange, disabled
       <ModelSelectorInput placeholder="搜索模型…" aria-label="搜索模型" />
       <ModelSelectorList>
         <ModelSelectorEmpty>没有找到模型</ModelSelectorEmpty>
-        {groups.map((group) => <ModelSelectorGroup key={group.name} heading={group.name}>
+        {groups.map((group) => <ModelSelectorGroup key={group.name} value={group.name} heading={
+          <span className="flex min-w-0 items-center gap-2 py-0.5">
+            <ModelProviderIcon className="size-4" provider={modelGroupProvider(group.name, groupConfig?.icons && Object.hasOwn(groupConfig.icons, group.name) ? groupConfig.icons[group.name] : undefined)} />
+            <span className="truncate" data-tooltip={group.name}>{group.name}</span>
+          </span>
+        }>
           {group.options.map((model) => <ModelSelectorItem key={model.value} value={model.value} keywords={[model.label, group.name]} disabled={isModelDisabled?.(model.value)} data-checked={model.value === value}
             onSelect={() => {
               if (unavailable || isModelDisabled?.(model.value)) return;
@@ -77,8 +88,10 @@ export function ModelPicker({ id, label, value, options, onValueChange, disabled
               changeOpen(false);
             }}>
             <div className="min-w-0 flex-1">
-              <ModelSelectorName className="block" title={model.label}>{model.label}</ModelSelectorName>
-              {renderDescription ? <div className="break-words text-xs text-muted-foreground">{renderDescription(model.value)}</div> : null}
+              <ModelSelectorName className="block" data-tooltip={model.label}>{model.label}</ModelSelectorName>
+              {prices && <div className="min-h-4 text-xs break-words whitespace-pre-line text-muted-foreground tabular-nums">
+                {prices(model.value)}
+              </div>}
             </div>
           </ModelSelectorItem>)}
         </ModelSelectorGroup>)}

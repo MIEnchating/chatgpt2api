@@ -3,7 +3,7 @@ import { nanoid } from "nanoid";
 import { fetchAgentExecution, observeAgentExecution } from "@/lib/agent-executions";
 import type { RelayModelPricing } from "./model-pricing";
 import { type ImageGenerationOptions, imageGenerationRequestOptions, imageOutputSupportsStreaming } from "@/lib/image-generation-options";
-import { isGPTImage26 } from "@/lib/image-model-capabilities";
+import { isGPTImage2, isGPTImage26, supportsImageStreaming, imageModelRoute } from "@/lib/image-model-capabilities";
 import { httpRequest, httpRequestEventStream } from "@/lib/request";
 import { installImageModelDefinitions, type ImageModelDefinitions } from "@/lib/image-model-definitions";
 import { AUTH_SESSION_CHANGE_EVENT } from "@/lib/auth-session";
@@ -445,6 +445,7 @@ export type ImageWorkbenchSettings = Pick<CreationWorkbenchPreferences, Exclude<
 export type VideoWorkbenchSettings = Pick<CreationWorkbenchPreferences, Exclude<Extract<keyof CreationWorkbenchPreferences, `video_${string}`>, "video_model">>;
 
 export type ImageGenerationPreferences = {
+  canvas_image_display: "original" | "thumbnail";
   node_regenerate_behavior: "new-node" | "overwrite";
   api_mode: ImageAPIMode;
   stream: boolean;
@@ -646,9 +647,9 @@ export type ImageQualityCheck = {
 export type CreationTaskData = {
   motion_draft?: Record<string, string>;
   motion_revisions?: import("./motion").MotionRevision[];
-  motion_artifact?: import("./motion").MotionArtifact;
+  motion_artifact?: import("./motion").MotionSource;
   motion_activity?: string;
-  motion_frames?: import("./motion").MotionSnapshot[];
+  motion_shot?: number;
   motion_plan?: import("./motion").MotionPlan;
   gemini_context?: import("./gemini-image-conversation").GeminiImageContext;
   b64_json?: string;
@@ -669,7 +670,7 @@ export type CreationTaskData = {
   type?: GenerationMediaType | "text" | string;
   mime_type?: string;
   bytes?: number;
-  size?: number;
+  size?: number | string;
   storageKey?: string;
   storage_key?: string;
   duration_ms?: number;
@@ -684,7 +685,6 @@ export type CreationTask = {
   revision?: number | string;
   status: GenerationTaskStatus;
   /** Normalized status returned by the configured upstream video contract. */
-  motion_shot?: number;
   upstream_status?: "unknown" | "queued" | "in_progress" | "completed" | "failed" | string;
   /** Reported media generation progress, clamped to 0-100. */
   progress?: number;
@@ -782,6 +782,7 @@ export type LoginResponse = {
   creation_rpm_limit: number;
   menu_paths?: string[];
   api_permissions?: string[];
+  disabled_modules?: string[];
   menus?: PermissionMenu[];
 };
 
@@ -880,6 +881,7 @@ export type ManagedRole = {
   updated_at?: string | null;
   menu_paths?: string[];
   api_permissions?: string[];
+  disabled_modules?: string[];
 };
 
 export type CreateManagedUserPayload = {
@@ -1075,7 +1077,7 @@ export async function createImageGenerationTask(
   requestOptions?: CreationTaskRequestOptions,
 ) {
   const imageOptions = imageGenerationRequestOptions(model || "", outputFormat, toolOptions?.imageOptions, false);
-  stream = Boolean(stream && imageOutputSupportsStreaming(outputFormat));
+  stream = Boolean(stream && supportsImageStreaming(model || "") && imageOutputSupportsStreaming(outputFormat));
   const normalizedPartialImages = stream
     ? normalizedImagePartialImages(partialImages)
     : undefined;
@@ -1107,7 +1109,7 @@ export async function createImageGenerationTask(
       ...(normalizedPartialImages !== undefined
         ? { partial_images: normalizedPartialImages }
         : {}),
-      ...(toolOptions?.responseFormatB64JSON && !isGPTImage26(model || "")
+      ...(toolOptions?.responseFormatB64JSON && !(isGPTImage2(model || "") && imageModelRoute(model || "") === "openai-image")
         ? { response_format: "b64_json" }
         : {}),
       ...(toolOptions?.moderation
@@ -1304,6 +1306,8 @@ export async function createImageEditTask(
   requestOptions?: CreationTaskRequestOptions,
 ) {
   const imageOptions = imageGenerationRequestOptions(model || "", outputFormat, toolOptions?.imageOptions, true);
+  stream = Boolean(stream && supportsImageStreaming(model || "") && imageOutputSupportsStreaming(outputFormat));
+  if (!imageOutputSupportsStreaming(outputFormat) && toolOptions?.inputImageMask) throw new Error("SVG 和 GIF 输出不支持遮罩");
   if (imageOptions.markup && toolOptions?.inputImageMask) throw new Error("标注层不能与遮罩同时使用");
   const formData = new FormData();
   for (const [key, value] of Object.entries(imageOptions)) formData.append(key, String(value));
@@ -1376,7 +1380,7 @@ export async function createImageEditTask(
       formData.append("partial_images", String(normalizedPartialImages));
     }
   }
-  if (toolOptions?.responseFormatB64JSON && !isGPTImage26(model || "")) {
+  if (toolOptions?.responseFormatB64JSON && !(isGPTImage2(model || "") && imageModelRoute(model || "") === "openai-image")) {
     formData.append("response_format", "b64_json");
   }
   if (toolOptions?.moderation) {
@@ -2084,6 +2088,7 @@ export async function createManagedRole(updates: {
   description?: string;
   menu_paths?: string[];
   api_permissions?: string[];
+  disabled_modules?: string[];
 }) {
   return httpRequest<{ item: ManagedRole; items: ManagedRole[] }>(
     "/api/admin/roles",
@@ -2101,6 +2106,7 @@ export async function updateManagedRole(
     description?: string;
     menu_paths?: string[];
     api_permissions?: string[];
+    disabled_modules?: string[];
   },
 ) {
   return httpRequest<{ item: ManagedRole; items: ManagedRole[] }>(

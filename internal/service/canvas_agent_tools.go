@@ -214,7 +214,25 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 	if id != "" && w.node(id) == nil {
 		return w.canvasChangedResult("引用的节点已不在当前画布中，正在重新核对可用资产"), nil
 	}
+	if name == "create_text_node" && args["documentFormat"] != nil && !w.identity.ModuleEnabled("document") {
+		return agentError("module_disabled", ErrCreationModuleDisabled.Error()), nil
+	}
+	if name == "create_connection" || name == "update_node" || name == "generate_node" {
+		target := id
+		if name == "create_connection" {
+			target = util.Clean(args["toNodeId"])
+		}
+		if node := w.node(target); node != nil && !w.identity.ModuleEnabled(node.Type) {
+			return agentError("module_disabled", ErrCreationModuleDisabled.Error()), nil
+		}
+	}
 	switch name {
+	case "list_generation_tasks":
+		return w.listGenerationTasks(args)
+	case "search_assets", "create_asset_node":
+		return w.libraryAsset(name, args)
+	case "save_node_asset":
+		return w.saveNodeAsset(id, util.Clean(args["group"]))
 	case "search_prompts":
 		return w.searchPrompts(args)
 	case "plan_canvas_text_tasks":
@@ -253,12 +271,12 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 	case "merge_script_videos":
 		return w.mergeScriptVideos(util.Clean(args["scriptNodeId"]))
 	case "list_references":
-		refs := w.referenceIndex(util.Clean(args["keyword"]))
+		refs := w.referenceIndex(args)
 		size := max(1, min(50, util.ToInt(args["pageSize"], 20)))
 		start := min(len(refs), (max(1, util.ToInt(args["page"], 1))-1)*size)
 		return map[string]any{"ok": true, "references": refs[start:min(len(refs), start+size)], "total": len(refs)}, nil
 	case "get_reference":
-		ref, err := canvasAgentReference(w.doc, w.session, util.Clean(args["referenceId"]), "attachment")
+		ref, err := w.attachmentResolver()(util.Clean(args["referenceId"]))
 		if err == nil {
 			w.appendVisualReference(ref)
 		}
@@ -367,7 +385,7 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 			if id != "" && n.ID != id || util.Clean(args["type"]) != "" && n.Type != args["type"] {
 				continue
 			}
-			if keyword != "" && !strings.Contains(strings.ToLower(n.ID+" "+n.Title+" "+n.Prompt), keyword) {
+			if keyword != "" && !strings.Contains(strings.ToLower(n.ID+" "+n.Title+" "+n.Prompt+" "+n.DocumentSource), keyword) {
 				continue
 			}
 			nodes = append(nodes, agentNode(n, false))
@@ -468,6 +486,26 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 		if err := w.sourcesExist(sources); err != nil {
 			return nil, err
 		}
+		if format, provided := args["documentFormat"]; provided {
+			if args["scriptNodeId"] != nil || args["shotId"] != nil || args["assetId"] != nil {
+				return agentError("invalid_script_binding", "内容节点不绑定分镜"), nil
+			}
+			n := w.newNode("document", util.Clean(args["title"]), "")
+			n.DocumentFormat, _ = format.(string)
+			n.DocumentSource, _ = args["content"].(string)
+			n.Width, n.Height = 420, 300
+			if _, err := normalizeCanvasNode(n); err != nil {
+				return agentError("invalid_document", err.Error()), nil
+			}
+			for _, source := range sources {
+				if !n.acceptsContentSource(*w.node(source)) {
+					return agentError("invalid_reference", "内容节点只接受文字来源"), nil
+				}
+			}
+			w.addNode(n, sources)
+			ok["nodeId"] = n.ID
+			return ok, nil
+		}
 		binding, err := w.scriptBinding("text", args, sources)
 		if err != nil {
 			return agentError("invalid_script_binding", err.Error()), nil
@@ -485,7 +523,7 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 		if err := w.sourcesExist([]string{from, to}); err != nil {
 			return nil, err
 		}
-		if from == to || w.node(from).Type == "group" || w.node(to).Type == "group" || w.node(from).Type == "config" && w.node(to).Type == "config" {
+		if from == to || !w.node(to).acceptsContentSource(*w.node(from)) || w.node(from).Type == "group" && w.node(to).Type == "director" || w.node(to).Type == "group" || w.node(from).Type == "config" && w.node(to).Type == "config" {
 			return agentError("invalid_connection", "这些节点不能连接"), nil
 		}
 		for _, c := range w.doc.Connections {
@@ -631,6 +669,8 @@ func canvasAgentDeliverable(node *CanvasNode) bool {
 	switch node.Type {
 	case "image", "panorama", "video", "audio":
 		return strings.TrimSpace(node.URL) != "" && (node.TaskID == "" || node.GenerationStatus == "success")
+	case "document":
+		return strings.TrimSpace(node.DocumentSource) != ""
 	case "text":
 		return strings.TrimSpace(node.Prompt) != ""
 	case "script":
@@ -721,7 +761,9 @@ func (w *canvasAgentWorker) createMedia(name string, args map[string]any) (map[s
 	}
 	n := w.newNode(kind, util.Clean(args["title"]), util.Clean(args["prompt"]))
 	n.ExcludeUpstreamText = true
-	if name == "edit_image" && len(sources.Images) == 0 {
+	if name == "edit_image" && len(sources.Images) == 0 && !slices.ContainsFunc(w.groupInputs(sources.NodeIDs, n.ID), func(member CanvasNode) bool {
+		return (member.Type == "image" || member.Type == "panorama") && member.URL != ""
+	}) {
 		return agentError("image_reference_required", "图片编辑需要图片来源"), nil
 	}
 	switch kind {
@@ -811,12 +853,13 @@ func (w *canvasAgentWorker) resolveMediaReferences(nodeIDs, attachmentIDs []stri
 		result.NodeIDs = append(result.NodeIDs, nodeID)
 		add(node.Type, node.URL)
 	}
+	resolveAttachment := w.attachmentResolver()
 	for _, attachmentID := range attachmentIDs {
 		if seenAttachments[attachmentID] {
 			return result, fmt.Errorf("重复的附件 %s", attachmentID)
 		}
 		seenAttachments[attachmentID] = true
-		ref, err := canvasAgentReference(w.doc, w.session, attachmentID, "attachment")
+		ref, err := resolveAttachment(attachmentID)
 		if err != nil {
 			return result, err
 		}
@@ -983,6 +1026,62 @@ func (w *canvasAgentWorker) generationProgress(job *canvasAgentGeneration, progr
 	return w.save()
 }
 
+// Keep group edges live. Only expand members on the submission copy, never in stored attachment lists.
+func (w *canvasAgentWorker) groupInputs(sources []string, target string) []CanvasNode {
+	var members []CanvasNode
+	for _, id := range sources {
+		if g := w.node(id); g == nil || g.Type != "group" {
+			continue
+		}
+		for _, n := range w.doc.Nodes {
+			if n.GroupID == id && n.ID != target && !slices.Contains(sources, n.ID) {
+				members = append(members, n)
+			}
+		}
+	}
+	return members
+}
+
+func (w *canvasAgentWorker) submissionInputs(n CanvasNode) (CanvasNode, error) {
+	var ids, context []string
+	for _, edge := range w.doc.Connections {
+		if edge.ToNodeID == n.ID {
+			ids = append(ids, edge.FromNodeID)
+		}
+	}
+	members := w.groupInputs(ids, n.ID)
+	if len(members) > 0 {
+		n.GenerationReferenceURLs = slices.Clone(n.GenerationReferenceURLs)
+		n.GenerationVideoReferenceImages = slices.Clone(n.GenerationVideoReferenceImages)
+		n.GenerationVideoReferenceURLs = slices.Clone(n.GenerationVideoReferenceURLs)
+		n.GenerationVideoReferenceAudio = slices.Clone(n.GenerationVideoReferenceAudio)
+		for _, member := range members {
+			ids = append(ids, member.ID)
+			appendCanvasMediaSource(&n, member)
+		}
+		if err := w.validateMedia(n); err != nil {
+			return n, err
+		}
+	}
+	if !n.ExcludeUpstreamText {
+		for _, id := range ids {
+			source := w.node(id)
+			if source == nil {
+				continue
+			}
+			if source.Type == "document" && source.DocumentSource != "" {
+				context = append(context, source.DocumentSource)
+			} else if (source.Type == "text" || source.Type == "script") && source.Prompt != "" {
+				context = append(context, source.Prompt)
+			}
+		}
+		if len(context) > 0 {
+			n.Prompt = strings.Join(context, "\n\n") + "\n\n" + n.Prompt
+		}
+	}
+	return n, nil
+}
+
 func (w *canvasAgentWorker) prepareGeneration(id string) (*canvasAgentGeneration, map[string]any, error) {
 	// Apply derived script edges before capturing the submission snapshot.
 	// The save boundary performs the same reconciliation; it is not an external edit.
@@ -1027,6 +1126,10 @@ func (w *canvasAgentWorker) prepareGeneration(id string) (*canvasAgentGeneration
 			return nil, result, nil
 		}
 	}
+	node, inputErr := w.submissionInputs(*n)
+	if inputErr != nil {
+		return nil, agentError("invalid_media_parameters", inputErr.Error()), nil
+	}
 	previousTaskID, previousStatus := n.TaskID, n.GenerationStatus
 	if n.TaskID == "" || n.GenerationStatus == "error" {
 		n.TaskID = "canvas-agent-media-" + newCanvasProjectID()
@@ -1038,20 +1141,7 @@ func (w *canvasAgentWorker) prepareGeneration(id string) (*canvasAgentGeneration
 	if !slices.Contains(pending, taskID) {
 		w.state["pendingTaskIds"] = append(pending, taskID)
 	}
-	node := *n
-	if !node.ExcludeUpstreamText {
-		context := []string{}
-		for _, connection := range w.doc.Connections {
-			if connection.ToNodeID == id {
-				if source := w.node(connection.FromNodeID); source != nil && source.Type == "text" && source.Prompt != "" {
-					context = append(context, source.Prompt)
-				}
-			}
-		}
-		if len(context) > 0 {
-			node.Prompt = strings.Join(context, "\n\n") + "\n\n" + node.Prompt
-		}
-	}
+	node.TaskID, node.GenerationStatus, node.GenerationError = taskID, n.GenerationStatus, ""
 	if w.activeCall != nil {
 		w.record(w.activeCall, map[string]any{"ok": true, "nodeId": id, "taskId": taskID, "status": "loading", "submitted": true})
 	}

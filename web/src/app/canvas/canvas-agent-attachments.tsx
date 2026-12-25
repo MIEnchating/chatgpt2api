@@ -1,8 +1,10 @@
+import { nodeMeta } from "./canvas-node-icons";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import type { CanvasResourceReference } from "./canvas-resources";
 import { useEffect, useRef, useState } from "react";
-import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
-import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { MusicNotesIcon as Music } from "@phosphor-icons/react/dist/csr/MusicNotes";
-import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { XIcon as X } from "@phosphor-icons/react/dist/csr/X";
 import { Attachment, AttachmentGroup, AttachmentMedia, AttachmentContent, AttachmentTitle, AttachmentTrigger, AttachmentActions, AttachmentAction } from "@/components/ui/attachment";
 import { AuthenticatedImage } from "@/components/authenticated-image";
@@ -15,13 +17,14 @@ export function CanvasAgentAttachmentChip({ attachment, onPreview, onRemove }: {
   onRemove?: () => void;
 }) {
   const url = attachment.url || attachment.dataUrl;
-  const Icon = attachment.type === "audio" ? Music : attachment.type === "video" ? Video : attachment.type === "text" ? FileText : ImageIcon;
-  return <Attachment size="xs" className="min-w-0 max-w-full flex-nowrap" onKeyDown={event => event.stopPropagation()}>
-    <AttachmentMedia variant={attachment.type === "image" && url ? "image" : "icon"}>
-      {attachment.type === "image" && url ? <AuthenticatedImage src={attachment.thumbnailUrl || url} alt="" loading="lazy" /> : <Icon />}
+  const canPreview = attachment.type === "image" && url;
+  const Icon = nodeMeta[attachment.type].icon;
+  return <Attachment size="xs" data-tooltip={canPreview ? undefined : attachment.title} className="min-w-0 max-w-full flex-nowrap" onKeyDown={event => event.stopPropagation()}>
+    <AttachmentMedia variant={canPreview ? "image" : "icon"}>
+      {canPreview ? <AuthenticatedImage src={attachment.thumbnailUrl || url} alt="" loading="lazy" /> : <Icon />}
     </AttachmentMedia>
-    <AttachmentContent><AttachmentTitle title={attachment.title}>{attachment.title}</AttachmentTitle></AttachmentContent>
-    {attachment.type === "image" && url ? <AttachmentTrigger aria-label={`预览附件 ${attachment.title}`} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); onPreview(url, event.currentTarget); }} /> : null}
+    <AttachmentContent><AttachmentTitle>{attachment.title}</AttachmentTitle></AttachmentContent>
+    {canPreview ? <AttachmentTrigger data-tooltip={attachment.title} aria-label={`预览附件 ${attachment.title}`} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); onPreview(url, event.currentTarget); }} /> : null}
     {onRemove ? <AttachmentActions><AttachmentAction aria-label={`移除附件 ${attachment.title}`} onMouseDown={(event) => event.preventDefault()} onClick={(event) => { event.stopPropagation(); onRemove(); }}><X /></AttachmentAction></AttachmentActions> : null}
   </Attachment>;
 }
@@ -36,4 +39,23 @@ export function CanvasAgentAttachments({ attachments, onRemove, active = true }:
     <AttachmentGroup aria-label="附件列表" className="flex-wrap overflow-visible">{attachments.map((item) => <CanvasAgentAttachmentChip key={item.id} attachment={item} onPreview={(_, trigger) => { returnFocus.current = trigger; setPreviewID(item.id); }} onRemove={onRemove ? () => onRemove(item.id) : undefined} />)}</AttachmentGroup>
     {active && previewIndex >= 0 ? <ImageLightbox returnFocus={returnFocus.current} images={images} currentIndex={previewIndex} open onOpenChange={(open) => { if (!open) setPreviewID(null); }} onIndexChange={index => setPreviewID(images[index].id)} /> : null}
   </div>;
+}
+
+export function CanvasAgentUpstream({ references, onRemove }: { references: CanvasResourceReference[]; onRemove: (id: string) => void }) {
+  return <Popover>
+    <PopoverTrigger asChild><Button type="button" variant="outline" size="sm" className="ml-2 mt-2">上游素材 {references.length}<CaretDownIcon /></Button></PopoverTrigger>
+    <PopoverContent side="top" align="start" aria-label="上游素材">
+      <ScrollArea className="max-h-[min(42dvh,20rem)]" contentClassName="grid gap-2">
+        <CanvasAgentAttachments attachments={references.map(item => ({
+          id: item.nodeID, type: item.kind, title: item.title || item.label, url: item.previewURL, thumbnailUrl: item.thumbnailURL,
+        }))} onRemove={onRemove} />
+        {references.map(item => item.kind === "image" ? null : <div key={item.nodeID} className="grid min-w-0 gap-1">
+          <span className="truncate text-xs">{item.title}</span>
+          {item.kind === "video" ? <video controls preload="metadata" src={item.previewURL} className="max-h-36 w-full" />
+            : item.kind === "audio" ? <audio controls preload="metadata" src={item.previewURL} className="w-full" />
+            : <p className="whitespace-pre-wrap break-words">{item.text}</p>}
+        </div>)}
+      </ScrollArea>
+    </PopoverContent>
+  </Popover>;
 }

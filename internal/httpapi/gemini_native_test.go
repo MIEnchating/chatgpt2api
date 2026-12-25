@@ -78,6 +78,9 @@ func TestGeminiNativeValidationMatchesModelCapabilities(t *testing.T) {
 		images      bool
 		wantError   bool
 	}{
+		{"Pro preview web search", "gemini-3-pro-image-preview", map[string]any{"web_search": true}, false, false},
+		{"Pro preview image search", "gemini-3-pro-image-preview", map[string]any{"image_search": true}, false, true},
+		{"Flash preview 512", "gemini-3.1-flash-image-preview", map[string]any{"image_resolution": "512"}, false, false},
 		{"Pro web search", "gemini-3-pro-image", map[string]any{"web_search": true}, false, false},
 		{"Pro image search", "gemini-3-pro-image", map[string]any{"image_search": true}, false, true},
 		{"Pro automatic thinking", "gemini-3-pro-image", map[string]any{"thinking_level": "high"}, false, true},

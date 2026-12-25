@@ -1,8 +1,12 @@
+import { invalidateAssetCache } from "@/lib/my-assets";
+import type { QuestionResponse } from "@/lib/agent-questions";
 import { useCanvasAgentTitle } from "./use-canvas-agent-title";
 import type { ModelReasoningEfforts, ReasoningEffort } from "@/lib/reasoning-effort";
 import { CanvasAgentReasoningPicker } from "./canvas-agent-reasoning-picker";
 import { canvasAgentTextCall } from "./agent/canvas-agent-model-settings";
-import { ArrowCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { ListPlusIcon } from "@phosphor-icons/react/dist/csr/ListPlus";
+import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { canvasDocumentValuesEqual } from "./canvas-document-equality";
 import { CanvasAgentUsage } from "./canvas-agent-usage";
 import { useCanvasAgentPanelResize } from "./use-canvas-agent-panel-resize";
@@ -13,7 +17,8 @@ import { canvasAgentManualMediaNodeIDs } from "./agent/canvas-agent-execution";
 import { Suggestion, Suggestions } from "@/components/ai-elements/suggestion";
 import { RunStatus } from "@/components/ai-elements/run-status";
 import { LoadingState } from "@/components/ui/loading-state";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { CanvasAgentSessionConflictError } from "./canvas-document-merge";
 import { CanvasAgentConversation } from "./canvas-agent-conversation";
 import { CanvasAgentTaskBoard } from "./canvas-agent-task-board";
@@ -55,24 +60,24 @@ import { CanvasAgentQuestionCard } from "./canvas-agent-interaction";
 import { canvasAgentMediaGenerationQuestion, canvasAgentQuestionMediaChoice, canvasAgentUserMediaChoice, resolveCanvasAgentQuestion } from "./agent/canvas-agent-interaction";
 import { updateCanvasAgentQuestionTrace, upsertCanvasAgentOperationTrace, upsertCanvasAgentTrace } from "./agent/canvas-agent-trace";
 import { canvasAgentEditBranch, canvasAgentReplyTarget, canvasAgentProtocolUserMessageIndex } from "./agent/canvas-agent-message-links";
-import { pendingCanvasAgentReferences } from "./agent/canvas-agent-reference";
+import { CanvasAgentUpstream } from "./canvas-agent-attachments";
+import { canvasAgentUpstreamReferences, pendingCanvasAgentReferences } from "./agent/canvas-agent-reference";
 import { useCanvasAgentPanelDrag } from "./use-canvas-agent-panel-drag";
 import { useCanvasAgentAttachments } from "./use-canvas-agent-attachments";
 import { canvasAgentSessionAttachments, canvasAgentImageURL, hydrateCanvasAgentAttachment } from "./agent/canvas-agent-attachments";
 import { lazy, memo, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
-import { RobotIcon as Bot } from "@phosphor-icons/react/dist/csr/Robot";
 import { CopyIcon as Copy } from "@phosphor-icons/react/dist/csr/Copy";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { ClockCounterClockwiseIcon as History } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
-import { ClockCounterClockwiseIcon as Clock } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
 import { MinusIcon as Minus } from "@phosphor-icons/react/dist/csr/Minus";
-import { ChatCircleDotsIcon as MessageCirclePlus } from "@phosphor-icons/react/dist/csr/ChatCircleDots";
+import { ChatCircleDotsIcon } from "@phosphor-icons/react/dist/csr/ChatCircleDots";
+import { NotePencilIcon } from "@phosphor-icons/react/dist/csr/NotePencil";
 import { SidebarSimpleIcon as PanelRight } from "@phosphor-icons/react/dist/csr/SidebarSimple";
 import { PlugsConnectedIcon as Plug } from "@phosphor-icons/react/dist/csr/PlugsConnected";
 import { QuotesIcon as Quote } from "@phosphor-icons/react/dist/csr/Quotes";
-import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
+import { AgentIcon } from "@/components/agent/agent-icon";
 import { PauseCircleIcon as Pause } from "@phosphor-icons/react/dist/csr/PauseCircle";
 import { PlayCircleIcon as Play } from "@phosphor-icons/react/dist/csr/PlayCircle";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
@@ -80,6 +85,7 @@ import { toast } from "sonner";
 
 import { buildAllCanvasResourceReferences, type CanvasResourceReference } from "@/app/canvas/canvas-resources";
 import { CanvasAgentRunSettings } from "@/app/canvas/canvas-agent-run-settings";
+import type { AgentSkill } from "@/services/api/agent-skills";
 import { CanvasAgentSkillPicker } from "@/app/canvas/canvas-agent-skill-picker";
 import { fetchAgentSkills } from "@/services/api/agent-skills";
 import { CanvasAgentPromptChipInput } from "@/app/canvas/canvas-agent-prompt-chip-input";
@@ -106,7 +112,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import { CANVAS_AGENT_WIDTH } from "./canvas-workspace-layout";
 import { CanvasAgentMediaModelPicker, type CanvasAgentMediaModels } from "./canvas-agent-media-model-picker";
-import { CanvasAgentModelPicker } from "./canvas-agent-model-picker";
+import { CanvasCodexModelPicker } from "./canvas-codex-model-picker";
 import { CanvasAgentEnginePicker } from "./canvas-agent-engine-picker";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
 import { cn } from "@/lib/utils";
@@ -124,6 +130,7 @@ function createSession(): CanvasAssistantSession {
 type PendingDeleteConfirmation = { title: string; resolve: (confirmed: boolean) => void };
 type CanvasAgentSubmitResult = "started" | "empty" | "busy" | "missing-model" | "missing-key";
 type CanvasAgentSubmitOptions = {
+  responses?: QuestionResponse[];
   goalContinuation?: number;
   retryAssistantID?: string;
   queuedMessageID?: string;
@@ -307,9 +314,18 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
   const onInitialRequestConsumedRef = useRef(onInitialRequestConsumed);
   const submitInitialRequestRef = useRef<(prompt: string, references: CanvasAssistantReference[], onUserMessageCommitted: () => void) => CanvasAgentSubmitResult>(() => "empty");
   const sessionsRef = useRef(sessions);
-	const draftHydratedRef = useRef<string | undefined>(undefined);
+  const lastAssetSave = useRef("");
   function acceptBackendSnapshot(document: CanvasDocument) {
     const incoming = parseCanvasAgentSessions(document.agent_sessions);
+    const run = document.agent_run;
+    if (run) {
+      const reply = incoming.find(session => session.id === run.sessionId)?.messages.findLast(message => message.id === run.assistantId);
+      const saved = reply?.trace?.findLast(entry => entry.type === "operation" && entry.status === "success" && entry.tool?.name === "save_node_asset");
+      if (saved && lastAssetSave.current !== run.id + "/" + saved.id) {
+        lastAssetSave.current = run.id + "/" + saved.id;
+        invalidateAssetCache();
+      }
+    }
     const merged = parseCanvasAgentSessions(mergeCanvasAgentMessageQueues([], sessionsRef.current, incoming));
     onBackendDocument(document);
     sessionsRef.current = merged;
@@ -325,23 +341,6 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
   onInitialRequestConsumedRef.current = onInitialRequestConsumed;
 	const activeSession = sessions.find((item) => item.id === activeSessionID) || sessions[0];
 	const [canvasId] = useState(() => getAgentContext(activeSession.agentState).project.id);
-	useEffect(() => {
-		if (draftHydratedRef.current === activeSession.id) return;
-		draftHydratedRef.current = activeSession.id;
-		try {
-			const saved = JSON.parse(window.localStorage.getItem(`canvas-agent-draft:${canvasId}:${activeSession.id}`) || "null") as { text?: unknown; referenceNodeIDs?: unknown } | null;
-			setInput(typeof saved?.text === "string" ? saved.text : "");
-			setComposerReferenceNodeIDs(Array.isArray(saved?.referenceNodeIDs) ? saved.referenceNodeIDs.filter((id): id is string => typeof id === "string") : []);
-		} catch {
-			setInput("");
-			setComposerReferenceNodeIDs([]);
-		}
-	}, [activeSession.id, canvasId]);
-	useEffect(() => {
-		const key = `canvas-agent-draft:${canvasId}:${activeSession.id}`;
-		if (!input.trim() && !composerReferenceNodeIDs.length) window.localStorage.removeItem(key);
-		else window.localStorage.setItem(key, JSON.stringify({ text: input, referenceNodeIDs: composerReferenceNodeIDs }));
-	}, [input, composerReferenceNodeIDs, activeSession.id, canvasId]);
   const [copyingSession, setCopyingSession] = useState(false);
   const copyInProgress = useRef(false);
   const agentMode = activeSession.engine || "native";
@@ -360,6 +359,8 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
   const needsMediaChoice = hasOwnMessages && !conversationReply && !busy && !activeSession.agentState.pendingQuestion && !activeSession.agentState.mediaGenerationDeferred && mediaWaitingReason.startsWith("待手动生成");
   const statusNeedsReview = canvasAgentResultStatusUnknown(latestAssistantMessage);
   const resumable = hasOwnMessages && !statusNeedsReview && !needsMediaChoice && canvasAgentCanResume(activeSession, backendRun);
+  const [skills, setSkills] = useState<AgentSkill[]>([]);
+  const changeSkills = (activeSkillIds: string[]) => commit(sessionsRef.current.map((item) => item.id === activeSessionID ? { ...item, activeSkillIds, updatedAt: new Date().toISOString() } : item));
   const selectedSkillIDs = activeSession.activeSkillIds ?? agentConfig.activeSkillIds ?? [];
   const hasDraft = Boolean(input.trim() || draftAttachments.attachments.length || !busy && selectedSkillIDs.length && !activeSession.agentState.pendingQuestion);
   const composerAction = canvasAgentComposerAction({ busy: busy || canQueueDuringCompaction, hasDraft, resumable, queued: Boolean(activeSession.messageQueue?.messages.length), waitingForAnswer: Boolean(activeSession.agentState.pendingQuestion) || needsMediaChoice });
@@ -367,11 +368,40 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
   let composerGenerateMedia = activeSession.agentState.mediaGenerationDeferred === undefined ? undefined : !activeSession.agentState.mediaGenerationDeferred;
   if (!activeSession.agentState.pendingQuestion?.purpose && canvasAgentUserMediaChoice(composerText) === "generate") composerGenerateMedia = true;
   const composerMediaChoice = activeSession.agentState.pendingQuestion && latestAssistantMessage?.goalMediaRestricted ? undefined : composerGenerateMedia === undefined ? undefined : composerGenerateMedia ? "generate" : "defer";
+  const selectedNodeKey = useMemo(() => [...selectedNodeIDs].sort().join(","), [selectedNodeIDs]);
+  const resourceReferences = useMemo(() => buildAllCanvasResourceReferences(nodes), [nodes]);
+  const resourceReferenceByID = useMemo(() => new Map(resourceReferences.map((reference) => [reference.nodeID, reference])), [resourceReferences]);
+  const pendingReferences = useMemo(() => {
+    const clickedNodeID = referenceNodeClick.version > consumedReferenceNodeClickVersionRef.current ? referenceNodeClick.nodeID : null;
+    return pendingCanvasAgentReferences(resourceReferences, selectedNodeIDs, clickedNodeID, composerReferenceNodeIDs, removedReferenceNodeIDs);
+  }, [composerReferenceNodeIDs, referenceNodeClick, removedReferenceNodeIDs, resourceReferences, selectedNodeIDs]);
+
+  // A generation node can already have connected inputs before it has an output.
+  const inputOnlyRoot = selectedNodeIDs.length === 1 && !resourceReferenceByID.has(selectedNodeIDs[0]) && !removedReferenceNodeIDs.has(selectedNodeIDs[0])
+    ? selectedNodeIDs[0] : undefined;
+  const [selectedRoots, setSelectedRoots] = useState<string[]>([]);
+  const [excludedUpstream, setExcludedUpstream] = useState<Set<string>>(new Set());
+  const upstream = useMemo(() => {
+    const roots = [...selectedRoots.filter(id => composerReferenceNodeIDs.includes(id)), ...pendingReferences.map(item => item.nodeID)];
+    if (inputOnlyRoot) roots.push(inputOnlyRoot);
+    return canvasAgentUpstreamReferences(nodes, connections, roots, composerReferenceNodeIDs, excludedUpstream, resourceReferenceByID);
+  }, [nodes, connections, selectedRoots, composerReferenceNodeIDs, pendingReferences, inputOnlyRoot, excludedUpstream, resourceReferenceByID]);
+  const draftNodeIDs = [...new Set([...composerReferenceNodeIDs, ...pendingReferences.map(item => item.nodeID), ...upstream.map(item => item.nodeID)])];
+  useEffect(() => {
+    if (!composerReferenceNodeIDs.length && !pendingReferences.length && !inputOnlyRoot && excludedUpstream.size) setExcludedUpstream(new Set());
+  }, [composerReferenceNodeIDs, pendingReferences, inputOnlyRoot, excludedUpstream]);
   const retryableSend = composerAction === "send" && !editingUserMessageID && failedSubmission !== null && Boolean(matchingFailedSubmission(failedSubmission, {
     accountKey: authSession?.key, canvasID: canvasId, sessionID: activeSession.id,
-    draft: { text: composerText, references: draftAttachments.attachments, nodes: composerReferenceNodeIDs.flatMap(id => { const node = nodesRef.current.find(item => item.id === id); return node ? [node] : []; }), questionID: activeSession.agentState.pendingQuestion?.id, mediaChoice: composerMediaChoice, engine: agentMode },
+    draft: { text: composerText, references: draftAttachments.attachments, nodes: draftNodeIDs.flatMap(id => { const node = nodesRef.current.find(item => item.id === id); return node ? [node] : []; }), questionID: activeSession.agentState.pendingQuestion?.id, mediaChoice: composerMediaChoice, engine: agentMode },
   }, activeSession.messages));
-  const composerActionLabel = canCancelSend ? "取消发送" : { send: retryableSend ? "重试发送" : "发送", enqueue: "加入消息队列", pause: "暂停执行", resume: resumable ? "继续未完成任务" : "继续消息队列" }[composerAction];
+  const { icon: ComposerActionIcon, label: composerActionLabel } = canCancelSend
+    ? { icon: XIcon, label: "取消发送" }
+    : {
+        send: retryableSend ? { icon: ArrowClockwiseIcon, label: "重试发送" } : { icon: ArrowUp, label: "发送" },
+        enqueue: { icon: ListPlusIcon, label: "加入消息队列" },
+        pause: { icon: Pause, label: "暂停执行" },
+        resume: { icon: Play, label: resumable ? "继续未完成任务" : "继续消息队列" },
+      }[composerAction];
   const queueDispatchRef = useRef<() => void>(() => {});
   const codexApproval = useCanvasCodexApproval();
   const codex = useCanvasCodexAgent({ canvasId, savedModel: agentConfig.codexModel, savedEffort: agentConfig.codexEffort, preference, onSettingsChange: onAgentConfigChange, onDisconnect: (reason) => { abortCanvasAgentRun(abortRef, reason); settleDeleteConfirmation(false); }, executeAction: executeExternalAction, ask: codexApproval.ask });
@@ -397,21 +427,19 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
       { label: "上限来源", value: agentMode === "codex" ? codexUsage?.contextWindow ? "Codex 上报" : "尚未上报" : "配置值" },
       ...(agentMode === "native" ? [{ label: "自动压缩阈值", value: modelSettings.autoCompact ? `${CONTEXT_COMPACTION_RATIO * 100}% · ${contextTokenBudget(limit ?? DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS).toLocaleString()} tokens` : "已关闭" }, { label: "压缩状态", value: usage?.compacting && busy ? "正在压缩" : activeSession.contextCheckpoint ? "已有摘要" : "尚未压缩" }] : []),
       { label: "模型", value: (agentMode === "codex" ? codex.model : model) || "未选择" }, { label: "对话记录", value: `${activeSession.messages.length} 条` },
-      { label: "画布节点", value: `${contextEstimate.nodeCount} 个` }, { label: "引用资产", value: `${composerReferenceNodeIDs.length + draftAttachments.attachments.length} 个` },
+      { label: "画布节点", value: `${contextEstimate.nodeCount} 个` }, { label: "引用资产", value: `${draftNodeIDs.length + draftAttachments.attachments.length} 个` },
       { label: "上下文摘要", value: activeSession.contextCheckpoint ? "已保留" : "暂无" },
     ] };
-  }, [contextEstimate, contextUsage, codexUsage, tokenEstimate.tokens, tokenEstimate.error, activeSession.contextCheckpoint, activeSession.messages.length, modelSettings.contextWindowTokens, modelSettings.autoCompact, busy, input, model, agentMode, codex.model, composerReferenceNodeIDs.length, draftAttachments.attachments.length]);
+  }, [contextEstimate, contextUsage, codexUsage, tokenEstimate.tokens, tokenEstimate.error, activeSession.contextCheckpoint, activeSession.messages.length, modelSettings.contextWindowTokens, modelSettings.autoCompact, busy, input, model, agentMode, codex.model, draftNodeIDs.length, draftAttachments.attachments.length]);
   const contextNeedsAttention = agentMode === "native" && !modelSettings.autoCompact && contextInfo.tokens !== undefined && contextInfo.tokens >= contextTokenBudget(modelSettings.contextWindowTokens);
   const historySessions = useMemo(() => canvasAgentHistorySummaries({ agent_session_summaries: sessionSummaries, agent_sessions: sessions }).filter(item => item.message_count > 0), [sessionSummaries, sessions]);
-  const selectedNodeKey = useMemo(() => [...selectedNodeIDs].sort().join(","), [selectedNodeIDs]);
-  const resourceReferences = useMemo(() => buildAllCanvasResourceReferences(nodes), [nodes]);
-  const resourceReferenceByID = useMemo(() => new Map(resourceReferences.map((reference) => [reference.nodeID, reference])), [resourceReferences]);
-  const pendingReferences = useMemo(() => {
-    const clickedNodeID = referenceNodeClick.version > consumedReferenceNodeClickVersionRef.current ? referenceNodeClick.nodeID : null;
-    return pendingCanvasAgentReferences(resourceReferences, selectedNodeIDs, clickedNodeID, composerReferenceNodeIDs, removedReferenceNodeIDs);
-  }, [composerReferenceNodeIDs, referenceNodeClick, removedReferenceNodeIDs, resourceReferences, selectedNodeIDs]);
-
-  useEffect(() => { setFailedSubmission(null); }, [canvasId, activeSessionID, authSession?.key]);
+  useEffect(() => {
+    setFailedSubmission(null);
+    setInput("");
+    setComposerReferenceNodeIDs([]);
+    setSelectedRoots([]);
+    setExcludedUpstream(new Set());
+  }, [canvasId, activeSessionID, authSession?.key]);
 
   useEffect(() => {
     sessionsRef.current = sessions;
@@ -457,7 +485,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
 
   async function executeExternalAction(action: CanvasAgentAction, signal: AbortSignal) {
     if (abortRef.current || busy || activeSession.agentState.pendingQuestion) return { ok: false, code: "agent_busy", message: "请先完成当前对话或待回答问题，再执行 MCP 操作" };
-    if (!["get_node", "list_workflows", "get_workflow", "save_workflow", "run_saved_workflow", "create_canvas_workflow", "run_canvas_workflow", "create_primary_script_node", "create_script_node", "update_script_node", "confirm_script_node"].includes(action.name)) return onExecuteAction(action, [], { waitForMedia: false });
+    if (!["get_node", "list_generation_tasks", "list_references", "get_reference", "save_node_asset", "create_asset_node", "search_assets", "list_workflows", "get_workflow", "save_workflow", "run_saved_workflow", "create_canvas_workflow", "run_canvas_workflow", "create_primary_script_node", "create_script_node", "update_script_node", "confirm_script_node"].includes(action.name)) return onExecuteAction(action, [], { waitForMedia: false });
     const controller = new AbortController();
     abortRef.current = controller;
     setBusy(true);
@@ -814,7 +842,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
     const userMessage: CanvasAssistantMessage = reusable ? activeSession.messages.find(message => message.id === submittedUserID)! : { id: submittedUserID, role: "user", text, ...(answeredQuestion ? { questionAnswerFor: answeredQuestion.id } : {}), ...(!answeredQuestion ? { agentStateBefore: editBranch?.agentState || structuredClone(activeSession.agentState), contextCheckpointBefore: editBranch ? editBranch.contextCheckpoint : activeSession.contextCheckpoint } : {}), status: "success" };
     const conversationOnly = isCanvasAgentConversation(text) && !activeSession.agentState.pendingQuestion && !referenceNodeIDs.length && !attached.length && !savedReferences?.length && !(activeSession.activeSkillIds ?? agentConfig.activeSkillIds ?? []).length && !options.mediaGenerationChoice;
     const preparingMessage: CanvasAssistantMessage = { id: assistantID, role: "assistant", replyToMessageID: replyTarget?.id || submittedUserID, text: "", ...(conversationOnly ? { interactionMode: "conversation" as const } : {}), trace: retryAssistantMessage?.trace || [], canvasChanges: retryAssistantMessage?.canvasChanges, elapsedMs: retryAssistantMessage?.elapsedMs || 0, processingStartedAt: Date.now(), status: "thinking", activity: options.retryAssistantID ? "正在恢复原对话" : attached.length || referenceNodeIDs.length || savedReferences?.length ? "正在读取引用资产" : undefined };
-    updateSessionForRun(sessionID, runEpoch, (current) => ({ ...current, engine: agentMode, resumeAssistantMessageId: undefined, messages: options.retryAssistantID ? current.messages.map((message) => message.id === assistantID ? preparingMessage : message) : [...current.messages.filter(message => message.id !== assistantID && message.id !== submittedUserID).map((message) => answeredQuestion ? { ...message, trace: updateCanvasAgentQuestionTrace(message.trace, answeredQuestion.id, { answer: text, cancelled: false }) } : message), ...(options.editUserMessageID ? [] : [userMessage]), preparingMessage] }));
+    updateSessionForRun(sessionID, runEpoch, (current) => ({ ...current, engine: agentMode, resumeAssistantMessageId: undefined, messages: options.retryAssistantID ? current.messages.map((message) => message.id === assistantID ? preparingMessage : message) : [...current.messages.filter(message => message.id !== assistantID && message.id !== submittedUserID).map((message) => answeredQuestion ? { ...message, trace: updateCanvasAgentQuestionTrace(message.trace, answeredQuestion.id, { answer: text, responses: options.responses, cancelled: false }) } : message), ...(options.editUserMessageID ? [] : [userMessage]), preparingMessage] }));
     void (async () => {
       try {
         const selectedSkillIDs = activeSession.activeSkillIds ?? agentConfig.activeSkillIds ?? [];
@@ -838,7 +866,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
           const editIndex = options.editUserMessageID ? current.messages.findIndex((message) => message.id === options.editUserMessageID) : -1;
           const messages = options.retryAssistantID ? current.messages
             : editIndex >= 0 ? [...current.messages.slice(0, editIndex), committedUserMessage, preparingMessage]
-              : [...current.messages.filter((message) => message.id !== assistantID && message.id !== submittedUserID).map((message) => answeredQuestion ? { ...message, trace: updateCanvasAgentQuestionTrace(message.trace, answeredQuestion.id, { answer: text, cancelled: false }) } : message), committedUserMessage, preparingMessage];
+              : [...current.messages.filter((message) => message.id !== assistantID && message.id !== submittedUserID).map((message) => answeredQuestion ? { ...message, trace: updateCanvasAgentQuestionTrace(message.trace, answeredQuestion.id, { answer: text, responses: options.responses, cancelled: false }) } : message), committedUserMessage, preparingMessage];
           return { ...current, ...(options.queuedMessageID ? { messageQueue: canvasAgentConsumeQueuedMessage(current.messageQueue, options.queuedMessageID) } : current.messageQueue ? { messageQueue: { ...current.messageQueue, paused: false } } : {}), ...(options.editUserMessageID || agentMode === "native" ? { codexThreadId: undefined, codexServiceId: undefined } : {}), title: current.messages.some((message) => message.role === "user" && message.id !== submittedUserID) || current.title !== "新对话" && current.title !== canvasAgentAutoTitle(text) ? current.title : canvasAgentAutoTitle(text), messages, protocolMessages: options.editUserMessageID ? editedProtocolMessages : current.protocolMessages, agentState: options.editUserMessageID ? editBranch!.agentState : current.agentState, contextCheckpoint: options.editUserMessageID ? editBranch!.contextCheckpoint : current.contextCheckpoint, updatedAt: now };
         })) throw new DOMException("请求已取消", "AbortError");
         setSubmissionPhase("saving");
@@ -848,7 +876,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
           setInput(current => current === nextText ? "" : current);
           draftAttachments.remove(attached.map((item) => item.id));
           setComposerReferenceNodeIDs(current => current.filter(id => !referenceNodeIDs.includes(id)));
-          setRemovedReferenceNodeIDs(current => new Set([...current, ...referenceNodeIDs]));
+          setRemovedReferenceNodeIDs(current => new Set([...current, ...referenceNodeIDs, ...(inputOnlyRoot ? [inputOnlyRoot] : [])]));
         }
         setEditingUserMessageID("");
         options.onUserMessageCommitted?.();
@@ -1006,7 +1034,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
         if (beforeDispatch && !stopped && currentRun && !options.retryAssistantID && !options.editUserMessageID && !options.queuedMessageID && !options.goalContinuation) {
           setFailedSubmission({ accountKey, canvasID: canvasId, sessionID, userID: submittedUserID, assistantID, draft: structuredClone(draft) });
         }
-        if (assistantID && currentRun && controller.signal.reason !== "canvas-detached") updateSessionForRun(sessionID, runEpoch, (current) => ({ ...current, agentState: stopped ? { ...current.agentState, pendingModelTaskId: undefined } : current.agentState, messages: current.messages.map((message) => message.id === assistantID ? { ...setCanvasAgentProcessing(message, false), text: failureText, status: stopped ? "waiting" : "error", activity: undefined } : answeredQuestion && current.agentState.pendingQuestion?.id === answeredQuestion.id ? { ...message, trace: updateCanvasAgentQuestionTrace(message.trace, answeredQuestion.id, { answer: undefined }) } : message), updatedAt: new Date().toISOString() }));
+        if (assistantID && currentRun && controller.signal.reason !== "canvas-detached") updateSessionForRun(sessionID, runEpoch, (current) => ({ ...current, agentState: stopped ? { ...current.agentState, pendingModelTaskId: undefined } : current.agentState, messages: current.messages.map((message) => message.id === assistantID ? { ...setCanvasAgentProcessing(message, false), text: failureText, status: stopped ? "waiting" : "error", activity: undefined } : answeredQuestion && current.agentState.pendingQuestion?.id === answeredQuestion.id ? { ...message, trace: updateCanvasAgentQuestionTrace(message.trace, answeredQuestion.id, { answer: undefined, responses: undefined }) } : message), updatedAt: new Date().toISOString() }));
         if (!stopped && currentRun) toast.error(error instanceof Error ? error.message : "Agent 执行失败");
       } finally {
         if (submissionRef.current?.controller === controller) { submissionRef.current = null; setSubmissionPhase(null); }
@@ -1079,7 +1107,8 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
     void onPersist().catch(error => toast.error(error instanceof Error ? error.message : "队列保存失败"));
   }
 
-  function sendDraft(prompt = input, referenceIDs = composerReferenceNodeIDs) {
+  function sendDraft(prompt = input, committedIDs = composerReferenceNodeIDs) {
+    const referenceIDs = [...new Set([...committedIDs, ...draftNodeIDs])];
     if (submissionRef.current && !submissionRef.current.dispatched) return "busy";
     if (compacting && !canQueueDuringCompaction) return "busy";
     if (!busy && !compacting) return submit(prompt, undefined, referenceIDs, {});
@@ -1096,7 +1125,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
     }
     const current = sessionsRef.current.find(session => session.id === activeSessionIDRef.current);
     if ((current?.messageQueue?.messages.length || 0) >= MAX_AGENT_QUEUED_MESSAGES) { toast.info(`最多排队 ${MAX_AGENT_QUEUED_MESSAGES} 条消息`); return "busy"; }
-    const referenceMap = new Map(referenceIDs.flatMap(id => { const node = nodesRef.current.find(item => item.id === id); return node ? [[id, { id, type: node.type, title: node.title || node.type, url: node.url, thumbnailUrl: node.thumbnail_url, storageKey: node.storage_key, mimeType: node.mime_type, text: node.prompt } as CanvasAssistantReference] as const] : []; }));
+    const referenceMap = new Map(referenceIDs.flatMap(id => { const node = nodesRef.current.find(item => item.id === id); return node ? [[id, { id, type: node.type, title: node.title || node.type, url: node.url, thumbnailUrl: node.thumbnail_url, storageKey: node.storage_key, mimeType: node.mime_type, text: node.type === "document" ? node.document_source : node.prompt } as CanvasAssistantReference] as const] : []; }));
     const queued = { id: nanoid(), text, createdAt: new Date().toISOString(), references: [...referenceMap.values(), ...draftAttachments.attachments.map(item => ({ ...item, dataUrl: undefined }))],
       ...(agentMode === "native" ? { readOnly, modelRequestLimit: agentConfig.modelRequestLimit } : {}) };
     if (agentMode === "native") {
@@ -1107,6 +1136,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
         setInput(current => current === prompt ? "" : current);
         draftAttachments.remove(attachmentIDs);
         setComposerReferenceNodeIDs(current => current.filter(id => !referenceIDs.includes(id)));
+        setRemovedReferenceNodeIDs(current => new Set([...current, ...referenceIDs, ...(inputOnlyRoot ? [inputOnlyRoot] : [])]));
       }).finally(() => { queueAppendPendingRef.current = false; });
       return "queued";
     }
@@ -1284,7 +1314,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
       type="button"
       data-canvas-agent-backdrop
       style={{ bottom: "var(--canvas-dock-clearance)" }}
-      className="pointer-events-auto absolute inset-0 z-30 bg-slate-950/20 backdrop-blur-[1px] md:hidden"
+      className="pointer-events-auto absolute inset-0 z-30 bg-slate-950/20 md:hidden"
       aria-label="关闭 Agent"
       onClick={onClose}
     /> : null}
@@ -1311,7 +1341,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
     <div role="separator" tabIndex={0} aria-label="调整 Agent 面板宽度" aria-orientation="vertical" aria-valuemin={320} aria-valuemax={760} aria-valuenow={width} className="absolute inset-y-0 left-0 z-50 hidden w-2 cursor-col-resize touch-none md:block" onPointerDown={panelResize.start} onKeyDown={panelResize.keyDown} />
     <header
       data-canvas-agent-drag-handle
-      title={displayMode === "floating" ? "拖动移动面板，方向键微调" : undefined}
+      data-tooltip={displayMode === "floating" ? "拖动移动面板，方向键微调" : undefined}
       aria-label={displayMode === "floating" ? "移动 Agent 面板" : undefined}
       tabIndex={displayMode === "floating" ? 0 : undefined}
       onPointerDown={panelDrag.startDrag}
@@ -1325,9 +1355,9 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
       }}
       className={cn("grid shrink-0 gap-1.5 border-b px-3 pt-2.5 pb-1.5 [@container_agent_(height<20rem)]:py-1 [@container_agent_(height<20rem)_and_(width>=28rem)]:grid-cols-[minmax(0,1fr)_auto]", displayMode === "floating" && "touch-none select-none cursor-grab", panelDrag.dragging && "cursor-grabbing")}>
       <div className="flex min-w-0 items-center gap-2">
-        <ItemMedia variant="icon" className="grid size-8 shrink-0 place-items-center"><Bot className="size-4" /></ItemMedia>
+        <ItemMedia variant="icon" className="grid size-8 shrink-0 place-items-center"><AgentIcon className="size-4" /></ItemMedia>
         <div className="min-w-0 flex-1">
-          <span title={view === "history" ? "历史对话" : activeSession.title || "Agent"} className="block truncate text-sm font-semibold">{view === "history" ? "历史对话" : activeSession.title || "Agent"}</span>
+          <span data-tooltip={view === "history" ? "历史对话" : activeSession.title || "Agent"} className="block truncate text-sm font-semibold">{view === "history" ? "历史对话" : activeSession.title || "Agent"}</span>
           {view === "chat" ? <span className="block truncate text-xs text-muted-foreground [@container_agent_(height<20rem)]:hidden">{agentMode === "codex" ? "本地 Codex" : "内置 Agent"}</span> : null}
         </div>
         <div className="flex shrink-0 items-center gap-0.5">
@@ -1337,11 +1367,11 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
       </div>
       <div data-canvas-agent-toolbar className="flex min-w-0 flex-wrap items-center justify-between gap-1">
         <div role="group" aria-label="对话操作" className="flex flex-wrap items-center gap-0.5">
-          <TooltipHint content="新对话"><Button size="icon" variant="ghost" aria-label="新对话" disabled={busy} onClick={newSession}><MessageCirclePlus /></Button></TooltipHint>
-          <TooltipHint content={view === "history" ? "返回对话" : "历史记录"}><Button size="icon" variant={view === "history" ? "secondary" : "ghost"} aria-label={view === "history" ? "返回对话" : "历史记录"} aria-pressed={view === "history"} onClick={() => setView((current) => current === "history" ? "chat" : "history")}><Clock /></Button></TooltipHint>
+          <TooltipHint content="新对话"><Button size="icon" variant="ghost" aria-label="新对话" disabled={busy} onClick={newSession}><NotePencilIcon /></Button></TooltipHint>
+          <TooltipHint content={view === "history" ? "返回对话" : "历史记录"}><Button size="icon" variant={view === "history" ? "secondary" : "ghost"} aria-label={view === "history" ? "返回对话" : "历史记录"} aria-pressed={view === "history"} onClick={() => setView((current) => current === "history" ? "chat" : "history")}>{view === "history" ? <ChatCircleDotsIcon /> : <History />}</Button></TooltipHint>
           {view === "chat" ? <TooltipHint content="复制对话为 Markdown"><Button type="button" size="icon" variant="ghost" aria-label="复制对话为 Markdown" disabled={busy || copyingSession || !activeSession.messages.length} onClick={() => copyHistory(activeSession.id)}><Copy /></Button></TooltipHint> : null}
-          {view === "chat" ? <CanvasAgentOutline key={activeSession.id} messages={activeSession.messages} onNavigate={messageID => setHistoryTarget({ sessionID: activeSession.id, messageID })} /> : null}
-          {view === "chat" ? <CanvasAgentGoalControl key={activeSession.id} goal={activeSession.goal} busy={busy} canAutoContinue={agentMode === "native" && !readOnly && !compacting && !activeSession.agentState.pendingQuestion} onSave={saveGoal} onContinue={continueGoal} /> : null}
+          {view === "chat" ? <CanvasAgentOutline key={`outline-${activeSession.id}`} messages={activeSession.messages} onNavigate={messageID => setHistoryTarget({ sessionID: activeSession.id, messageID })} /> : null}
+          {view === "chat" ? <CanvasAgentGoalControl key={`goal-${activeSession.id}`} goal={activeSession.goal} busy={busy} canAutoContinue={agentMode === "native" && !readOnly && !compacting && !activeSession.agentState.pendingQuestion} onSave={saveGoal} onContinue={continueGoal} /> : null}
         </div>
         <div role="group" aria-label="Agent 设置" className="ml-auto flex shrink-0 items-center gap-0.5">
           {agentMode === "codex" ? <CanvasAgentRunSettings config={agentConfig} busy={busy} onChange={(patch) => {
@@ -1360,10 +1390,10 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
         </div>
       </div>
     </header>
-    {historyConflict ? <Alert className="shrink-0" data-agent-history-conflict><AlertTitle>同一对话在两处发生修改</AlertTitle><AlertDescription><p>本页修改尚未保存，另一处记录已保留。将本页版本另存为新对话后，可以分别查看和继续。</p><Button type="button" size="sm" variant="outline" className="mt-2" disabled={busy || resolvingHistoryConflict} onClick={onResolveHistoryConflict}>{resolvingHistoryConflict ? "正在保存两份对话" : "保留两份对话"}</Button></AlertDescription></Alert> : syncError ? <Alert variant="destructive" className="shrink-0" data-agent-sync-error><AlertTitle>Agent 进度暂未同步</AlertTitle><AlertDescription><p>{syncError}</p><p>已保留最近记录，正在重新读取原任务进度。</p></AlertDescription></Alert> : null}
+    {historyConflict ? <ErrorAlert className="shrink-0" data-agent-history-conflict><AlertTitle>同一对话在两处发生修改</AlertTitle><AlertDescription>本页修改尚未保存，另一处记录已保留。将本页版本另存为新对话后，可以分别查看和继续。</AlertDescription><Button type="button" size="sm" variant="outline" className="mt-2" disabled={busy || resolvingHistoryConflict} onClick={onResolveHistoryConflict}>{resolvingHistoryConflict ? "正在保存两份对话" : "保留两份对话"}</Button></ErrorAlert> : syncError ? <ErrorAlert className="shrink-0" data-agent-sync-error><AlertTitle>Agent 进度暂未同步</AlertTitle><AlertDescription className="grid gap-1"><span>{syncError}</span><span>已保留最近记录，正在重新读取原任务进度。</span></AlertDescription></ErrorAlert> : null}
     {agentMode === "codex" ? <CanvasCodexConnect agent={codex} busy={busy} open={open && codexSettingsOpen} onOpenChange={setCodexSettingsOpen} /> : null}
     {view === "history" ? <div className="flex shrink-0 items-center gap-2 border-b bg-muted/30 px-3 py-2">
-      <span className="min-w-0 flex-1 text-[11px] tabular-nums text-muted-foreground">{checkedSessionIDs.length ? `已选 ${checkedSessionIDs.length} 条` : `共 ${historySessions.length} 条对话`}</span>
+      <span className="min-w-0 flex-1 text-xs tabular-nums text-muted-foreground">{checkedSessionIDs.length ? `已选 ${checkedSessionIDs.length} 条` : `共 ${historySessions.length} 条对话`}</span>
       <Button size="sm"  variant="ghost" aria-label="删除所选对话" disabled={busy || !checkedSessionIDs.length} onClick={() => setDeleteSessionIDs(checkedSessionIDs)}><Trash2  />删除所选</Button>
       <Button size="sm"  variant="ghost" aria-label="删除全部对话" disabled={busy || !historySessions.length} onClick={() => setDeleteSessionIDs(historySessions.map((item) => item.id))}>清空</Button>
     </div> : null}
@@ -1412,7 +1442,7 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
         editDisabled={busy || Boolean(activeSession.agentState.pendingQuestion)}
         busy={busy}
         pendingQuestion={activeSession.agentState.pendingQuestion?.question}
-      /> : <EmptyState icon={Sparkles} title="从一个想法开始" description="描述创作目标，Agent 会与你沟通并直接操作当前画布" action={!input.trim() ? <Suggestions className="grid w-full gap-2 text-left">{["帮我整理当前画布的创作思路", "规划一组风格统一的品牌海报", "把当前创意拆解成分镜方案"].map((suggestion) => <Suggestion key={suggestion} suggestion={suggestion} className="text-left justify-start h-auto min-h-8 whitespace-normal py-2" onClick={(prompt) => { setInput(prompt); requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('[contenteditable="true"][role="textbox"]')?.focus()); }} />)}</Suggestions> : undefined} />}
+      /> : <EmptyState icon={AgentIcon} title="从一个想法开始" description="描述创作目标，Agent 会与你沟通并直接操作当前画布" action={!input.trim() ? <Suggestions className="grid w-full gap-2 text-left">{["帮我整理当前画布的创作思路", "规划一组风格统一的品牌海报", "把当前创意拆解成分镜方案"].map((suggestion) => <Suggestion key={suggestion} suggestion={suggestion} className="text-left justify-start h-auto min-h-8 whitespace-normal py-2" onClick={(prompt) => { setInput(prompt); requestAnimationFrame(() => panelRef.current?.querySelector<HTMLElement>('[contenteditable="true"][role="textbox"]')?.focus()); }} />)}</Suggestions> : undefined} />}
     </Conversation>
     {view === "chat" ? <div data-agent-input-area className="flex min-h-0 max-h-[70%] shrink-0 flex-col has-[data-agent-answer-input]:max-h-[85%] border-t px-3 pt-2 pb-3 [@container_agent_(height<20rem)]:py-1 @max-[22rem]/agent:px-1.5">
       <ScrollArea data-agent-controls-scroll className="min-h-0 max-h-[min(8rem,18cqh)] shrink" contentClassName="space-y-2">
@@ -1441,31 +1471,41 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
           const question = activeSession.agentState.pendingQuestion;
           if (question) {
             const answer = question.purpose === "workflow_review" ? generate ? "确认审核并生成（推荐）" : "暂不生成，保留提示词" : generate ? "立即生成" : "暂不生成，继续规划";
-            return submit(answer, undefined, composerReferenceNodeIDs, { mediaGenerationChoice: canvasAgentQuestionMediaChoice(question, answer) }) === "started";
+            return submit(answer, undefined, draftNodeIDs, { mediaGenerationChoice: canvasAgentQuestionMediaChoice(question, answer) }) === "started";
           }
           return chooseMediaGeneration(generate ? "立即生成" : "暂不生成，继续规划");
         }}
-      /> : activeSession.agentState.pendingQuestion && !(busy && activeSession.messages.some((message) => message.questionAnswerFor === activeSession.agentState.pendingQuestion?.id)) ? <CanvasAgentQuestionCard key={`${activeSession.id}:${activeSession.agentState.pendingQuestion.id}`} question={activeSession.agentState.pendingQuestion} busy={busy} active={open && view === "chat"} onAnswer={(answer) => submit(answer, undefined, composerReferenceNodeIDs, { mediaGenerationChoice: canvasAgentQuestionMediaChoice(activeSession.agentState.pendingQuestion!, answer) }) === "started"} onCancel={cancelQuestion} /> : needsMediaChoice && !editingUserMessageID ? <CanvasAgentQuestionCard key={`${activeSession.id}:media-generation`} question={canvasAgentMediaGenerationQuestion(`${activeSession.id}:media-generation`, Number(mediaWaitingReason.match(/(\d+) 个节点/)?.[1] || 1))} busy={busy} active={open && view === "chat" && !editingUserMessageID} onAnswer={chooseMediaGeneration} /> : null)}
+      /> : activeSession.agentState.pendingQuestion && !(busy && activeSession.messages.some((message) => message.questionAnswerFor === activeSession.agentState.pendingQuestion?.id)) ? <CanvasAgentQuestionCard key={`${activeSession.id}:${activeSession.agentState.pendingQuestion.id}`} question={activeSession.agentState.pendingQuestion} busy={busy} active={open && view === "chat"} onAnswer={(answer, responses) => submit(answer, undefined, draftNodeIDs, { responses, mediaGenerationChoice: canvasAgentQuestionMediaChoice(activeSession.agentState.pendingQuestion!, answer) }) === "started"} onCancel={cancelQuestion} /> : needsMediaChoice && !editingUserMessageID ? <CanvasAgentQuestionCard key={`${activeSession.id}:media-generation`} question={canvasAgentMediaGenerationQuestion(`${activeSession.id}:media-generation`, Number(mediaWaitingReason.match(/(\d+) 个节点/)?.[1] || 1))} busy={busy} active={open && view === "chat" && !editingUserMessageID} onAnswer={chooseMediaGeneration} /> : null)}
       <PromptInput className="shrink-0" onDragOver={(event) => { if (event.dataTransfer.types.includes("Files")) { event.preventDefault(); event.stopPropagation(); } }} onDrop={(event) => { if (!event.dataTransfer.files.length) return; event.preventDefault(); event.stopPropagation(); void draftAttachments.upload(Array.from(event.dataTransfer.files)); }}>
         <ScrollAreaRoot data-agent-composer-scroll data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden max-h-[min(220px,24cqh)]" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0">
+        {upstream.length > 0 && <CanvasAgentUpstream references={upstream} onRemove={id => setExcludedUpstream(current => new Set([...current, id]))} />}
         <CanvasAgentPromptChipInput
+          skills={skills} selectedSkillIDs={selectedSkillIDs} onSkillsChange={busy ? undefined : changeSkills}
           active={open && view === "chat"}
           value={input}
           references={resourceReferences}
           pendingReferences={pendingReferences}
           attachments={draftAttachments.attachments}
-          onRemoveAttachments={draftAttachments.remove}
+          key={activeSessionID}
+          onRemoveAttachments={ids => {
+            const removed = draftAttachments.attachments.filter(item => ids.includes(item.id));
+            draftAttachments.remove(ids);
+            return () => removed.forEach(draftAttachments.addReference);
+          }}
           onChange={setInput}
           onReferenceIDsChange={(ids) => {
             consumedReferenceNodeClickVersionRef.current = referenceNodeClick.version;
             const removedSelectedIDs = composerReferenceNodeIDs.filter((id) => selectedNodeIDsRef.current.includes(id) && !ids.includes(id));
             if (removedSelectedIDs.length) setRemovedReferenceNodeIDs((current) => new Set([...current, ...removedSelectedIDs]));
+            if (pendingReferences.length || selectedRoots.some(id => !ids.includes(id))) {
+              setSelectedRoots(current => [...new Set([...current, ...pendingReferences.map(item => item.nodeID)])].filter(id => ids.includes(id)));
+            }
             setComposerReferenceNodeIDs(ids);
           }}
           onPasteImages={(files) => { void draftAttachments.upload(files); }}
           onSubmit={(prompt, referenceIDs) => void sendDraft(prompt, referenceIDs)}
           className="min-h-[min(6rem,18cqh)] [@container_agent_(height<20rem)]:min-h-9 w-full px-2.5 py-2 text-base md:text-sm"
-          placeholder={activeSession.agentState.pendingQuestion ? "回答上方问题，或补充新的要求" : statusNeedsReview ? "先核对画布和任务状态，再继续" : canQueueDuringCompaction ? "正在整理上下文，发送后将加入队列" : busy ? "Agent 正在执行，发送后将加入队列" : "开始你的创作，或 @ 引用资源"}
+          placeholder={activeSession.agentState.pendingQuestion ? "回答上方问题，或补充新的要求" : statusNeedsReview ? "先核对画布和任务状态，再继续" : canQueueDuringCompaction ? "正在整理上下文，发送后将加入队列" : busy ? "Agent 正在执行，发送后将加入队列" : "开始创作，@ 引用资源，/ 选择 Skill"}
         />
         </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
         {draftAttachments.uploading ? <LoadingState compact className="mt-1 shrink-0" label="附件上传中…" /> : null}
@@ -1478,17 +1518,17 @@ function CanvasAgentPanelContent({ width = CANVAS_AGENT_WIDTH, onWidthChange, on
             onAgentConfigChange(patch);
           }} /> : null}
           <CanvasAgentMediaModelPicker models={mediaModels} disabled={busy || Boolean(activeSession.agentState.pendingQuestion)} />
-          <CanvasAgentSkillPicker compact selectedIds={activeSession.activeSkillIds ?? agentConfig.activeSkillIds ?? []} onChange={(activeSkillIds) => commit(sessionsRef.current.map((item) => item.id === activeSessionID ? { ...item, activeSkillIds, updatedAt: new Date().toISOString() } : item))} disabled={busy} />
+          <CanvasAgentSkillPicker key={activeSessionID} context={{ messages: activeSession.messages, nodes, connections, model, relayTokenName }} compact onItemsChange={setSkills} selectedIds={selectedSkillIDs} onChange={changeSkills} disabled={busy} />
           <div className="flex shrink-0 items-center">
           <Context pendingLabel={agentMode === "codex" ? "等待 Codex 上报" : undefined} tokens={contextInfo.tokens} error={contextInfo.error} limit={contextInfo.limit} compacting={compacting || contextInfo.compacting} rows={contextInfo.rows}
             actions={agentMode === "native" ? <div className="grid gap-3"><CanvasAgentUsage replies={activeSession.messages} scope="session" inherited={Boolean(activeSession.inheritedMessageCount)} /><CanvasAgentContextBudget key={model} value={contextInfo.limit!} disabled={busy || compacting || !model || Boolean(activeSession.agentState.pendingQuestion)} autoCompact={modelSettings.autoCompact} onAutoCompactChange={autoCompact => onAgentConfigChange({ modelSettings: { ...agentConfig.modelSettings, [model]: { ...modelSettings, autoCompact } } })} onChange={contextWindowTokens => onAgentConfigChange({ modelSettings: { ...agentConfig.modelSettings, [model]: { ...modelSettings, contextWindowTokens } } })} /><Button type="button" size="sm" variant="outline" disabled={busy || compacting || !model || !relayTokenName || !activeSession.messages.length || Boolean(activeSession.agentState.pendingQuestion)} onClick={() => void compactContext()}>{compacting ? "正在整理…" : "整理上下文"}</Button></div> : undefined} />
           </div>
-          <div data-agent-model-controls className="min-w-0 max-w-64 shrink">
-            {agentMode === "native" ? <CanvasAgentReasoningPicker canvasEfforts={canvasEfforts} preference={preference} config={agentConfig} model={model} models={models.map(value => ({ value, label: value }))} disabled={busy || compacting || Boolean(activeSession.agentState.pendingQuestion)} onChange={onAgentConfigChange} onModelChange={onModelChange} /> : <CanvasAgentModelPicker className="w-full min-w-0" model={agentMode === "codex" ? codex.model : model} models={agentMode === "codex" ? (codex.connected ? codex.models.map((item) => ({ value: item.model, label: item.displayName })) : []) : models.map((value) => ({ value, label: value }))} codex={agentMode === "codex"} disabled={busy || Boolean(activeSession.agentState.pendingQuestion)} onChange={agentMode === "codex" ? codex.setModel : onModelChange} />}
+          <div data-agent-model-controls className="w-44 min-w-0">
+            {agentMode === "native" ? <CanvasAgentReasoningPicker canvasEfforts={canvasEfforts} config={agentConfig} model={model} models={models.map(value => ({ value, label: value }))} disabled={busy || compacting || Boolean(activeSession.agentState.pendingQuestion)} onChange={onAgentConfigChange} onModelChange={onModelChange} /> : <CanvasCodexModelPicker agent={codex} disabled={busy || Boolean(activeSession.agentState.pendingQuestion)} />}
           </div>
-          <div data-agent-composer-actions className="ml-auto flex shrink-0 items-center gap-1">
-          {busy && !canCancelSend && !queryInProgress && !regenerating && hasDraft ? <TooltipHint content="暂停执行"><Button type="button" size="icon-sm" variant="ghost" aria-label="暂停执行" disabled={pausing} onClick={() => pauseExecution()}><Pause /></Button></TooltipHint> : null}
-          <TooltipHint content={composerActionLabel}><PromptInputSubmit key={`${activeSession.id}:${activeRun?.id || runLifecycleRef.current.epoch}:${submissionPhase || composerAction}`} disabled={queryInProgress || regenerating || compacting && composerAction !== "enqueue" || pausing || (composerAction !== "pause" && draftAttachments.uploading) || (composerAction === "send" && !hasDraft)} aria-busy={pausing} aria-label={composerActionLabel} onClick={handleComposerAction}>{canCancelSend || composerAction === "pause" ? <Pause /> : composerAction === "resume" ? <Play /> : retryableSend ? <ArrowCounterClockwiseIcon /> : <ArrowUp />}</PromptInputSubmit></TooltipHint>
+          <div data-agent-composer-actions className="flex shrink-0 items-center gap-1">
+          {busy && !canCancelSend && !queryInProgress && !regenerating && hasDraft ? <TooltipHint content="暂停执行"><Button type="button" size="icon" variant="ghost" aria-label="暂停执行" disabled={pausing} onClick={() => pauseExecution()}><Pause /></Button></TooltipHint> : null}
+          <TooltipHint content={composerActionLabel}><PromptInputSubmit key={`${activeSession.id}:${activeRun?.id || runLifecycleRef.current.epoch}:${submissionPhase || composerAction}`} disabled={queryInProgress || regenerating || compacting && composerAction !== "enqueue" || pausing || (composerAction !== "pause" && draftAttachments.uploading) || (composerAction === "send" && !hasDraft)} aria-busy={pausing} aria-label={composerActionLabel} onClick={handleComposerAction}><ComposerActionIcon /></PromptInputSubmit></TooltipHint>
           </div>
         </PromptInputFooter>
       </PromptInput>
@@ -1534,7 +1574,7 @@ function AssistantHistory({ projectID, onOpenMatch, onQuoteMatch, sessions, acti
           if (event.key === "Enter") event.currentTarget.blur();
           if (event.key === "Escape") { event.currentTarget.value = item.title; setEditingID(""); }
         }} onBlur={event => { const nextTitle = event.target.value.trim(); if (nextTitle) onRename(item.id, nextTitle); setEditingID(""); }} /> : <Button data-item-action aria-current={item.id === activeSession.id ? "true" : undefined} variant="ghost" type="button" className="grid h-auto min-w-0 w-full justify-items-start gap-1 px-1 py-1 text-left whitespace-normal" disabled={deleteDisabled} onClick={() => onOpen(item.id)}>
-          <span className="block w-full min-w-0 truncate font-medium" title={item.title}>{item.title}</span>
+          <span className="block w-full min-w-0 truncate font-medium" data-tooltip={item.title}>{item.title}</span>
           <span className="block w-full min-w-0 truncate text-xs font-normal text-muted-foreground">{item.prompt_preview || `${item.message_count} 条消息`}</span>
           {item.response_preview ? <span className="block w-full min-w-0 truncate text-xs font-normal text-muted-foreground">回复：{item.response_preview}</span> : null}
         </Button>}
@@ -1556,8 +1596,8 @@ function CanvasHistoryStats({ summary }: { summary: CanvasAgentSessionSummary })
   const updatedAt = summary.updated_at ? new Date(summary.updated_at) : undefined;
   const updatedLabel = updatedAt && Number.isFinite(updatedAt.getTime()) ? updatedAt.toLocaleString("zh-CN", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }) : undefined;
   return <>
-    {updatedLabel ? <time className="block text-xs text-muted-foreground" dateTime={summary.updated_at} title={`最后更新：${updatedLabel}`}>更新于 {updatedLabel}</time> : null}
-    {label ? <span className="block w-full min-w-0 truncate text-xs text-muted-foreground" title={label}>{label}</span> : null}
+    {updatedLabel ? <time className="block text-xs text-muted-foreground" dateTime={summary.updated_at} data-tooltip={`最后更新：${updatedLabel}`}>更新于 {updatedLabel}</time> : null}
+    {label ? <span className="block w-full min-w-0 truncate text-xs text-muted-foreground" data-tooltip={label}>{label}</span> : null}
   </>;
 }
 
@@ -1618,6 +1658,7 @@ async function hydrateSavedReferences(nodes: CanvasNode[], references: readonly 
 
 async function canvasAgentReferenceFromNode(node: CanvasNode, label?: string, signal?: AbortSignal): Promise<CanvasAssistantReference> {
   const reference: CanvasAssistantReference = { id: node.id, type: node.type, title: node.title || node.type, label: label || node.title || node.id, url: node.url, thumbnailUrl: node.thumbnail_url, storageKey: node.storage_key, mimeType: node.mime_type };
+  if (node.type === "document") reference.text = node.document_source;
   if (signal && (node.type === "image" || node.type === "panorama") && node.url) {
     reference.dataUrl = await canvasAgentImageURL(reference, signal);
   }

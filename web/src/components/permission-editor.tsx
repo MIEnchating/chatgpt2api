@@ -15,6 +15,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { SearchInput } from "@/components/ui/search-input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import type { ApiPermission, PermissionMenu } from "@/lib/api";
+import { creationModules } from "@/lib/creation-modules";
 import { cn } from "@/lib/utils";
 
 function flattenMenuPermissions(items: PermissionMenu[] | null | undefined): PermissionMenu[] {
@@ -56,6 +57,7 @@ function toggleListValues(values: string[], targets: string[], checked: boolean)
 type PermissionEditorProps = {
   menus: PermissionMenu[];
   apis: ApiPermission[];
+  moduleAccess?: { disabledModules: string[]; onChange: (modules: string[]) => void };
   selectedMenuPaths: string[];
   selectedApiPermissions: string[];
   onMenuPathsChange: (paths: string[]) => void;
@@ -67,6 +69,7 @@ type PermissionEditorProps = {
 export function PermissionEditor({
   menus,
   apis,
+  moduleAccess,
   selectedMenuPaths,
   selectedApiPermissions,
   onMenuPathsChange,
@@ -124,13 +127,22 @@ export function PermissionEditor({
               {menuPermissions.map((item) => {
                 const checked = selectedMenuSet.has(item.path);
                 return (
-                  <Item key={item.path} asChild><Label data-selected={checked} className="min-h-12 min-w-0 cursor-pointer flex-nowrap px-2.5 py-2">
-                    <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => onMenuPathsChange(toggleListValue(selectedMenuPaths, item.path, Boolean(value)))} />
-                    <div className="min-w-0">
-                      <div className="break-words text-sm font-medium leading-5 text-foreground">{item.label}</div>
-                      <code className="mt-0.5 block font-mono [overflow-wrap:anywhere] text-[11px] text-muted-foreground">{item.path}</code>
-                    </div>
-                  </Label></Item>
+                  <div key={item.path}>
+                    <Item asChild><Label data-selected={checked} className="min-h-12 min-w-0 cursor-pointer flex-nowrap px-2.5 py-2">
+                      <Checkbox checked={checked} disabled={disabled} onCheckedChange={(value) => onMenuPathsChange(toggleListValue(selectedMenuPaths, item.path, Boolean(value)))} />
+                      <div className="min-w-0">
+                        <div className="break-words text-sm font-medium leading-5 text-foreground">{item.label}</div>
+                        <code className="mt-0.5 block font-mono [overflow-wrap:anywhere] text-[11px] text-muted-foreground">{item.path}</code>
+                      </div>
+                    </Label></Item>
+                    {moduleAccess && checked && Object.entries(creationModules).filter(([, module]) => module.path === item.path).map(([id, module]) => {
+                      const enabled = !moduleAccess.disabledModules.includes(id);
+                      return <Item asChild key={id} size="xs"><Label className="min-h-9 cursor-pointer pl-9">
+                        <Checkbox checked={enabled} disabled={disabled} onCheckedChange={(value) => moduleAccess.onChange(toggleListValue(moduleAccess.disabledModules, id, !value))} />
+                        {module.label}
+                      </Label></Item>;
+                    })}
+                  </div>
                 );
               })}
             </div>

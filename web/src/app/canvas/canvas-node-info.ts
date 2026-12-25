@@ -1,3 +1,4 @@
+import { nodeSpecs } from "./canvas-node-specs";
 import type { CanvasNode } from "@/services/api/canvas";
 
 export function canvasNodeInfoJSON(value: unknown) {
@@ -14,13 +15,5 @@ export function canvasGenerationStatusLabel(status: "idle" | "loading" | "succes
 }
 
 export function canvasNodeFallbackTitle(type: CanvasNode["type"]) {
-  if (type === "image") return "图片";
-  if (type === "video") return "视频";
-  if (type === "config") return "生成配置";
-  if (type === "audio") return "音频";
-  if (type === "panorama") return "全景图";
-  if (type === "script") return "脚本";
-  if (type === "director") return "导演台";
-  if (type === "group") return "组";
-  return "文字";
+  return nodeSpecs[type].label;
 }

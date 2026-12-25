@@ -47,6 +47,7 @@ export const DEFAULT_CREATION_WORKBENCH_PREFERENCES: CreationWorkbenchPreference
 };
 
 const DEFAULT_IMAGE_GENERATION_PREFERENCES: ImageGenerationPreferences = {
+  canvas_image_display: "original",
   image_model_settings: {},
   video_model_settings: {},
   api_mode: "images",
@@ -82,6 +83,7 @@ function normalizePreferences(value: Partial<ImageGenerationPreferences> | undef
     ? value!.default_audio_format as ImageGenerationPreferences["default_audio_format"]
     : "";
   return {
+    canvas_image_display: value?.canvas_image_display === "thumbnail" ? "thumbnail" : "original",
     node_regenerate_behavior: value?.node_regenerate_behavior === "overwrite" ? "overwrite" : "new-node",
     api_mode: apiMode,
     stream: value?.stream === true,

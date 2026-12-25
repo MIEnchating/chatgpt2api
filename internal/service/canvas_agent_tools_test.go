@@ -437,3 +437,18 @@ func TestCanvasAgentValidateMediaEnforcesCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestCanvasAgentLiveGroupInputs(t *testing.T) {
+	w := toolTestWorker(CanvasNode{ID: "g", Type: "group"}, CanvasNode{ID: "i", Type: "image", GroupID: "g", URL: "https://example.test/i.png"}, CanvasNode{ID: "txt", Type: "text", GroupID: "g", Prompt: "scene"}, CanvasNode{ID: "out", Type: "image", GroupID: "g", Prompt: "edit", GenerationCount: 1, GenerationSize: "1024x1024"})
+	w.doc.Connections = []CanvasConnection{{FromNodeID: "g", ToNodeID: "out"}, {FromNodeID: "txt", ToNodeID: "out"}}
+	got, err := w.submissionInputs(*w.node("out"))
+	if err != nil || len(got.GenerationReferenceURLs) != 1 || got.Prompt != "scene\n\nedit" {
+		t.Fatalf("%+v %v", got, err)
+	}
+	before := cloneCanvasAgentDocument(w.doc)
+	w.node("i").GroupID = ""
+	next, err := w.submissionInputs(*w.node("out"))
+	if err != nil || len(next.GenerationReferenceURLs) != 0 || !canvasAgentGenerationChanged(before, w.doc, "out") {
+		t.Fatal("removed group member remained in generation context")
+	}
+}

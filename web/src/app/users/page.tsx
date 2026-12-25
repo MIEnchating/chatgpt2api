@@ -3,7 +3,8 @@
 import { Label } from "@/components/ui/label";
 import { LabeledField } from "@/components/labeled-field";
 import { Spinner } from "@/components/ui/spinner";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertTitle, AlertDescription } from "@/components/ui/alert";
 
 import { PasswordInput } from "@/components/password-input";
 
@@ -41,8 +42,10 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { PageLoading } from "@/components/page-loading";
 import { LoadingState } from "@/components/ui/loading-state";
 import { SearchInput } from "@/components/ui/search-input";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -594,7 +597,7 @@ function UsersContent() {
         className="inline-flex items-center text-left justify-start px-0"
         onClick={() => handleSort(field)}
         disabled={field === "call_count" && !usageStatsAvailable}
-        title={field === "call_count" && !usageStatsAvailable ? "使用统计暂时不可用" : undefined}
+        data-tooltip={field === "call_count" && !usageStatsAvailable ? "使用统计暂时不可用" : undefined}
         aria-label={`按${label}${nextSortOrder(field) === "asc" ? "升序" : "降序"}排序`}
       >
         <span>{label}</span>
@@ -730,10 +733,10 @@ function UsersContent() {
   const roleLoadFeedback = rolesLoading ? (
     <LoadingState label="正在读取角色" className="min-h-12" />
   ) : rolesError ? (
-    <Alert variant="destructive" role="alert" className="flex flex-wrap items-center gap-2">
+    <ErrorAlert role="alert" className="flex flex-wrap items-center gap-2">
       <AlertDescription className="min-w-0 flex-1 break-words">{rolesError}</AlertDescription>
       <Button type="button" variant="outline" size="sm" onClick={() => void loadRoles()}>重试读取角色</Button>
-    </Alert>
+    </ErrorAlert>
   ) : null;
 
   return (
@@ -765,7 +768,7 @@ function UsersContent() {
                 type="button"
                 variant="outline"
                 size="icon"
-                title="清除筛选"
+                data-tooltip="清除筛选"
                 aria-label="清除筛选"
                 disabled={!hasActiveFilters}
                 onClick={() => {
@@ -778,7 +781,7 @@ function UsersContent() {
               >
                 <X />
               </Button>
-              <Button variant="outline" size="icon" title="刷新" aria-label="刷新" onClick={() => void loadUsers()} disabled={isLoading}>
+              <Button variant="outline" size="icon" data-tooltip="刷新" aria-label="刷新" onClick={() => void loadUsers()} disabled={isLoading}>
                 {isLoading ? <Spinner /> : <RefreshCw />}
               </Button>
               <CollapsibleContent forceMount className="col-span-full grid grid-cols-2 gap-2 data-[state=closed]:hidden lg:col-span-1 lg:col-start-2 lg:row-start-1 lg:grid-cols-[8rem_8rem] lg:data-[state=closed]:grid">
@@ -816,6 +819,11 @@ function UsersContent() {
               </CollapsibleContent>
             </Collapsible>
           </ManagementToolbar>
+          {loadError && !items.length ? (
+            <PageError headingLevel={2} title="无法加载用户" description={loadError}>
+              <PageErrorRetry onClick={() => void loadUsers()} />
+            </PageError>
+          ) : (
           <ScrollArea className="flex-1" contentClassName="@container/users [&_[data-slot=table-container]]:overflow-visible">
             {loadError ? <EmptyState role="alert" icon={TriangleAlert} title="无法加载用户" description={loadError} action={<Button variant="outline" onClick={() => void loadUsers()}>重试</Button>} /> : null}
             <div className="@[1060px]/users:hidden">
@@ -826,7 +834,7 @@ function UsersContent() {
                 </Label>
                 <div className="flex items-center gap-1">
                   <Select value={sortBy} onValueChange={(value: UserSortField) => handleSort(value)}>
-                    <SelectTrigger aria-label="用户排序字段" className="w-28"><SelectValue /></SelectTrigger>
+                    <SelectTrigger aria-label="用户排序字段" className="w-28 text-xs"><SelectValue /></SelectTrigger>
                     <SelectContent>
                       <SelectItem value="name">用户名称</SelectItem>
                       <SelectItem value="id">用户 ID</SelectItem>
@@ -914,7 +922,7 @@ function UsersContent() {
                           </div>
                           <div className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                             {user.username ? (
-                              <span className="truncate" title={user.username}>{user.username}</span>
+                              <span className="truncate" data-tooltip={user.username}>{user.username}</span>
                             ) : null}
                             <span className="shrink-0">{userSourceLabel(user)}</span>
                           </div>
@@ -946,14 +954,13 @@ function UsersContent() {
                             </div>
                           </div>
                         ) : (
-                          <Alert variant="destructive"
+                          <ErrorAlert
                             className="min-w-0 px-3 whitespace-normal"
                             role="status"
                           >
-                            <TriangleAlert aria-hidden="true" />
                             <AlertTitle>统计暂时不可用</AlertTitle>
                             <AlertDescription>用户数据与操作不受影响</AlertDescription>
-                          </Alert>
+                          </ErrorAlert>
                         )}
                       </TableCell>
                       <TableCell>
@@ -974,6 +981,7 @@ function UsersContent() {
             {isLoading && items.length === 0 ? <LoadingState label="正在加载用户" /> : null}
             {!isLoading && !loadError && items.length === 0 ? <EmptyState icon={UserRound} title={hasActiveFilters ? "没有匹配的用户" : "暂无用户"} description={hasActiveFilters ? "调整搜索或筛选条件后再试" : "创建用户后可在这里管理账号与权限"} /> : null}
           </ScrollArea>
+          )}
           <ManagementPagination
             page={safePage}
             totalPages={totalPages}
@@ -1095,7 +1103,7 @@ function UsersContent() {
           <DialogHeader >
             <DialogTitle className="flex items-center">
               <ShieldCheck className="size-5 text-primary" />
-              分配角色
+              <span>分配角色</span>
             </DialogTitle>
             <DialogDescription className="truncate">
               {roleUser?.name || "普通用户"} · {roleUser?.id}
@@ -1156,7 +1164,7 @@ function UsersContent() {
 export default function UsersPage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/users");
   if (isCheckingAuth || !session) {
-    return <LoadingState label="正在加载用户管理" />;
+    return <PageLoading label="正在加载用户管理" />;
   }
   return <UsersContent key={session.key} />;
 }

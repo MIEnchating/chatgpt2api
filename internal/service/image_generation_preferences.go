@@ -32,6 +32,7 @@ func (e *ImageGenerationPreferenceStorageError) Unwrap() error {
 }
 
 type ImageGenerationPreferences struct {
+	CanvasImageDisplay         string                            `json:"canvas_image_display"`
 	WorkbenchGenerateAudio     *bool                             `json:"-"`
 	NodeRegenerateBehavior     string                            `json:"node_regenerate_behavior"`
 	APIMode                    string                            `json:"api_mode"`
@@ -147,7 +148,7 @@ func NewImageGenerationPreferenceService(backend storage.Backend) *ImageGenerati
 }
 
 func defaultImageGenerationPreferences() ImageGenerationPreferences {
-	return ImageGenerationPreferences{NodeRegenerateBehavior: "new-node", APIMode: "images", PartialImages: 1, CanvasDefaultImageCount: 1, DefaultAudioSpeed: 1, DefaultTextReasoningEffort: "auto", Workbench: defaultCreationWorkbenchPreferences()}
+	return ImageGenerationPreferences{CanvasImageDisplay: "original", NodeRegenerateBehavior: "new-node", APIMode: "images", PartialImages: 1, CanvasDefaultImageCount: 1, DefaultAudioSpeed: 1, DefaultTextReasoningEffort: "auto", Workbench: defaultCreationWorkbenchPreferences()}
 }
 
 func defaultCreationWorkbenchPreferences() CreationWorkbenchPreferences {
@@ -249,6 +250,12 @@ func (s *ImageGenerationPreferenceService) UpdateProfile(ownerID string, input I
 }
 
 func normalizeImageGenerationPreferences(input ImageGenerationPreferences) (ImageGenerationPreferences, error) {
+	if input.CanvasImageDisplay == "" {
+		input.CanvasImageDisplay = "original"
+	}
+	if input.CanvasImageDisplay != "original" && input.CanvasImageDisplay != "thumbnail" {
+		return ImageGenerationPreferences{}, fmt.Errorf("canvas_image_display must be original or thumbnail")
+	}
 	if input.NodeRegenerateBehavior == "" {
 		input.NodeRegenerateBehavior = "new-node"
 	}
@@ -462,6 +469,9 @@ func (s *ImageGenerationPreferenceService) loadLocked(ownerID string) (ImageGene
 	if behavior := util.Clean(value["node_regenerate_behavior"]); behavior == "overwrite" || behavior == "new-node" {
 		preferences.NodeRegenerateBehavior = behavior
 	}
+	if display := util.Clean(value["canvas_image_display"]); display == "original" || display == "thumbnail" {
+		preferences.CanvasImageDisplay = display
+	}
 	if count, ok := util.StrictInt(value["canvas_default_image_count"]); ok && count >= 1 && count <= 15 {
 		preferences.CanvasDefaultImageCount = count
 	}
@@ -581,7 +591,7 @@ func normalizeCreationWorkbenchPreferences(value CreationWorkbenchPreferences) (
 	if value.ImageSizeMode != "auto" && value.ImageSizeMode != "ratio" && value.ImageSizeMode != "custom" {
 		return CreationWorkbenchPreferences{}, fmt.Errorf("workbench.image_size_mode is not supported")
 	}
-	value.ImageAspectRatio = normalizeShortPreference(value.ImageAspectRatio, defaults.ImageAspectRatio)
+	value.ImageAspectRatio = normalizeOptionalShortPreference(value.ImageAspectRatio)
 	value.ImageResolution = strings.ToLower(normalizeShortPreference(value.ImageResolution, defaults.ImageResolution))
 	value.ImageCustomRatio = normalizeShortPreference(value.ImageCustomRatio, defaults.ImageCustomRatio)
 	value.ImageCustomWidth = normalizeShortPreference(value.ImageCustomWidth, defaults.ImageCustomWidth)

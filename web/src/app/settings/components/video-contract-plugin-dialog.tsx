@@ -1,6 +1,7 @@
 import { Spinner } from "@/components/ui/spinner";
 import { TestResults } from "@/components/ai-elements/test-results";
 import { CodeBlock, CodeBlockContent, CodeBlockCopyButton } from "@/components/ui/code-block";
+import { ErrorAlert } from "@/components/error-alert";
 import { Alert } from "@/components/ui/alert";
 import { Card } from "@/components/ui/card";
 import { Collapsible, CollapsibleTrigger, CollapsibleContent } from "@/components/ui/collapsible";
@@ -136,7 +137,7 @@ function VideoContractPluginView({ targets, selectedIndex, draft, onChange, onSe
     <Dialog open onOpenChange={open => { if (!open) { requestRef.current?.abort(); onClose(); } }}>
       <DialogContent className="w-[min(calc(100%-2rem),52rem)] sm:max-w-none">
         <DialogHeader>
-          <DialogTitle className="flex items-center"><Code2 className="size-5" />生成 New API 视频插件</DialogTitle>
+          <DialogTitle className="flex items-center"><Code2 className="size-5" /><span>生成 New API 视频插件</span></DialogTitle>
           <DialogDescription>{contract.name} · {target.label}。根据契约生成带中文注释的单文件插件，预览后下载并上传到 New API。</DialogDescription>
         </DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
         <div className="space-y-4">
@@ -201,7 +202,7 @@ function VideoContractPluginView({ targets, selectedIndex, draft, onChange, onSe
               <FieldDescription>用于 New API 渠道的“获取模型”。按供应商文档填写，例如 /v1/models 或 /models；返回值须为 OpenAI data[].id 格式，仅保留当前插件支持的模型。供应商未提供此接口时清空，仅使用上方模型列表。</FieldDescription>
             </Field>
           </FieldSet>
-          {error ? <Alert variant="destructive" role="alert">{error}</Alert> : null}
+          {error ? <ErrorAlert role="alert">{error}</ErrorAlert> : null}
           {result ? <section aria-label="生成的插件" className="space-y-3">
             <Alert role="status">
               <p className="font-medium">{target.reviewPending ? "本地干跑通过 · 编辑草稿需重新审核" : "插件初审通过 · 本地干跑通过"}</p>

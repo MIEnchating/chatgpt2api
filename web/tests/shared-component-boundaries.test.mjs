@@ -1,6 +1,10 @@
+import { assetGroupRows } from "../src/lib/asset-group-tree.ts";
 import { formatAgentAnswers } from "../src/lib/agent-questions.ts";
 import * as callMethods from "../src/lib/model-call-methods.ts";
 import * as reasoningEffort from "../src/lib/reasoning-effort.ts";
+import * as canvasConfigInputs from "../src/app/canvas/canvas-config-inputs.ts";
+import * as canvasNodeSpecs from "../src/app/canvas/canvas-node-specs.ts";
+import * as canvasNodeIcons from "../src/app/canvas/canvas-node-icons.ts";
 import * as agentModelSettings from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
 import * as agentMemory from "../src/app/canvas/agent/canvas-agent-memory.ts";
 import { canvasAgentGenerationSources } from "../src/app/canvas/agent/canvas-agent-generation-review.ts";
@@ -15,8 +19,9 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createHash } from "node:crypto";
 import { ScrollArea } from "../src/components/ui/scroll-area.tsx";
 import { LabeledField } from "../src/components/labeled-field.tsx";
-import { IMAGE_ASPECT_RATIO_PRESET_OPTIONS } from "../src/lib/image-options.ts";
 import * as imageOptions from "../src/lib/image-options.ts";
+import { imageTurnProgressKey } from "../src/store/image-turn-progress.ts";
+import * as studioTaskResults from "../src/app/image/studio-task-results.ts";
 import * as generationFrameAspect from "../src/lib/generation-frame-aspect.ts";
 import { resolveSiteIconSrc } from "../src/lib/app-meta.ts";
 import { createExpiringRequestCache } from "../src/lib/expiring-request-cache.ts";
@@ -70,6 +75,7 @@ function loadSource(path, imports = {}, globals = {}, extra = "") {
     require(name) {
       if (name === "react/jsx-runtime") return { jsx, jsxs: jsx, Fragment: "Fragment" };
       if (name === "@/lib/utils") return { cn: (...values) => values.filter(Boolean).join(" "), ...imports[name] };
+      if (name === "./canvas-node-icons") return canvasNodeIcons;
       return imports[name] ?? placeholders;
     },
     ...globals,
@@ -83,6 +89,7 @@ function descendants(node) {
     ? node.props.children("test-field")
     : node.props?.children;
   if (node.type === "CanvasNodeInputContent") children = [node.props.header, children, node.props.feedback, node.props.toolbar];
+  if (node.type === "CanvasNodeActionBar") children = [node.props.leading, children, node.props.trailing];
   return [node, ...[children].flat(Infinity).flatMap(descendants)];
 }
 
@@ -402,14 +409,51 @@ test("question card never silently drops unanswered pages and only submits expli
   assert.deepEqual(sent, ["风格\n水彩\n\n颜色\n已跳过\n\n主题\n城市"]);
 });
 
-test("double-click opens the matching finished image without changing the selection", () => {
+function imageResultsHarness(resolveStorageObjectURL) {
   const state = hooks();
   const { ImageResults } = loadSource("../src/app/image/components/image-results.tsx", {
     react: { ...state.react, memo: component => component },
+    "@/components/ui/message-scroller": { useMessageScroller: () => ({}) },
     "@/lib/image-options": imageOptions,
+    "@/store/image-turn-progress": { imageTurnProgressKey },
+    "@/services/api/storage": { resolveStorageObjectURL },
     "@/lib/generation-frame-aspect": generationFrameAspect,
     "@/store/image-conversations": { getEffectiveImageTurnStatus: turn => turn.status },
+    "../studio-task-results": studioTaskResults,
   });
+  return { state, ImageResults };
+}
+
+test("studio updates reuse resolved and pending files and retry failed lookups", async () => {
+  const requests = [];
+  let finish;
+  const { state, ImageResults } = imageResultsHarness(async key => {
+    requests.push(key);
+    if (key === "server:a") return new Promise(resolve => { finish = resolve; });
+    return requests.length === 2 ? "" : "/b.png";
+  });
+  const render = (...keys) => {
+    const images = keys.map((storageKey, i) => ({ id: String(i), storageKey, status: "success" }));
+    const turn = { id: "t", mode: "generate", prompt: "draw", status: "success", images, referenceImages: [], createdAt: "2026-12-14" };
+    state.render(ImageResults, {
+      conversationId: "c", selectedConversation: { id: "c", turns: [turn] },
+      progressByTurnKey: {}, formatConversationTime: () => "",
+    });
+    for (const effect of state.effects) effect();
+  };
+  render("server:a", "server:a");
+  render("server:a", "server:b");
+  assert.deepEqual(requests, ["server:a", "server:b"]);
+  finish("/a.png");
+  await flush();
+  render("server:a", "server:b");
+  await flush();
+  render("server:a", "server:b");
+  assert.deepEqual(requests, ["server:a", "server:b", "server:b"]);
+});
+
+test("double-click opens the matching finished image without changing the selection", () => {
+  const { state, ImageResults } = imageResultsHarness();
   const images = [
     { id: "first", status: "success", url: "/first.png" },
     { id: "preview", status: "error", url: "/preview.png" },
@@ -422,6 +466,11 @@ test("double-click opens the matching finished image without changing the select
     formatConversationTime: () => "", onOpenLightbox: (items, index) => opened.push(items[index].id),
   }));
   const triggers = () => render().filter(node => node.type === "AttachmentTrigger");
+  assert.equal(triggers()[1].props.draggable, false);
+  assert.equal(triggers()[2].props.draggable, true);
+  const payload = new Map();
+  triggers()[2].props.onDragStart({ currentTarget: {}, dataTransfer: { setData: (key, value) => payload.set(key, value) } });
+  assert.deepEqual([...payload], [[studioTaskResults.STUDIO_RESULT_DRAG_TYPE, "c:turn:last"]]);
   const click = detail => triggers()[2].props.onClick({ detail, currentTarget: { blur() {} } });
   assert.equal(triggers()[1].props.onDoubleClick, undefined);
   click(1);
@@ -465,24 +514,37 @@ test("canvas node reference attachments preserve focus and remove only their own
   const focused = [], removed = [];
   const { CanvasNodeReferences } = loadSource("../src/app/canvas/canvas-node-references.tsx", {
     react: state.react,
-    "./canvas-config-inputs": { canvasConfigInputLabel: input => `图片${input.nodeID}` },
+    "./canvas-config-inputs": canvasConfigInputs,
   });
   const tree = state.render(CanvasNodeReferences, {
     inputs: [{ nodeID: "one", type: "image", title: "参考图", url: "/isolated.png" }, { nodeID: "two", type: "text", title: "文案", text: "创作要求" }],
     allInputs: [], onFocus: id => focused.push(id), onRemove: id => removed.push(id),
   });
-  assert.equal(tree.type, "AttachmentGroup");
-  const triggers = descendants(tree).filter(node => node.type === "AttachmentTrigger");
+  const list = descendants(tree).find(node => node.type === "SortableList");
+  assert.ok(list);
+  assert.deepEqual([...list.props.values], ["one", "two"]);
+  const cards = list.props.children(list.props.values).flatMap(descendants);
+  const triggers = cards.filter(node => node.type === "AttachmentTrigger");
   const key = event(null, null, "Enter");
   key.stopPropagation = () => {};
   triggers[0].props.onKeyDown(key);
   assert.equal(key.defaultPrevented, true);
   triggers[1].props.onDoubleClick({ preventDefault() {}, stopPropagation() {} });
   assert.deepEqual(focused, ["one", "two"]);
-  const remove = descendants(tree).filter(node => node.type === "AttachmentAction")[1];
+  const remove = cards.filter(node => node.type === "AttachmentAction")[1];
   remove.props.onClick({ stopPropagation() {} });
   assert.deepEqual(removed, ["two"]);
   assert.deepEqual(focused, ["one", "two"], "removal must not activate the reference");
+  const grouped = state.render(CanvasNodeReferences, {
+    inputs: ["one", "two"].map(nodeID => ({ nodeID, type: "image", title: nodeID, groupID: "g", groupTitle: "素材" })),
+    allInputs: [], onFocus: id => focused.push(id), onRemove: id => removed.push(id),
+  });
+  const groupedList = descendants(grouped).find(node => node.type === "SortableList");
+  assert.ok(groupedList);
+  assert.deepEqual([...groupedList.props.values], ["g"]);
+  const actions = groupedList.props.children(groupedList.props.values).flatMap(descendants);
+  actions.find(node => node.type === "AttachmentAction").props.onClick({ stopPropagation() {} });
+  assert.deepEqual(removed, ["two", "g"]);
 });
 
 test("reference upload attachments retain file filtering, limits and the pending lock", async () => {
@@ -609,6 +671,7 @@ test("studio process separates progress, assistant text and tool events without 
   ] };
   const { StudioAgentProcess } = loadSource("../src/app/image/components/studio-agent-process.tsx", {
     react: state.react,
+    "@/lib/image-options": imageOptions,
     "@/components/agent/use-agent-execution": { useAgentExecution: () => ({ run }) },
   });
   const render = () => descendants(state.render(StudioAgentProcess, { runId: "run", needsResult: false, onResume() {} }));
@@ -628,6 +691,29 @@ test("studio process separates progress, assistant text and tool events without 
   tools = render().filter(node => node.type === "Tool");
   assert.equal(tools[1].props.state, "output-denied");
   assert.equal(tools[1].props.statusLabel, "已停止");
+});
+
+test("studio summarizes changed parameters and adjacent waits without hiding failures or changing the step count", () => {
+  const state = hooks();
+  const wait = { stage: "tool", tool: "get_generation_task", message: "等待媒体任务完成", status: "success" };
+  const run = { status: "error", events: [
+    { stage: "tool", tool: "set_generation_parameters", status: "success", input: { size: "1536x640", n: 1 } },
+    { stage: "tool", tool: "set_generation_parameters", status: "success", input: { size: "1088x640" }, output: { size: "1088x640", n: 1 } },
+    wait, { stage: "generating" }, wait,
+    { ...wait, status: "error", output: "查询失败" },
+    { stage: "tool", tool: "set_generation_parameters", status: "error", input: { n: 20 }, output: "超出限制" },
+  ] };
+  const { StudioAgentProcess } = loadSource("../src/app/image/components/studio-agent-process.tsx", {
+    react: state.react,
+    "@/lib/image-options": imageOptions,
+    "@/components/agent/use-agent-execution": { useAgentExecution: () => ({ run }) },
+  });
+  const nodes = descendants(state.render(StudioAgentProcess, { runId: "run", video: false }));
+  assert.equal(nodes.find(node => node.type === "Task").props.timing, "6 步");
+  const tools = nodes.filter(node => node.type === "Tool");
+  assert.deepEqual(tools.map(node => node.props.statusLabel), ["1536×640 · 1 张", "1088×640", "2 次", undefined, undefined]);
+  assert.equal(tools[3].props.state, "output-error");
+  assert.ok(nodes.some(node => node.type === "ToolDetails" && node.props.output === "查询失败"));
 });
 
 test("director workspace uses shared modal semantics and keeps the embedded session boundary", () => {
@@ -660,6 +746,9 @@ function modelPickerFixture(props = {}) {
   const { ModelPicker } = loadSource("../src/components/model-picker.tsx", {
     react: state.react,
     "@/lib/model-groups": { groupModelsByFamily: options => [{ name: "Models", options }] },
+    "@/lib/model-call-methods": { configuredModelGroups: () => undefined },
+    "@/lib/model-providers": { modelGroupProvider: () => undefined },
+    "@/lib/use-model-prices": { useModelPrices: kind => kind ? model => "报价 " + model : undefined },
   });
   const changes = [], openings = [];
   const defaults = { label: "图片模型", value: "image-a", options: [" image-a ", "image-a", "", { value: "image-b", label: "模型 B" }], onValueChange: value => changes.push(value), onOpenChange: open => openings.push(open) };
@@ -732,7 +821,7 @@ test("shared AI model selection normalizes options without replacing unavailable
 });
 
 test("AI model selection closes after selection and preserves disabled and dismissal boundaries", () => {
-  const fixture = modelPickerFixture({ isModelDisabled: value => value === "image-a", renderDescription: value => "报价 " + value });
+  const fixture = modelPickerFixture({ isModelDisabled: value => value === "image-a", priceKind: "image" });
   let tree = fixture.render();
   tree.props.onOpenChange(true);
   tree = fixture.render();
@@ -923,7 +1012,7 @@ test("closing a composer mention cancels a pending caret update", () => {
       contentEditableTextBeforeCaret: () => "@",
       getContentEditableMentionKeyAction: key => key === "Escape" ? { type: "close" } : null,
     },
-    "@/app/canvas/canvas-config-inputs": { canvasConfigInputLabel: () => "文本1" },
+    "@/app/canvas/canvas-config-inputs": canvasConfigInputs,
   }, {
     requestAnimationFrame: callback => { frames.set(++nextFrame, callback); return nextFrame; },
     cancelAnimationFrame: id => frames.delete(id),
@@ -961,7 +1050,7 @@ test("config mention selection inserts a serialized token at the caret before co
       contentEditableTextBeforeCaret: () => "@图片",
       serializeContentEditable: (node, reference) => node.childNodes.map(child => child.textContent ?? reference(child)).join(""),
     },
-    "@/app/canvas/canvas-config-inputs": { canvasConfigInputLabel: () => "图片1" },
+    "@/app/canvas/canvas-config-inputs": canvasConfigInputs,
   }, {
     window: { getSelection: () => selection },
     document: {
@@ -1140,17 +1229,19 @@ test("shared sliders give every focusable thumb its accessible name, description
   }
 });
 
-test("canvas context actions preserve their focus origin before unmounting the selected menu", () => {
+test("canvas context actions preserve their focus origin before unmounting the selected menu", async () => {
   const state = hooks();
   const calls = [];
   const { CanvasRightClickMenu } = loadSource("../src/app/canvas/page.tsx", {
     react: { ...state.react, lazy: () => null },
+    "@/app/canvas/canvas-node-specs": canvasNodeSpecs,
   }, {
     document: { getElementById: id => ({ focus: () => calls.push(["focus", id]) }) },
   }, "\nexport { CanvasRightClickMenu };\n");
   for (const type of ["canvas", "node"]) {
     calls.length = 0;
     const tree = state.render(CanvasRightClickMenu, {
+      disabledModules: [],
       triggerID: "canvas-trigger",
       menu: { type },
       onClear: () => calls.push(["dialog", "clear"]),
@@ -1312,17 +1403,34 @@ test("canvas image parameter changes keep custom dimensions stable while typing"
   assert.equal(changes[1].generation_size, "");
 });
 
-test("canvas overflow menus preserve media actions, disabled state and dialog focus ownership", () => {
+test("canvas toolbars preserve media actions, disabled state and video overflow focus ownership", () => {
   for (const type of ["image", "video"]) {
     for (const busy of [false, true]) {
       const state = hooks();
       const calls = [];
-      const { CanvasNodeQuickActions } = loadSource("../src/app/canvas/canvas-node-actions-panel.tsx", { react: state.react });
+      const { CanvasNodeQuickActions } = loadSource("../src/app/canvas/canvas-node-actions-panel.tsx", { react: state.react, "./canvas-node-specs": canvasNodeSpecs });
       const nodes = descendants(state.render(CanvasNodeQuickActions, {
         node: { type, url: "/fixture", prompt: "test" }, busy, uploading: false, imageEditingSupported: true,
         onImageOperation: action => calls.push(action), onMediaOperation: action => calls.push(action),
+        onVideoEdit: () => calls.push("edit-video"),
         onToggleFreeResize() {}, onReversePrompt() {}, onUpload() {},
       }));
+      if (type === "image") {
+        const tools = nodes.find(node => node.type === "CanvasImageToolbar").props.tools;
+        const split = tools.find(tool => tool.key === "split");
+        assert.equal(split.disabled, busy);
+        if (!busy) {
+          split.onClick();
+          assert.deepEqual(calls, ["split"]);
+        }
+        continue;
+      }
+      const edit = nodes.find(node => node.props?.["aria-label"] === "分段编辑");
+      assert.equal(edit.props.disabled, busy);
+      if (!busy) {
+        edit.props.onClick();
+        assert.equal(calls.pop(), "edit-video");
+      }
       const items = nodes.filter(node => node.type === "DropdownMenuItem");
       assert.ok(items.length > 0);
       const action = items[0];
@@ -1333,7 +1441,7 @@ test("canvas overflow menus preserve media actions, disabled state and dialog fo
       assert.equal(dismiss.defaultPrevented, false, "ordinary dismissal restores trigger focus");
       if (!busy) {
         action.props.onSelect();
-        assert.deepEqual(calls, [type === "image" ? "split" : "frame-first"]);
+        assert.deepEqual(calls, ["frame-first"]);
         const selected = event({});
         content.props.onCloseAutoFocus(selected);
         assert.equal(selected.defaultPrevented, true, "a selected action keeps control of its new dialog");
@@ -1571,34 +1679,35 @@ test("closed canvas project and engine dialogs skip forms while reopening and fo
   assert.ok(tree.some(node => node.type === "Badge" && node.props.variant === "destructive"));
 });
 
-test("image preset groups retain every size, selection, automatic mode, and disabled state", () => {
+test("image ratios and resolution are independent and expose each supported ratio only once", () => {
   const { ImageSizePresetControls } = loadSource("../src/components/generation/image-size-preset-controls.tsx", {
-    "@/lib/image-options": { IMAGE_ASPECT_RATIO_PRESET_OPTIONS },
+    "@/lib/image-options": imageOptions,
   });
-  for (const selected of IMAGE_ASPECT_RATIO_PRESET_OPTIONS) {
-    for (const disabled of [false, true]) {
-      const changes = [];
-      const controls = descendants(ImageSizePresetControls({
-        value: { mode: selected.value === "auto" ? "auto" : "ratio", aspectRatio: selected.aspectRatio, resolution: selected.resolution },
-        disabled,
-        ariaLabelPrefix: "编辑图片",
-        onChange: (patch) => changes.push(JSON.parse(JSON.stringify(patch))),
-      })).filter((node) => node.type === "AspectRatioOptionButton" || node.type === "Toggle");
-      assert.equal(controls.length, IMAGE_ASPECT_RATIO_PRESET_OPTIONS.length);
-      assert.equal(controls.filter((node) => node.props.active || node.props.pressed).length, 1);
-      for (const option of IMAGE_ASPECT_RATIO_PRESET_OPTIONS) {
-        const label = option.value === "auto" ? "编辑图片自动尺寸" : `编辑图片 ${option.label}`;
-        const control = controls.find((node) => node.props["aria-label"] === label);
-        assert.ok(control, `Missing preset ${option.value}`);
-        assert.equal(control.props.disabled, disabled);
-        assert.equal(Boolean(control.props.active || control.props.pressed), option.value === selected.value);
-        if (!disabled) {
-          control.props.onClick();
-          assert.deepEqual(changes.at(-1), { mode: option.value === "auto" ? "auto" : "ratio", aspectRatio: option.aspectRatio, resolution: option.resolution });
-        }
-      }
-    }
+  let value = { mode: "ratio", aspectRatio: "16:9", resolution: "4k" };
+  const render = (disabled = false, nativeRatio = false) => descendants(ImageSizePresetControls({
+    value, ratios: imageOptions.REFERENCE_IMAGE_ASPECT_RATIOS, resolutions: ["1080p", "2k", "4k"], disabled, nativeRatio, upscale: false,
+    onChange: patch => { value = { ...value, ...patch }; },
+  }));
+  for (const disabled of [false, true]) {
+    const ratios = render(disabled).filter(item => item.type === "AspectRatioOptionButton");
+    assert.deepEqual(ratios.map(item => item.props.ratio), ["1:1", "3:2", "2:3", "4:3", "3:4", "16:9", "9:16", "21:9"]);
+    assert.equal(ratios.filter(item => item.props.active).length, 1);
+    assert.equal(ratios.find(item => item.props.active).props.ratio, "16:9");
+    assert.ok(ratios.every(item => item.props.disabled === disabled));
+    assert.equal(render(disabled).find(item => item.type === "ToggleGroup").props.disabled, disabled);
   }
+  render().find(item => item.props.ratio === "9:16").props.onClick();
+  assert.equal(imageOptions.buildImageSize(value), "2160x3840");
+  render().find(item => item.type === "ToggleGroup").props.onValueChange("2k");
+  assert.equal(imageOptions.buildImageSize(value), "1152x2048");
+  render().find(item => item.type === "ToggleGroup").props.onValueChange("auto");
+  assert.equal(imageOptions.buildImageSize(value), "1080x1920");
+  render().find(item => item.type === "Toggle").props.onClick();
+  assert.equal(value.mode, "auto");
+  render(false, true).find(item => item.type === "ToggleGroup").props.onValueChange("2k");
+  assert.equal(value.aspectRatio, "");
+  assert.equal(value.resolution, "2k");
+  assert.equal(value.mode, "ratio");
 });
 
 test("shared field labels target unique controls and exclude their editable values", () => {
@@ -2060,7 +2169,7 @@ test("conversation search restores the full list when it closes", () => {
 test("motion projects remain usable when tab storage cannot be read or written", async () => {
   for (const blocked of [true, false]) {
     const state = hooks();
-    const { Workspace } = loadSource("../src/app/motion/page.tsx", {
+    const { Workspace } = loadSource("../src/app/motion/workspace.tsx", {
       react: state.react,
       "react-router-dom": { useLocation: () => ({}) },
       "@/lib/api": {
@@ -2076,8 +2185,9 @@ test("motion projects remain usable when tab storage cannot be read or written",
         getItem() { if (blocked) throw new Error("storage denied"); return "saved"; },
         setItem() { throw new Error("storage full"); },
       },
-    }, "\nexport { Workspace };");
-    const render = () => descendants(state.render(Workspace, { sessionKey: "test" })).find(node => node.type?.name === "ProjectEditor");
+    });
+    const nodes = () => descendants(state.render(Workspace, { sessionKey: "test" }));
+    const render = () => nodes().find(node => node.type?.name === "ProjectEditor");
     render();
     for (const effect of state.effects) effect();
     await flush();
@@ -2086,6 +2196,14 @@ test("motion projects remain usable when tab storage cannot be read or written",
     editor.props.onSaved({ id: "next", title: "Test" });
     editor.props.newProject();
     assert.equal(render().props.id, "");
+    render().props.openProjects();
+    nodes().find(node => node.props["data-item-action"]).props.onClick();
+    assert.equal(render().props.id, "next");
+    render().props.openProjects();
+    assert.ok(nodes().some(node => node.props["aria-current"] === true));
+    nodes().find(node => node.type === "Button" && node.props.children.includes("新建项目")).props.onClick();
+    assert.equal(render().props.id, "");
+    assert.equal(render().props.sidebar, false);
   }
 });
 
@@ -2095,12 +2213,20 @@ test("login renders without initializing authenticated workspace consumers", () 
   const { AppShell } = loadSource("../src/app/app-shell.tsx", {
     react: { ...state.react, lazy },
     "react-router-dom": { useMatch: pattern => pattern === path ? {} : null },
+    "@/lib/deprecated-browser-persistence": { purgeDeprecatedBrowserPersistence() {} },
   });
   const components = () => descendants(state.render(AppShell)).map(node => node.type);
-  assert.ok(components().includes("AnimatedRoutes"));
+  const routes = () => descendants(state.render(AppShell)).find(node => node.type === "AnimatedRoutes");
+  assert.equal(routes().props.initial, true);
   assert.ok(!components().includes("RelayTokenPreferencesProvider"));
+  state.effects.forEach(effect => effect());
   path = "/studio";
   assert.ok(components().includes("RelayTokenPreferencesProvider"));
+  assert.equal(routes().props.initial, false);
+  path = "/canvas/:projectID";
+  assert.equal(routes().props.initial, false);
+  path = "/login";
+  assert.equal(routes().props.initial, false);
 });
 
 test("concurrent site metadata consumers share a request until the settings change", async () => {
@@ -2189,6 +2315,12 @@ test("opening queued work still navigates when browser storage is unavailable", 
   let firstState = true;
   const navigations = [];
   const events = [];
+  const store = loadSource("../src/store/image-conversations.ts", {
+    "@/store/image-conversation-session-scope": loadSource("../src/store/image-conversation-session-scope.ts"),
+  }, {
+    window: { addEventListener() {}, localStorage: { setItem() { throw new Error("storage denied"); } }, dispatchEvent: (e) => events.push(e) },
+    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
+  });
   const { ImageTaskQueue } = loadSource("../src/components/image-task-queue.tsx", {
     react: { ...state.react, useState(initial) {
       if (firstState) {
@@ -2205,20 +2337,16 @@ test("opening queued work still navigates when browser storage is unavailable", 
     "@/store/image-conversations": {
       getEffectiveImageTurnStatus: () => "queued",
       getImageTurnLoadingCounts: () => ({ queued: 1, running: 0 }),
-      ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY: "active",
-      IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT: "open-conversation",
+      requestStudioConversation: store.requestStudioConversation,
     },
     "@/store/image-turn-progress": { getImageTurnProgressSnapshot: () => ({}) },
     "@/store/canvas-task-queue": { getCanvasTaskQueueSnapshot: () => [] },
-  }, {
-    window: { localStorage: { setItem() { throw new Error("storage denied"); } }, dispatchEvent: (e) => events.push(e) },
-    CustomEvent: class { constructor(type, options) { this.type = type; this.detail = options.detail; } },
   });
   const tree = state.render(ImageTaskQueue);
   const queuedItem = descendants(tree).find((item) => item.type?.name === "QueueItem");
   queuedItem.props.onOpenConversation("conversation");
   assert.deepEqual(navigations, ["/studio"]);
-  assert.equal(events[0].type, "open-conversation");
+  assert.equal(events[0].type, store.IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT);
   assert.equal(events[0].detail.conversationId, "conversation");
 });
 
@@ -2273,6 +2401,7 @@ test("canvas queue tasks preserve terminal status, progress and navigation", () 
 test("creation queue tasks keep waiting distinct from running and preserve counts", () => {
   const opened = [];
   const { QueueItem } = loadSource("../src/components/image-task-queue.tsx", {
+    react: hooks().react,
     "@/lib/utils": { formatElapsedClock: seconds => `${seconds}s` },
     "@/lib/image-options": { isHighResolutionImageSize: () => false },
     "@/store/image-conversations": { getEffectiveImageTurnStatus: turn => turn.status },
@@ -2317,6 +2446,7 @@ test("queue toolbar distinguishes queued work from work that has started", () =>
   for (const status of ["queued", "generating"]) {
     const state = hooks();
     let firstState = true;
+    const ticks = [];
     const { ImageTaskQueue } = loadSource("../src/components/image-task-queue.tsx", {
       react: { ...state.react, useState(initial) {
         if (firstState) {
@@ -2326,7 +2456,7 @@ test("queue toolbar distinguishes queued work from work that has started", () =>
         return state.react.useState(initial);
       } },
       "react-router-dom": { useNavigate: () => () => {} },
-      "@/lib/use-now": { useNow: () => 0 },
+      "@/lib/use-now": { useNow: enabled => ticks.push(enabled) },
       "@/store/image-conversations": {
         getEffectiveImageTurnStatus: () => status,
         getImageTurnLoadingCounts: () => ({ queued: status === "queued" ? 1 : 0, running: status === "generating" ? 1 : 0 }),
@@ -2334,10 +2464,16 @@ test("queue toolbar distinguishes queued work from work that has started", () =>
       "@/store/image-turn-progress": { getImageTurnProgressSnapshot: () => ({}) },
       "@/store/canvas-task-queue": { getCanvasTaskQueueSnapshot: () => [] },
     });
-    const trigger = descendants(state.render(ImageTaskQueue)).find(node => node.type === "Button" && node.props["aria-label"]);
+    const tree = state.render(ImageTaskQueue);
+    const trigger = descendants(tree).find(node => node.type === "Button" && node.props["aria-label"]);
     const nodes = descendants(trigger);
     assert.equal(nodes.some(node => node.type === "Spinner"), status === "generating");
     assert.equal(nodes.some(node => node.type === "ClockIcon"), status === "queued");
+    tree.props.onOpenChange(true);
+    state.render(ImageTaskQueue);
+    tree.props.onOpenChange(false);
+    state.render(ImageTaskQueue);
+    assert.deepEqual(ticks, [false, status === "generating", false]);
   }
 });
 
@@ -3121,6 +3257,7 @@ test("tag creation snapshots selected assets and preserves removal from the curr
     "@/lib/my-assets-core": { createMyAssetId: () => "new-tag" },
   });
   const props = { state: { groups: [{ id: "tag", name: "品牌", assetKeys: ["self:a"] }], loading: false, busy: false, error: "", mutate: async (method, body) => { mutations.push([method, body]); return true; } }, filter: "tag", onFilterChange: value => changes.push(value), selectedKeys: ["self:a"], availableKeys: new Set(["self:a"]) };
+  props.state.rows = assetGroupRows(props.state.groups);
   const render = (extra = {}) => state.render(AssetGroupMenu, { ...props, ...extra });
   let tree = render();
   descendants(tree).find(node => node.type === "Button" && node.props.children?.includes("新建标签")).props.onClick();
@@ -3158,6 +3295,7 @@ test("bulk tag actions are directly available and preserve addition, disabled st
     },
     filter: "tag", onFilterChange() {}, selectedKeys: ["self:a", "self:b"], availableKeys: new Set(["self:a", "self:b"]),
   };
+  props.state.rows = assetGroupRows(props.state.groups);
   const render = (extra = {}) => descendants(state.render(AssetGroupMenu, { ...props, ...extra }));
   const button = (nodes, label) => nodes.find(node => node.type === "Button" && node.props.children?.includes(label));
   const nodes = render();
@@ -3175,7 +3313,7 @@ test("bulk tag actions are directly available and preserve addition, disabled st
   const failed = render({ state: { ...props.state, error: "unavailable" } });
   button(failed, "重试读取标签").props.onClick();
   assert.equal(retries, 1);
-  assert.equal(button(render({ state: { ...props.state, groups: [] } }), "添加到标签").props.disabled, true);
+  assert.equal(button(render({ state: { ...props.state, groups: [], rows: [] } }), "添加到标签").props.disabled, true);
   assert.equal(button(render({ selectedKeys: ["self:b"] }), "移出当前标签").props.disabled, true);
   assert.equal(button(render({ filter: "all" }), "移出当前标签"), undefined);
   const sidebar = render({ selectedKeys: [] });
@@ -3196,10 +3334,11 @@ test("tag row menus rename and delete only their own tag while preserving the ac
         state: { groups, loading: false, busy: false, error: "", mutate: async (method, body) => { mutations.push([method, JSON.parse(JSON.stringify(body))]); return true; } },
         filter, onFilterChange: value => changes.push(value), selectedKeys: [], availableKeys: new Set(), group: groups[1],
       };
+      props.state.rows = assetGroupRows(groups);
       const render = (extra = {}) => descendants(state.render(AssetGroupMenu, { ...props, ...extra }));
       let nodes = render();
       assert.ok(nodes.find(node => node.props?.["aria-label"] === "标签“标签2”的操作"));
-      nodes.find(node => node.type === "DropdownMenuItem" && node.props.children.includes(operation === "delete" ? "删除标签" : "重命名标签")).props.onSelect();
+      nodes.find(node => node.type === "DropdownMenuItem" && node.props.children.includes(operation === "delete" ? "删除标签" : "编辑标签")).props.onSelect();
       nodes = render({ filter: "one" });
       assert.deepEqual(mutations, [], "opening an action does not mutate tags");
       if (operation === "delete") {
@@ -3780,7 +3919,7 @@ test("canvas closed overlays skip content work and retain reopen and action beha
   const calls = [];
   const state = {
     nodeInfo: null, shortcutsOpen: false, pendingPanoramaImport: null, stopTargetNodeID: "", stoppingPromptOptimization: false, clearConfirmationOpen: false,
-    canvasMenuOpen: false, projectMenuOpen: false, title: "画布", background: "dots", showImageInfo: false,
+    canvasMenuOpen: false, projectMenuOpen: false, logicalNodes: [{ id: "script" }], title: "画布", background: "dots",
     documentRef: { current: { id: "current" } }, historyRef: { current: [1] }, redoRef: { current: [] },
     get projects() { projectReads++; return [{ id: "current", title: "画布", node_count: 1 }]; },
     nodes: [{ id: "script", type: "script" }], nodesRef: { get current() { nodeReads++; return state.nodes; } },
@@ -3791,7 +3930,7 @@ test("canvas closed overlays skip content work and retain reopen and action beha
     finishPanoramaImport: value => calls.push(["import", value]), confirmStopGeneration: () => calls.push(["stop"]),
     resetCanvas: () => calls.push(["clear"]), navigate() {}, runProject: value => calls.push(["activate", value]),
     canvasConfigInputs: () => [], connections: [], requestCanvasImageUpload() {}, exportImage() {}, exportProjectArchive() {}, undo() {}, redo() {},
-    importRef: { current: null }, pushHistory() {}, backgroundRef: { current: "dots" }, showImageInfoRef: { current: false }, setBackground() {}, setShowImageInfo() {},
+    importRef: { current: null }, pushHistory() {}, backgroundRef: { current: "dots" }, setBackground() {},
   };
   function render(expression) {
     const overlay = overlays.find(node => node.openingElement.attributes.properties.some(attr => ts.isJsxAttribute(attr) && attr.name.text === "open" && attr.initializer?.getText(source) === `{${expression}}`));
@@ -3892,15 +4031,15 @@ test("canvas hidden side panel skips node changes but refreshes on reopen and ac
     react:{...hooks().react,memo:(component,comparator)=>{if(comparator)compare=comparator;return component;}},
     '@/lib/use-stable-callback':{useStableCallback:handler=>handler},
   });
-  const props={sessionKey:'account',open:false,nodes:[],selectedNodeIDs:new Set(),width:300,tab:'canvas',libraryImages:[],libraryLoading:false,onOpenChange(){},onWidthChange(){},onTabChange(){},onFocusNode(){},onInsertLibraryImage(){},onOpenAssets(){},onInsertPrompt(){}};
+  const props={sessionKey:'account',open:false,nodes:[],selectedNodeIDs:new Set(),width:300,tab:'canvas',generationResults:[],onOpenChange(){},onWidthChange(){},onTabChange(){},onFocusNode(){},onInsertResult(){},onOpenAssets(){},onInsertPrompt(){}};
   CanvasSidePanel(props);
   assert.equal(typeof compare,'function');
-  const next={...props,nodes:[{id:'new'}],selectedNodeIDs:new Set(['new']),libraryImages:[{id:'new-image'}]};
+  const next={...props,nodes:[{id:'new'}],selectedNodeIDs:new Set(['new']),generationResults:[{id:'new-image'}]};
   assert.equal(compare(props,next),true);
   assert.equal(compare(props,{...next,sessionKey:'another-account'}),false);
   assert.equal(compare(props,{...next,open:true}),false);
   const open={...next,open:true};assert.equal(compare(open,open),true);
-  for(const [key,value] of Object.entries({nodes:[],selectedNodeIDs:new Set(),width:340,tab:'assets',libraryImages:[],libraryLoading:true}))assert.equal(compare(open,{...open,[key]:value}),false,key);
+  for(const [key,value] of Object.entries({nodes:[],selectedNodeIDs:new Set(),width:340,tab:'assets',generationResults:[]}))assert.equal(compare(open,{...open,[key]:value}),false,key);
   assert.equal(compare(open,{...open,open:false}),false);
 });
 
@@ -3977,8 +4116,126 @@ test("prompt frame measures content and resize changes without resetting listene
   assert.equal(listeners.size,0);assert.equal(frames.size,0);assert.equal(disconnected,1);
 });
 
+test("illustrated library empty states keep the heading and action accessible outside decorative media", () => {
+  const { EmptyState } = loadSource("../src/components/ui/empty-state.tsx");
+  const action = { type: "button", props: { children: "清除筛选" } };
+  const media = { type: "LibraryIllustration", props: {} };
+  const nodes = descendants(EmptyState({ title: "没有匹配的工作流", headingLevel: 2, media, action }));
+  const decoration = nodes.find(node => node.type === "EmptyMedia");
+  assert.equal(decoration.props["aria-hidden"], "true");
+  assert.equal(decoration.props.children, media);
+  const heading = nodes.find(node => node.props.role === "heading");
+  assert.equal(heading.props["aria-level"], 2);
+  assert.equal(heading.props.children, "没有匹配的工作流");
+  assert.equal(nodes.find(node => node.type === "EmptyContent").props.children, action);
+});
+
+test("only startup shows the full animation and consecutive loading steps share one delay", async () => {
+  const { LoadingState } = loadSource("../src/components/ui/loading-state.tsx");
+  const timers = new Map();
+  let now = 0;
+  let nextID = 0;
+  let state = hooks();
+  let scope;
+  const { PageLoadingScope, PageLoading, ContentLoading } = loadSource("../src/components/page-loading.tsx", {
+    react: {
+      createContext: () => "LoadingContext",
+      useContext: () => scope,
+      useRef: initial => state.react.useRef(initial),
+      useState: initial => state.react.useState(initial),
+      useLayoutEffect: effect => state.react.useEffect(effect),
+    },
+    "@/components/ui/loading-state": { LoadingState },
+  }, {
+    performance: { now: () => now },
+    queueMicrotask,
+    window: {
+      setTimeout(callback, delay) {
+        timers.set(++nextID, { callback, deadline: now + delay });
+        return nextID;
+      },
+      clearTimeout(id) { timers.delete(id); },
+    },
+  });
+  const route = initial => {
+    state = hooks();
+    scope = state.render(PageLoadingScope, { initial }).props.value;
+  };
+  const mount = (label, component = PageLoading) => {
+    state = hooks();
+    const pending = state.render(component, { label });
+    assert.equal(pending.props["aria-hidden"], "true");
+    assert.equal(pending.props.role, undefined);
+    assert.equal(pending.props.children, undefined);
+    return state.effects[0]();
+  };
+  route(true);
+  const cancel = mount("正在加载页面");
+  now = 50;
+  cancel();
+  await Promise.resolve();
+  assert.equal(timers.size, 0);
+
+  route(true);
+  const routeStartedAt = now;
+  const finishRoute = mount("正在加载页面");
+  now += 200;
+  finishRoute();
+  const finishAuth = mount("正在验证登录状态");
+  await Promise.resolve();
+  assert.equal(timers.size, 1);
+  const [timer] = timers.values();
+  assert.equal(timer.deadline - routeStartedAt, 300);
+  now = timer.deadline;
+  timer.callback();
+  const auth = state.render(PageLoading, { label: "正在验证登录状态" });
+  const initial = descendants(auth.type(auth.props));
+  assert.ok(initial.some(node => node.type === "GenerationDots" && node.props.active));
+  assert.ok(!initial.some(node => node.type === "Spinner" || node.type === "img"));
+  finishAuth();
+
+  const finishData = mount("正在加载画布", ContentLoading);
+  assert.equal(timers.size, 0);
+  const content = state.render(ContentLoading, { label: "正在加载画布" });
+  const nodes = descendants(content.type(content.props));
+  assert.equal(nodes.filter(node => node.props.role === "status").length, 1);
+  assert.equal(nodes[0].props["aria-label"], "正在加载画布");
+  assert.ok(nodes.some(node => node.type === "Spinner"));
+  assert.ok(!nodes.some(node => node.type === "GenerationDots" || node.type === "Progress"));
+  const skeleton = { type: "Skeleton", props: {} };
+  const grid = state.render(ContentLoading, { label: "正在同步资产", children: skeleton });
+  assert.equal(grid.props.role, "status");
+  assert.ok(descendants(grid).includes(skeleton));
+  finishData();
+  await Promise.resolve();
+
+  for (const step of ["正在重新加载", "正在加载其他页面", "正在返回原页面"]) {
+    if (step !== "正在重新加载") route(false);
+    const finish = mount(step);
+    const [scheduled] = timers.values();
+    assert.equal(scheduled.deadline - now, 300);
+    now = scheduled.deadline;
+    scheduled.callback();
+    const page = state.render(PageLoading, { label: step });
+    const navigation = descendants(page.type(page.props));
+    assert.ok(navigation.some(node => node.type === "Progress" && node.props.value === null));
+    assert.ok(!navigation.some(node => node.type === "GenerationDots"));
+    finish();
+    await Promise.resolve();
+    assert.equal(timers.size, 0);
+  }
+});
+
+test("compact loading keeps its spinner decorative", () => {
+  const { LoadingState } = loadSource("../src/components/ui/loading-state.tsx");
+  const compact = descendants(LoadingState({ compact: true, label: "正在读取" }));
+  assert.equal(compact.find(node => node.type === "Spinner").props["aria-hidden"], "true");
+});
+
 test("global notifications supply the same icon family for every status and close action", () => {
+  const { ErrorIndicator } = loadSource("../src/components/error-alert.tsx");
   const { default: App } = loadSource("../src/App.tsx", {
+    "@/components/error-alert": { ErrorIndicator },
     "react-dom": { createPortal: child => child },
     "@/lib/use-color-theme": { useColorTheme: () => "dark" },
     "@/lib/overlay-layers": { OVERLAY_LAYER: { notification: 10 } },
@@ -3986,7 +4243,9 @@ test("global notifications supply the same icon family for every status and clos
   const toaster = descendants(App()).find(node => node.type === "Toaster");
   assert.deepEqual(Object.keys(toaster.props.icons).sort(), ["close", "error", "info", "loading", "success", "warning"]);
   assert.equal(toaster.props.icons.success.type, "CheckCircleIcon");
-  assert.equal(toaster.props.icons.error.type, "WarningCircleIcon");
+  assert.equal(toaster.props.icons.error.type, ErrorIndicator);
+  assert.ok(descendants(ErrorIndicator()).some(node => node.type === "WarningCircleIcon"));
+  assert.equal(toaster.props.toastOptions.closeButtonAriaLabel, "关闭提示");
   assert.equal(toaster.props.icons.loading.type, "Spinner");
   assert.equal(toaster.props.icons.close.type, "XIcon");
   assert.equal(toaster.props.closeButton, true);
@@ -4432,16 +4691,20 @@ test("disposing a panel resize cancels pending width writes and removes pointer 
 
 test("combined model and reasoning picker remembers each model and locks unavailable choices", () => {
   const state = hooks();
+  const { ReasoningEffortPicker } = loadSource("../src/components/reasoning-effort-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort });
   const { CanvasAgentReasoningPicker } = loadSource("../src/app/canvas/canvas-agent-reasoning-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort, "./agent/canvas-agent-model-settings": agentModelSettings });
   let config = { modelSettings: { "gpt-6.1-sol": { reasoningEffort: "high" } } };
   const models = [{ value: "gpt-6.1-sol", label: "gpt-6.1-sol" }, { value: "custom-model", label: "custom-model" }];
   const changes = [];
-  const render = (model = "gpt-6.1-sol", disabled = false) => descendants(state.render(CanvasAgentReasoningPicker, { canvasEfforts: { "gpt-6.1-sol": ["low", "medium", "high"] }, preference: "medium", config, model, models, disabled, onModelChange: value => changes.push(value), onChange: patch => { config = { ...config, ...patch }; } }));
+  const render = (model = "gpt-6.1-sol", disabled = false) => {
+    const picker = CanvasAgentReasoningPicker({ canvasEfforts: { "gpt-6.1-sol": ["low", "medium", "high"] }, preference: "medium", config, model, models, disabled, onModelChange: value => changes.push(value), onChange: patch => { config = { ...config, ...patch }; } });
+    return descendants(state.render(ReasoningEffortPicker, picker.props));
+  };
   let nodes = render();
   assert.equal(nodes.find(node => node.type === "Slider").props["aria-valuetext"], "高");
   nodes.find(node => node.type === "Slider").props.onValueChange([1]);
   assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "low");
-  nodes.find(node => node.type === "CanvasAgentModelPicker").props.onChange("custom-model");
+  nodes.find(node => node.type === "ModelPicker").props.onValueChange("custom-model");
   assert.deepEqual(changes, ["custom-model"]);
   nodes = render("custom-model");
   assert.equal(nodes.some(node => node.type === "Slider"), false);
@@ -4453,8 +4716,26 @@ test("combined model and reasoning picker remembers each model and locks unavail
   nodes = render();
   nodes.find(node => node.type === "Button" && node.props.children === "自动").props.onClick();
   assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "auto");
-  assert.equal(render().find(node => node.type === "Slider").props["aria-valuetext"], "偏好 · 中");
+  assert.equal(render().find(node => node.type === "Slider").props["aria-valuetext"], "自动");
   assert.equal(nodes.some(node => node.props?.["aria-label"] === "恢复自动思考"), false);
+});
+
+test("explicit reasoning choices keep server-provided levels and never add an automatic option", () => {
+  const state = hooks();
+  const { ReasoningEffortPicker } = loadSource("../src/components/reasoning-effort-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort });
+  const values = [];
+  const choice = { options: ["minimal", "high", "xhigh"], value: "high", onChange: level => values.push(level) };
+  const nodes = descendants(state.render(ReasoningEffortPicker, {
+    label: "Codex 模型", model: "m", selection: { models: [{ value: "m", label: "测试模型" }], onModelChange() {} }, choice,
+  }));
+  assert.equal(nodes.find(node => node.type === "InputGroupButton").props["aria-label"], "模型与思考强度：测试模型，高");
+  const buttons = nodes.filter(node => node.type === "Button");
+  assert.deepEqual(buttons.map(item => item.props.children), ["极低", "高", "超高"]);
+  const slider = nodes.find(node => node.type === "Slider");
+  assert.equal(slider.props["aria-valuetext"], "高");
+  slider.props.onValueChange([0]);
+  buttons.at(-1).props.onClick();
+  assert.deepEqual(values, ["minimal", "xhigh"]);
 });
 
 test("Agent context budget validates changes, saves presets and blocks edits during execution", () => {
@@ -4667,6 +4948,18 @@ test("only the current visible running reply animates and model completion ends 
   assert.equal(duringText.find(node => node.type === "CanvasAgentExecutionTrace").props.streamingTextID, "text");
 });
 
+test("Agent references and node links show the same icon as their canvas node when no thumbnail is available", () => {
+  const { CanvasAgentAttachmentChip } = loadSource("../src/app/canvas/canvas-agent-attachments.tsx");
+  const { CanvasAgentNodeChip } = loadSource("../src/app/canvas/canvas-agent-node-chip.tsx");
+  for (const [type, { icon }] of Object.entries(canvasNodeIcons.nodeMeta)) {
+    const node = { id: "reference", type, title: "素材" };
+    const attachment = CanvasAgentAttachmentChip({ attachment: node });
+    const link = CanvasAgentNodeChip({ node });
+    assert.ok(descendants(attachment).some(item => item.type === icon), type);
+    assert.ok(descendants(link).some(item => item.type === icon), type);
+  }
+});
+
 test("attachment chips display lazy thumbnails while previewing the original", () => {
   const state = hooks(), previews = [];
   const { CanvasAgentAttachmentChip } = loadSource("../src/app/canvas/canvas-agent-attachments.tsx", { react: state.react });
@@ -4771,9 +5064,9 @@ test("compact usage exposes exact counts and details through accessible icon met
 test("video studio keeps shots static until the current render has a saved video", async () => {
   const state = hooks();
   const frames = await import("../src/app/motion/motion-frame.tsx");
-  const hasExport = nodes => nodes.some(n => n.type === "Button" && [n.props.children].flat().includes("导出视频"));
+  const hasExport = nodes => nodes.some(n => n.type === "Button" && n.props["aria-label"] === "导出视频");
   const { Storyboard } = loadSource("../src/app/motion/storyboard.tsx", {
-    react: state.react,
+    react: { ...state.react, lazy: (await import("react")).lazy },
     "@/lib/motion": await import("../src/lib/motion.ts"),
     "./motion-frame": frames,
     "./project": await import("../src/app/motion/project.ts"),
@@ -4797,13 +5090,99 @@ test("video studio keeps shots static until the current render has a saved video
     assert.ok(nodes.filter(n => n.type === frames.Frame && !n.props.preview).length >= 2);
     if (args[0] === "rendering") {
       const status = nodes.find(n => n.props.role === "status");
-      assert.ok([status.props.children].flat().some(child => child?.props?.children?.includes(args[3] ? "任务排队中" : `渲染中 · ${args[1]}%`)));
+      const expectedStatus = args[3] ? "任务排队中" : `渲染中 · ${args[1]}%`;
+      assert.ok(descendants(status).some(node => node.props.children === expectedStatus));
     }
   }
   const complete = render("complete", 0, video);
   assert.equal(complete.find(n => n.type === "MediaVideoPlayer").props.src, video.url);
   assert.ok(hasExport(complete));
   assert.ok(complete.some(n => n.props["aria-label"]?.includes("秒开始")));
+});
+
+test("production shows live activity once and keeps previous rounds in history", async () => {
+  const state = hooks();
+  const motion = await import("../src/lib/motion.ts");
+  const projectModule = await import("../src/app/motion/project.ts");
+  const { Storyboard } = loadSource("../src/app/motion/storyboard.tsx", {
+    react: { ...state.react, lazy }, "@/lib/motion": motion, "./project": projectModule,
+  });
+  const { ProductionActivity } = loadSource("../src/app/motion/production-activity.tsx", { "@/lib/motion": motion });
+  const brief = { size: "16:9", resolution: "1080p", seconds: 10, fps: 60, audio: false,
+    shots: [{ start: 0, chapter: "第一幕" }, { start: 4, chapter: "第二幕" }] };
+  const frames = [{ image: "a", time: 1 }, { image: "b", time: 3 }];
+  const events = [{ phase: "authoring", detail: "已接收 25 个字符" }];
+  const jumps = [];
+  const render = (stage = "rendering", queued = false) => {
+    const project = { stage, brief, events };
+    const flow = projectModule.projectFlow(project, events.at(-1).phase, frames.length, 0, queued, false, 2);
+    const nodes = descendants(state.render(Storyboard, {
+      project, flow, events, frames, tab: "process", shot: 0, navigate: (...args) => jumps.push(args),
+    }));
+    const live = nodes.find(n => n.type === "ProductionActivity");
+    return {
+      activity: live && live.props.detail,
+      views: live ? descendants(ProductionActivity(live.props)) : [],
+      log: nodes.filter(n => n.type === "TraceDescription").map(n => n.props.children),
+      history: nodes.some(n => n.props["aria-label"] === "制作记录"),
+    };
+  };
+  const writing = render();
+  assert.equal(writing.activity, events[0].detail);
+  assert.equal(writing.history, false);
+  assert.equal(render("rendering", true).activity, undefined);
+  writing.views.find(n => n.props["aria-label"]?.startsWith("查看第 2 镜")).props.onClick();
+  assert.deepEqual(jumps.pop(), ["plan", 1, "shots"]);
+  events.push({ phase: "checking", detail: "第 1 版" });
+  const checking = render();
+  assert.deepEqual(checking.log, [events[0].detail]);
+  assert.deepEqual(checking.views.filter(n => n.type === "img").map(n => n.props.src), ["a", "b"]);
+  assert.equal(checking.views.find(n => n.props["aria-current"] === "step").props["aria-label"].startsWith("查看第 2 镜"), true);
+  events.push({ phase: "repairing", detail: "已接收 10 个字符" });
+  assert.equal(render().views.some(n => n.type === "img"), false);
+  assert.deepEqual(render("failed").log, events.map(e => e.detail));
+});
+
+test("studio expands the selected script only in the plan and seeks from visual previews", async () => {
+  const state = hooks();
+  const projectModule = await import("../src/app/motion/project.ts");
+  const { Storyboard } = loadSource("../src/app/motion/storyboard.tsx", {
+    react: { ...state.react, lazy },
+    "@/lib/motion": await import("../src/lib/motion.ts"),
+    "./project": projectModule,
+  });
+  const brief = { size: "16:9", resolution: "1080p", seconds: 10, fps: 60, audio: true,
+    shots: [{ start: 0, chapter: "准备", description: "准备开始" }, { start: 5, chapter: "结束", description: "倒计时结束。数字变成对勾，停留两秒。" }] };
+  const frames = [1, 4, 6, 9].map(time => ({ image: String(time), time }));
+  const project = { stage: "complete", video: { url: "/test.mp4" }, brief, artifact: { frames, review: "画面完整", passes: 1 } };
+  const flow = projectModule.projectFlow(project, "", frames.length, 100, false, false);
+  const jumps = [];
+  const render = tab => descendants(state.render(Storyboard, {
+    project, flow, events: [], tab, shot: 1, navigate: (...args) => jumps.push(args),
+  }));
+  const second = nodes => nodes.find(node => node.props["aria-label"]?.startsWith("第 2 镜"));
+  const plan = render("plan");
+  assert.equal(plan.some(node => node.type === "img"), false);
+  const script = brief.shots[1].description;
+  const hasScript = nodes => nodes.some(node => node.props.children === script);
+  assert.ok(plan.some(node => node.props.children === "倒计时结束。"));
+  assert.equal(hasScript(plan), false);
+  second(plan).props.onClick();
+  assert.equal(hasScript(render("plan")), true);
+  assert.equal(second(render("plan")).props["aria-expanded"], true);
+  assert.deepEqual(jumps.pop(), ["plan", 1, "shots"]);
+  const process = render("process");
+  assert.equal(hasScript(process), false);
+  assert.equal(process.some(node => node.props.children === "倒计时结束。"), false);
+  assert.deepEqual(process.filter(n => n.type === "img").map(n => n.props.src), ["1","4","6","9"]);
+  second(process).props.onClick();
+  assert.deepEqual(jumps.pop(), ["video", 1, "shots"]);
+  const video = render("video");
+  assert.equal(video.some(n => n.props["aria-label"] === "分镜脚本"), false);
+  assert.equal(hasScript(video), false);
+  assert.equal(video.some(node => node.props.children === "倒计时结束。"), false);
+  assert.deepEqual(video.filter(n => n.type === "img").map(n => n.props.src), ["4", "9"]);
+  assert.equal(second(video).props["aria-current"], "step");
 });
 
 test("asset list cancellation applies before starting a request, while sharing it, and on cache hits", async () => {
@@ -4856,7 +5235,7 @@ test("motion pagination shares pending work and ignores late pages after deletio
   const pages = [];
   const messages = [];
   const project = { id: "one", title: "Project" };
-  const { Workspace } = loadSource("../src/app/motion/page.tsx", {
+  const { Workspace } = loadSource("../src/app/motion/workspace.tsx", {
     react: state.react,
     "react-router-dom": { useLocation: () => ({}) },
     sonner: { toast: { error: value => messages.push(value) } },
@@ -4875,7 +5254,7 @@ test("motion pagination shares pending work and ignores late pages after deletio
     AbortController,
     matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     sessionStorage: { getItem: () => "" },
-  }, "\nexport { Workspace };");
+  });
   const render = () => descendants(state.render(Workspace, { sessionKey: "test" }));
   const more = () => render().find(node => node.type === "Button" && node.props.size === "sm").props;
   render();
@@ -4933,4 +5312,149 @@ test("usage chart labels preserve server calendar days west of UTC", () => {
   }, "\nexport { formatUsageDate };");
   const expected = new Intl.DateTimeFormat("zh-CN", { timeZone: "UTC", day: "2-digit", month: "2-digit" });
   assert.equal(formatUsageDate("2026-01-01"), expected.format(new Date("2026-01-01")));
+});
+
+test("canvas composer keeps references mounted on media updates and refreshes text tooltips", () => {
+  const state = hooks();
+  const { CanvasConfigComposer } = loadSource("../src/app/canvas/canvas-config-composer.tsx", {
+    react: state.react,
+    "./use-contenteditable-reference-targets": { useContentEditableReferenceTargets: () => [] },
+    "@/app/canvas/canvas-config-inputs": canvasConfigInputs,
+  }, { document: { createElement: () => ({ dataset: {} }) } });
+  const editor = { chips: [], append(chip) { this.chips.push(chip); }, set textContent(_) { this.chips = []; } };
+  function render(text, url) {
+    const inputs = [{ nodeID: "one", type: "image", url }, { nodeID: "two", type: "text", text }];
+    const tree = state.render(CanvasConfigComposer, { node: { prompt: "@[node:one]@[node:two]" }, inputs, referenceCandidates: [] });
+    descendants(tree).find(node => node.props?.contentEditable).props.ref.current = editor;
+    state.effects.forEach(effect => effect());
+  }
+  render("before", "/one");
+  const first = editor.chips[0];
+  render("before", "/new");
+  assert.equal(editor.chips[0], first);
+  render("after", "/new");
+  assert.equal(editor.chips[1].dataset.tooltip, "after");
+});
+
+test("shared canvas polling pauses in the background, refreshes once on return and releases its timer", async () => {
+  const state = hooks();
+  const document = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  const timers = new Set();
+  const requests = [];
+  const { default: SharedCanvas } = loadSource("../src/app/canvas/shared-page.tsx", {
+    react: { ...state.react, memo: component => component },
+    "react-router-dom": { useParams: () => ({ token: "fixture" }) },
+    "@/app/canvas/canvas-viewport": { canvasGridMetrics: () => ({}) },
+    "./canvas-document-equality": { canvasDocumentValuesEqual },
+    "@/services/api/canvas": { fetchSharedCanvas: () => new Promise(resolve => requests.push(resolve)) },
+  }, { AbortController, window: {
+    document, setTimeout: callback => { timers.add(callback); return callback; }, clearTimeout: callback => timers.delete(callback),
+  } });
+  state.render(SharedCanvas);
+  const cleanup = state.effects[0]();
+  const change = visibility => {
+    document.visibilityState = visibility;
+    document.dispatchEvent(new Event("visibilitychange"));
+  };
+  assert.equal(requests.length, 1);
+  change("hidden");
+  requests[0]({ document: { id: "a", nodes: [], connections: [] } });
+  await flush();
+  assert.equal(timers.size, 0);
+  change("visible");
+  change("hidden");
+  change("visible");
+  assert.equal(requests.length, 2);
+  requests[1]({ document: { id: "a", nodes: [], connections: [] } });
+  await flush();
+  assert.equal(timers.size, 1);
+  change("hidden");
+  assert.equal(timers.size, 0);
+  cleanup();
+  change("visible");
+  assert.equal(requests.length, 2);
+});
+
+test("motion browser reviews the repaired source before encoding, persists approval and resumes without new model calls", async () => {
+  const { directorReply } = await import("../src/app/motion/project.ts");
+  const brief = {
+    title: "光", concept: "日出", direction: "金色", summary: "照亮海面", seconds: 3, audio: false,
+    fps: 24, size: "16:9", resolution: "720p", shots: [{ start: 0, chapter: "日出", description: "太阳升起" }],
+  };
+  const project = { ...directorReply({ id: "film", taskId: "plan", revision: 1, turns: [] }, JSON.stringify(brief)),
+    model: "text", taskId: "make", stage: "rendering", renderer: "hyperframes", prompt: "日出" };
+  const requests = [], saves = [], encoded = [], uploads = [];
+  const frames = [{ time: 0.5, image: "early" }, { time: 2.5, image: "late" }];
+  let closed = 0;
+  let encodeError = true;
+  async function run(active) {
+    const state = hooks();
+    const { useVideoProject } = loadSource("../src/app/motion/use-video-project.ts", {
+      react: state.react, "./project": await import("../src/app/motion/project.ts"),
+      "@/lib/session": { getCachedAuthSession: () => ({ key: "session" }) },
+      "@/lib/motion": await import("../src/lib/motion.ts"),
+      "@/services/api/image-conversations": {
+        fetchImageConversationHistoryItem: async () => ({ item: active }),
+        mergeImageConversationHistory: async ([item]) => saves.push(item),
+      },
+      "@/lib/api": {
+        fetchCreationTasks: async () => ({ items: [] }),
+        createVideoGenerationTask: async input => {
+          requests.push(input);
+          const files = { "main.js": requests.length === 1 ? "broken" : "fixed" };
+          const review = input.production.inspection?.frames ? "通过" : "";
+          return { id: input.clientTaskId, status: "success", data: [{ motion_artifact: { files, review } }] };
+        },
+      },
+      "./browser-render": { prepareBrowser: async () => ({
+        open: async source => ({ source, close: () => closed++ }),
+        inspect: async film => {
+          if (film.source.files["main.js"] === "broken") throw new Error("missing draw");
+          return { frames, cuts: "sheet" };
+        },
+        encode: async film => {
+          encoded.push(film.source.review);
+          if (encodeError) throw new Error("encoder stopped");
+          return new Blob(["test"]);
+        },
+      }) },
+      "@/services/file-storage": {
+        uploadMediaBlob: async blob => {
+          uploads.push(await blob.text());
+          return { storageKey: "server:result", url: "/stored" };
+        },
+      },
+      "@/services/generation-result-storage": {
+        ensureGeneratedMediaAsset: async (_, item) => assert.equal(item.storageKey, "server:result"),
+      },
+    }, { AbortController, DOMException, URL, Blob });
+    const render = () => state.render(() => useVideoProject("film", "session", () => {}));
+    render();
+    const dispose = state.effects[0]();
+    await flush();
+    render();
+    const cleanup = state.effects[1]();
+    await flush();
+    await flush();
+    cleanup();
+    dispose();
+  }
+  await run(project);
+  assert.deepEqual(requests.map(r => r.clientTaskId), ["make", "make-1", "make-2"]);
+  assert.match(requests[1].production.inspection.feedback, /missing draw/);
+  assert.equal(requests[2].production.files["main.js"], "fixed");
+  assert.equal(requests[2].production.inspection.frames, frames);
+  assert.deepEqual(encoded, ["通过"]);
+  assert.deepEqual(saves.map(s => s.stage), ["rendering", "failed"]);
+  assert.equal(saves[0].artifact.passes, 2);
+  assert.equal(saves[1].failedPhase, "rendering");
+  assert.equal(closed, 3);
+  encodeError = false;
+  await run(saves[0]);
+  assert.equal(requests.length, 3);
+  assert.equal(saves.at(-1).stage, "complete");
+  assert.equal(saves.at(-1).video.url, "/stored");
+  assert.equal(saves.at(-1).video.storageKey, "server:result");
+  assert.equal(closed, 4);
+  assert.deepEqual(uploads, ["test"]);
 });

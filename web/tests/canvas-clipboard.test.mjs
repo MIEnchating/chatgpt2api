@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createScriptProject } from "../src/app/canvas/canvas-script.ts";
-import { normalizeCanvasClipboard, remapCanvasNodeReferences } from "../src/app/canvas/canvas-clipboard.ts";
+import { copyCanvasSettings, copyCanvasInputs, normalizeCanvasClipboard, remapCanvasNodeReferences } from "../src/app/canvas/canvas-clipboard.ts";
 import { expandCanvasBatchNodeIDs, reconcileCanvasBatchesAfterRemoval } from "../src/app/canvas/canvas-batches.ts";
 import { buildCanvasGenerationContext } from "../src/app/canvas/canvas-generation-context.ts";
 
@@ -234,4 +234,46 @@ test("production export retains actual metadata, freshness, and quality review w
  const copy=remapCanvasNodeReferences(restored.nodes[0],map);
  assert.equal(copy.script_project.merged_video_node_id,"new-movie");assert.equal(copy.script_project.shots[0].video_node_id,"new-clip");assert.equal(copy.script_project.shots[0].video_prompt_outdated,true);assert.deepEqual(copy.script_project.shots[0].quality_review,project.shots[0].quality_review);
  nodes[1].media_metadata.duration_ms=-1;assert.equal(normalizeCanvasClipboard({nodes,connections:[]}),null);
+});
+
+test("clipboard accepts only registered string node types", () => {
+  for (const type of ["constructor", "__proto__", ["image"], "unregistered"]) {
+    assert.equal(normalizeCanvasClipboard({ nodes: [node("unknown", { type })] }), null);
+  }
+});
+
+test("copied generation nodes inherit only incoming connections and live, unique group resources", () => {
+  const nodes = [node("g",{type:"group"}), node("a",{group_id:"g",url:"a.png"}), node("b",{group_id:"g",type:"text",prompt:"scene"}), node("copy",{group_id:"g",url:"own.png"})];
+  const edges = [["g","original"],["a","original"],["original","b"]].map(([from_node_id,to_node_id],i)=>({id:String(i),from_node_id,to_node_id}));
+  let i=0;
+  const incoming=copyCanvasInputs(edges,"original","copy",()=> "copy"+i++);
+  assert.deepEqual(incoming.map(e=>[e.from_node_id,e.to_node_id,e.id]),[["g","copy","copy0"],["a","copy","copy1"]]);
+  const context=buildCanvasGenerationContext("copy",nodes,incoming,"test");
+  assert.deepEqual(context.referenceImageURLs,["a.png"]);
+  assert.equal(context.prompt,"test\n\nscene");
+  nodes[2].group_id=undefined;
+  assert.equal(buildCanvasGenerationContext("copy",nodes,incoming,"test").prompt,"test");
+});
+
+test("a pasted result keeps the media without claiming the original canvas task", () => {
+  const audio = node("sound", { type: "audio", url: "/voice.wav", generation_status: "success",
+    task_id: "voice", audio_task_id: "voice", audio_task_result_id: "voice", generation_started_at: 10 });
+  const copy = remapCanvasNodeReferences(audio, new Map());
+  assert.equal(copy.url, audio.url);
+  assert.equal(copy.task_id, undefined);
+  assert.equal(copy.audio_task_id, undefined);
+  assert.equal(copy.audio_task_result_id, undefined);
+  assert.equal(remapCanvasNodeReferences({ ...audio, generation_status: "loading" }, new Map()).generation_status, "idle");
+});
+
+test("copying generation settings detaches tasks, outputs and references", () => {
+  const source = node("v", { type: "video", prompt: "@[node:a] 推进", url: "result", task_id: "task",
+    generation_video_seconds: 5, generation_video_audio: false, generation_video_last_frame_url: "frame",
+    camera_control: { enabled: true }, generation_video_parameters: { speed: 2 }, batch_root_id: "root" });
+  const copy = copyCanvasSettings(source);
+  assert.deepEqual(copy, { prompt: "推进", generation_video_seconds: 5, generation_video_audio: false,
+    camera_control: { enabled: true }, generation_video_parameters: { speed: 2 } });
+  assert.notEqual(copy.camera_control, source.camera_control);
+  assert.deepEqual(copyCanvasSettings(node("t", { type: "text", prompt: "成品", composer_content: "写诗" })), { composer_content: "写诗" });
+  assert.equal(copyCanvasSettings(node("i", { prompt: "旧" }), "新").prompt, "新");
 });

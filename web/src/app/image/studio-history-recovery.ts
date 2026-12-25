@@ -2,7 +2,7 @@ import { fetchCreationTasks, type CreationTaskRequestOptions } from "@/lib/api";
 import { mergeCreationTaskList } from "@/lib/image-task-state";
 import { ensureGeneratedMediaAsset, persistCreationTaskOutputs } from "@/services/generation-result-storage";
 import { getEffectiveImageTurnStatus, isImageConversationHistorySummaryOnly, type ImageConversation } from "@/store/image-conversations";
-import { deriveTurnStatus, deriveTurnStatusFromTaskMap, imageDataIndexForTask, imageTaskIdForImage, isTurnInProgress, taskDataToStoredImage } from "./studio-task-results";
+import { deriveTurnStatus, deriveTurnStatusFromTaskMap, imageTaskOutputIndices, imageTaskIdForImage, taskDataToStoredImage } from "./studio-task-results";
 
 const MISSING_RECOVERABLE_TASK_ID_ERROR = "页面刷新或任务中断，未找到可恢复的任务 ID";
 
@@ -25,8 +25,8 @@ async function syncConversationCreationTasks(
   const taskIds = new Set<string>();
   const assetContextByTaskID = new Map<string, { prompt: string; source: string; metadata?: Record<string, unknown> }>();
   items.forEach((conversation) => conversation.turns.forEach((turn) => turn.images.forEach((image) => {
-    if (!image.taskId) return;
-    if (image.status === "loading") taskIds.add(image.taskId);
+    if (!image.taskId || image.status !== "loading") return;
+    taskIds.add(image.taskId);
     assetContextByTaskID.set(image.taskId, {
       prompt: turn.prompt,
       source: turn.source === "workflow" ? "工作流" : "生成视频",
@@ -57,9 +57,9 @@ async function syncConversationCreationTasks(
     if (isImageConversationHistorySummaryOnly(conversation)) {
       return conversation;
     }
-    let completedActiveTurn = false;
     const turns = conversation.turns.map((turn) => {
-      if (turn.studioAgent) return turn;
+      if (turn.studioAgent || !turn.images.some(image => image.status === "loading" && image.taskId && taskMap.has(image.taskId))) return turn;
+      const outputIndices = imageTaskOutputIndices(turn.images);
       let turnChanged = false;
       const images = turn.images.map((image, imageIndex) => {
         if (image.status !== "loading" || !image.taskId) {
@@ -69,7 +69,7 @@ async function syncConversationCreationTasks(
         if (!task) {
           return image;
         }
-        const nextImage = taskDataToStoredImage(image, task, imageDataIndexForTask(turn.images, imageIndex), turn.visibility);
+        const nextImage = taskDataToStoredImage(image, task, outputIndices[imageIndex], turn.visibility);
         if (nextImage !== image) {
           turnChanged = true;
         }
@@ -79,31 +79,13 @@ async function syncConversationCreationTasks(
         return turn;
       }
       const derived = deriveTurnStatusFromTaskMap(turn, images);
-      const nextTurn = {
-        ...turn,
-        ...derived,
-        images,
-      };
-      if (isTurnInProgress(turn) && !isTurnInProgress(nextTurn)) {
-        completedActiveTurn = true;
-      }
-      return nextTurn;
+      return { ...turn, ...derived, images };
     });
     if (!turns.some((turn, index) => turn !== conversation.turns[index])) {
       return conversation;
     }
-    const nextConversation = {
-      ...conversation,
-      turns,
-    };
-    return completedActiveTurn
-      ? {
-          ...nextConversation,
-          updatedAt: new Date().toISOString(),
-        }
-      : nextConversation;
+    return { ...conversation, turns };
   });
-
 }
 
 async function backfillConversationVideoAssets(
@@ -112,41 +94,47 @@ async function backfillConversationVideoAssets(
   signal?: AbortSignal,
 ) {
   const requests: Promise<void>[] = [];
-  items.forEach((conversation) => conversation.turns.forEach((turn) => turn.images.forEach((image, imageIndex) => {
-    const url = String(image.videoUrl || image.url || "").trim();
-    const isVideo = image.mediaType === "video" || Boolean(image.videoUrl) || String(image.mimeType || "").startsWith("video/");
-    if (!isVideo || image.status !== "success" || !image.taskId || !image.storageKey || !url) return;
-    requests.push(ensureGeneratedMediaAsset({
-      id: image.taskId,
-      status: "success",
-      mode: "video",
-      model: turn.model,
-      visibility: turn.visibility,
-      created_at: image.taskCreatedAt || turn.createdAt,
-      updated_at: image.taskUpdatedAt || conversation.updatedAt,
-    }, {
-      type: "video",
-      video_url: url,
-      url,
-      storageKey: image.storageKey,
-      storage_key: image.storageKey,
-      mime_type: image.mimeType || "video/mp4",
-      width: image.width,
-      height: image.height,
-    }, imageDataIndexForTask(turn.images, imageIndex), {
-      assetContext: {
-        prompt: turn.prompt,
-        source: turn.source === "workflow" ? "工作流" : "生成视频",
-        metadata: {
-          conversationId: conversation.id,
-          turnId: turn.id,
-          ...(turn.source === "workflow" ? { workflowId: turn.workflowId, workflowName: turn.workflowName } : {}),
-        },
-      },
-      expectedSessionKey,
-      signal,
-    }));
-  })));
+  for (const conversation of items) {
+    for (const turn of conversation.turns) {
+      let outputIndices: number[] | undefined;
+      for (const [imageIndex, image] of turn.images.entries()) {
+        const url = String(image.videoUrl || image.url || "").trim();
+        const isVideo = image.mediaType === "video" || Boolean(image.videoUrl) || String(image.mimeType || "").startsWith("video/");
+        if (!isVideo || image.status !== "success" || !image.taskId || !image.storageKey || !url) continue;
+        outputIndices ??= imageTaskOutputIndices(turn.images);
+        requests.push(ensureGeneratedMediaAsset({
+          id: image.taskId,
+          status: "success",
+          mode: "video",
+          model: turn.model,
+          visibility: turn.visibility,
+          created_at: image.taskCreatedAt || turn.createdAt,
+          updated_at: image.taskUpdatedAt || conversation.updatedAt,
+        }, {
+          type: "video",
+          video_url: url,
+          url,
+          storageKey: image.storageKey,
+          storage_key: image.storageKey,
+          mime_type: image.mimeType || "video/mp4",
+          width: image.width,
+          height: image.height,
+        }, outputIndices[imageIndex], {
+          assetContext: {
+            prompt: turn.prompt,
+            source: turn.source === "workflow" ? "工作流" : "生成视频",
+            metadata: {
+              conversationId: conversation.id,
+              turnId: turn.id,
+              ...(turn.source === "workflow" ? { workflowId: turn.workflowId, workflowName: turn.workflowName } : {}),
+            },
+          },
+          expectedSessionKey,
+          signal,
+        }));
+      }
+    }
+  }
   const results = await Promise.allSettled(requests);
   signal?.throwIfAborted();
   const aborted = results.find((result): result is PromiseRejectedResult => (
@@ -266,7 +254,6 @@ export async function recoverConversationHistory(
     return {
       ...conversation,
       turns,
-      updatedAt: new Date().toISOString(),
     };
   });
 
@@ -294,7 +281,6 @@ export async function recoverConversationHistory(
     const next = {
       ...conversation,
       revision: Number(conversation.revision || 0) + 1,
-      updatedAt: new Date().toISOString(),
     };
     saves.push({
       ...next,

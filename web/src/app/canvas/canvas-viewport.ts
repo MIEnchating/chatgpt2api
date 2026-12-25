@@ -23,6 +23,22 @@ export function clampCanvasZoom(value: number) {
   return Math.min(CANVAS_MAX_ZOOM, Math.max(CANVAS_MIN_ZOOM, value));
 }
 
+export function focusCanvasSelectionViewport(nodes: readonly CanvasNodeGeometry[], width: number, height: number,
+  dockHeight: number, floating?: { left: number; right: number }): CanvasViewport | null {
+  if (!nodes.length) return null;
+  const leftSpace = floating ? Math.max(0, floating.left - 12) : width;
+  const rightSpace = floating ? Math.max(0, width - floating.right - 12) : 0;
+  const available = Math.max(leftSpace, rightSpace);
+  if (available < 160 || height <= dockHeight + 120) return null;
+  const left = Math.min(...nodes.map(node => node.x));
+  const right = Math.max(...nodes.map(node => node.x + node.width));
+  const top = Math.min(...nodes.map(node => node.y)) - 36;
+  const bottom = Math.max(...nodes.map(node => node.y + node.height));
+  const zoom = clampCanvasZoom(Math.min(2, (available - 64) / (right - left), (height - dockHeight - 120) / (bottom - top)));
+  const center = leftSpace >= rightSpace ? available / 2 : width - available / 2;
+  return { zoom, x: center - (left + right) * zoom / 2, y: (height - dockHeight - (top + bottom) * zoom) / 2 };
+}
+
 export function resetCanvasViewport(canvasSize: { width: number; height: number }): CanvasViewport {
   return {
     zoom: 1,

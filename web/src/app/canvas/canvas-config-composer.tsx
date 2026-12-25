@@ -1,10 +1,7 @@
+import { nodeMeta } from "./canvas-node-icons";
 import { CanvasNodeInputContent } from "./canvas-node-input";
 import { CanvasMentionMenu } from "./canvas-mention-menu";
 import { ItemMedia } from "@/components/ui/item";
-import { FileTextIcon as FileText } from "@phosphor-icons/react/dist/csr/FileText";
-import { ImageSquareIcon as ImageIcon } from "@phosphor-icons/react/dist/csr/ImageSquare";
-import { MusicNotesIcon as Music2 } from "@phosphor-icons/react/dist/csr/MusicNotes";
-import { VideoCameraIcon as Video } from "@phosphor-icons/react/dist/csr/VideoCamera";
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { CanvasAgentAttachmentChip } from "./canvas-agent-attachments";
@@ -14,7 +11,8 @@ import {
   appendContentEditableInline,
   contentEditableTextBeforeCaret,
   copyContentEditableSelection,
-  deleteAdjacentContentEditableReference,
+  selectAdjacentReference,
+  selectReference,
   getContentEditableMentionKeyAction,
   insertPlainTextAtContentEditableSelection,
   moveContentEditableMentionIndex,
@@ -22,7 +20,7 @@ import {
   removeActiveContentEditableMention,
   serializeContentEditable,
 } from "@/app/canvas/canvas-contenteditable";
-import { CANVAS_CONFIG_REFERENCE_PATTERN, canvasConfigPromptDisplay, canvasConfigInputLabel, type CanvasConfigInput } from "@/app/canvas/canvas-config-inputs";
+import { CANVAS_CONFIG_REFERENCE_PATTERN, canvasConfigPromptDisplay, canvasConfigInputLabels, type CanvasConfigInput } from "@/app/canvas/canvas-config-inputs";
 import { ImageLightbox } from "@/components/image-lightbox";
 import { ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
 import type { CanvasNode } from "@/services/api/canvas";
@@ -45,12 +43,12 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
   const composingRef = useRef(false);
   const mentionFrameRef = useRef<number | null>(null);
   const [isComposing, setIsComposing] = useState(false);
-  const inputsRef = useRef(inputs);
+  const { labelFor } = useMemo(() => canvasConfigInputLabels(inputs), [inputs]);
+  const inputByID = useMemo(() => new Map(inputs.map(input => [input.nodeID, input])), [inputs]);
+  const lastSync = useRef<{ value: string; inputs: CanvasConfigInput[] } | null>(null);
   const composerChangeRef = useRef(onComposerChange);
-  inputsRef.current = inputs;
   composerChangeRef.current = onComposerChange;
   const value = node.composer_content ?? node.prompt ?? "";
-  const inputsSignature = JSON.stringify(inputs);
   const [mention, setMention] = useState<{ query: string } | null>(null);
   const [activeIndex, setActiveIndex] = useState(0);
   const [previewInput, setPreviewInput] = useState<CanvasConfigInput | null>(null);
@@ -61,15 +59,23 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
   const candidates = useMemo(() => {
     if (!mention) return [];
     const query = mention.query.trim().toLowerCase();
-    return referenceCandidates.filter((input) => !query || `${canvasConfigInputLabel(input, inputs)} ${input.title} ${input.text || ""}`.toLowerCase().includes(query));
-  }, [inputs, referenceCandidates, mention]);
+    return referenceCandidates.filter((input) => !query || `${labelFor(input)} ${input.title} ${input.text || ""}`.toLowerCase().includes(query));
+  }, [labelFor, referenceCandidates, mention]);
 
   useEffect(() => {
     const editor = editorRef.current;
-    if (!editor || composingRef.current) return;
+    if (!editor || composingRef.current) {
+      lastSync.current = null;
+      return;
+    }
+    // Portals update media and labels. Only token identities and text tooltips affect the editable DOM.
+    const previous = lastSync.current;
+    if (previous?.value === value && previous.inputs.length === inputs.length && inputs.every((input, index) => {
+      const prior = previous.inputs[index];
+      return prior.nodeID === input.nodeID && prior.type === input.type && prior.text === input.text;
+    })) return;
+    lastSync.current = { value, inputs };
     if (document.activeElement === editor && serializeEditor(editor) === value) return;
-    const currentInputs = inputsRef.current;
-    const inputByID = new Map(currentInputs.map((input) => [input.nodeID, input]));
     const tokens = parseComposerTokens(value);
     editor.textContent = "";
     tokens.forEach((token) => {
@@ -82,7 +88,7 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
         editor.append(createReferenceChip(input));
       }
     });
-  }, [inputsSignature, isComposing, value]);
+  }, [inputByID, inputs, isComposing, value]);
 
   function closeMention() {
     if (mentionFrameRef.current !== null) cancelAnimationFrame(mentionFrameRef.current);
@@ -188,11 +194,7 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
                 else closeMention();
                 return;
               }
-              if ((event.key === "Backspace" || event.key === "Delete") && deleteAdjacentContentEditableReference(event.key, "referenceNodeId")) {
-                event.preventDefault();
-                requestAnimationFrame(() => syncFromEditor());
-                return;
-              }
+              if (event.key === "Backspace" || event.key === "Delete") selectAdjacentReference(event, event.currentTarget);
               scheduleMention();
             }}
             onBlur={() => {
@@ -214,7 +216,7 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
               renderItem={(input) => <>
                 <ResourcePreview input={input} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate font-medium">{canvasConfigInputLabel(input, inputs.some((item) => item.nodeID === input.nodeID) ? inputs : [...inputs, input])} · {input.title}</span>
+                  <span className="block truncate font-medium">{labelFor(input)} · {input.title}</span>
                   {input.text ? <span className="block truncate text-muted-foreground">{input.text}</span> : null}
                 </span>
               </>}
@@ -222,9 +224,9 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
           ) : null}
       </div>
       {referenceTargets.map((target, index) => {
-        const input = inputs.find(item => item.nodeID === target.dataset.referenceNodeId);
+        const input = inputByID.get(target.dataset.referenceNodeId || "");
         return input ? createPortal(<CanvasAgentAttachmentChip
-          attachment={{ id: input.nodeID, type: input.type, title: canvasConfigInputLabel(input, inputs), url: input.url }}
+          attachment={{ id: input.nodeID, type: input.type, title: labelFor(input), url: input.url }}
           onPreview={() => setPreviewInput(input)}
           onRemove={() => {
             const editor = editorRef.current;
@@ -240,7 +242,7 @@ export function CanvasConfigComposer({ node, inputs, referenceCandidates, onRefe
 function ResourcePreview({ input }: { input: CanvasConfigInput }) {
   if (input.type === "image" && input.url) return <img src={input.url} alt="" className="size-9 shrink-0 rounded-md object-cover" />;
   if (input.type === "video" && input.url) return <video src={input.url} className="size-9 shrink-0 rounded-md bg-black object-cover" muted preload="metadata" />;
-  const Icon = input.type === "audio" ? Music2 : input.type === "video" ? Video : input.type === "image" ? ImageIcon : FileText;
+  const Icon = nodeMeta[input.type].icon;
   return <ItemMedia variant="icon" className="grid size-9 shrink-0 place-items-center"><Icon className="size-4" /></ItemMedia>;
 }
 
@@ -254,11 +256,9 @@ function createReferenceChip(input: CanvasConfigInput) {
 }
 
 function removeReferenceChip(chip: HTMLElement, editor: HTMLElement, onChange: (value: string, commit?: boolean) => void) {
-  const next = chip.nextSibling;
-  if (next?.nodeType === Node.TEXT_NODE && next.textContent?.startsWith(" ")) next.textContent = next.textContent.slice(1);
-  chip.remove();
-  onChange(serializeEditor(editor), true);
-  placeContentEditableCaretAtEnd(editor);
+  editor.focus({ preventScroll: true });
+  selectReference(chip);
+  if (document.execCommand("delete")) onChange(serializeEditor(editor), true);
 }
 
 function composerCaretRect(editor: HTMLElement) {

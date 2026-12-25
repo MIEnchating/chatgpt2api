@@ -1,3 +1,4 @@
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { ItemMedia } from "@/components/ui/item";
 import { Toggle } from "@/components/ui/toggle";
 
@@ -79,14 +80,15 @@ export function AspectRatioOptionButton({
       disabled={disabled}
       pressed={active}
       aria-label={ariaLabel || `${displayLabel} · ${displayDescription}`}
-      title={displayLabel}
+      data-tooltip={displayLabel}
       className={cn(
         "group flex min-w-0 items-center justify-center text-center disabled:cursor-not-allowed disabled:opacity-50",
-        layout === "preview" ? "h-10 gap-1 px-1" : layout === "inline" ? "h-8 gap-1 px-1" : "min-h-16 flex-col",
+        layout === "preview" ? "relative h-14 flex-col gap-1 px-0" : layout === "inline" ? "h-8 gap-1 px-1" : "min-h-16 flex-col",
       )}
       onClick={onClick}
     >
-      {layout === "preview" ? <><AspectRatioGlyph ratio={ratio} /><span className="font-mono text-xs">{parseAspectRatio(ratio) ? ratio : "自动"}</span></> : layout === "inline" ? (
+      {layout === "preview" && active && <CheckIcon aria-hidden="true" className="absolute top-1 right-1 size-3" />}
+      {layout === "preview" ? <><AspectRatioGlyph ratio={ratio} /><span className="text-xs tabular-nums">{parseAspectRatio(ratio) ? ratio : "自动"}</span></> : layout === "inline" ? (
         <>
           <AspectRatioGlyph ratio={ratio} />
           <span className="truncate font-mono text-xs">{displayLabel}</span>

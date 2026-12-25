@@ -1,4 +1,5 @@
 import type { CreationTask, CreationTaskData } from "@/lib/api";
+import { generationOutputBytes } from "@/lib/generation-task-contract";
 import { AUTH_SESSION_CHANGE_EVENT } from "@/lib/auth-session";
 import { isManagedImageURL } from "@/lib/authenticated-image";
 import { upsertMyAsset, type MyAsset } from "@/lib/my-assets";
@@ -90,7 +91,7 @@ export async function persistCreationTaskOutputs(
             storage_key: uploaded.storageKey,
             width: uploaded.width || item.width,
             height: uploaded.height || item.height,
-            bytes: uploaded.bytes || item.bytes,
+            bytes: uploaded.bytes || generationOutputBytes(item),
             mime_type: uploaded.mimeType || item.mime_type,
           };
         } else if (!(stored.storageKey || stored.storage_key)) {
@@ -115,7 +116,7 @@ export async function persistCreationTaskOutputs(
             ...(kind === "video" ? { video_url: uploaded.url } : { audio_url: uploaded.url }),
             storageKey: uploaded.storageKey,
             storage_key: uploaded.storageKey,
-            bytes: uploaded.bytes || item.bytes || item.size,
+            bytes: uploaded.bytes || generationOutputBytes(item),
             mime_type: uploaded.mimeType || item.mime_type || defaultMediaType(kind),
             width: uploaded.width || item.width,
             height: uploaded.height || item.height,
@@ -270,6 +271,7 @@ export function generatedMediaAsset(
   const workflowContext = task.workflow_context && typeof task.workflow_context === "object"
     ? task.workflow_context as Record<string, unknown>
     : {};
+  const bytes = generationOutputBytes(item);
   const generatedLabel = kind === "video" ? "生成视频" : "生成音频";
   const source = String(context.source || (Object.keys(workflowContext).length ? "工作流" : generatedLabel)).trim();
   const createdAt = validTaskDate(task.created_at);
@@ -281,7 +283,7 @@ export function generatedMediaAsset(
     url,
     storageKey,
     mimeType: item.mime_type || defaultMediaType(kind),
-    ...(positiveNumber(item.bytes || item.size) ? { bytes: positiveNumber(item.bytes || item.size) } : {}),
+    ...(bytes ? { bytes } : {}),
     ...(positiveNumber(item.width) ? { width: positiveNumber(item.width) } : {}),
     ...(positiveNumber(item.height) ? { height: positiveNumber(item.height) } : {}),
     ...(positiveNumber(item.duration_ms) ? { durationMs: positiveNumber(item.duration_ms) } : {}),

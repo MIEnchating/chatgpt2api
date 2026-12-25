@@ -27,6 +27,7 @@ export type StoredAuthSession = {
   creationRpmLimit: number;
   menuPaths: string[];
   apiPermissions: string[];
+  disabledModules: string[];
   menus: AuthMenuItem[];
 };
 
@@ -44,6 +45,7 @@ export function canAccessPath(session: StoredAuthSession | null | undefined, pat
   if (session.role === "admin") {
     return true;
   }
+  if (path === "/motion" && session.disabledModules.includes("motion")) return false;
   const requestedPath = canonicalMenuPath(path);
   return session.menuPaths.some((menuPath) => canonicalMenuPath(menuPath) === requestedPath);
 }

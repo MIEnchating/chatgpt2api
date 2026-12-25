@@ -1,5 +1,8 @@
+import { GenerationErrorCopy } from "@/components/generation/generation-error-copy";
+import { CanvasAgentQuestionRecord } from "./canvas-agent-interaction";
 import { CanvasAgentUsage } from "./canvas-agent-usage";
 import { canvasAgentGenerationSources, type CanvasAgentReviewItem } from "./agent/canvas-agent-generation-review";
+import { CanvasAgentGenerationTasks } from "./canvas-agent-generation-tasks";
 import { CanvasAgentPromptSearch } from "./canvas-agent-prompt-search";
 import { CanvasAgentGenerationResults } from "./canvas-agent-generation-results";
 import { canvasDocumentValuesEqual } from "./canvas-document-equality";
@@ -9,7 +12,8 @@ import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/D
 import { GitBranchIcon as GitBranch } from "@phosphor-icons/react/dist/csr/GitBranch";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { QuotesIcon as Quote } from "@phosphor-icons/react/dist/csr/Quotes";
-import { ArrowCounterClockwiseIcon as RotateCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
+import { PlayCircleIcon } from "@phosphor-icons/react/dist/csr/PlayCircle";
 import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
 import { ThumbsDownIcon as ThumbsDown } from "@phosphor-icons/react/dist/csr/ThumbsDown";
 import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/dist/csr/ThumbsUp";
@@ -25,7 +29,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { LoadingState } from "@/components/ui/loading-state";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
-import { Alert, AlertTitle, AlertDescription } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertTitle, AlertDescription } from "@/components/ui/alert";
 import { Checkpoint } from "@/components/ai-elements/checkpoint";
 import { Reasoning } from "@/components/ai-elements/reasoning";
 import { Sources } from "@/components/ai-elements/sources";
@@ -163,7 +168,7 @@ function taskUsesCanvasNodes(task: CanvasAgentTaskGroup, displayTraces: Readonly
   return task.replies.some(reply => (displayTraces.get(reply.id) || []).some(entry => {
     if (entry.type === "text") return entry.text.includes("`");
     if (entry.type !== "operation") return false;
-    return Boolean(canvasAgentOperationContext(entry, []).nodeId) || entry.tool?.name === "run_canvas_workflow" || entry.tool?.name === "merge_script_videos";
+    return Boolean(canvasAgentOperationContext(entry, []).nodeId) || entry.tool?.name === "list_generation_tasks" || entry.tool?.name === "run_canvas_workflow" || entry.tool?.name === "merge_script_videos";
   }));
 }
 
@@ -298,7 +303,11 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
   const deliveries = latest?.deliverableNodeIds?.map(id => nodes.find(node => node.id === id)).filter((node): node is CanvasNode => !!node) || [];
   const retryAt = latest && run?.assistantId === latest.id ? run.modelRetryAt : undefined;
   const generationReviews = task.replies.flatMap(reply => reply.generationReviews || []);
-  const promptSearchEntries = task.replies.flatMap(reply => (displayTraces.get(reply.id) || []).filter((entry): entry is Extract<CanvasAgentTraceEntry, { type: "operation" }> => entry.type === "operation" && entry.tool?.name === "search_prompts"));
+  const resultEntries = task.replies.flatMap(reply => (displayTraces.get(reply.id) || []).filter((entry): entry is Extract<CanvasAgentTraceEntry, { type: "operation" }> => entry.type === "operation" && (entry.tool?.name === "search_prompts" || entry.tool?.name === "list_generation_tasks")));
+  const answered = task.replies.flatMap(reply => (reply.trace ?? []).filter(
+    (entry): entry is Extract<CanvasAgentTraceEntry, { type: "question" }> =>
+      entry.type === "question" && !!(entry.answer || entry.cancelled),
+  ));
   const reviewedNodeIDs = new Set(generationReviews.flatMap(review => review.items.map(item => item.node.id)));
   const conclusion = latest && !running && !task.replies.some((message) => message.trace?.some((entry) => entry.type === "question" && entry.question === latest.text)) && !(isLatest && pendingQuestion === latest.text) ? latest : undefined;
   const attachTarget = useCallback((element: HTMLDivElement | null) => {
@@ -321,19 +330,20 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
     return <Message key={message.id} ref={targeted ? attachTarget : undefined} tabIndex={targeted ? -1 : undefined} data-agent-message={message.id} from={isAssistant ? "assistant" : "user"}>
       <MessageContent className={isAssistant ? "gap-1.5" : "items-end gap-1.5"}>
       {editing ? <div className="w-full min-w-0"><UserMessageContent active={active} message={message} showText={false} /><CanvasAgentMessageEditor key={message.id} text={message.text} disabled={busy} onSave={(text) => onSaveEdit(message, text)} onCancel={onCancelEdit} /></div> : null}
-      {!editing && message.text && (!hideReply || targeted) ? isAssistant ? <div className="w-full min-w-0 text-sm leading-6">{message.status === "error" ? <Alert data-agent-status-unknown={statusUnknown || undefined}><AlertTitle className="text-destructive">{statusUnknown ? "执行状态待核实" : "执行未完成"}</AlertTitle><AlertDescription className="whitespace-pre-wrap wrap-anywhere leading-6 text-foreground">{errorStack ? message.text.split("\n")[0] : message.text}</AlertDescription></Alert> : <AssistantMarkdown components={components} isAnimating={message.id === latest?.id && streamingMessage}>{message.text}</AssistantMarkdown>}{errorStack ? <StackTrace stack={errorStack} /> : null}</div> : <Bubble align="end" variant="muted" className="max-w-[90%]"><BubbleContent><UserMessageContent active={active} message={message} showText /></BubbleContent></Bubble> : null}
+      {!editing && message.text && (!hideReply || targeted) ? isAssistant ? <div className="w-full min-w-0 text-sm leading-6">{message.status === "error" ? <ErrorAlert data-agent-status-unknown={statusUnknown || undefined}><AlertTitle>{statusUnknown ? "执行状态待核实" : "执行未完成"}</AlertTitle><AlertDescription className="whitespace-pre-wrap wrap-anywhere leading-6">{errorStack ? message.text.split("\n")[0] : message.text}<GenerationErrorCopy agentID={message.modelAttempts?.at(-1)?.runId || message.id} time={message.processingStartedAt} error={message.text} /></AlertDescription></ErrorAlert> : <AssistantMarkdown components={components} isAnimating={message.id === latest?.id && streamingMessage}>{message.text}</AssistantMarkdown>}{errorStack ? <StackTrace stack={errorStack} /> : null}</div> : <Bubble align="end" variant="muted" className="max-w-[90%]"><BubbleContent><UserMessageContent active={active} message={message} showText /></BubbleContent></Bubble> : null}
       {!editing && !messageRunning && message.text && !hideReply ? <MessageFooter className="flex-wrap px-0 [&_button]:size-7">{isAssistant && message.status !== "waiting" && !inheritedIDs.has(message.id) ? <CanvasAgentMessageFeedbackControl message={message} disabled={busy} onSave={onFeedback} /> : null}{onQuote ? <Button type="button" size="icon" variant="ghost" aria-label="引用到输入框" data-tooltip="引用到输入框" onMouseDown={event => event.preventDefault()} onClick={event => {
         const selection = window.getSelection();
         const messageElement = event.currentTarget.closest("[data-agent-message]");
         const selected = selection?.anchorNode && selection.focusNode && messageElement?.contains(selection.anchorNode) && messageElement.contains(selection.focusNode) ? selection.toString().trim() : "";
         onQuote(selected || message.text);
-      }}><Quote /></Button> : null}<CodeBlockCopyButton type="button" size="icon" aria-label="复制消息" data-tooltip="复制消息" value={message.text} />{onBranch && !message.questionAnswerFor ? <Button type="button" size="icon" variant="ghost" aria-label="从这里分支" data-tooltip="从这里分支" disabled={busy || editDisabled} onClick={() => onBranch(message)}><GitBranch /></Button> : null}{!isAssistant && !message.questionAnswerFor && !message.steeringAssistantId ? <Button size="icon" variant="ghost" aria-label="编辑消息" data-tooltip="编辑消息" disabled={editDisabled} onClick={() => onEdit(message)}><Pencil /></Button> : null}{isAssistant && message.status === "success" && !pendingQuestion && message.id === latestAssistantID ? <Button size="icon" variant="ghost" aria-label="重试" data-tooltip="重试" disabled={busy} onClick={() => onRetry(message)}><RotateCcw /></Button> : null}</MessageFooter> : null}
+      }}><Quote /></Button> : null}<CodeBlockCopyButton type="button" size="icon" aria-label="复制消息" data-tooltip="复制消息" value={message.text} />{onBranch && !message.questionAnswerFor ? <Button type="button" size="icon" variant="ghost" aria-label="从这里分支" data-tooltip="从这里分支" disabled={busy || editDisabled} onClick={() => onBranch(message)}><GitBranch /></Button> : null}{!isAssistant && !message.questionAnswerFor && !message.steeringAssistantId ? <Button size="icon" variant="ghost" aria-label="编辑消息" data-tooltip="编辑消息" disabled={editDisabled} onClick={() => onEdit(message)}><Pencil /></Button> : null}{isAssistant && message.status === "success" && !pendingQuestion && message.id === latestAssistantID ? <Button size="icon" variant="ghost" aria-label="重试" data-tooltip="重试" disabled={busy} onClick={() => onRetry(message)}><ArrowClockwiseIcon /></Button> : null}</MessageFooter> : null}
       </MessageContent>
     </Message>;
   }
   return <MessageScrollerItem messageId={task.id} scrollAnchor data-agent-task={task.id} className="flex min-w-0 flex-col gap-3">
     {task.request ? renderMessage(task.request) : null}
     {task.steering?.map(renderMessage)}
+    {answered.map(entry => <CanvasAgentQuestionRecord key={entry.id} {...entry} />)}
     {latest && !sending ? <div className="grid min-w-0 gap-2">
       {task.replies.flatMap(message => (message.workflowRuns || []).map(workflow => <CanvasAgentWorkflowProgress key={`${message.id}:${workflow.id}`} run={workflow} onFocus={handleFocusNode} />))}
       <div className="grid min-w-0 gap-1">
@@ -341,7 +351,8 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
           {protocolPresentation.reasoning.filter(summary => !task.replies.some(message => message.trace?.some(entry => entry.type === "reasoning" && entry.text === summary.text))).map(summary => <Reasoning key={summary.id} text={summary.text} />)}
           {task.replies.map(message => {
             const entries = (displayTraces.get(message.id) || []).filter(entry =>
-              !(entry.type === "operation" && entry.tool?.name === "search_prompts")
+              !(entry.type === "question" && (entry.answer || entry.cancelled || (isLatest && entry.question === pendingQuestion)))
+              && !(entry.type === "operation" && (entry.tool?.name === "search_prompts" || entry.tool?.name === "list_generation_tasks"))
               && !(entry.type === "operation" && entry.nodeId && reviewedNodeIDs.has(entry.nodeId) && ["generate", "create"].includes(entry.kind))
               && !(entry.type === "operation" && entry.workflowRunId && message.workflowRuns?.some(run => run.id === entry.workflowRunId))
               && !(message === conclusion && entry.type === "text" && entry.text === message.text));
@@ -357,7 +368,9 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
         {latest.readOnly ? <div><Badge variant="secondary">仅分析</Badge></div> : null}
       </div>
     </div> : null}
-    {promptSearchEntries.map(entry => <CanvasAgentPromptSearch key={entry.id} entry={entry} onUsePrompt={onQuote} />)}
+    {resultEntries.map(entry => entry.tool?.name === "list_generation_tasks"
+      ? <CanvasAgentGenerationTasks key={entry.id} entry={entry} nodes={nodes} onFocusNode={handleFocusNode} />
+      : <CanvasAgentPromptSearch key={entry.id} entry={entry} onUsePrompt={onQuote} />)}
     {generationReviews.map(review => <CanvasAgentGenerationResults sourceItem={comparisonSources?.[review.id]} onQueryResult={onQueryResult} onSaveResult={onSaveResult} onRetryResult={onRetryResult} retryDisabled={retryDisabled} key={review.id} review={review} nodes={nodes} onFocusNode={handleFocusNode} active={active} disabled={Boolean(editingMessageID)} onAddReference={onAddResultReference} onReusePrompt={onReuseResultPrompt} />)}
     {targetMessage && targetMessage.id !== task.request?.id && !task.steering?.some(message => message.id === targetMessage.id) && targetMessage.id !== conclusion?.id ? renderMessage(targetMessage) : null}
     {conclusion ? <div data-agent-conclusion className="min-w-0">{renderMessage({ ...conclusion, status: status === "cancelled" || status === "interrupted" ? "waiting" : status, trace: [] })}
@@ -373,7 +386,7 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
       {running ? "预计重试时间" : "最早可继续时间"} · <time dateTime={retryAt}>{new Date(retryAt).toLocaleTimeString("zh-CN")}</time>
     </p> : null}
 
-    {isLatest && latest && !canvasAgentResultStatusUnknown(latest) && !running && !pendingQuestion && (resumable && onResume || status === "error" || status === "interrupted" || status === "cancelled") ? <div className="flex flex-wrap items-center gap-2" data-agent-retry-actions><Button type="button" size="sm" disabled={busy} onClick={() => resumable && onResume ? onResume() : onRetry(latest)}><RotateCcw />{status === "waiting" ? "继续未完成任务" : "重试"}</Button>{taskPlan?.steps.some(step => step.status === "deferred") && onChooseMedia ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onChooseMedia}><Sparkles />生成暂缓节点</Button> : null}</div> : null}
+    {isLatest && latest && !canvasAgentResultStatusUnknown(latest) && !running && !pendingQuestion && (resumable && onResume || status === "error" || status === "interrupted" || status === "cancelled") ? <div className="flex flex-wrap items-center gap-2" data-agent-retry-actions><Button type="button" size="sm" disabled={busy} onClick={() => resumable && onResume ? onResume() : onRetry(latest)}>{status === "waiting" ? <><PlayCircleIcon /><span>继续未完成任务</span></> : <><ArrowClockwiseIcon /><span>重试</span></>}</Button>{taskPlan?.steps.some(step => step.status === "deferred") && onChooseMedia ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onChooseMedia}><Sparkles />生成暂缓节点</Button> : null}</div> : null}
     {!running ? movies.map(movie => {
       const project = nodes.find(script => script.script_project?.merged_video_node_id === movie.id)?.script_project;
       return <Suspense key={movie.id} fallback={<LoadingState label="正在加载成片" compact />}><CanvasMovieCard node={movie} historical={!project} outdated={project?.merged_video_outdated} onFocus={handleFocusNode} /></Suspense>;
@@ -427,6 +440,6 @@ function CanvasAgentDownloadDeliverables({ ids, nodes }: { ids: string[]; nodes:
 }
 
 function assistantToPromptReference(reference: CanvasAssistantReference): CanvasResourceReference {
-  const kind = reference.type === "video" ? "video" : reference.type === "audio" ? "audio" : reference.type === "text" ? "text" : "image";
+  const kind = reference.type === "video" ? "video" : reference.type === "audio" ? "audio" : reference.type === "text" || reference.type === "document" ? "text" : "image";
   return { id: reference.id, nodeID: reference.id, kind, label: reference.label || reference.title, title: reference.title, previewURL: reference.dataUrl || reference.url, thumbnailURL: reference.thumbnailUrl, text: reference.text, active: true };
 }

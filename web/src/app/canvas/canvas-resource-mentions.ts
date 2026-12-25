@@ -60,11 +60,11 @@ export function consumeCanvasResourceMention(
 
 export function remapCanvasResourceLabels(
   value: string,
-  before: readonly { nodeID: string; label: string }[],
-  after: readonly { nodeID: string; label: string }[],
+  before: ReadonlyMap<string, string>,
+  nextLabels: ReadonlyMap<string, string>,
 ) {
-  const nextLabels = new Map(after.map((reference) => [reference.nodeID, reference.label]));
-  const labels = new Map(before.map((reference) => [reference.label, nextLabels.get(reference.nodeID) || ""]));
+  const labels = new Map<string, string>();
+  for (const [id, label] of before) labels.set(label, nextLabels.get(id) || "");
   const alternatives = [...labels.keys()].sort((a, b) => b.length - a.length).map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   if (!alternatives.length) return value;
   // Match ID tokens as a whole so a numbered label never changes a node ID.

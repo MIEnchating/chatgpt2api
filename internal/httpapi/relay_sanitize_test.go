@@ -1,6 +1,9 @@
 package httpapi
 
-import "testing"
+import (
+	"chatgpt2api/internal/protocol"
+	"testing"
+)
 
 func TestImageResolutionSurvivesProviderNormalization(t *testing.T) {
 	for _, test := range []struct {
@@ -63,6 +66,29 @@ func TestRelayImageResolutionCleanupKeepsOnlyProviderSpecificSchemas(t *testing.
 			_, kept := payload["image_resolution"]
 			if kept != test.keep {
 				t.Fatalf("image_resolution kept = %v, want %v; payload = %#v", kept, test.keep, payload)
+			}
+		})
+	}
+}
+
+func TestGrokImageParameters(t *testing.T) {
+	for _, name := range []string{"grok-imagine-image", "grok-imagine-image-2.0"} {
+		t.Run(name, func(t *testing.T) {
+			valid := map[string]any{"model": name, "image_resolution": "2k", "size": "19.5:9", "n": 10}
+			if name == "grok-imagine-image-2.0" {
+				valid["quality"] = "medium"
+			}
+			if err := validateRelayImageRequest("/v1/images/edits", name, valid, make([]protocol.UploadedImage, 5)); err != nil {
+				t.Fatal(err)
+			}
+			if err := validateRelayImageRequest("/v1/images/edits", name, valid, make([]protocol.UploadedImage, 6)); err == nil {
+				t.Fatal("accepted six source images")
+			}
+			for _, bad := range []map[string]any{{"quality": "high"}, {"image_resolution": "4K"}, {"size": "1:8"}, {"n": 11}} {
+				bad["model"] = name
+				if err := validateRelayImageRequest("/v1/images/generations", name, bad, nil); err == nil {
+					t.Errorf("accepted unsupported controls: %#v", bad)
+				}
 			}
 		})
 	}

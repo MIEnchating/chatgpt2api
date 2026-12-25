@@ -89,7 +89,7 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
       </Button>
       <div data-asset-card-content className="grid min-w-0 gap-2 p-3">
         <div className="flex min-w-0 items-start gap-2">
-          <h2 className="min-w-0 flex-1 line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5" title={title}>
+          <h2 className="min-w-0 flex-1 line-clamp-2 min-h-10 break-words text-sm font-semibold leading-5" data-tooltip={title}>
             {title}
           </h2>
           {onSelectedChange ? (
@@ -108,21 +108,21 @@ export function AssetCard({ asset, selected = false, eager = false, onSelectedCh
             {assetKindLabel(asset.kind)}
           </Badge>
           {model ? (
-            <p data-asset-model className="flex min-w-0 items-center gap-1" title={model}>
+            <p data-asset-model className="flex min-w-0 items-center gap-1" data-tooltip={model}>
               <Cpu className="size-3.5 shrink-0" aria-hidden="true" />
               <span className="truncate">{model}</span>
             </p>
           ) : null}
           <span className="ml-auto flex shrink-0 items-center gap-1">
             {asset.visibility === "public" ? <Globe2 className="size-3.5" /> : <LockKeyhole className="size-3.5" />}
-            {asset.visibility === "public" ? "公开" : "个人"}
+            <span>{asset.visibility === "public" ? "公开" : "个人"}</span>
           </span>
         </div>
         <div data-asset-card-metadata className="flex min-w-0 items-center justify-between gap-2 text-xs leading-5 text-muted-foreground">
-          <span className="truncate" title={source}>{source}</span>
+          <span className="truncate" data-tooltip={source}>{source}</span>
           <time className="flex shrink-0 items-center gap-1 tabular-nums" dateTime={asset.createdAt}>
             <Clock3 className="size-3.5" />
-            {formatAssetCreatedTime(asset.createdAt)}
+            <span>{formatAssetCreatedTime(asset.createdAt)}</span>
           </time>
         </div>
       </div>
@@ -378,7 +378,7 @@ export function AssetPreview({ asset, onClose, onDownload }: { asset: MyAsset | 
   );
 }
 
-function AssetVideoThumbnail({ src, eager }: { src: string; eager: boolean }) {
+export function AssetVideoThumbnail({ src, eager }: { src: string; eager: boolean }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [isVisible, setIsVisible] = useState(eager);
   const shouldLoad = eager || isVisible;

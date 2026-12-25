@@ -163,6 +163,7 @@ func PublicCanvasDocument(document CanvasDocument, token string) CanvasDocument 
 			ID: node.ID, Type: node.Type, X: node.X, Y: node.Y, Width: node.Width, Height: node.Height,
 			ScaleX: node.ScaleX, ScaleY: node.ScaleY, Angle: node.Angle, FontSize: node.FontSize,
 			Title: node.Title, Prompt: node.Prompt, GroupID: node.GroupID,
+			DocumentFormat: node.DocumentFormat, DocumentSource: node.DocumentSource,
 			BatchRootID: node.BatchRootID, BatchChildIDs: node.BatchChildIDs, BatchPrimaryID: node.BatchPrimaryID, BatchExpanded: node.BatchExpanded,
 		}
 		if node.URL != "" || node.StorageKey != "" {

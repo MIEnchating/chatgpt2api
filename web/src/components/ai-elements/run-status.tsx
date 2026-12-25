@@ -21,8 +21,8 @@ export function RunStatus({ status, stopping = false, title, description, childr
     <ItemMedia variant="icon">{stopping || status === "running" ? <Spinner aria-hidden="true" /> : <Icon />}</ItemMedia>
     <ItemContent className="min-w-0">
       <ItemTitle className="max-w-full">{stopping ? "正在停止" : title || state.label}</ItemTitle>
-      <ItemDescription className="[overflow-wrap:anywhere]" role={status === "error" ? "alert" : "status"}>{description || state.description}</ItemDescription>
+      <ItemDescription className="line-clamp-none wrap-anywhere" role={status === "error" ? "alert" : "status"}>{description || state.description}</ItemDescription>
     </ItemContent>
-    {children ? <ItemActions className="flex-wrap">{children}</ItemActions> : null}
+    {children ? <ItemActions className="ml-auto flex-wrap">{children}</ItemActions> : null}
   </Item>;
 }

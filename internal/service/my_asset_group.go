@@ -16,20 +16,25 @@ import (
 type MyAssetGroup struct {
 	ID        string   `json:"id"`
 	Name      string   `json:"name"`
+	ParentID  string   `json:"parentId,omitempty"`
 	AssetKeys []string `json:"assetKeys"`
 }
 
 type MyAssetGroupMutation struct {
-	ID     string   `json:"id"`
-	Name   *string  `json:"name"`
-	Add    []string `json:"add"`
-	Remove []string `json:"remove"`
+	ID       string   `json:"id"`
+	Name     *string  `json:"name"`
+	ParentID *string  `json:"parentId"`
+	Add      []string `json:"add"`
+	Remove   []string `json:"remove"`
 }
 
 func decodeMyAssetGroups(value any) []MyAssetGroup {
 	groups := make([]MyAssetGroup, 0)
 	for _, item := range util.AsMapSlice(value) {
-		groups = append(groups, MyAssetGroup{ID: util.Clean(item["id"]), Name: util.Clean(item["name"]), AssetKeys: cleanMyAssetStrings(item["assetKeys"], 10000)})
+		groups = append(groups, MyAssetGroup{
+			ID: util.Clean(item["id"]), Name: util.Clean(item["name"]),
+			ParentID: util.Clean(item["parentId"]), AssetKeys: cleanMyAssetStrings(item["assetKeys"], 10000),
+		})
 	}
 	return groups
 }
@@ -90,11 +95,6 @@ func (s *MyAssetService) MutateGroup(ownerID, operation string, input MyAssetGro
 			if input.Name == nil {
 				return nil, errors.New("请输入标签名称")
 			}
-			for _, group := range document.groups {
-				if group.Name == *input.Name {
-					return nil, errors.New("已存在同名标签")
-				}
-			}
 			if len(document.groups) >= 200 {
 				return nil, errors.New("最多创建 200 个标签")
 			}
@@ -104,8 +104,20 @@ func (s *MyAssetService) MutateGroup(ownerID, operation string, input MyAssetGro
 			return nil, errors.New("标签不存在，请刷新后重试")
 		}
 		if operation == "delete" {
+			for i, group := range document.groups {
+				if group.ParentID == input.ID {
+					document.groups[i].ParentID = document.groups[index].ParentID
+				}
+			}
 			document.groups = slices.Delete(document.groups, index, index+1)
 		} else {
+			if input.ParentID != nil {
+				parentID := strings.TrimSpace(*input.ParentID)
+				if err := validateMyAssetGroupParent(document.groups, input.ID, parentID); err != nil {
+					return nil, err
+				}
+				document.groups[index].ParentID = parentID
+			}
 			if input.Name != nil {
 				for i, group := range document.groups {
 					if i != index && group.Name == *input.Name {
@@ -137,6 +149,24 @@ func (s *MyAssetService) MutateGroup(ownerID, operation string, input MyAssetGro
 		return document.groups, nil
 	}
 	return nil, storage.ErrConcurrentRowUpdate
+}
+
+func validateMyAssetGroupParent(groups []MyAssetGroup, id, parentID string) error {
+	parents := make(map[string]string, len(groups))
+	for _, group := range groups {
+		parents[group.ID] = group.ParentID
+	}
+	for steps := 0; parentID != ""; steps++ {
+		if parentID == id || steps >= len(groups) {
+			return errors.New("不能将标签移到自身或子标签下")
+		}
+		next, ok := parents[parentID]
+		if !ok {
+			return errors.New("上级标签不存在，请刷新后重试")
+		}
+		parentID = next
+	}
+	return nil
 }
 
 func myAssetLabelKey(ownerID, key string) string {

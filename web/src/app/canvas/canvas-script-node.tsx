@@ -1,15 +1,18 @@
+import type { ReasoningChoice } from "@/components/reasoning-effort-picker";
+import type { PointerEvent } from "react";
 
 import type { scriptProductionSummary } from "./canvas-script";
 import { FieldError } from "@/components/ui/field";
 import { useRef } from "react";
-import { Card } from "@/components/ui/card";
+import { CanvasNodeActionBar } from "./canvas-node-toolbar";
 import { TextAlignLeftIcon as AlignLeft } from "@phosphor-icons/react/dist/csr/TextAlignLeft";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/dist/csr/ArrowRight";
 import { CheckIcon as Check } from "@phosphor-icons/react/dist/csr/Check";
 import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
 import { ArrowClockwiseIcon as RotateCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
-import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
+import { DotsSixVerticalIcon as GripVertical } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
+import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
 import type { CanvasNode } from "@/services/api/canvas";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -23,44 +26,66 @@ import { CanvasNodeInputToolbar } from "./canvas-node-input-toolbar";
 import { PromptTextareaFrame } from "@/components/generation/prompt-textarea-frame";
 import type { CanvasResourceReference } from "./canvas-resources";
 
-export function CanvasScriptNode({ node, completedSteps = [false, false, false], summary, onOpen, onFocusMovie }: { node: CanvasNode; completedSteps?: readonly boolean[]; summary?: ReturnType<typeof scriptProductionSummary>; onOpen: () => void; onFocusMovie: (id: string) => void }) {
+export function CanvasScriptNode({ node, completedSteps = [false, false, false], summary, onOpen, onFocusMovie, onDrag }: { node: CanvasNode; completedSteps?: readonly boolean[]; summary?: ReturnType<typeof scriptProductionSummary>; onOpen: () => void; onFocusMovie: (id: string) => void; onDrag: (event: PointerEvent) => void }) {
   const currentStep = completedSteps.findIndex((complete) => !complete);
+  const shotCount = node.script_project?.shots.length ?? 0;
+  const assetCount = node.script_project?.assets.length ?? 0;
   return (
-    <div className="flex size-full flex-col items-center justify-center gap-4 bg-card p-4 text-center">
-      <AlignLeft className="size-8 text-muted-foreground" />
-      {node.prompt ? <p className="line-clamp-3 w-full whitespace-pre-wrap text-left text-sm">{node.prompt}</p> : null}
-      <ol aria-label="脚本制作进度" className="grid w-full grid-cols-3 text-xs">
+    <div className="flex size-full flex-col gap-3 bg-card p-3 text-left">
+      <div className="flex min-w-0 items-center gap-2">
+        <Button type="button" variant="ghost" size="icon-sm" data-canvas-no-pan data-canvas-node-drag aria-label={`拖动节点：${node.title || "脚本"}`} className="size-6 shrink-0 cursor-grab touch-none text-muted-foreground active:cursor-grabbing" onPointerDown={onDrag} onClick={(event) => event.stopPropagation()}>
+          <GripVertical aria-hidden="true" />
+        </Button>
+        <AlignLeft className="size-4 shrink-0 text-muted-foreground" />
+        <span className="text-sm font-medium">脚本制作</span>
+        <span className="ml-auto text-xs text-muted-foreground">{shotCount} 镜头 · {assetCount} 资产</span>
+      </div>
+      {node.prompt ? (
+        <p className="line-clamp-2 min-h-0 whitespace-pre-wrap text-xs leading-relaxed text-muted-foreground">
+          {node.prompt}
+        </p>
+      ) : (
+        <p className="text-xs text-muted-foreground">添加故事描述，开始创作分镜</p>
+      )}
+      <Separator />
+      <ol aria-label="脚本制作进度" className="grid w-full grid-cols-3 gap-1">
         {["确认镜头", "准备资产", "合成提示词"].map((label, index) => {
           const complete = completedSteps[index];
           const current = index === currentStep;
-          return <li key={label} aria-current={current ? "step" : undefined} aria-label={`${label}：${complete ? "已完成" : current ? "进行中" : "未完成"}`} className={cn("relative flex min-w-0 flex-col items-center gap-1 text-muted-foreground", (complete || current) && "text-foreground")}>
-            <Badge variant={complete ? "default" : "outline"} className="relative z-10 size-5 p-0">
+          return <li key={label} aria-current={current ? "step" : undefined} aria-label={`${label}：${complete ? "已完成" : current ? "进行中" : "未完成"}`} className={cn("flex min-w-0 items-center gap-1.5 text-muted-foreground", (complete || current) && "text-foreground")}>
+            <Badge variant={complete ? "default" : current ? "secondary" : "outline"} className="size-5 shrink-0 p-0">
               {complete ? <Check aria-hidden="true" /> : index + 1}
             </Badge>
-            {index < 2 ? <Separator className="absolute top-2.5 left-[calc(50%+1rem)] data-horizontal:h-0.5 data-horizontal:w-[calc(100%-2rem)]" /> : null}
-            <span>{label}</span>
+            <span className="truncate text-[10px]">{label}</span>
           </li>;
         })}
       </ol>
-      <p className="text-xs text-muted-foreground">
-        {node.script_project?.shots.length ?? 0} 个镜头 · {node.script_project?.assets.length || 0}{" "}
-        个资产
-      </p>
-      {summary ? <div className="grid w-full grid-cols-2 gap-2 text-left text-xs"><span>计划 {summary.plannedSeconds} 秒</span><span>视频 {summary.delivered}/{summary.total}</span><span>{summary.measured === summary.total && summary.total ? `实测 ${summary.actualSeconds.toFixed(2)} 秒` : `时长检测 ${summary.measured}/${summary.total}`}</span></div> : null}
-      {node.script_project?.merged_video_node_id ? <Button variant="outline" size="sm" className="w-full" data-canvas-no-pan onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onFocusMovie(node.script_project!.merged_video_node_id!);}}>定位成片{node.script_project.merged_video_outdated ? " · 待更新" : ""}</Button> : null}
-      <Button
-        size="sm"
-        className="w-full"
-        data-canvas-no-pan
-        onMouseDown={(event) => event.stopPropagation()}
-        onClick={(event) => {
-          event.stopPropagation();
-          onOpen();
-        }}
-      >
-        打开脚本节点
-        <ArrowRight  />
-      </Button>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-1 text-xs">
+        {summary ? <>
+          <span className="text-muted-foreground">计划时长</span><span className="text-right">{summary.plannedSeconds} 秒</span>
+          <span className="text-muted-foreground">视频</span><span className="text-right">{summary.delivered}/{summary.total}</span>
+        </> : null}
+        {summary && summary.total > 0 ? <>
+          <span className="text-muted-foreground">时长检测</span>
+          <span className="text-right">{summary.measured === summary.total ? `${summary.actualSeconds.toFixed(1)} 秒` : `${summary.measured}/${summary.total}`}</span>
+        </> : null}
+      </div>
+      <div className="mt-auto flex flex-col gap-2">
+        {node.script_project?.merged_video_node_id ? <Button variant="outline" size="sm" className="w-full" data-canvas-no-pan onMouseDown={event=>event.stopPropagation()} onClick={event=>{event.stopPropagation();onFocusMovie(node.script_project!.merged_video_node_id!);}}>定位成片{node.script_project.merged_video_outdated ? " · 待更新" : ""}</Button> : null}
+        <Button
+          size="sm"
+          className="w-full"
+          data-canvas-no-pan
+          onMouseDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            onOpen();
+          }}
+        >
+          打开脚本
+          <ArrowRight />
+        </Button>
+      </div>
     </div>
   );
 }
@@ -69,7 +94,7 @@ export function CanvasScriptPromptPanel({
   node,
   models,
   defaultModel,
-  reasoningPicker,
+  reasoning,
   references,
   running,
   onChange,
@@ -81,7 +106,7 @@ export function CanvasScriptPromptPanel({
   node: CanvasNode;
   models: string[];
   defaultModel: string;
-  reasoningPicker: React.ReactNode;
+  reasoning: ReasoningChoice;
   references: readonly CanvasResourceReference[];
   running: boolean;
   onChange: (patch: Partial<CanvasNode>) => void;
@@ -94,7 +119,7 @@ export function CanvasScriptPromptPanel({
   return (
     <CanvasNodeInputContent header={<div className="flex shrink-0 items-center gap-2 pl-3 pr-12">
         <Button type="button" variant="outline" size="sm" disabled={running} aria-label="上传脚本参考图" onClick={() => uploadRef.current?.click()}>
-          <Upload className="size-3.5" />
+          <PaperclipIcon className="size-3.5" />
           参考图
         </Button>
         <input
@@ -124,8 +149,8 @@ export function CanvasScriptPromptPanel({
           />
         }
       >
-        {reasoningPicker}
         <CanvasInlineModelSelect
+          reasoning={reasoning}
           label="脚本文本模型"
           value={node.generation_text_model || defaultModel}
           models={models}
@@ -166,7 +191,7 @@ export function CanvasScriptActions({
   onDownload: () => void;
 }) {
   return (
-    <Card className="flex flex-wrap gap-1 p-1.5 flex-row">
+    <CanvasNodeActionBar>
       <Button variant="ghost" size="sm" disabled={running} onClick={onGenerate}>
         <RotateCw  />
         重新生成
@@ -179,9 +204,9 @@ export function CanvasScriptActions({
         <Film  />
         批量生成视频
       </Button>
-      <Button variant="ghost" size="icon" aria-label="下载脚本" onClick={onDownload}>
+      <Button variant="ghost" size="icon-sm" aria-label="下载脚本" onClick={onDownload}>
         <Download  />
       </Button>
-    </Card>
+    </CanvasNodeActionBar>
   );
 }

@@ -26,8 +26,9 @@ type APIPermission struct {
 }
 
 type PermissionSet struct {
-	MenuPaths      []string `json:"menu_paths"`
-	APIPermissions []string `json:"api_permissions"`
+	DisabledModules []string `json:"disabled_modules"`
+	MenuPaths       []string `json:"menu_paths"`
+	APIPermissions  []string `json:"api_permissions"`
 }
 
 var fullMenuPermissions = []MenuPermission{

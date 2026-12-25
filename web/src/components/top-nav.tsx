@@ -389,12 +389,12 @@ export function TopNav({ onPreloadRoute }: { onPreloadRoute: (pathname: string) 
   return (
     <TooltipSideProvider value="right">
     <aside data-app-navigation data-tooltip-side="right" aria-label="应用导航" className="relative z-40 flex shrink-0 items-center gap-1 px-2 py-1 sm:gap-2 sm:px-3 sm:py-2 md:h-full md:w-15 md:flex-col md:px-0 md:py-3 md:[@media(max-height:540px)]:py-1">
-      <div className="md:hidden"><TooltipHint content={appMeta.app_title}><Button asChild variant="ghost" size="icon-lg">
+      <div className="flex items-center md:hidden"><TooltipHint content={appMeta.app_title}><Button asChild variant="ghost" size="icon-lg">
         <Link to={visibleNavItems[0]?.href || "/profile"} aria-label={appMeta.app_title}>
           <img src={resolveSiteIconSrc(appMeta.site_icon_url)} alt="" aria-hidden="true" className="size-7" />
         </Link>
       </Button></TooltipHint></div>
-      <div className="md:hidden">
+      <div className="flex items-center md:hidden">
         <Popover open={navigationOpen} onOpenChange={setNavigationOpen}>
           <PopoverTrigger asChild><Button variant="ghost" size="icon" aria-label="打开导航菜单"><ListIcon className="size-5.5" aria-hidden="true" /></Button></PopoverTrigger>
           <PopoverContent align="start" className="w-[min(18rem,calc(100vw-2rem))]">

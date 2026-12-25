@@ -11,7 +11,7 @@ import { ArrowSquareOutIcon as ExternalLink } from "@phosphor-icons/react/dist/c
 import { EyeIcon as Eye } from "@phosphor-icons/react/dist/csr/Eye";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
-import { ArrowCounterClockwiseIcon as RefreshCcw } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise";
+import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { FloppyDiskIcon as Save } from "@phosphor-icons/react/dist/csr/FloppyDisk";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { useMemo, useState, type FormEvent } from "react";
@@ -221,7 +221,7 @@ export function PromptSourcesCard() {
                       查看内容
                     </Button>
                     <Button type="button" variant="outline" size="sm" disabled={!source.enabled || isPulling} onClick={() => void pullSource(source)}>
-                      {isPulling ? <Spinner /> : <RefreshCcw  />}
+                      {isPulling ? <Spinner /> : <ArrowClockwiseIcon  />}
                       立即检查
                     </Button>
                     {!source.builtin ? (
@@ -242,7 +242,7 @@ export function PromptSourcesCard() {
 
           <div className="mt-2 flex justify-end border-t border-border pt-4">
             <Button type="button" variant="outline" size="sm" disabled={isPullingAll || !sources.some((source) => source.enabled)} onClick={() => void pullAll()}>
-              {isPullingAll ? <Spinner /> : <RefreshCcw  />}
+              {isPullingAll ? <Spinner /> : <ArrowClockwiseIcon  />}
               全部刷新
             </Button>
           </div>

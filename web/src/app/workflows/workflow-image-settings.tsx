@@ -34,12 +34,12 @@ export function WorkflowImageSettings({
       {showHeading ? (
         <h3 className="flex items-center gap-2 text-sm font-semibold">
           <Settings2 className="size-4" />
-          创作参数
+          <span>创作参数</span>
         </h3>
       ) : null}
       <div className="space-y-1.5">
         <ImageParameterLabel>图片模型</ImageParameterLabel>
-        <ModelPicker label="图片模型" value={model} options={modelOptions} disabled={readOnly} onValueChange={(next) => onModelChange?.(next)} />
+        <ModelPicker priceKind="image" label="图片模型" value={model} options={modelOptions} disabled={readOnly} onValueChange={(next) => onModelChange?.(next)} />
       </div>
       <FieldSet>
         <ImageSettingsPanel disabled={readOnly || !modelAvailable} model={model} value={value} showSnapToMultiple16={false} onChange={(patch) => onChange?.(patch)} />

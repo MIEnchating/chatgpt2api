@@ -9,6 +9,7 @@ import { cn } from "@/lib/utils";
 
 type ListState = {
   values: string[];
+  axis: "x" | "y";
   onReorder: (values: string[]) => void;
   disabled: boolean;
   beginDrag: () => void;
@@ -25,8 +26,9 @@ function sameOrder(first: string[], second: string[]) {
   return first.length === second.length && first.every((value, index) => value === second[index]);
 }
 
-export function SortableList({ values, onReorder, disabled = false, children, ...props }: Omit<ComponentProps<typeof Reorder.Group<string, "div" | "tbody">>, "axis" | "onReorder" | "children"> & {
+export function SortableList({ values, onReorder, disabled = false, axis = "y", children, ...props }: Omit<ComponentProps<typeof Reorder.Group<string, "div" | "tbody">>, "axis" | "onReorder" | "children"> & {
   onReorder: ListState["onReorder"];
+  axis?: ListState["axis"];
   disabled?: boolean;
   children: (values: string[]) => ReactNode;
 }) {
@@ -52,7 +54,7 @@ export function SortableList({ values, onReorder, disabled = false, children, ..
     }
   }
 
-  return <ListContext.Provider value={{ values: order, onReorder: reorder, disabled,
+  return <ListContext.Provider value={{ values: order, axis, onReorder: reorder, disabled,
     beginDrag: () => { if (!disabled) dragState.current = "dragging"; },
     endDrag: (cancelled = false) => {
       const shouldCommit = dragState.current === "dragging" && !disabled && !cancelled;
@@ -64,7 +66,7 @@ export function SortableList({ values, onReorder, disabled = false, children, ..
       if (shouldCommit && !sameOrder(currentOrder.current, values)) onReorder(currentOrder.current);
     },
   }}>
-    <Reorder.Group as="div" {...props} axis="y" values={order} onReorder={reorder}>{children(order)}</Reorder.Group>
+    <Reorder.Group as="div" {...props} axis={axis} values={order} onReorder={reorder}>{children(order)}</Reorder.Group>
   </ListContext.Provider>;
 }
 
@@ -79,13 +81,15 @@ export function SortableItem({ value, label, handle = true, instant = false, cla
   const reducedMotion = useReducedMotion();
   const dragged = useRef(false);
   if (!list) throw new Error("SortableItem requires SortableList");
-  const { values, onReorder, disabled } = list;
+  const { values, onReorder, disabled, axis } = list;
 
   function moveWithKeyboard(event: KeyboardEvent<HTMLElement>) {
-    if (disabled || !["ArrowUp", "ArrowDown", "Home", "End"].includes(event.key)) return;
+    const previousKey = axis === "x" ? "ArrowLeft" : "ArrowUp";
+    const nextKey = axis === "x" ? "ArrowRight" : "ArrowDown";
+    if (disabled || ![previousKey, nextKey, "Home", "End"].includes(event.key)) return;
     event.preventDefault();
     const index = values.indexOf(value);
-    const target = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : index + (event.key === "ArrowUp" ? -1 : 1);
+    const target = event.key === "Home" ? 0 : event.key === "End" ? values.length - 1 : index + (event.key === previousKey ? -1 : 1);
     if (index < 0 || target < 0 || target >= values.length || target === index) return;
     const next = [...values];
     next.splice(index, 1);
@@ -101,7 +105,7 @@ export function SortableItem({ value, label, handle = true, instant = false, cla
       aria-label={label}
       dragListener={!handle && !list.disabled}
       dragControls={controls}
-      drag={list.disabled ? false : "y"}
+      drag={list.disabled ? false : list.axis}
       dragMomentum={false}
       dragElastic={instant ? 0 : undefined}
       dragTransition={{ bounceStiffness: 1000, bounceDamping: 60 }}

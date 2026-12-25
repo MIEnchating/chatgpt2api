@@ -14,9 +14,9 @@ import { FileUploadButton } from "@/components/ui/file-upload-button";
 import { FieldError } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { GenerationDots } from "@/components/generation/generation-progress";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Spinner } from "@/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ImagePreview } from "@/components/image-preview";
 import { LabeledField } from "@/components/labeled-field";
@@ -39,7 +39,7 @@ function ScriptImageSettings({ parameters, onChange, imageModel, imageModels }: 
   onChange: (parameters: CanvasNode) => void;
 }) {
   return <div className="flex min-w-0 flex-wrap items-center gap-2">
-    <CanvasInlineModelSelect label="资产生成模型" models={imageModels} value={parameters.generation_model || imageModel} onChange={(generation_model) => onChange({ ...parameters, generation_model })} className="max-w-64" />
+    <CanvasInlineModelSelect priceKind="image" label="资产生成模型" models={imageModels} value={parameters.generation_model || imageModel} onChange={(generation_model) => onChange({ ...parameters, generation_model })} className="max-w-64" />
     <CanvasImageParameterPopover node={parameters} imageModel={imageModel} imageModels={imageModels} showModel={false} showCount={false} onChange={(patch) => onChange({ ...parameters, ...patch })} />
   </div>;
 }
@@ -57,11 +57,15 @@ export function ScriptAssetCard({ asset, nodes, disabled, onChoose, onGenerate, 
   onSave: () => void;
 }) {
   const image = scriptAssetImage(asset, nodes);
+  const imageURL = image?.url || "";
   const busy = disabled || image?.generation_status === "loading";
+  const [failedImageURL, setFailedImageURL] = useState("");
+  const imageFailed = Boolean(imageURL && failedImageURL === imageURL);
   return <div className="min-w-0 space-y-2">
     <Card className="relative gap-0 overflow-hidden p-0">
+      {!image?.url && image?.generation_status === "loading" ? <GenerationDots active /> : null}
       <Button variant="ghost" disabled={busy} aria-label={`选择${asset.name || "资产"}图片`} className="h-auto min-h-40 w-full whitespace-normal p-0 aspect-video" onClick={onChoose}>
-        {image?.url ? <ImagePreview src={image.url} alt={asset.name || "资产设定图"} className="size-full object-contain" /> : image?.generation_status === "loading" ? <><Spinner />正在生成</> : "生成或上传设定图"}
+        {imageURL && !imageFailed ? <ImagePreview src={imageURL} alt={asset.name || "资产设定图"} className="size-full object-contain" onError={() => setFailedImageURL(imageURL)} /> : imageFailed ? <span className="flex size-full flex-col items-center justify-center gap-2 bg-muted/40 px-3 text-center text-sm text-muted-foreground">图片加载失败<span className="text-xs">点击重新关联</span></span> : image?.generation_status === "loading" ? <span className="relative">正在生成</span> : "生成或上传设定图"}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild><Button variant="secondary" size="icon" className="absolute top-2 right-2" aria-label={`${asset.name || "资产"}操作`}><MoreHorizontal /></Button></DropdownMenuTrigger>
@@ -76,8 +80,11 @@ export function ScriptAssetCard({ asset, nodes, disabled, onChoose, onGenerate, 
           <DropdownMenuItem variant="destructive" disabled={busy} onSelect={onRemove}>删除</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <div className="flex min-w-0 items-center justify-between gap-2 border-t border-border px-3 py-2">
+        <p className="min-w-0 truncate text-sm font-medium">{asset.name || "未命名资产"}</p>
+        {!image?.url ? <span className="shrink-0 text-xs text-muted-foreground">未关联</span> : null}
+      </div>
     </Card>
-    <p className="truncate text-sm font-medium">{asset.name || "未命名资产"}</p>
     {image?.generation_error ? <FieldError>{image.generation_error}</FieldError> : null}
   </div>;
 }

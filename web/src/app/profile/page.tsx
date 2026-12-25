@@ -21,14 +21,15 @@ import { TextboxIcon as TextCursorInput } from "@phosphor-icons/react/dist/csr/T
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 
 import { Badge } from "@/components/ui/badge";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { ErrorAlert } from "@/components/error-alert";
+import { AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { SettingsWorkspace } from "@/components/settings-workspace";
 import { personalSettingsSections } from "@/lib/settings-navigation";
 import { useLocation } from "react-router-dom";
 import { AppearanceSettings } from "./appearance-settings";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
-import { EmptyState } from "@/components/ui/empty-state";
+import { PageError, PageErrorRetry } from "@/components/page-error";
 import { SettingsPanel, SettingsSection } from "@/components/settings-panel";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Card, CardContent } from "@/components/ui/card";
@@ -73,10 +74,12 @@ import {
   type RelayTokenKind,
 } from "@/lib/relay-token-selection";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
+import { PageLoading } from "@/components/page-loading";
 import { LoadingState } from "@/components/ui/loading-state";
 import { useAuthGuard } from "@/lib/use-auth-guard";
 import { filterModelsByCapability } from "@/lib/model-capabilities";
 import { configuredModelNames, resolveConfiguredModel } from "@/lib/model-config-selection";
+import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
 import { reasoningEffortLabels, type ReasoningEffort } from "@/lib/reasoning-effort";
 import type { StoredAuthSession } from "@/lib/auth-session";
 import {
@@ -416,6 +419,7 @@ const DEFAULT_IMAGE_GENERATION_PREFERENCES: ImageGenerationPreferences = {
   default_video_model: "",
   default_audio_model: "",
   canvas_default_image_count: 1,
+  canvas_image_display: "original",
   node_regenerate_behavior: "new-node",
   default_audio_voice: "",
   default_audio_format: "",
@@ -707,8 +711,9 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
       </Button>}
     >
       {isLoading ? <LoadingState label="正在读取创作偏好" /> : loadError ? (
-        <EmptyState role="alert" title="无法读取创作偏好" description={loadError}
-          action={<Button type="button" variant="outline" onClick={() => setLoadAttempt((attempt) => attempt + 1)}><RefreshCw />重试</Button>} />
+        <PageError headingLevel={2} title="无法读取创作偏好" description={loadError}>
+          <PageErrorRetry onClick={() => setLoadAttempt((attempt) => attempt + 1)} />
+        </PageError>
       ) : <Tabs defaultValue="models" className="min-h-0 min-w-0 flex-1 gap-4">
         <TabsList aria-label="创作偏好分类" variant="line" className="w-full shrink-0 justify-start border-b @[32rem]/settings:[&>button]:max-w-24">
           <TabsTrigger value="models">模型</TabsTrigger>
@@ -729,8 +734,8 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
                   const options = pulledModels[kind] ?? modelConfig[kind].models;
                   const defaultModel = pulledModels[kind] === null ? modelConfig[kind].defaultModel : "";
                   const current = resolveConfiguredModel(options, preferences[field], defaultModel);
-                  return <LabeledField key={kind} className="grid min-w-0 gap-2 text-sm font-medium" label={<span className="flex items-center gap-2"><Icon className="size-4 text-muted-foreground" />{label}</span>}>{(fieldId) => <><span className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                      <ModelPicker id={fieldId} label={label} value={current} options={options} disabled={isLoading} placeholder={pulledModels[kind] !== null ? "该 Key 暂无可用模型" : "暂无可用模型"} onValueChange={(value) => setPreferences((state) => field === "default_audio_model" ? { ...state, [field]: value, ...audioPreferenceDefaults(value) } : { ...state, [field]: value })} />
+                  return <LabeledField key={kind} className="grid min-w-0 gap-2 text-sm font-medium" label={<span className="flex items-center gap-2"><Icon className="size-4 text-muted-foreground" /><span>{label}</span></span>}>{(fieldId) => <><span className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
+                      <ModelPicker id={fieldId} label={label} value={current} options={options} disabled={isLoading} priceKind={kind} placeholder={pulledModels[kind] !== null ? "该 Key 暂无可用模型" : "暂无可用模型"} onValueChange={(value) => setPreferences((state) => field === "default_audio_model" ? { ...state, [field]: value, ...audioPreferenceDefaults(value) } : { ...state, [field]: value })} />
                       <TooltipHint content={`按当前 Key 拉取${label}`}><Button
                         type="button"
                         variant="outline"
@@ -747,13 +752,9 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
               </div>
               <LabeledField className="grid min-w-0 gap-2 border-t pt-4 text-sm font-medium @[32rem]/settings:grid-cols-[minmax(0,1fr)_12rem] @[32rem]/settings:items-center" label="默认文本思考等级">
                 {(fieldId) => <>
-                  <Select value={preferences.default_text_reasoning_effort} disabled={isLoading || isSaving}
-                    onValueChange={(value) => setPreferences((current) => ({ ...current, default_text_reasoning_effort: value as ReasoningEffort }))}>
-                    <SelectTrigger id={fieldId}><SelectValue /></SelectTrigger>
-                    <SelectContent>
-                      {Object.entries(reasoningEffortLabels).map(([level, label]) => <SelectItem key={level} value={level}>{label}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
+                  <ReasoningEffortPicker id={fieldId} label="默认文本思考等级" className="w-full" disabled={isLoading || isSaving}
+                    choice={{ options: Object.keys(reasoningEffortLabels), value: preferences.default_text_reasoning_effort,
+                      onChange: (value: string) => setPreferences(current => ({ ...current, default_text_reasoning_effort: value as ReasoningEffort })) }} />
                   <span className="col-span-full text-xs leading-5 font-normal text-muted-foreground">适用于文本生成和 Agent。手动选择优先，模型不支持偏好等级时使用自动。</span>
                 </>}
               </LabeledField>
@@ -764,6 +765,8 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
           <ScrollArea className="-mr-3 -ml-1 h-full min-h-0" contentClassName="min-w-0 py-1 pl-1">
             <SettingsSection title="画布默认参数" description="设置节点再生成方式，以及新建节点的默认参数。已有节点保留自身参数。">
               <div className="grid gap-4 @[36rem]/settings:grid-cols-2">
+                <LabeledField className="grid min-w-0 gap-2 text-sm font-medium" label="画布图片显示">{(fieldId) => <Select value={preferences.canvas_image_display} disabled={isLoading || isSaving} onValueChange={(canvas_image_display: ImageGenerationPreferences["canvas_image_display"]) => setPreferences((current) => ({ ...current, canvas_image_display }))}><SelectTrigger id={fieldId}><SelectValue /></SelectTrigger><SelectContent><SelectItem value="original">原图</SelectItem><SelectItem value="thumbnail">缩略图</SelectItem></SelectContent></Select>}</LabeledField>
+                <p className="self-center text-xs text-muted-foreground">缩略图适合图片较多的画布；放大预览、生成、编辑和导出始终使用原图。</p>
                 <LabeledField className="grid min-w-0 gap-2 text-sm font-medium" label={<span>已有内容的节点再次生成时</span>}>{(fieldId) => <><Select value={preferences.node_regenerate_behavior} disabled={isLoading || isSaving} onValueChange={(node_regenerate_behavior: ImageGenerationPreferences["node_regenerate_behavior"]) => setPreferences((current) => ({ ...current, node_regenerate_behavior }))}><SelectTrigger id={fieldId} ><SelectValue /></SelectTrigger><SelectContent><SelectItem value="new-node">新建衍生节点，保留原结果</SelectItem><SelectItem value="overwrite">覆盖当前节点</SelectItem></SelectContent></Select></>}</LabeledField>
                 <Label className="flex items-center justify-between gap-3 text-sm font-medium"><span>视频同步生成声音<span className="mt-1 block text-xs font-normal text-muted-foreground">与工作台声音选项同步，作为新建视频节点和 Agent 的默认值；实际以模型能力为准。</span></span><Switch checked={preferences.workbench.video_generate_audio} disabled={isLoading || isSaving} onCheckedChange={(video_generate_audio) => setPreferences((current) => ({ ...current, workbench: { ...current.workbench, video_generate_audio } }))} /></Label>
                 <LabeledField className="grid min-w-0 gap-2 text-sm font-medium" label={<span>默认生图张数</span>}>{(fieldId) => <><NumberInput id={fieldId} min={1} max={15} step={1} value={preferences.canvas_default_image_count} controlsLayout="split" suffix="张" disabled={isLoading || isSaving} onValueChange={(value) => setPreferences((current) => ({ ...current, canvas_default_image_count: Math.max(1, Math.min(15, Math.floor(Number(value) || 1))) }))} /></>}</LabeledField>
@@ -880,10 +883,10 @@ function AccountOverviewCard({ balance, error, isLoading, onRefresh, session }: 
             </dl>
           </CardContent>
         </Card>
-        {showBalance && error ? <Alert variant="destructive" role="alert">
+        {showBalance && error ? <ErrorAlert role="alert">
           <AlertTitle>账户余额读取失败</AlertTitle>
           <AlertDescription className="wrap-anywhere">{error}</AlertDescription>
-        </Alert> : null}
+        </ErrorAlert> : null}
         {showBalance && isLoading && !balance ? <LoadingState label="正在读取账户概览" /> : null}
         {showBalance && !isLoading && !error && balance && !balance.has_balance ? (
           <p className="text-sm leading-6 text-muted-foreground">{balance.database_configured === false || /数据库连接/.test(balance.message || "") ? session.role === "admin" ? "请先配置数据库连接" : "数据库连接未配置，请联系管理员" : balance.message || "暂无账户余额数据"}</p>
@@ -1042,7 +1045,7 @@ export default function ProfilePage() {
   const { isCheckingAuth, session } = useAuthGuard(undefined, "/profile");
   if (isCheckingAuth || !session) {
     return (
-      <LoadingState label="正在加载个人设置" />
+      <PageLoading label="正在加载个人设置" />
     );
   }
   return <ProfileContent key={session.key} session={session} />;

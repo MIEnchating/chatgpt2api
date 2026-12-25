@@ -1,7 +1,7 @@
 import type { ImageGenerationOptions } from "@/lib/image-generation-options";
 import { nanoid } from "nanoid";
 import { fetchAgentExecution, observeAgentExecution } from "@/lib/agent-executions";
-import type { CreationTask } from "@/lib/api";
+import type { CreationTask, ImageOutputFormat } from "@/lib/api";
 import { httpRequest } from "@/lib/request";
 
 export type WorkflowVariable = {
@@ -16,8 +16,9 @@ export type WorkflowVariable = {
 };
 
 export type WorkflowGenerationConfig = {
- image_options?: ImageGenerationOptions;
- image_resolution?: string;
+  image_options?: ImageGenerationOptions;
+  image_resolution?: string;
+  output_format?: ImageOutputFormat;
   model: string;
   image_model: string;
   quality: string;
