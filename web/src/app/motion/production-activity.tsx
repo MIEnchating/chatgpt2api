@@ -118,7 +118,7 @@ export function ProductionActivity({ project, flow, detail, frames, names, cuts,
     : rendering ? `${rendered} / ${seconds * fps} 帧`
     : reviewing ? `${frames.length} 张关键帧` : detail;
   return <div className="grid min-w-0 grid-cols-1 gap-4">
-    <Card key={phase} className="motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2">
+    <Card className="transition-opacity duration-200 motion-reduce:transition-none">
       <CardHeader className="items-center">
         <CardTitle role="status" className="flex min-w-0 items-center gap-2">
           <Icon className="size-5 shrink-0" /><span>{flow.status}</span>
@@ -129,9 +129,8 @@ export function ProductionActivity({ project, flow, detail, frames, names, cuts,
         : checking ? <CardContent className="grid grid-cols-2 gap-3 @min-[40rem]/board:grid-cols-4">
           {["首帧","前段","后段","尾帧"].map((label,i) => <figure key={i} className="grid gap-1">
             <div className="relative grid aspect-video max-h-[18dvh] w-full min-w-0 overflow-hidden">
-              {frames[i] ? <img key={frames[i].time} src={frames[i].image} alt={label} className="absolute size-full object-contain motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95" />
+              {frames[i] ? <img src={frames[i].image} alt={label} className="absolute size-full object-contain" />
                 : <Skeleton className="size-full motion-reduce:animate-none" />}
-              {i === frames.length && <span aria-hidden className="motion-scan" />}
             </div>
             <figcaption className="flex justify-between text-xs text-muted-foreground tabular-nums">
               {label}{frames[i] ? <span>{frames[i].time.toFixed(2)}s</span> : i === frames.length && <Spinner className="size-3" />}
@@ -139,10 +138,9 @@ export function ProductionActivity({ project, flow, detail, frames, names, cuts,
           </figure>)}
         </CardContent>
         : reviewing ? <CardContent className={pair.length || frames.length < 5 ? "grid grid-cols-2 gap-3" : "grid grid-cols-4 gap-1"}>
-          {(pair.length ? pair : frames).map((frame, i) => <figure key={frame.time} className="grid min-w-0 gap-2 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-right-2">
+          {(pair.length ? pair : frames).map((frame, i) => <figure key={frame.time} className="grid min-w-0 gap-2">
             <div className="relative overflow-hidden">
               <img alt={frame.time.toFixed(2) + " 秒"} src={frame.image} className="max-h-60 w-full object-contain" />
-              <span aria-hidden className="motion-lens" style={{ animationDelay: i * -0.21 + "s" }} />
             </div>
             {!!pair.length && <figcaption className="flex justify-between text-xs text-muted-foreground tabular-nums">
               <span>{i ? "后段" : "前段"}</span>{frame.time.toFixed(2)}s
@@ -176,10 +174,10 @@ export function ProductionActivity({ project, flow, detail, frames, names, cuts,
         </div> : <Waiting />}
       <CardContent className="grid min-w-0 gap-1.5">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-          <span key={workingShot} className="min-w-0 flex-1 truncate text-sm font-medium motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-1">{subject}</span>
+          <span className="min-w-0 flex-1 truncate text-sm font-medium">{subject}</span>
           {caption && <span className="max-w-full truncate text-muted-foreground">{caption}</span>}
         </div>
-        {workingShot !== undefined && !rendering && <p key={workingShot} className="line-clamp-2 text-sm leading-relaxed wrap-anywhere text-muted-foreground motion-safe:animate-in motion-safe:fade-in">
+        {workingShot !== undefined && !rendering && <p className="line-clamp-2 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
           {project.brief!.shots[workingShot].description}
         </p>}
       </CardContent>

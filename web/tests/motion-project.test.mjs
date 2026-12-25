@@ -206,6 +206,18 @@ test("studio links only to available work and retracts stale frames on repairs",
   assert.equal(run("", 4, { stage: "complete", video: { url: "/video" } }).tab, "video");
 });
 
+test("live storyboard counts follow the current draft instead of the four production stages", () => {
+  const shots = Array.from({ length: 12 }, (_, i) => ({
+    chapter: `第 ${i + 1} 镜`, description: "镜头动作", start: i,
+  }));
+  const text = JSON.stringify({ title: "完整分镜", summary: "当前主计划", shots }).slice(0, -3);
+  const flow = projectFlow({ ...project, stage: "planning" }, "planning", 0, 0, false, false, undefined, text);
+  assert.equal(flow.draft?.shots.length, 12);
+  assert.equal(flow.progressLabel, "已整理 11 镜 · 正在写第 12 镜");
+  const queued = projectFlow({ ...project, stage: "planning" }, "planning", 0, 0, true, false, undefined, text);
+  assert.equal(queued.progressLabel, "等待开始规划");
+});
+
 test("production activity coalesces streaming counts and preserves distinct review rounds", () => {
   let log = recordProduction([], "authoring", "已接收 15 个字符");
   log = recordProduction(log, "authoring", "已接收 25 个字符");

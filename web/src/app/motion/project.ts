@@ -230,7 +230,11 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
   if (queued) title = "任务排队中";
   if (stopping) title = "正在停止";
   if (current >= 0 && !project.failedStage && !activePhase) steps[current].title = title;
-  const progressLabel = current < 0 ? "已完成" : `第 ${current + 1}/${steps.length} 步`;
+  const progressLabel = stage === "planning"
+    ? queued ? "等待开始规划"
+      : draft?.writing ? `已整理 ${Math.max(0, draft.shots.length - 1)} 镜 · 正在写第 ${draft.shots.length} 镜`
+        : draft?.shots.length ? `已生成 ${draft.shots.length} 镜` : draft?.status ?? "正在规划创意"
+    : current < 0 ? "已完成" : `第 ${current + 1}/${steps.length} 步`;
   const status = rendering ? `渲染中 · ${progress}%` : title;
   const targets: (BoardTab | undefined)[] = steps.map((step, i) => {
     if (i === current && stage === "planning") return "plan";

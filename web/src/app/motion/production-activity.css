@@ -1,18 +1,4 @@
 @media (prefers-reduced-motion: no-preference) {
-  .motion-scan, .motion-lens {
-    position: absolute;
-    pointer-events: none;
-    inset: 0;
-    background: linear-gradient(0deg, #22d3ee42, transparent 30%);
-    border-bottom: 2px solid #38bdf8;
-    animation: motion-scan 1.25s ease-in-out infinite alternate;
-  }
-  .motion-lens {
-    background: linear-gradient(90deg, transparent, #a78bfa40 49%, #a78bfa 50%, transparent 51%) no-repeat;
-    background-size: 45% 100%;
-    border: none;
-    animation: motion-lens 3.5s ease-in-out infinite;
-  }
   .motion-still { animation: motion-still .28s ease-out backwards; }
   .motion-cut { transform-origin: left; animation: motion-grow .4s ease-out; }
   .motion-track::after {
@@ -28,11 +14,6 @@
   .motion-fold { animation: motion-fold 2.4s ease-in-out infinite both; }
   .motion-packet { animation: motion-packet 1.6s ease-in-out infinite both; }
   .motion-upload { animation: motion-upload 1.6s ease-in-out infinite; }
-}
-@keyframes motion-scan { from { transform: translateY(-100%); } to { transform: translateY(0); } }
-@keyframes motion-lens {
-  0% { background-position: -82% 0; }
-  78%, 100% { background-position: 182% 0; }
 }
 @keyframes motion-glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
 @keyframes motion-still { from { transform: translateY(6px); opacity: 0; } }
