@@ -29,8 +29,9 @@ try {
     const previews = [];
     const inspection = await renderer.inspect(film, (shot, frames) => previews.push({ shot, frames }));
     const samples = previews.map(({ shot, frames }) => [shot, frames.length]);
-    const images = previews.filter(p => p.frames.length === 4).flatMap(p => p.frames.slice(1,3));
-    if (!images.every((frame,i) => frame.time === inspection.frames[i].time)) throw new Error("review sample mismatch");
+    for (const { frames } of previews) {
+      if (!frames.every((frame,i) => frame === inspection.frames[i])) throw new Error("review sample mismatch");
+    }
     const shots = new Set();
     const encoded = [];
     const blob = await renderer.encode(film, (percent, shot, preview, muxing) => {
@@ -59,7 +60,7 @@ try {
     return { info, samples, last: encoded.slice(-2), shots: [...shots], channels: decoded.numberOfChannels, cancelled, sandboxCount: document.querySelectorAll("iframe").length };
   });
   assert.deepEqual(result, {
-    samples: [1,2].flatMap(shot => [0,1,2,3,4].map(n => [shot,n])),
+    samples: [[1,0], [1,2], [2,2], [2,4]],
     last: [[2,180,false], [2,180,true]],
     info: ["video/mp4", 1920, 1080, 3], shots: [1, 2], channels: 2, cancelled: true, sandboxCount: 0,
   });

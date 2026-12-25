@@ -20,7 +20,7 @@ export type MotionRevision = {
   state: "pending" | "checked" | "failed" | "unapplied";
 };
 
-export type MotionInspection = { feedback: string } | { frames: MotionSnapshot[]; cuts: string };
+export type MotionInspection = { feedback: string } | { frames: MotionSnapshot[]; cuts: string; final?: boolean };
 
 export type MotionSource = {
   revisions?: MotionRevision[];

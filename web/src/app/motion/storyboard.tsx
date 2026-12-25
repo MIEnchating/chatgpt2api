@@ -275,7 +275,7 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
       <TabsList aria-label="视频制作">
         <TabsTrigger value="plan" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">分镜计划</TabsTrigger>
         {flow.hasProcess && <TabsTrigger value="process" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">制作过程</TabsTrigger>}
-        {flow.hasVideo && <TabsTrigger value="video" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">{film ? "成片" : brief ? "关键帧" : "静态分镜"}</TabsTrigger>}
+        {(flow.hasVideo || live) && <TabsTrigger disabled={!flow.hasVideo} value="video" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">{film ? "成片" : brief ? "关键帧" : "静态分镜"}</TabsTrigger>}
       </TabsList>
       <div className="ml-auto flex items-center gap-2">
         {!live && tab === "plan" && <Button variant="outline" aria-label="调整分镜" data-tooltip="调整分镜" className="@max-[32rem]/board:w-8 @max-[32rem]/board:px-0" disabled={disabled} onClick={() => brief ? setDraft(brief) : setEdit(plan)}>

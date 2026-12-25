@@ -5107,22 +5107,26 @@ test("production shows live activity once and keeps previous rounds in history",
   const { Storyboard } = loadSource("../src/app/motion/storyboard.tsx", {
     react: { ...state.react, lazy }, "@/lib/motion": motion, "./project": projectModule,
   });
-  const { ProductionActivity } = loadSource("../src/app/motion/production-activity.tsx", { "@/lib/motion": motion });
+  const activityState = hooks();
+  const { ProductionActivity } = loadSource("../src/app/motion/production-activity.tsx", {
+    react: activityState.react,
+    "@/lib/motion": motion, "motion/react": { useReducedMotion: () => true, motion: { div: "div" } },
+  });
   const brief = { size: "16:9", resolution: "1080p", seconds: 10, fps: 60, audio: false,
     shots: [{ start: 0, chapter: "第一幕" }, { start: 4, chapter: "第二幕" }] };
   const frames = [{ image: "a", time: 1 }, { image: "b", time: 3 }];
   const events = [{ phase: "authoring", detail: "已接收 25 个字符" }];
   const jumps = [];
-  const render = (stage = "rendering", queued = false) => {
+  const render = (stage = "rendering", queued = false, renderSample) => {
     const project = { stage, brief, events };
     const flow = projectModule.projectFlow(project, events.at(-1).phase, frames.length, 0, queued, false, 2);
     const nodes = descendants(state.render(Storyboard, {
-      project, flow, events, frames, tab: "process", shot: 0, navigate: (...args) => jumps.push(args),
+      project, flow, events, frames, renderSample, tab: "process", shot: 0, navigate: (...args) => jumps.push(args),
     }));
     const live = nodes.find(n => n.type === "ProductionActivity");
     return {
       activity: live && live.props.detail,
-      views: live ? descendants(ProductionActivity(live.props)) : [],
+      views: live ? descendants(activityState.render(ProductionActivity, live.props)) : [],
       log: nodes.filter(n => n.type === "TraceDescription").map(n => n.props.children),
       history: nodes.some(n => n.props["aria-label"] === "制作记录"),
     };
@@ -5130,17 +5134,45 @@ test("production shows live activity once and keeps previous rounds in history",
   const writing = render();
   assert.equal(writing.activity, events[0].detail);
   assert.equal(writing.history, false);
+  assert.equal(writing.views.find(n => n.type === "ProductionVisual").props.shot, 2);
+  const segment = writing.views.find(n => n.props["aria-label"] === "定位分镜，第一幕");
+  segment.props.onPointerEnter();
+  const hovered = render();
+  assert.ok(hovered.views.some(n => n.props.children === "第一幕 · 0 – 4 秒"));
+  assert.equal(hovered.views.find(n => n.type === "ProductionVisual").props.shot, 2);
+  segment.props.onPointerLeave();
+  segment.props.onClick();
+  assert.deepEqual(jumps.pop(), ["plan", 0, "shots"]);
   assert.equal(render("rendering", true).activity, undefined);
   writing.views.find(n => n.props["aria-label"]?.startsWith("查看第 2 镜")).props.onClick();
   assert.deepEqual(jumps.pop(), ["plan", 1, "shots"]);
   events.push({ phase: "checking", detail: "第 1 版" });
   const checking = render();
   assert.deepEqual(checking.log, [events[0].detail]);
-  assert.deepEqual(checking.views.filter(n => n.type === "img").map(n => n.props.src), ["a", "b"]);
+  const previews = view => view.views.filter(n => n.type === "img").map(n => n.props.src);
+  assert.deepEqual(previews(checking), ["b"]);
+  const tile = view => view.views.find(n => n.props["aria-label"]?.startsWith("查看关键帧，第 2 镜"));
+  assert.equal(tile(checking).props.disabled, true);
   assert.equal(checking.views.find(n => n.props["aria-current"] === "step").props["aria-label"].startsWith("查看第 2 镜"), true);
+  frames.push({ image: "c", time: 5 }, { image: "d", time: 9 });
+  assert.deepEqual(previews(render()), ["b", "d"]);
+  events.push({ phase: "reviewing", detail: "4 张抽帧" });
+  assert.deepEqual(previews(render("rendering", true)), ["b", "d"]);
+  assert.deepEqual(previews(render()), ["b", "d"]);
+  assert.equal(tile(render()).props.disabled, false);
+  tile(render()).props.onClick();
+  assert.deepEqual(jumps.pop(), ["video", 1, "shots"]);
+  render().views.find(n => n.props["aria-label"]?.startsWith("查看第 2 镜")).props.onClick();
+  assert.deepEqual(jumps.pop(), ["video", 1, "shots"]);
   events.push({ phase: "repairing", detail: "已接收 10 个字符" });
   assert.equal(render().views.some(n => n.type === "img"), false);
   assert.deepEqual(render("failed").log, events.map(e => e.detail));
+  events.push({ phase: "checking" }, { phase: "reviewing" }, { phase: "rendering" });
+  // Keep the contact sheet in place until the browser delivers its first encoded frame.
+  assert.ok(tile(render()));
+  const rendering = render("rendering", false, { frame: 280, image: "encoded" });
+  assert.equal(tile(rendering), undefined);
+  assert.equal(rendering.views.find(n => n.props.alt === "渲染预览，第 280 帧")?.props.src, "encoded");
 });
 
 test("studio expands the selected script only in the plan and seeks from visual previews", async () => {
@@ -5387,6 +5419,7 @@ test("motion browser reviews the repaired source before encoding, persists appro
   const frames = [{ time: 0.5, image: "early" }, { time: 2.5, image: "late" }];
   let closed = 0;
   let encodeError = true;
+  const subscriptions = [];
   async function run(active) {
     const state = hooks();
     const { useVideoProject } = loadSource("../src/app/motion/use-video-project.ts", {
@@ -5398,9 +5431,26 @@ test("motion browser reviews the repaired source before encoding, persists appro
         mergeImageConversationHistory: async ([item]) => saves.push(item),
       },
       "@/lib/api": {
-        fetchCreationTasks: async () => ({ items: [] }),
         createVideoGenerationTask: async input => {
           requests.push(input);
+          return { id: input.clientTaskId, status: "running" };
+        },
+      },
+      "@/lib/creation-task-events": {
+        waitForCreationTask: async (id, { onProgress, timeoutMs }) => {
+          subscriptions.push(id);
+          const input = requests.at(-1);
+          assert.equal(timeoutMs, null);
+          assert.equal(id, input.clientTaskId);
+          if (active.taskId === "revisions") {
+            const pass = subscriptions.length - 1;
+            const inspection = input.production.inspection;
+            const review = inspection?.final ? "终审通过" : "";
+            onProgress({ id, status: "running", upstream_status: pass ? "reviewing" : "authoring" });
+            const files = { "main.js": review ? input.production.files["main.js"] : "cut-" + pass };
+            const revisions = pass && !review ? [{ state: "pending", files: ["main.js"], note: "优化转场" }] : [];
+            return { id, status: "success", data: [{ motion_artifact: { files, review, revisions } }] };
+          }
           const files = { "main.js": requests.length === 1 ? "broken" : "fixed" };
           const review = input.production.inspection?.frames ? "通过" : "";
           return { id: input.clientTaskId, status: "success", data: [{ motion_artifact: { files, review } }] };
@@ -5410,6 +5460,8 @@ test("motion browser reviews the repaired source before encoding, persists appro
         open: async source => ({ source, close: () => closed++ }),
         inspect: async film => {
           if (film.source.files["main.js"] === "broken") throw new Error("missing draw");
+          const source = film.source.files["main.js"];
+          if (source.startsWith("cut-")) return { frames: frames.map(f => ({ ...f, image: source })), cuts: "sheet" };
           return { frames, cuts: "sheet" };
         },
         encode: async film => {
@@ -5457,4 +5509,21 @@ test("motion browser reviews the repaired source before encoding, persists appro
   assert.equal(saves.at(-1).video.storageKey, "server:result");
   assert.equal(closed, 4);
   assert.deepEqual(uploads, ["test"]);
+
+  requests.length = subscriptions.length = 0;
+  await run({ ...project, taskId: "revisions" });
+  assert.deepEqual(subscriptions, ["revisions", "revisions-1", "revisions-2", "revisions-3", "revisions-4", "revisions-5"]);
+  for (const [index, request] of requests.slice(1).entries()) {
+    const { inspection, files } = request.production;
+    assert.equal(Boolean(inspection.final), index === 4);
+    assert.equal(files["main.js"], "cut-" + index);
+    assert.equal(inspection.frames[0].image, files["main.js"]);
+  }
+  const done = saves.at(-1);
+  assert.equal(done.stage, "complete");
+  assert.equal(done.artifact.passes, 5);
+  assert.equal(done.artifact.files["main.js"], "cut-4");
+  assert.equal(done.artifact.frames[0].image, "cut-4");
+  assert.deepEqual(Array.from(done.artifact.revisions, r => r.state), Array(4).fill("checked"));
+  assert.deepEqual(encoded, ["通过", "通过", "终审通过"]);
 });

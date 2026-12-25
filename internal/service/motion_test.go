@@ -325,7 +325,7 @@ func TestMotionBrowserInspection(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, bad := range []MotionInspection{
-		{}, {Feedback: strings.Repeat("x", 4097)}, {Frames: good.Frames, Cuts: "https://example.org/file"},
+		{}, {Final: true, Feedback: "error"}, {Feedback: strings.Repeat("x", 4097)}, {Frames: good.Frames, Cuts: "https://example.org/file"},
 		{Cuts: jpegURL, Frames: good.Frames[:2]}, {Cuts: jpegURL, Frames: good.Frames, Feedback: "x"},
 	} {
 		if bad.validate(b) == nil {
@@ -356,6 +356,31 @@ func TestMotionReviewChangesNeedAnotherInspection(t *testing.T) {
 	}
 	if unchanged := reviewChanges("```Film.jsx\nsecret\n```", a.Files, a.Files); unchanged.Note != "" || unchanged.State != "unapplied" {
 		t.Fatal(unchanged)
+	}
+}
+
+func TestMotionFinalReviewCannotEditOrApproveUnverifiedChanges(t *testing.T) {
+	p := MotionProduction{Renderer: HyperFrames, Resume: true, Brief: MotionBrief{Audio: new(bool)},
+		Files: map[string]string{"main.js": "verified"}, Inspection: &MotionInspection{Final: true, Frames: []MotionSnapshot{{Image: "sample"}}}}
+	for _, tc := range []struct{ reply, review, problem string }{
+		{"PASS 折线与数值一致", "折线与数值一致", ""},
+		{"BLOCK 第 1 镜数字被遮挡", "", "第 1 镜数字被遮挡"},
+		{"CHANGE 再修改\n```main.js\nchanged\n```", "", "未收到有效"},
+		{"PASS 通过\n```main.js\nchanged\n```", "", "未收到有效"},
+	} {
+		calls := 0
+		a, err := ProduceMotion(t.Context(), p, func(_ context.Context, messages []map[string]any, phase string) (string, error) {
+			calls++
+			content := messages[1]["content"].([]map[string]any)
+			if phase != "reviewing" || !strings.Contains(content[0]["text"].(string), "本轮是最终验收") {
+				t.Fatal("expected a read-only review")
+			}
+			return tc.reply, nil
+		})
+		if calls != 1 || (tc.problem == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), tc.problem) ||
+			a.Files["main.js"] != "verified" || a.Review != tc.review || len(a.Revisions) != 0 {
+			t.Fatal(tc.reply, calls, err, a)
+		}
 	}
 }
 

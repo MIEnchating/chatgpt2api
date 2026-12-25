@@ -208,13 +208,13 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
   const hasPlan = !!(brief || project.plan) && stage !== "planning" && stage !== "question";
   const hasFrames = !!brief && frameCount === brief.shots.length * 2 && (completed ||
     (project.failedStage === "rendering" && !!project.artifact) ||
-    (producing && !queued && ["reviewing", "rendering", "muxing", "saving"].includes(phase)));
+    (producing && ["reviewing", "rendering", "muxing", "saving"].includes(phase)));
   const hasProcess = hasPlan && !!brief && (producing || hasFrames || !!project.artifact ||
     !!project.events?.length || !!project.draftRevisions?.length);
   const hasVideo = hasPlan && (completed || hasFrames || !brief);
   const tab: BoardTab = hasProcess && !completed ? "process" : hasVideo && (completed || producing) ? "video" : "plan";
-  const activePhase = queued || stopping ? undefined
-    : stage === "planning" ? "planning" : producing && phase ? phase : undefined;
+  const visualPhase = stage === "planning" ? "planning" : producing && phase ? phase : undefined;
+  const activePhase = queued || stopping ? undefined : visualPhase;
   const draft = stage === "planning" ? planningPreview(activePhase ? planningText : "") : undefined;
   const rendering = activePhase === "rendering";
   const workingShot = activePhase && ["authoring", "checking", "reviewing", "repairing", "rendering"].includes(activePhase) &&
@@ -227,7 +227,7 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
     cancelled: "已停止", failed: "执行失败",
   };
   let title = labels[stage];
-  if (queued) title = "任务排队中";
+  if (queued) title = phase === "reviewing" ? "等待审片" : phase === "repairing" ? "等待修正" : "任务排队中";
   if (stopping) title = "正在停止";
   if (current >= 0 && !project.failedStage && !activePhase) steps[current].title = title;
   const progressLabel = stage === "planning"
@@ -245,7 +245,7 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
     if (hasVideo) return "video";
     return hasProcess ? "process" : undefined;
   });
-  return { title, status, activePhase, draft, rendering, workingShot, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
+  return { title, status, visualPhase, activePhase, draft, rendering, workingShot, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
 }
 
 export type ProjectFlow = ReturnType<typeof projectFlow>;

@@ -1,3 +1,6 @@
+import { useState } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { ProductionVisual } from "./production-visual";
 import { CodeBlockIcon } from "@phosphor-icons/react/dist/csr/CodeBlock";
 import { FilmStripIcon } from "@phosphor-icons/react/dist/csr/FilmStrip";
@@ -15,9 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardAction, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { Skeleton } from "@/components/ui/skeleton";
 import { Item } from "@/components/ui/item";
-import { Spinner } from "@/components/ui/spinner";
 import { rendererLabels, type MotionSnapshot } from "@/lib/motion";
 import { useNow } from "@/lib/use-now";
 import { formatElapsedClock } from "@/lib/utils";
@@ -41,6 +42,18 @@ export function PlanOverview({ title, summary }: { title: string; summary?: stri
   </header>;
 }
 
+function ShotCaption({ name, description, time, writing }: {
+  name: string; description: string; time?: string; writing?: boolean;
+}) {
+  return <div className="motion-caption pointer-events-none absolute grid min-w-0 grid-cols-1 text-white">
+    <span className="text-xs text-white/70 tabular-nums">{time}</span>
+    <h3 className="truncate font-semibold tracking-tight">{name}</h3>
+    <p className="wrap-anywhere text-white/80">{description}
+      {writing && <span aria-hidden className="motion-pen ml-1 inline-block h-4 w-0.5 translate-y-0.5 bg-current" />}
+    </p>
+  </div>;
+}
+
 export function PlanningActivity({ project, flow }: { project: Project; flow: ProjectFlow }) {
   const draft = flow.draft!;
   const current = draft.shots.at(-1);
@@ -53,21 +66,13 @@ export function PlanningActivity({ project, flow }: { project: Project; flow: Pr
         </CardTitle>
         <CardAction><ProductionElapsed start={project.updatedAt} /></CardAction>
       </CardHeader>
-      {!flow.activePhase ? <Waiting /> : current ?
-        <CardContent className="grid min-h-44 content-center gap-3">
-          <div aria-hidden className="flex h-6 items-center gap-1">
-            {draft.shots.map((_, i) => <span key={i} className="motion-cut h-2 flex-1 rounded-full"
-              style={{ background: `hsl(${258 - i * 6} 85% 70%)` }} />)}
-          </div>
-          <div key={draft.shots.length} className="flex items-center gap-3 motion-safe:animate-in motion-safe:slide-in-from-right-4 motion-safe:fade-in">
-            <span className="text-4xl text-muted-foreground tabular-nums">{String(draft.shots.length).padStart(2,"0")}</span>
-            <h3 className="truncate text-lg font-medium">{current.chapter}</h3>
-            {current.start !== undefined && <Badge variant="outline">{current.start}s</Badge>}
-          </div>
-          <div className="line-clamp-3 text-sm leading-6 wrap-anywhere">{current.description}
-            {draft.writing && <span aria-hidden className="motion-pen ml-1 inline-block h-4 w-0.5 translate-y-0.5 bg-current" />}
-          </div>
-        </CardContent> : <ProductionVisual phase="planning" />}
+      <CardContent>
+        <div className="motion-stage relative overflow-hidden">
+          <ProductionVisual phase={current ? "writing" : "planning"} shot={current && draft.shots.length} />
+          {current && <ShotCaption key={draft.shots.length} name={current.chapter} description={current.description}
+            time={current.start === undefined ? undefined : `${current.start} 秒起`} writing={draft.writing} />}
+        </div>
+      </CardContent>
       <CardContent className="flex min-w-0 items-center justify-between gap-2">
         <span className="truncate text-sm">{project.model}</span>
         <Badge variant="secondary">{rendererLabels[project.renderer ?? "hyperframes"]}</Badge>
@@ -87,12 +92,6 @@ export function PlanningActivity({ project, flow }: { project: Project; flow: Pr
   </ScrollArea>;
 }
 
-function Waiting() {
-  return <div aria-hidden className="grid h-32 place-items-center">
-    <HourglassIcon className="motion-hourglass size-12" weight="duotone" />
-  </div>;
-}
-
 const icons = { authoring: CodeBlockIcon, checking: ScanIcon, reviewing: EyeIcon, repairing: PencilLineIcon,
   rendering: FilmReelIcon, muxing: PackageIcon, saving: CloudArrowUpIcon };
 
@@ -100,125 +99,152 @@ export function ProductionActivity({ project, flow, detail, frames, names, cuts,
   project: Project; flow: ProjectFlow; detail?: string; frames: MotionSnapshot[];
   names: string[]; cuts: number[]; select: (shot: number) => void; sample?: RenderSample;
 }) {
-  const { activePhase: phase, workingShot } = flow;
+  const { visualPhase: phase, workingShot } = flow;
   const seconds = cuts[names.length];
-  const fps = project.brief!.fps;
+  const { fps, size, shots, summary } = project.brief!;
+  const [peek, setPeek] = useState<number>();
   const checking = phase === "checking", reviewing = phase === "reviewing";
-  const rendering = phase === "rendering", output = phase === "muxing" || phase === "saving";
+  const exporting = phase === "rendering" || phase === "muxing" || phase === "saving";
   const Icon = icons[phase as keyof typeof icons] ?? HourglassIcon;
-  const pair = reviewing && workingShot !== undefined ? frames.slice(workingShot*2, workingShot*2+2) : [];
   const engine = rendererLabels[project.renderer ?? "hyperframes"];
   const subject = workingShot !== undefined ? `${reviewing ? "已核对" : ""}第 ${workingShot + 1}/${names.length} 镜 · ${names[workingShot]}`
-    : output ? `MP4 · ${seconds} 秒 · ${fps} fps`
+    : exporting ? `MP4 · ${seconds} 秒 · ${fps} fps`
     : reviewing ? "全片对照"
-    : phase === "authoring" ? "动画工程 · " + engine : engine + " · " + project.model;
+    : checking ? "检查画面与转场"
+    : engine + " · " + project.model;
   const rendered = sample?.frame ?? 0;
-  const position = rendered / (fps * seconds) * 100;
-  const caption = checking ? [detail, `采样 ${frames.length}/4`].filter(Boolean).join(" · ")
-    : rendering ? `${rendered} / ${seconds * fps} 帧`
+  const caption = checking ? [detail, `已抽取 ${frames.length / 2}/${names.length} 镜`].filter(Boolean).join(" · ")
+    : phase === "rendering" ? `${rendered} / ${seconds * fps} 帧`
     : reviewing ? `${frames.length} 张关键帧` : detail;
+  const position = exporting ? rendered / (fps * seconds) * 100
+    : checking ? frames.length / (2 * names.length) * 100
+    : reviewing && workingShot !== undefined ? (workingShot + 1) / names.length * 100 : undefined;
+  const reduced = useReducedMotion();
+  const scene = checking || reviewing || (exporting && !sample) ? "inspection"
+    : exporting ? "export" : phase === "repairing" ? "repairing" : "authoring";
+  const [width, height] = size.split(":").map(Number);
+  const portrait = width < height;
+  const columns = portrait ? Math.min(names.length, 6) : Math.ceil(Math.sqrt(names.length));
+  const rows = Math.ceil(names.length / columns);
+  const sheetRatio = columns * width / (rows * height);
+  const focus = checking || reviewing ? workingShot : undefined;
+  const graphic = scene === "authoring" || scene === "repairing";
+  const cursor = exporting ? rendered / fps : workingShot === undefined ? undefined : cuts[workingShot];
+  const contextShot = peek ?? (!graphic ? workingShot : undefined);
+  const clipActions = (i: number) => ({
+    onPointerEnter: () => setPeek(i), onPointerLeave: () => setPeek(undefined),
+    onFocus: () => setPeek(i), onBlur: () => setPeek(undefined),
+    onClick: () => select(i),
+  });
   return <div className="grid min-w-0 grid-cols-1 gap-4">
-    <Card className="transition-opacity duration-200 motion-reduce:transition-none">
+    <Card>
       <CardHeader className="items-center">
         <CardTitle role="status" className="flex min-w-0 items-center gap-2">
-          <Icon className="size-5 shrink-0" /><span>{flow.status}</span>
+          <Icon className="size-5 shrink-0" /><span className="truncate">{flow.status}</span>
         </CardTitle>
         <CardAction className="self-center"><ProductionElapsed start={project.updatedAt} /></CardAction>
       </CardHeader>
-      {phase === "authoring" || phase === "repairing" ? <ProductionVisual phase={phase} />
-        : checking ? <CardContent className="grid grid-cols-2 gap-3 @min-[40rem]/board:grid-cols-4">
-          {["首帧","前段","后段","尾帧"].map((label,i) => <figure key={i} className="grid gap-1">
-            <div className="relative grid aspect-video max-h-[18dvh] w-full min-w-0 overflow-hidden">
-              {frames[i] ? <img src={frames[i].image} alt={label} className="absolute size-full object-contain" />
-                : <Skeleton className="size-full motion-reduce:animate-none" />}
-            </div>
-            <figcaption className="flex justify-between text-xs text-muted-foreground tabular-nums">
-              {label}{frames[i] ? <span>{frames[i].time.toFixed(2)}s</span> : i === frames.length && <Spinner className="size-3" />}
-            </figcaption>
-          </figure>)}
-        </CardContent>
-        : reviewing ? <CardContent className={pair.length || frames.length < 5 ? "grid grid-cols-2 gap-3" : "grid grid-cols-4 gap-1"}>
-          {(pair.length ? pair : frames).map((frame, i) => <figure key={frame.time} className="grid min-w-0 gap-2">
-            <div className="relative overflow-hidden">
-              <img alt={frame.time.toFixed(2) + " 秒"} src={frame.image} className="max-h-60 w-full object-contain" />
-            </div>
-            {!!pair.length && <figcaption className="flex justify-between text-xs text-muted-foreground tabular-nums">
-              <span>{i ? "后段" : "前段"}</span>{frame.time.toFixed(2)}s
-            </figcaption>}
-          </figure>)}
-        </CardContent>
-        : rendering ? <CardContent className="grid gap-4">
-          {sample ? <img src={sample.image} alt={`渲染预览，第 ${sample.frame} 帧`} className="max-h-[36dvh] w-full object-contain" />
-            : <Skeleton className="aspect-video max-h-[36dvh] w-full motion-reduce:animate-none" />}
-          <div className="grid gap-2">
-            <div className="flex justify-between text-xs text-muted-foreground tabular-nums">
-              <span>{(rendered / fps).toFixed(2)}s</span><span>{seconds.toFixed(2)}s</span>
-            </div>
-            <div className="relative">
-              <Progress value={position} aria-label="成片制作进度" className="h-2 motion-reduce:[&>*]:transition-none" />
-              {cuts.slice(1,-1).map(cut => <span aria-hidden key={cut} className="absolute inset-y-0 w-0.5 bg-card" style={{ left: cut / seconds * 100 + "%" }} />)}
-              <span aria-hidden className="motion-playhead absolute -inset-y-1 w-0.5 -translate-x-1/2 bg-foreground" style={{ left: position + "%" }} />
-            </div>
-          </div>
-        </CardContent>
-        : output ? <div className="flex h-44 items-center justify-center gap-8 overflow-hidden">
-          <div className="relative aspect-video w-2/5 max-w-56">
-            {frames.slice(-3).map((frame,i) => <img key={frame.time} alt="" src={frame.image}
-              className={phase === "muxing" ? "motion-fold absolute size-full object-contain" : "absolute size-full object-contain"}
-              style={{ animationDelay: i * 0.25 + "s" }} />)}
-          </div>
-          <div aria-hidden className="flex items-center gap-1.5">
-            {[0,1,2].map(i => <span key={i} className="motion-packet size-1.5 rounded-full bg-muted-foreground" style={{ animationDelay: i * 0.18 + "s" }} />)}
-          </div>
-          <Icon weight="duotone" className={phase === "saving" ? "motion-upload size-12" : "size-12"} />
-        </div> : <Waiting />}
-      <CardContent className="grid min-w-0 gap-1.5">
-        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-xs tabular-nums">
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{subject}</span>
-          {caption && <span className="max-w-full truncate text-muted-foreground">{caption}</span>}
+      <CardContent className="grid min-w-0 gap-3">
+        <div className="motion-stage relative overflow-hidden">
+          <ProductionVisual phase={scene} shot={graphic && workingShot !== undefined ? workingShot + 1 : undefined} />
+          {graphic && workingShot !== undefined && <ShotCaption key={workingShot} name={names[workingShot]}
+            description={shots[workingShot].description} time={`${cuts[workingShot]} – ${cuts[workingShot + 1]} 秒`} />}
+          <AnimatePresence initial={false}>
+            {scene === "inspection" && <motion.div key="inspection"
+              className="absolute inset-0 flex items-center justify-center p-3"
+              initial={{ opacity: 0, scale: reduced ? 1 : 0.89 }}
+              animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: reduced ? 1 : 1.06, pointerEvents: "none" }}
+              transition={{ duration: reduced ? 0 : 0.36, ease: "easeOut" }}>
+              <div className="relative grid max-w-full min-w-0 auto-rows-fr gap-1.5"
+                style={{ height: `min(100%, (100cqw - 1.5rem) / ${sheetRatio})`, aspectRatio: sheetRatio, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}>
+                {names.map((name, i) => {
+                  const frame = frames[2*i+1];
+                  const checked = reviewing && i === workingShot;
+                  return <Item key={i} size="xs" data-item-surface data-current={checked} className="min-h-0 min-w-0 overflow-hidden p-0">
+                    <button type="button" data-item-action className="@container/still relative grid size-full place-items-center" disabled={!flow.hasFrames}
+                      aria-label={`查看关键帧，第 ${i+1} 镜，${name}`} onClick={() => select(i)}>
+                      {frame ? <img alt="" src={frame.image} className="motion-still absolute inset-0 size-full object-contain" />
+                        : <span className="grid size-full place-items-center bg-white/5 text-xs text-white/60 tabular-nums">
+                          {String(i+1).padStart(2, "0")}
+                        </span>}
+                      {checked && <Badge variant="secondary" className="absolute right-1 bottom-1 @max-[8rem]/still:hidden"><CheckIcon />{i+1}</Badge>}
+                    </button>
+                  </Item>;
+                })}
+                {focus !== undefined && <motion.div className="motion-gate pointer-events-none absolute top-0 left-0" data-checking={checking} aria-hidden
+                  initial={false} animate={{ x: (focus % columns) * 100 + "%", y: Math.floor(focus / columns) * 100 + "%" }}
+                  style={{ width: `calc((100% + 0.375rem) / ${columns})`, height: `calc((100% + 0.375rem) / ${rows})` }}
+                  transition={{ duration: reduced ? 0 : 0.24, ease: [0.2, 0.75, 0.25, 1] }} />}
+              </div>
+            </motion.div>}
+            {scene === "export" && <motion.div key="export" className="absolute inset-0 flex items-center justify-center"
+              initial={{ opacity: 0, scale: reduced ? 1 : 0.92 }} animate={{ opacity: 1, scale: 1 }}
+              transition={{ duration: reduced ? 0 : 0.44, ease: [0.2, 0.75, 0.25, 1] }}>
+              <div className="motion-projector relative h-full max-w-full" data-phase={phase}
+                style={{ aspectRatio: width / height }}>
+                <img className="size-full object-contain" alt={`渲染预览，第 ${rendered} 帧`} src={sample?.image} />
+              </div>
+            </motion.div>}
+          </AnimatePresence>
         </div>
-        {workingShot !== undefined && !rendering && <p className="line-clamp-2 text-sm leading-relaxed wrap-anywhere text-muted-foreground">
-          {project.brief!.shots[workingShot].description}
-        </p>}
+        <div className="flex min-w-0 items-center justify-between gap-2 text-xs tabular-nums">
+          <span className="min-w-0 flex-1 truncate text-sm font-medium" data-tooltip={subject}>{subject}</span>
+          {caption && <span className="max-w-[50%] truncate text-muted-foreground">{caption}</span>}
+        </div>
+        <div className="relative h-1">
+          {position !== undefined && <Progress key={checking ? "checking" : reviewing ? "reviewing" : "export"}
+            value={position} aria-label={checking ? "分镜抽帧进度" : reviewing ? "关键帧审阅进度" : "成片制作进度"}
+            className="motion-reduce:[&>*]:transition-none" />}
+        </div>
       </CardContent>
     </Card>
-    {flow.hasFrames ? (!reviewing || pair.length > 0) && <section aria-label="关键帧导航" className="grid grid-cols-3 gap-2 @min-[32rem]/board:grid-cols-4">
-      {names.map((name,i) => <Item key={i} data-item-surface data-current={i === workingShot} variant="muted" size="xs"
-        className="motion-still min-w-0 overflow-hidden p-0" style={{ animationDelay: i * 30 + "ms" }}>
-        <button type="button" data-item-action className="w-full min-w-0 text-left" aria-label={`查看第 ${i+1} 镜，${name}`}
-          aria-current={i === workingShot ? "step" : undefined} onClick={() => select(i)}>
-          <img alt="" src={frames[2*i+1].image} className="aspect-video w-full object-contain" />
-          <span className="flex min-w-0 gap-2 p-2 text-xs">
-            <span className="text-muted-foreground tabular-nums">{String(i+1).padStart(2,"0")}</span>
-            <span className="truncate">{name}</span>
-          </span>
-        </button>
-      </Item>)}
-    </section> : <section aria-label="分镜时间线" className="grid min-w-0 grid-cols-1 gap-1">
-      <div className="mb-1 flex items-center justify-between px-2">
-        <h3 className="flex items-center gap-2 text-sm font-medium"><FilmStripIcon className="size-4" />分镜时间线</h3>
-        <span className="text-xs text-muted-foreground">{names.length} 镜 · {seconds} 秒</span>
+    <section aria-label="分镜时间线" className="grid min-w-0 grid-cols-1 gap-3">
+      <div className="flex min-w-0 items-center justify-between gap-3 text-sm">
+        <h3 className="flex shrink-0 items-center gap-2 font-medium"><FilmStripIcon className="size-4" />分镜时间线</h3>
+        <span className="truncate text-xs text-muted-foreground tabular-nums">{peek !== undefined
+          ? `${names[peek]} · ${cuts[peek]} – ${cuts[peek + 1]} 秒`
+          : `${names.length} 镜 · ${seconds} 秒 · ${fps} fps`}</span>
       </div>
-      {names.map((name, i) => {
-        const start = cuts[i];
-        const duration = cuts[i+1] - start;
-        const current = i === workingShot;
-        return <Item key={i} size="xs" data-item-surface data-current={current} className="min-w-0 p-0">
-          <Button variant="ghost" data-item-action aria-current={current ? "step" : undefined}
-            aria-label={`查看第 ${i+1} 镜，${name}，${start} 至 ${cuts[i+1]} 秒`} onClick={() => select(i)}
-            className="grid h-9 min-w-0 flex-1 grid-cols-[1.25rem_32%_1fr_2.5rem] gap-2 px-2 text-left tabular-nums @min-[32rem]/board:gap-4">
-            {current ? <Spinner /> : <span className="text-xs text-muted-foreground">{String(i+1).padStart(2,"0")}</span>}
-            <span className="truncate" data-tooltip={name}>{name}</span>
-            <span aria-hidden="true" className="relative h-2 rounded-full bg-muted">
-              <span className={current ? "motion-track absolute inset-y-0 overflow-hidden rounded-full" : "absolute inset-y-0 rounded-full"} style={{
-                left: start / seconds * 100 + "%", width: duration / seconds * 100 + "%",
-                background: `hsl(${258 - 65 * start / seconds} 85% 70%)`,
-              }} />
-            </span>
-            <span className="text-right text-xs text-muted-foreground">{duration.toFixed(1)}s</span>
-          </Button>
-        </Item>;
-      })}
-    </section>}
+      <div className="relative h-9">
+        <div className="motion-ruler absolute inset-x-0 top-0 h-2 bg-foreground/35" />
+        {names.map((name, i) => <Button key={i} variant="ghost" tabIndex={-1} aria-label={`定位分镜，${name}`}
+          {...clipActions(i)} className="absolute inset-y-0 h-full overflow-hidden p-0"
+          style={{ left: cuts[i] / seconds * 100 + "%", width: (cuts[i+1] - cuts[i]) / seconds * 100 + "%" }}>
+          <span aria-hidden className="absolute inset-x-0 bottom-0 h-5 rounded-sm motion-safe:transition-opacity"
+            style={{
+              background: `linear-gradient(105deg, hsl(${266 - 86 * cuts[i] / seconds} 82% 67%), hsl(${266 - 86 * cuts[i+1] / seconds} 82% 69%))`,
+              opacity: peek === i || workingShot === i ? 1 : 0.55,
+            }} />
+        </Button>)}
+        {exporting && <span aria-hidden className="pointer-events-none absolute inset-y-0 right-0 bg-background/55"
+          style={{ width: (1 - rendered / (fps * seconds)) * 100 + "%" }} />}
+        {cursor !== undefined && <motion.div aria-hidden className="motion-cursor pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-foreground"
+          initial={false} animate={{ left: cursor / seconds * 100 + "%" }}
+          transition={{ duration: reduced || exporting ? 0 : 0.22, ease: "easeOut" }} />}
+      </div>
+      <div className="grid grid-cols-2 gap-1 @min-[32rem]/board:grid-cols-3 @min-[40rem]/board:grid-cols-4">
+        {names.map((name, i) => {
+          const current = i === workingShot;
+          return <Item key={i} size="xs" data-item-surface data-current={current} className="min-w-0 p-0">
+            <Button variant="ghost" data-item-action aria-current={current ? "step" : undefined}
+              {...clipActions(i)}
+              aria-label={`查看第 ${i+1} 镜，${name}，${cuts[i]} 至 ${cuts[i+1]} 秒`}
+              className="grid h-14 min-w-0 flex-1 grid-cols-[auto_1fr] gap-2 px-2 text-left tabular-nums">
+              {exporting && flow.hasFrames ? <img src={frames[i*2+1].image} className="h-8 w-10 object-contain" alt="" />
+                : <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                  {reviewing && current && <CheckIcon />}{String(i+1).padStart(2, "0")}
+                </span>}
+              <span className="grid min-w-0 gap-0.5">
+                <span className="truncate">{name}</span>
+                <span className="truncate text-xs text-muted-foreground">{cuts[i]} – {cuts[i+1]}s</span>
+              </span>
+            </Button>
+          </Item>;
+        })}
+      </div>
+      <p className="line-clamp-2 min-h-10 text-sm leading-5 wrap-anywhere text-muted-foreground">
+        {contextShot === undefined ? summary : shots[contextShot].description}
+      </p>
+    </section>
   </div>;
 }

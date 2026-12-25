@@ -143,6 +143,7 @@ func ParseMotionProduction(raw any, renderer string) (MotionProduction, error) {
 }
 
 type MotionInspection struct {
+	Final    bool             `json:"final,omitempty"`
 	Feedback string           `json:"feedback,omitempty"`
 	Frames   []MotionSnapshot `json:"frames,omitempty"`
 	Cuts     string           `json:"cuts,omitempty"`
@@ -167,7 +168,7 @@ func validReviewImage(value string, limit int) bool {
 
 func (in MotionInspection) validate(b MotionBrief) error {
 	if in.Feedback != "" {
-		if strings.TrimSpace(in.Feedback) == "" || len(in.Feedback) > 4096 || len(in.Frames) > 0 || in.Cuts != "" {
+		if in.Final || strings.TrimSpace(in.Feedback) == "" || len(in.Feedback) > 4096 || len(in.Frames) > 0 || in.Cuts != "" {
 			return errors.New("工程诊断无效")
 		}
 		return nil
@@ -268,7 +269,8 @@ const remotionAuthor = `Remotion 按帧编排。只提交 Film.jsx、可选 scen
 const motionReview = `运行环境为隔离 Worker，所有文件使用经典 JS，scene-* 按名称排序在入口前执行，禁止 import/export。已提供常量 W,H,D,FPS、全尺寸 OffscreenCanvas canvas、THREE r160、IMAGES（用户图1 对应 IMAGES[0]，ImageBitmap，可用 drawImage 原比例绘制）。不要重复声明。无 DOM、window、document、CSS、SVG、HTML、Web Audio 或实时循环。旧源码如使用这些接口，重写为当前画布协议并删除多余文件。使用 canvas.getContext("2d")，或使用 THREE.WebGLRenderer({canvas,preserveDrawingBuffer:true})，像素比 1，setSize(W,H,false)。可用 sans-serif、serif、monospace。每帧独立完整绘制，按绝对时间寻址，可乱序抽帧，固定随机种子，不依赖上帧状态。
 - 有声时另写 score.js，全局函数 function compose(left,right,sampleRate) 一次性填充两条已分配的 Float32Array（每条长度 D*48000，sampleRate=48000，值域 -1 到 1），为动作设计同步音效、音色、包络和余韵。静音时省略。
 - 收到报错请定位并修改相应文件。审片时逐镜核对计划、参考图与真实抽帧。检查主体是否一眼可辨、明暗和留白是否引导视线、文字可读和边界安全、高潮与收束有无视觉反差。比较各镜景别、构图和动作，识别换字不换画、机械重复入场和无意停滞。对照首尾帧检查转场两侧位置、方向、遮挡和意外空帧。结合源码中的持续帧数、缓动与停顿判断节奏，不得声称看到了未抽取的帧。区分有意的静止、硬切和主题回环，机器提示仅供复核。
-- 优先修正可证实的遮挡、主体错误、重复或衔接问题，保留原定风格、镜头和用户要求。不要只因个人偏好反复重写。审片时每核对完一镜先单独输出一行 CHECK N（N 为刚核对的镜号），不附加分析。核对完毕后，需要修正时写 CHANGE 加空格和一行中文修改摘要，明确镜头编号或时间、所见问题、具体怎么改。不要写推理过程。随后给出代码块，优先局部替换，只提交必要改动，保留其他文件和镜头。仅在收到实际截图且验收通过后，在进度行之后回复 PASS 空格加一段不超过 300 字的中文审片结论，结合镜号或时间描述画面证据，说明设计、衔接、节奏与重复检查的结论，不能假装听到声音。`
+- 优先修正可证实的遮挡、主体错误、重复或衔接问题，保留原定风格、镜头和用户要求。不要只因个人偏好反复重写。审片时每核对完一镜先单独输出一行 CHECK N（N 为刚核对的镜号），不附加分析。核对完毕后，需要修正时写 CHANGE 加空格和一行中文修改摘要，明确镜头编号或时间、所见问题、具体怎么改。不要写推理过程。随后给出代码块，优先局部替换，只提交必要改动，保留其他文件和镜头。仅在收到实际截图且验收通过后，在进度行之后回复 PASS 空格加一段不超过 300 字的中文审片结论，结合镜号或时间描述画面证据，说明设计、衔接、节奏与重复检查的结论，不能假装听到声音。
+- 若收到最终验收指令，改用只读验收流程。不修改工程，不输出代码、CHANGE 或补丁。以实际抽帧和已确认计划为准。每核对完一镜单独写一行 CHECK N，N 为镜号。最后只写一行结论：满足计划则写 PASS 和简短中文画面证据。可选的视觉润色不影响通过。仅当画面存在可证实且影响交付的问题（如关键文字被遮挡、错误数据、意外空帧或缺失关键内容）时写 BLOCK 和具体镜号、问题。不可假装听到声音。`
 
 type MotionModel func(ctx context.Context, messages []map[string]any, phase string) (string, error)
 
@@ -362,6 +364,7 @@ func ProduceMotion(ctx context.Context, p MotionProduction, ask MotionModel) (Mo
 	if p.Renderer == Remotion {
 		engine = remotionAuthor
 	}
+	final := p.Inspection != nil && p.Inspection.Final
 	instructions := motionAuthor + "\n" + engine + "\n" + motionReview
 	for _, image := range p.Images {
 		artifact.ImageFormats = append(artifact.ImageFormats, image.Format)
@@ -407,12 +410,18 @@ func ProduceMotion(ctx context.Context, p MotionProduction, ask MotionModel) (Mo
 			if *p.Brief.Audio {
 				request += "\n```score.js\nfunction compose(left,right,sampleRate){ /* compose sound */ }\n```"
 			}
-		} else {
+		} else if !final {
 			request += "\n修复时优先只替换出错的几行，禁止重复输出不变的文件。每个局部替换用 patch:文件名 作为代码块标记，块内先逐字复制唯一匹配的原始完整行，再单独一行 =======，再给出替换后的完整行。可以提交多个块，按顺序应用。缺失文件或需要整体重写时才提交以文件名标记的完整文件。"
 		}
 		var content any = request
 		if inspecting {
-			parts := []map[string]any{{"type": "text", "text": request + "\n下列是本轮浏览器实际抽帧，请审片。逐镜核对后分别写 CHECK N 进度行，然后通过则回复 PASS 和结论，否则写 CHANGE 和中文修改摘要，再输出修正文件。"}}
+			request += "\n下列是本轮浏览器实际抽帧，请逐镜核对并写 CHECK N 进度行。"
+			if final {
+				request += "本轮是最终验收，禁止编辑。只回复 PASS 和结论，或 BLOCK 和具体原因。"
+			} else {
+				request += "通过则回复 PASS 和结论，否则写 CHANGE 和中文修改摘要，再输出修正文件。"
+			}
+			parts := []map[string]any{{"type": "text", "text": request}}
 			if cuts != "" {
 				parts = append(parts, map[string]any{"type": "text", "text": "首尾帧对照图：按行从左至右，每两格依次为同一镜首帧、末帧，按镜号排列，末行空格忽略。对比前镜末帧与后镜首帧。"}, map[string]any{"type": "image_url", "image_url": map[string]any{"url": cuts}})
 			}
@@ -434,6 +443,12 @@ func ProduceMotion(ctx context.Context, p MotionProduction, ask MotionModel) (Mo
 			artifact.Files = p.Files
 			artifact.Review = strings.TrimSpace(note)
 			return artifact, nil
+		}
+		if final {
+			if reason, ok := strings.CutPrefix(reply, "BLOCK "); ok && strings.TrimSpace(reason) != "" && !strings.Contains(reason, "```") && utf8.RuneCountInString(reason) <= 600 {
+				return artifact, fmt.Errorf("复检未通过：%s", strings.TrimSpace(reason))
+			}
+			return artifact, errors.New("未收到有效的最终审片结论，已保留复检草稿")
 		}
 		previous := p.Files
 		err = p.edit(reply)

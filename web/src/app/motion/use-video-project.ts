@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { nanoid } from "nanoid";
 import { toast } from "sonner";
-import { cancelCreationTask, createVideoGenerationTask, fetchCreationTasks, type CreationTask } from "@/lib/api";
+import { cancelCreationTask, createVideoGenerationTask, type CreationTask } from "@/lib/api";
 import { waitForCreationTask } from "@/lib/creation-task-events";
 import { getCachedAuthSession } from "@/lib/session";
 import { mergeImageConversationHistory, fetchImageConversationHistoryItem } from "@/services/api/image-conversations";
@@ -11,6 +11,8 @@ import { addedImages, projectUserTurn, reviewHistory, revisionFiles, directorRep
 import type { RenderSample } from "./browser-render";
 import type { ReasoningEffort } from "@/lib/reasoning-effort";
 import { rendererLabels, type MotionRenderer, type MotionInspection, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
+
+const MAX_REPAIRS = 4;
 
 export function useVideoProject(id: string, sessionKey: string, onSaved: (project: ProjectSummary) => void) {
   const [project, setProject] = useState<Project>();
@@ -28,7 +30,6 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
   const [stopping, setStopping] = useState(false);
   const cancel = useRef<(() => Promise<void>) | undefined>(undefined);
   const mounted = useRef(false);
-  const restoredTask = useRef("");
   const current = useCallback(() => mounted.current && getCachedAuthSession()?.key === sessionKey, [sessionKey]);
 
   useEffect(() => {
@@ -39,7 +40,6 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
         if (disposed || !current()) return;
         if (!item || item.id !== id || !Array.isArray(item.turns)) throw new Error("项目不存在或已删除");
         const restored = item as Project;
-        restoredTask.current = restored.taskId;
         if (restored.video?.storageKey) {
           const video = restored.video;
           return resolveMediaURL(video.storageKey, video.url).then(url => {
@@ -89,6 +89,10 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     let history: ProductionEvent[] = [];
     let latest = project;
     let pending = "";
+    let queueHint: number | undefined;
+    signal.addEventListener("abort", () => {
+      if (queueHint !== undefined) window.clearTimeout(queueHint);
+    }, { once: true });
     function guard() {
       signal.throwIfAborted();
       if (!current()) throw new DOMException("会话已变更", "AbortError");
@@ -103,7 +107,16 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     }
     function update(task: CreationTask) {
       guard();
-      setQueued(task.status === "queued");
+      // A brief queue acknowledgement should not interrupt the current preview.
+      if (task.status === "queued") {
+        queueHint ??= window.setTimeout(() => setQueued(true), 400);
+        return;
+      }
+      if (queueHint !== undefined) {
+        window.clearTimeout(queueHint);
+        queueHint = undefined;
+        setQueued(false);
+      }
       if (task.status !== "running") return;
       const data = task.data?.[0];
       if (stage === "planning") setPlanningText(data?.text_response ?? "");
@@ -128,17 +141,13 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
     async function request(input: ReturnType<typeof projectRequest>) {
       guard();
       pending = input.clientTaskId;
-      const existing = restoredTask.current === latest.taskId
-        ? (await fetchCreationTasks([pending], { signal })).items.find(task => task.id === pending)
-        : undefined;
-      guard();
-      const task = existing ?? await createVideoGenerationTask({ ...input, requestOptions: { signal } });
+      // Submission is idempotent per owner and clientTaskId, including after a reload.
+      const task = await createVideoGenerationTask({ ...input, requestOptions: { signal } });
       update(task);
       const result = task.status === "queued" || task.status === "running"
         ? await waitForCreationTask(task.id, { signal, timeoutMs: null, onProgress: update }) : task;
       guard();
       pending = "";
-      setQueued(false);
       const item = result.data?.[0];
       if (result.status !== "success") {
         if (item?.motion_draft) latest = { ...latest, draftFiles: item.motion_draft, draftRevisions: reviewHistory(latest, item.motion_revisions) };
@@ -178,10 +187,12 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
         if (!artifact) {
           change(active.draftFiles ? "checking" : "authoring");
           let source = (await request(input)).motion_artifact;
-          for (let pass = 1; pass <= 4; pass++) {
+          // The last edit still needs fresh browser frames and a read-only verdict.
+          for (let pass = 1; pass <= MAX_REPAIRS + 1; pass++) {
+            const final = pass > MAX_REPAIRS;
             if (!source?.files) throw new Error("未收到动画工程");
             latest = { ...latest, draftFiles: source.files, draftRevisions: reviewHistory(latest, source.revisions) };
-            change("checking", "第 " + pass + " 版");
+            change("checking", final ? "最终复检" : "第 " + pass + " 版");
             setFrames([]);
             let inspection: MotionInspection;
             try {
@@ -205,10 +216,11 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
                 { ...revision, state: "feedback" in inspection ? "failed" : "checked" }] };
             }
             if ("frames" in inspection) {
+              if (final) inspection.final = true;
               setFrames(inspection.frames);
-              change("reviewing", inspection.frames.length + " 张抽帧");
+              change("reviewing", final ? "最终复检" : inspection.frames.length + " 张抽帧");
             } else {
-              if (pass === 4) throw new Error(inspection.feedback);
+              if (final) throw new Error(inspection.feedback);
               change("repairing");
             }
             const reviewed = await request({
@@ -223,7 +235,7 @@ export function useVideoProject(id: string, sessionKey: string, onSaved: (projec
           }
           if (!artifact) {
             latest = { ...latest, draftFiles: source?.files ?? latest.draftFiles, draftRevisions: reviewHistory(latest, source?.revisions) };
-            throw new Error("已完成四轮检查，最后的修改已保存。可从草稿继续复检。");
+            throw new Error("未收到最终审片结论，草稿已保存");
           }
           // Persist approval before encoding so reopening never repeats a paid review.
           latest = { ...latest, artifact, draftFiles: undefined, draftRevisions: undefined, previousFiles: undefined, revision: latest.revision + 1 };

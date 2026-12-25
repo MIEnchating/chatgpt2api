@@ -61,7 +61,7 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
         await encoder.receive();
         const shot = shots.findLastIndex(shot => shot.start <= frame / fps) + 1;
         const now = performance.now();
-        if (frame === total - 1 || shot !== lastShot || now - last >= 250) {
+        if (frame === total - 1 || shot !== lastShot || now - last >= 100) {
           preview.drawImage(ctx.canvas, 0, 0, preview.canvas.width, preview.canvas.height);
           sample = { frame: frame + 1, image: preview.canvas.toDataURL("image/jpeg", 0.78) };
           update(Math.floor(100 * sample.frame / total), shot, sample, false);
@@ -127,15 +127,12 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
         const first = Math.ceil(shot.start * fps);
         const next = Math.ceil((shots[i+1]?.start ?? seconds) * fps);
         const offset = Math.floor((next - first) / 4);
-        const samples: MotionSnapshot[] = [];
-        update(i+1, []);
+        update(i+1, frames.slice());
         for (const [index, frame] of [first, first + offset, next - 1 - offset, next - 1].entries()) {
           signal.throwIfAborted();
           await film.draw(ctx, frame);
           sample.drawImage(ctx.canvas, 0, 0, sample.canvas.width, sample.canvas.height);
           const image = sample.canvas.toDataURL("image/jpeg", 0.72);
-          samples.push({ time: frame / fps, image });
-          update(i+1, samples.slice());
           if (!firstImage) firstImage = image;
           if (image !== firstImage) changed = true;
           if (index === 0 || index === 3) {
@@ -144,6 +141,8 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
             frames.push({ time: frame / fps, image });
           }
         }
+        // Publish complete pairs only. The review uses these same frames in the same order.
+        update(i+1, frames.slice());
       }
       if (!changed) throw new Error("全部抽帧完全相同，请检查动画时间和画面更新");
       return { frames, cuts: sheet.canvas.toDataURL("image/jpeg", 0.78) };

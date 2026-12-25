@@ -1,32 +1,100 @@
+.motion-stage {
+  container: stage / size;
+  height: clamp(15rem, 42cqw, 40dvh);
+  background: radial-gradient(ellipse, #1e2553, #06080f 85%);
+}
+
+.motion-caption {
+  width: 43%;
+  left: 6%;
+  top: 50%;
+  translate: 0 -50%;
+  gap: 0.625rem;
+}
+.motion-caption h3 { font-size: clamp(1.375rem, 4.5cqw, 2.25rem); }
+.motion-caption p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  font-size: .875rem;
+  line-height: 1.5rem;
+  text-wrap: pretty;
+  height: 4.5rem;
+}
+@container stage (aspect-ratio < 11 / 6) {
+  .motion-caption {
+    top: auto;
+    bottom: 6%;
+    translate: none;
+    width: 88%;
+    gap: .25rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+  .motion-caption h3 { font-size: 1.25rem; grid-area: 1 / 1; }
+  .motion-caption p {
+    grid-column: 1 / -1;
+    -webkit-line-clamp: 2;
+    line-height: 1.25rem;
+    height: 2.5rem;
+  }
+}
+
+.motion-ruler { mask: repeating-linear-gradient(90deg, black 0 1px, transparent 1px 8px); }
+.motion-cursor::before {
+  content: "";
+  position: absolute;
+  top: -2px;
+  left: -3px;
+  width: 8px;
+  height: 8px;
+  background: currentColor;
+  clip-path: polygon(0 0, 100% 0, 100% 60%, 50% 100%, 0 60%);
+}
+
+/* Follow the active exposure without changing the brightness of the still. */
+.motion-gate::before {
+  content: "";
+  position: absolute;
+  inset: -1px calc(0.375rem - 1px) calc(0.375rem - 1px) -1px;
+  border: 2px solid #adf3ff;
+  border-radius: var(--radius-lg);
+  mask: linear-gradient(90deg, black 14px, transparent 14px calc(100% - 14px), black calc(100% - 14px)),
+    linear-gradient(black 14px, transparent 14px calc(100% - 14px), black calc(100% - 14px));
+  mask-composite: intersect;
+}
+
+.motion-projector::before, .motion-projector::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  background: repeating-linear-gradient(0deg, #bde8ff88 0 7px, transparent 7px 13px);
+  mask: linear-gradient(transparent, black 24% 76%, transparent);
+}
+.motion-projector::before { right: calc(100% + 8px); }
+.motion-projector::after { left: calc(100% + 8px); }
+
 @media (prefers-reduced-motion: no-preference) {
-  .motion-still { animation: motion-still .28s ease-out backwards; }
-  .motion-cut { transform-origin: left; animation: motion-grow .4s ease-out; }
-  .motion-track::after {
+  .motion-gate[data-checking=true]::after {
     content: "";
     position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent, #ffffffab, transparent);
-    animation: motion-glint 1.5s ease-in-out infinite;
+    inset: 10% 10% calc(90% - 1px);
+    background: linear-gradient(90deg, transparent, #adf3ff, transparent);
+    animation: motion-scan 1.4s ease-in-out infinite alternate;
   }
-  .motion-playhead { transition: left .15s ease; }
+  .motion-projector::before, .motion-projector::after { animation: motion-feed 1.2s linear infinite; }
+  .motion-projector[data-phase=muxing] { transform: scale(.92); }
+  .motion-projector[data-phase=saving] { transform: translateY(-3%) scale(.92); }
+  .motion-projector { transition: transform .45s cubic-bezier(.18,.75,.3,1); }
+  .motion-caption { animation: motion-caption .34s cubic-bezier(.2,.7,.3,1) both; }
+  .motion-still { animation: motion-still .35s cubic-bezier(.18,.75,.3,1) backwards; }
   .motion-pen { animation: motion-caret 1s step-end infinite; }
-  .motion-hourglass { animation: motion-turn 2.5s ease-in-out infinite; }
-  .motion-fold { animation: motion-fold 2.4s ease-in-out infinite both; }
-  .motion-packet { animation: motion-packet 1.6s ease-in-out infinite both; }
-  .motion-upload { animation: motion-upload 1.6s ease-in-out infinite; }
 }
-@keyframes motion-glint { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
-@keyframes motion-still { from { transform: translateY(6px); opacity: 0; } }
-@keyframes motion-grow { from { transform: scaleX(0); } }
+@keyframes motion-scan { to { top: 85%; bottom: calc(15% - 1px); } }
+@keyframes motion-feed { to { background-position-y: -26px; } }
+@keyframes motion-still { from { transform: scale(.93); opacity: .45; } }
+@keyframes motion-caption { from { transform: translateY(10px); opacity: .3; } }
 @keyframes motion-caret { 50% { opacity: 0; } }
-@keyframes motion-turn { 0%, 60% { transform: rotate(0deg); } 100% { transform: rotate(180deg); } }
-@keyframes motion-fold {
-  0% { transform: translate(-28%, -12%) rotate(-8deg) scale(.85); opacity: 0; }
-  25%, 68% { transform: translate(0); opacity: 1; }
-  100% { transform: translateX(24%) scale(.6); opacity: 0; }
-}
-@keyframes motion-packet {
-  0%, 80%, 100% { transform: translateX(-8px) scale(.6); opacity: .25; }
-  40% { transform: translateX(6px) scale(1); opacity: 1; }
-}
-@keyframes motion-upload { 50% { transform: translateY(-10px); opacity: .6; } }

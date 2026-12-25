@@ -72,13 +72,15 @@ function ProjectProblem({ title, reason, cancelled, children }: {
 }) {
   const [expanded, setExpanded] = useState(false);
   const preview = motionPreviewText(reason, 36);
-  return <RunStatus status={cancelled ? "cancelled" : "error"} title={title} description={expanded ? reason : preview}>
-    {preview !== reason && <TooltipButton size="icon-sm" variant="ghost"
-      tooltip={expanded ? "收起详情" : "查看详情"} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <CaretRightIcon className={expanded ? "-rotate-90" : "rotate-90"} />
-    </TooltipButton>}
-    {children}
-  </RunStatus>;
+  return <div className="[&_[data-slot=item-actions]]:basis-full [&_[data-slot=item-actions]]:justify-end">
+    <RunStatus status={cancelled ? "cancelled" : "error"} title={title} description={expanded ? reason : preview}>
+      {preview !== reason && <TooltipButton size="icon-sm" variant="ghost"
+        tooltip={expanded ? "收起详情" : "查看详情"} aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <CaretRightIcon className={expanded ? "-rotate-90" : "rotate-90"} />
+      </TooltipButton>}
+      {children}
+    </RunStatus>
+  </div>;
 }
 
 function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, models, efforts, defaultModel, sidebar, openProjects, newProject }: {
@@ -100,6 +102,9 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
   const selected = view?.task === project?.taskId ? view : undefined;
   const shot = selected?.shot ?? flow?.workingShot ?? 0;
   const unavailable = (selected?.tab === "video" && !flow?.hasVideo) || (selected?.tab === "process" && !flow?.hasProcess);
+  useEffect(() => {
+    if (unavailable) setView(undefined);
+  }, [unavailable]);
   const requestedTab = unavailable ? undefined : selected?.tab;
   const tab = requestedTab ?? flow?.tab ?? "plan";
   const status = issue ? "同步失败" : flow?.status ?? "";
