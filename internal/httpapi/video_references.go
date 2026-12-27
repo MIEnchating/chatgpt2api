@@ -463,15 +463,15 @@ func audioReferenceFileType(data []byte, filename, mime string) (string, string,
 	return "", "", false
 }
 
-func validMP3Reference(data []byte) bool {
+func mp3AudioOffset(data []byte) int {
 	offset := 0
 	if len(data) >= 10 && string(data[:3]) == "ID3" {
 		if data[3] < 2 || data[3] > 4 || data[4] == 0xff {
-			return false
+			return -1
 		}
 		for _, value := range data[6:10] {
 			if value&0x80 != 0 {
-				return false
+				return -1
 			}
 		}
 		tagSize := int(data[6])<<21 | int(data[7])<<14 | int(data[8])<<7 | int(data[9])
@@ -479,9 +479,14 @@ func validMP3Reference(data []byte) bool {
 		if data[3] == 4 && data[5]&0x10 != 0 {
 			offset += 10
 		}
-		if offset > len(data)-4 {
-			return false
-		}
+	}
+	return offset
+}
+
+func validMP3Reference(data []byte) bool {
+	offset := mp3AudioOffset(data)
+	if offset < 0 || offset > len(data)-4 {
+		return false
 	}
 	limit := min(len(data)-4, offset+(64<<10))
 	for index := offset; index <= limit; index++ {

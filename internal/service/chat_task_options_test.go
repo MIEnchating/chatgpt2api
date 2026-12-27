@@ -9,7 +9,7 @@ import (
 )
 
 func TestChatTaskOptionsRejectInvalidValues(t *testing.T) {
-	for _, value := range []any{true, "", "auto", "unsupported"} {
+	for _, value := range []any{true, "", "unsupported"} {
 		if err := ValidateChatTaskOptions(map[string]any{"reasoning_effort": value}); err == nil {
 			t.Fatalf("accepted reasoning effort %v", value)
 		}

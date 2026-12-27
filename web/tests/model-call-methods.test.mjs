@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
-import { allCallMethods, exportCallMethods, importCallMethods, installModelCallMethods, textCallMethod } from "../src/lib/model-call-methods.ts";
+import { allCallMethods, exportCallMethods, importCallMethods, installModelCallMethods, reasoningProfile, textCallMethod } from "../src/lib/model-call-methods.ts";
 import { normalizeCanvasAgentConfig } from "../src/app/canvas/agent/canvas-agent-starter.ts";
 import { selectedReasoningEffort, modelEffortLevels } from "../src/lib/reasoning-effort.ts";
 import { canvasAgentModelSettings, canvasAgentTextCall } from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
@@ -38,17 +38,22 @@ test("custom configuration export imports without credentials or model bindings"
 test("the effective model binding decides whether a personal or explicit effort can be used", () => {
   const levels = modelEffortLevels({ claude: ["low", "high"] }, "claude");
   assert.equal(selectedReasoningEffort(levels, "high"), "high");
-  assert.equal(selectedReasoningEffort(levels, "max"), "auto");
+  assert.equal(selectedReasoningEffort(levels, "max"), "low");
+  assert.equal(selectedReasoningEffort(levels, "auto", "high"), "high");
+  assert.equal(selectedReasoningEffort(levels, "low", "high"), "low");
+  assert.equal(selectedReasoningEffort(["none", "low"]), "none");
+  assert.deepEqual(reasoningProfile({ protocol: "chat" }, "gpt-6.3-astra"), ["low", "medium", "high", "xhigh"]);
+  assert.equal(reasoningProfile({ protocol: "responses" }, "gpt-6.3-astra").at(-1), "max");
   assert.deepEqual(modelEffortLevels({}, "constructor"), []);
   const saved = { modelSettings: { claude: { reasoningEffort: "low" } } };
   assert.equal(canvasAgentModelSettings(saved, "claude", { claude: levels }).reasoningEffort, "low");
-  assert.equal(canvasAgentModelSettings(saved, "claude", {}).reasoningEffort, "auto");
+  assert.equal(canvasAgentModelSettings(saved, "claude", {}).reasoningEffort, undefined);
 });
 
-test("unsupported protocols use automatic thinking without losing saved OpenAI preferences", () => {
+test("unsupported protocols omit reasoning without losing saved OpenAI preferences", () => {
   const config = { modelSettings: { "gpt-6.1-sol": { callMethodId: "text-messages", reasoningEffort: "high" } } };
   installModelCallMethods({ definitions: [], text_models: { "gpt-6.1-sol": "text-messages" } });
-  assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol", {}).reasoningEffort, "auto");
+  assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol", {}).reasoningEffort, undefined);
   installModelCallMethods({ definitions: [], text_models: { "gpt-6.1-sol": "text-responses" } });
   assert.equal(canvasAgentModelSettings(config, "gpt-6.1-sol", { "gpt-6.1-sol": ["high"] }).reasoningEffort, "high");
 });
@@ -106,4 +111,16 @@ test("image protocol display follows model overrides, group inheritance and buil
     assert.equal(modelImageCallBinding("gemini-3.1-flash-image", {}, empty).protocol, "google-gemini-image");
     assert.equal(modelImageCallBinding("gpt-image-2", {}, empty).protocol, "openai-image");
   } finally { installImageModelDefinitions(); }
+});
+
+test("model aliases inherit a protocol-specific effort profile through a custom group method", () => {
+  const method = { ...custom, reasoning_model: "claude-sonnet-4-6" };
+  const definitions = importCallMethods(exportCallMethods({ definitions: [method], text_models: {} }));
+  installModelCallMethods({ definitions, text_groups: { TEAM: custom.id }, text_models: { "team-direct": "text-chat" } });
+  assert.equal(textCallMethod("team-model").reasoning_model, method.reasoning_model);
+  assert.deepEqual(reasoningProfile(method, "team-model"), ["low", "medium", "high", "max"]);
+  assert.deepEqual(reasoningProfile(method, "claude-opus-4-5"), ["low", "medium", "high"]);
+  assert.deepEqual(reasoningProfile(method, "grok-4.3"), []);
+  assert.equal(textCallMethod("team-direct").reasoning_model, undefined);
+  assert.throws(() => importCallMethods(exportCallMethods({ definitions: [{ ...method, reasoning_model: "grok-4.3" }] })));
 });

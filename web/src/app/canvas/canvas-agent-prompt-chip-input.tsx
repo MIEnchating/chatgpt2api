@@ -192,7 +192,7 @@ export function CanvasAgentPromptChipInput({ skills = [], selectedSkillIDs = [],
       const chip = document.createElement("span");
       chip.contentEditable = "false";
       chip.dataset.attachmentId = attachment.id;
-      chip.className = "my-0.5 inline-flex max-w-full select-none items-center align-middle";
+      chip.className = "canvas-inline-attachment my-0.5 max-w-full select-none";
       const trailingSpace = document.createTextNode(" ");
       const range = caretRef.current;
       if (range && editor.contains(range.commonAncestorContainer)) {
@@ -490,7 +490,7 @@ function createReferenceChip(reference: CanvasResourceReference, serializedLabel
   wrapper.dataset.refLabel = serializedLabel;
   wrapper.dataset.refNodeId = reference.nodeID;
   wrapper.dataset.tooltip = reference.text || reference.title;
-  wrapper.className = "inline-flex max-w-40 items-center align-middle";
+  wrapper.className = "canvas-inline-attachment max-w-40";
   return wrapper;
 }
 

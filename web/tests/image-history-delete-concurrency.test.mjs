@@ -3,19 +3,13 @@ import { test, spyOn } from "bun:test";
 import * as historyAPI from "../src/services/api/image-conversations.ts";
 import { clearVerifiedAuthSession, setVerifiedAuthSession } from "../src/lib/session.ts";
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 for (const clearAll of [false, true]) {
   test(`history ${clearAll ? "clear" : "delete"} settles saves queued while deletion is pending`, async () => {
     const originalWindow = globalThis.window;
     globalThis.window = new EventTarget();
     const history = await import(`../src/store/image-conversations.ts?delete-race-${clearAll}`);
-    const started = deferred();
-    const deletion = deferred();
+    const started = Promise.withResolvers();
+    const deletion = Promise.withResolvers();
     const remove = spyOn(historyAPI, clearAll ? "clearImageConversationHistory" : "deleteImageConversationHistoryItem")
       .mockImplementation(() => { started.resolve(); return deletion.promise; });
     const merge = spyOn(historyAPI, "mergeImageConversationHistory").mockImplementation(async (items) => ({
@@ -37,7 +31,7 @@ for (const clearAll of [false, true]) {
       deletion.resolve({ removed: true, generation: "2" });
       await removal;
       await first;
-      const timeout = deferred();
+      const timeout = Promise.withResolvers();
       const timer = setTimeout(() => timeout.resolve("pending"), 100);
       try { assert.equal(await Promise.race([outcome, timeout.promise]), 410); }
       finally { clearTimeout(timer); }

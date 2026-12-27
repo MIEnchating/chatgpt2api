@@ -1,3 +1,5 @@
+import { formatElapsedClock } from "@/lib/utils";
+import type { StoredImage } from "@/lib/image-conversation-types";
 import { GenerationErrorCopy } from "@/components/generation/generation-error-copy";
 import { useRef, useState, type ReactNode } from "react";
 import { ChatCenteredTextIcon } from "@phosphor-icons/react/dist/csr/ChatCenteredText";
@@ -19,7 +21,7 @@ import { ErrorAlert } from "@/components/error-alert";
 import { AlertDescription } from "@/components/ui/alert";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { TraceLine, TraceTitle } from "@/components/ui/trace";
-import { formatImageSizeDisplay } from "@/lib/image-options";
+import { formatImageSizeDisplay, IMAGE_QUALITY_OPTIONS } from "@/lib/image-options";
 import { httpRequest } from "@/lib/request";
 import { resumeAgentExecution, type AgentExecution } from "@/lib/agent-executions";
 import type { StudioAgentResult } from "@/lib/studio-agent";
@@ -42,6 +44,19 @@ function parameterChanges(input: unknown, video: boolean) {
   if ("size" in input && typeof input.size === "string") {
     changes.push(input.size === "auto" ? "自动画幅" : formatImageSizeDisplay(input.size));
   }
+  if ("image_resolution" in input && typeof input.image_resolution === "string") {
+    changes.push(input.image_resolution === "auto" ? "自动分辨率" : input.image_resolution.toUpperCase());
+  }
+  if ("quality" in input) {
+    const quality = IMAGE_QUALITY_OPTIONS.find(option => option.value === input.quality);
+    if (quality) changes.push(quality.label + "画质");
+    else if (input.quality === "auto") changes.push("自动画质");
+  }
+  if ("output_format" in input && typeof input.output_format === "string") changes.push(input.output_format.toUpperCase());
+  if ("resolution" in input && typeof input.resolution === "string") changes.push(input.resolution);
+  if ("seconds" in input && typeof input.seconds === "number") changes.push(input.seconds === -1 ? "智能时长" : input.seconds + " 秒");
+  if ("generate_audio" in input && typeof input.generate_audio === "boolean") changes.push(input.generate_audio ? "含声音" : "静音");
+  if ("watermark" in input && typeof input.watermark === "boolean") changes.push(input.watermark ? "含水印" : "无水印");
   if ("n" in input && typeof input.n === "number") changes.push(`${input.n} ${video ? "个视频" : "张"}`);
   return changes.join(" · ") || undefined;
 }
@@ -65,7 +80,12 @@ function studioProcessRows(events: StudioRun["events"]) {
 function studioActivity(run: StudioRun) {
   switch (run.status) {
     case "waiting": return run.result?.question ? "等待你回答" : "等待处理";
-    case "interrupted": return "执行中断";
+    case "interrupted": {
+      const last = run.events.at(-1);
+      return !run.result?.question && last?.tool === "ask_user_question" && last.status === "success"
+        ? "回答已保存，请继续任务"
+        : "执行中断";
+    }
     case "cancelled": return "已停止";
     case "error": return "执行失败";
   }
@@ -78,7 +98,32 @@ function studioActivity(run: StudioRun) {
   return run.events.some(event => event.tool === "get_generation_config") ? "正在准备生成参数" : "正在分析需求";
 }
 
+function stageTime(ms: number) {
+  return ms < 1000 ? "<1 秒" : formatElapsedClock(Math.round(ms / 1000));
+}
+
+export function StudioTaskTiming({ images, result }: { images: StoredImage[]; result?: StudioAgentResult }) {
+  const timings = images.flatMap(image => {
+    const queued = Date.parse(image.taskCreatedAt || "");
+    const started = Date.parse(image.taskStartedAt || "");
+    const finished = Date.parse(image.taskUpdatedAt || "");
+    if (!(queued <= started && started <= finished) || image.status === "loading") return [];
+    return [{ image, queue: started - queued, generation: finished - started }];
+  });
+  if (!timings.length && !result?.planningMs && !result?.reviewMs) return null;
+  return <div className="space-y-1 text-xs text-muted-foreground tabular-nums">
+    {result?.planningMs ? <div>思考与规划 {stageTime(result.planningMs)}</div> : null}
+    {timings.map(({ image, queue, generation }, index) => <div key={image.id} className="flex min-w-0 flex-wrap gap-x-2">
+      <span className="truncate">{image.model || `任务 ${index + 1}`}</span>
+      <span>排队 {stageTime(queue)}</span><span>生成与保存 {stageTime(generation)}</span>
+    </div>)}
+    {result?.reviewMs ? <div>结果检查与回复 {stageTime(result.reviewMs)}</div> : null}
+    {timings.length > 1 ? <div>任务可并行执行，各项耗时不累加。</div> : null}
+  </div>;
+}
+
 type StudioAgentProcessProps = {
+  images?: StoredImage[];
   runId: string;
   model: string;
   active: boolean;
@@ -90,7 +135,7 @@ type StudioAgentProcessProps = {
   onResume: () => void;
 };
 
-export function StudioAgentProcess({ runId, model, active, liveRun, needsResult, video, actions, onExpand, onResume }: StudioAgentProcessProps) {
+export function StudioAgentProcess({ images, runId, model, active, liveRun, needsResult, video, actions, onExpand, onResume }: StudioAgentProcessProps) {
   // The queue already provides live updates and the final execution snapshot.
   const history = useAgentExecution<StudioAgentResult>("studio", active || Boolean(liveRun), () => undefined, runId);
   const run = liveRun ?? (active ? null : history.run);
@@ -135,6 +180,7 @@ export function StudioAgentProcess({ runId, model, active, liveRun, needsResult,
     <Task status={run.status} title={run.status === "success" ? "生成过程" : studioActivity(run)} defaultOpen={false} actions={actions} onExpand={onExpand}
       timingLabel="· " timing={steps ? `${steps} 步` : undefined}>
       {rows.length || model ? <ScrollArea className="max-h-[min(22rem,45dvh)]" contentClassName="space-y-2 p-1">
+        <StudioTaskTiming images={images ?? []} result={run.result} />
         {model ? <TraceLine><TraceTitle>规划模型 · {model}</TraceTitle></TraceLine> : null}
         {rows.map(({ event, waits }, index) => {
           const key = String(event.sequence ?? index);
@@ -153,7 +199,7 @@ export function StudioAgentProcess({ runId, model, active, liveRun, needsResult,
           let statusLabel = waits > 1 ? `${waits} 次` : undefined;
           if (state === "output-denied") statusLabel = run.status === "cancelled" ? "已停止" : "已中断";
           if (state === "output-available" && name === "set_generation_parameters") {
-            title = "调整参数";
+            title = typeof event.model === "string" ? `调整参数 · ${event.model}` : "调整参数";
             statusLabel = parameterChanges(event.input, video);
           }
           return <Tool key={key} title={title} state={state} icon={state === "output-available" ? stepIcons[name] : undefined}

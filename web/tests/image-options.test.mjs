@@ -169,3 +169,15 @@ test("canvas inherits the saved resolution even when the aspect ratio is automat
   assert.equal(settings.generation_size,"auto");
   assert.equal(settings.generation_resolution,"4k");
 });
+
+test("canvas uses the selected model's options and preserves zero values without carrying edit data", async () => {
+  const { defaultCanvasImageParameters } = await import("../src/app/canvas/canvas-image-parameter-defaults.ts");
+  const settings = defaultCanvasImageParameters({ workbench: { image_model: "other", image_output_format: "png" },
+    partial_images: 0, image_model_settings: { "gpt-image-2.6": {
+      image_output_format: "webp", image_output_compression: "0",
+      image_options: { background: "transparent", complexity: "high", markup: "data:image/png;base64,abc" },
+    } } }, "gpt-image-2.6");
+  assert.equal(settings.generation_partial_images, 0);
+  assert.equal(settings.generation_output_compression, 0);
+  assert.deepEqual(settings.generation_image_options, { background: "transparent", complexity: "high" });
+});

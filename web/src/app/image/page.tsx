@@ -1,7 +1,12 @@
 "use client";
+import type { ModelChangeDraft } from "@/lib/model-changes";
+import { useModelChangeDraft } from "@/components/model-change-context";
 
-import { useReasoningChoice } from "@/lib/use-reasoning-choice";
-import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
+import { modelEffortLevels, selectedReasoningEffort, type ModelReasoningEfforts, type ReasoningEffort } from "@/lib/reasoning-effort";
+import { ModelChangeTimeline, ModelChangeHistory } from "@/components/model-change-notice";
+import type { StudioImageTarget, StudioWorkbench } from "@/lib/image-conversation-types";
+import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
+import { Badge } from "@/components/ui/badge";
 import { useNavigate } from "react-router-dom";
 import { motionTurnFields } from "@/lib/motion";
 
@@ -25,15 +30,15 @@ import { PromptInput, PromptInputFooter } from "@/components/ai-elements/prompt-
 
 import { TooltipHint } from "@/components/ui/tooltip";
 
-import { type ImageGenerationOptions, normalizeImageGenerationOptions, imageOutputSupportsStreaming } from "@/lib/image-generation-options";
-import { isGPTImage2, googleImageCapabilities } from "@/lib/image-model-capabilities";
+import { type ImageGenerationOptions, normalizeImageGenerationOptions, imageOutputSupportsStreaming, imageGenerationRequestOptions } from "@/lib/image-generation-options";
+import { isGPTImage2, googleImageCapabilities, supportsImageQualityValue, supportsImageResolution, supportsImageStreaming, supportsImageAspectRatio, supportsImageExactDimensions } from "@/lib/image-model-capabilities";
 
 import { videoContractUIState, videoModelContract } from "@/lib/video-model-contracts";
 import { canRecoverVideoTask } from "@/lib/video-task-error";
 
 import "./image-workbench.css";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactElement, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BooksIcon } from "@phosphor-icons/react/dist/csr/Books";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
@@ -66,12 +71,9 @@ import {
 import { ImageResults, type ImageLightboxItem } from "@/app/image/components/image-results";
 import type { BananaPrompt } from "@/app/image/banana-prompts";
 import { studioRetryRoute, videoTurnFieldsFromNormalizedRequest } from "@/app/image/video-task-state";
-import { consumePromptForWorkbench } from "@/app/prompt-library/prompt-handoff";
+import { consumePromptForWorkbench, type PromptApplication } from "@/app/prompt-library/prompt-handoff";
 import {
   CUSTOM_IMAGE_ASPECT_RATIO,
-  DEFAULT_IMAGE_CUSTOM_HEIGHT,
-  DEFAULT_IMAGE_CUSTOM_RATIO,
-  DEFAULT_IMAGE_CUSTOM_WIDTH,
   buildImageSize,
   getImageSizeSelectionFromSize,
   getImageSizeRequirementLabel,
@@ -135,7 +137,7 @@ import {
 import { isRetryableTaskPollError } from "@/lib/generation-task-contract";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { resolveConfiguredVideoModel, supportsVideoMultimodalReferences, videoDefaultSeconds, videoDefaultSize, videoDefaultResolution, videoAudioControl, videoModelRequiresHTTPSReferences, videoReferenceImageLimit, videoRequiresMultimodalReferenceMode, videoRequiresReferenceAudio, videoRequiresReferenceImage, videoRequiresReferenceVideo, videoWorkbenchDisplaySeconds, videoWorkbenchReferenceLimits } from "@/lib/video-model-capabilities";
+import { resolveConfiguredVideoModel, supportsVideoMultimodalReferences, videoDefaultSeconds, videoDefaultSize, videoDefaultResolution, videoAudioControl, videoModelRequiresHTTPSReferences, videoReferenceImageLimit, videoRequiresMultimodalReferenceMode, videoRequiresReferenceAudio, videoRequiresReferenceImage, videoRequiresReferenceVideo, videoWorkbenchDisplaySeconds, videoWorkbenchMaterialSections, videoWorkbenchReferenceLimits } from "@/lib/video-model-capabilities";
 import {
   Dialog,
   DialogContent,
@@ -179,7 +181,7 @@ import {
 import { resolveMediaURL } from "@/services/file-storage";
 import { fetchAuthenticatedImageBlob } from "@/lib/authenticated-image";
 import { inspectAudioReferenceFile } from "@/lib/audio-reference-file";
-import { reusedImageSettings, reusedVideoSettings } from "./studio-reuse";
+import { comparisonRetryTurn, reusedImageSettings, reusedVideoSettings } from "./studio-reuse";
 import { ReusedWorkbenchSettings, imageWorkbenchSettings, videoWorkbenchSettings, workbenchPreferenceSignature, WorkbenchPreferenceSaver } from "@/lib/workbench-preferences";
 import type { ImageWorkbenchSettings, VideoWorkbenchSettings } from "@/lib/api";
 import { dispatchImageGenerationPreferencesChanged } from "@/lib/image-generation-preferences-events";
@@ -217,7 +219,8 @@ import {
 } from "@/lib/image-turn-validation";
 import { AUTH_SESSION_CHANGE_EVENT, canAccessPath, type StoredAuthSession } from "@/lib/auth-session";
 import {
-  ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY,
+  activeStudioConversation,
+  storeActiveStudioConversation,
   clearImageConversations,
   deleteImageConversation,
   discardFailedImageConversationSave,
@@ -258,28 +261,34 @@ const CREATION_TASK_POLL_MAX_DURATION_MS = 8 * 60 * 1000;
 const CREATION_TASK_POLL_MAX_ERROR_RETRIES = 8;
 const CREATION_TASK_POLL_MAX_RETRY_DELAY_MS = 10_000;
 
-function readImageWorkbenchStorage(key: string) {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-
-function writeImageWorkbenchStorage(key: string, value: string | null) {
-  if (typeof window === "undefined") return;
-  try {
-    if (value === null) window.localStorage.removeItem(key);
-    else window.localStorage.setItem(key, value);
-  } catch {
-    // Browser storage is an optional preference and may be unavailable.
-  }
-}
-
 type ComposerMode = "chat" | "image" | "video";
 
 type VideoReferenceMode = "first-frame" | "reference";
+
+function StudioModeTabsList({ label, className, children }: {
+  label: string;
+  className: string;
+  children: [ReactElement, ReactElement];
+}) {
+  return (
+    <TabsList
+      aria-label={label}
+      className={cn("relative grid grid-cols-2 grid-rows-1 group-data-horizontal/tabs:h-9 [&>button]:h-full [&>button]:transition-colors", className)}
+      onPointerDownCapture={event => { event.currentTarget.dataset.pointer = ""; }}
+      onKeyDownCapture={event => { delete event.currentTarget.dataset.pointer; }}
+      onBlur={event => {
+        if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer;
+      }}
+    >
+      <span
+        aria-hidden="true"
+        data-slot="tabs-indicator"
+        className="pointer-events-none absolute inset-0 col-start-1 col-end-2 row-start-1 row-end-2 rounded-md border shadow-sm motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-in-out"
+      />
+      {children}
+    </TabsList>
+  );
+}
 
 function cleanReferenceURLs(values: string[]) {
   return values.map((value) => value.trim()).filter(Boolean);
@@ -454,17 +463,14 @@ async function buildReferenceImagesFromUrls(
   urls: readonly string[],
   fallbackPrefix: string,
   assertCurrent: () => void,
+  mode: ComposerMode = "image",
 ): Promise<StoredReferenceImage[]> {
   assertCurrent();
   const files = await Promise.all(
     urls.map((url, index) => fetchImageAsFile(url, buildReferenceFileName(url, index, fallbackPrefix))),
   );
   assertCurrent();
-  return uploadReferenceFiles(files);
-}
-
-function getPromptReferenceImageUrls(prompt: BananaPrompt) {
-  return Array.from(new Set(prompt.referenceImageUrls.map((url) => url.trim()).filter(Boolean)));
+  return mode === "video" ? uploadVideoMultimodalImages(files) : uploadReferenceFiles(files);
 }
 
 async function buildReferenceImageFromStoredImage(image: StoredImage, fileName: string, assertCurrent: () => void, mode: ComposerMode) {
@@ -680,6 +686,30 @@ function restoreImageSizeSelection(stored: StoredImageSizeSelection | undefined,
   };
 }
 
+function comparisonImageTarget(turn: ImageTurn, model: string, tokenName: string | undefined, snap: boolean): StudioImageTarget {
+  const selection = restoreImageSizeSelection(turn.sizeSelection, turn.size);
+  const ratio = selection.aspectRatio === CUSTOM_IMAGE_ASPECT_RATIO ? selection.customRatio : selection.aspectRatio;
+  const confirmSize = (selection.mode === "custom" && !supportsImageExactDimensions(model)) ||
+    (selection.mode === "ratio" && Boolean(ratio) && supportsNativeImageRatio(model) && !supportsImageAspectRatio(model, ratio));
+  if (confirmSize) {
+    if (!turn.studioAgent) throw new Error(`${model} 不支持所选尺寸，请选择共同支持的画幅或使用智能生成确认替代方案`);
+    selection.mode = "auto";
+    selection.aspectRatio = "";
+    selection.resolution = "auto";
+  }
+  if (!supportsImageResolution(model, selection.resolution)) selection.resolution = "auto";
+  const quality = turn.quality && supportsImageQualityValue(model, turn.quality) ? turn.quality : undefined;
+  const request = buildEffectiveImageSizeRequest(model, selection, snap, quality);
+  const outputFormat = imageOutputFormatForModel(model, turn.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT);
+  const stream = Boolean(turn.stream && supportsImageStreaming(model) && imageOutputSupportsStreaming(outputFormat));
+  return {
+    model, tokenName, confirmSize: confirmSize || undefined, size: request.size, sizeSelection: serializeImageSizeSelection(request.selection), quality,
+    outputFormat, outputCompression: outputFormat ? imageOutputCompressionForModel(model, outputFormat, turn.outputCompression) : undefined,
+    imageOptions: imageGenerationRequestOptions(model, outputFormat, turn.imageOptions, turn.referenceImages.length > 0),
+    stream, partialImages: stream ? turn.partialImages : 0,
+  };
+}
+
 function formatCreationTaskError(error: unknown, fallback = "生成图片失败") {
   return error instanceof Error ? error.message : String(error || fallback);
 }
@@ -747,6 +777,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const maskOperationRef = useRef(false);
   const [imagePrompt, setImagePrompt] = useState("");
   const [composerMode, setComposerMode] = useState<ComposerMode>("image");
+  const [additionalModels, setAdditionalModels] = useState<string[]>([]);
   const [imageModel, setImageModel] = useState<ImageModel>(DEFAULT_IMAGE_MODEL);
   const [imageModelConfigReady, setImageModelConfigReady] = useState(false);
   const [imageModelConfigError, setImageModelConfigError] = useState("");
@@ -780,10 +811,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const [videoModel, setVideoModel] = useState("");
   const navigate = useNavigate();
   const [smartContextEnabled, setSmartContextEnabled] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.smart_context_enabled);
-  const [contextTextModel, setContextTextModel] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.context_text_model);
+  const [defaultTextModel, setDefaultTextModel] = useState("");
   const [agentEfforts, setAgentEfforts] = useState<ModelReasoningEfforts>({});
-  const agentChoice = useReasoningChoice(agentEfforts)(contextTextModel);
-  const [contextTextModels, setContextTextModels] = useState<string[]>([]);
+  const [configuredTextModels, setConfiguredTextModels] = useState<string[]>([]);
+  const [selectedContextModel, setSelectedContextModel] = useState("");
   const [videoModelOptions, setVideoModelOptions] = useState<Array<{ value: string; label: string }>>([]);
   const [videoSize, setVideoSize] = useState(DEFAULT_CREATION_WORKBENCH_PREFERENCES.video_size);
   const [videoParameters, setVideoParameters] = useState<import("@/lib/video-model-contracts").VideoParameterValues>({});
@@ -973,6 +1004,24 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     setVideoModel(model);
   });
   const { refreshTokenModels, routeForModel, nextTokenNameForModel } = useRelayTokenPreferences();
+  const contextTextModels = useMemo(() => {
+    const supported = configuredTextModels.filter(model => routeForModel("text", model).status === "ready");
+    // Keep the configured models for route diagnostics while no text key is ready.
+    return supported.length ? supported : configuredTextModels;
+  }, [configuredTextModels, routeForModel]);
+  const contextTextModel = resolveConfiguredModel(contextTextModels, selectedContextModel, imageGenerationPreferences.default_text_model, defaultTextModel);
+  const [reasoning, setReasoning] = useState<StudioWorkbench["reasoning"]>({});
+  const [modelChanges, setModelChanges] = useState<StudioWorkbench["modelChanges"]>();
+  const [workbenchOwner, setWorkbenchOwner] = useState<string | null>(null);
+  const modelDraft = useModelChangeDraft(JSON.stringify([session.key, workbenchOwner]));
+  const turnModelDrafts = useRef(new Map<string, ModelChangeDraft>());
+  const currentWorkbench = useRef<StudioWorkbench | undefined>(undefined);
+  const levels = modelEffortLevels(agentEfforts, contextTextModel);
+  const agentChoice = {
+    levels,
+    value: selectedReasoningEffort(levels, Object.hasOwn(reasoning, contextTextModel) ? reasoning[contextTextModel] : undefined, imageGenerationPreferences.default_text_reasoning_effort),
+    onChange: (value: ReasoningEffort) => setReasoning(current => ({ ...current, [contextTextModel]: value })),
+  };
   const [relayTokenDialogKind, setRelayTokenDialogKind] = useState<RelayTokenKind | null>(null);
   const [relayImageModelOptions, setRelayImageModelOptions] = useState<ImageModelOption[]>(() =>
     [...IMAGE_CREATION_MODEL_OPTIONS],
@@ -984,7 +1033,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const [conversations, setConversations] = useState<ImageConversation[]>([]);
   const [selectedConversationId, setSelectedConversationId] = useState<string | null>(null);
   const composerSubmissionState = {
-    selectedConversationId, composerMode, imagePrompt, imageModel, videoModel, referenceImages,
+    selectedConversationId, composerMode, imagePrompt, imageModel, additionalModels, videoModel, referenceImages,
     imageCount, imageOutputFormat, imageOutputCompression, defaultImageVisibility, imageCustomWidth, imageCustomHeight,
     videoFirstFrameURL, videoLastFrameURL, videoReferenceImageURLs, videoReferenceVideoURLs, videoReferenceAudioURLs,
   };
@@ -992,6 +1041,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   useLayoutEffect(() => {
     composerSubmissionStateRef.current = composerSubmissionState;
   });
+  const pendingLibraryPrompt = useRef<PromptApplication | null>(null);
+  useEffect(() => {
+    pendingLibraryPrompt.current ??= consumePromptForWorkbench(session.key);
+  }, [session.key]);
   const [isLoadingHistory, setIsLoadingHistory] = useState(true);
   const [historyError, setHistoryError] = useState("");
   const [historyLoadAttempt, setHistoryLoadAttempt] = useState(0);
@@ -1145,20 +1198,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       fullConversationSnapshotsRef.current.set(selectedConversation.id, selectedConversation);
     }
   }, [selectedConversation]);
-  const selectedConversationComposerMode = conversationComposerMode(selectedConversation);
-  const restoredComposerConversationRef = useRef<string | null>(null);
-  useEffect(() => {
-    if (!selectedConversationId) {
-      restoredComposerConversationRef.current = null;
-      return;
-    }
-    if (!workbenchPreferencesReady || selectedConversationNeedsDetail
-      || restoredComposerConversationRef.current === selectedConversationId) return;
-    // Restore on entry; queued saves must not overwrite a newer local choice.
-    restoredComposerConversationRef.current = selectedConversationId;
-    setComposerMode(selectedConversationComposerMode);
-  }, [selectedConversationId, selectedConversationNeedsDetail, selectedConversationComposerMode, workbenchPreferencesReady]);
-
   const activeRelayTokenKind: CreationRelayTokenKind = composerMode === "video" ? "video" : "image";
   const activeModelRoute = routeForModel(activeRelayTokenKind, composerMode === "video" ? videoModel : imageModel);
   const submitDisabledReason = isSubmitDispatching
@@ -1194,6 +1233,10 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     if (route.status === "model-unavailable") {
       refreshTokenModels();
       toast.info(`正在重新检查所选 Key 是否提供模型 ${model}，请稍候再试`);
+      return false;
+    }
+    if (kind === "text") {
+      toast.error("未配置文本 Key，请在个人中心配置，或切换到直接生成");
       return false;
     }
     setRelayTokenDialogKind(kind);
@@ -1341,7 +1384,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const applyLoadedItems = (items: ImageConversation[]) => {
         conversationsRef.current = items;
         setConversations(items);
-        const storedConversationId = readImageWorkbenchStorage(ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY);
+        if (pendingLibraryPrompt.current) return;
+        const storedConversationId = activeStudioConversation(session.key);
         setSelectedConversationId((current) => {
           if (current && items.some((conversation) => conversation.id === current)) {
             return current;
@@ -1391,7 +1435,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           .catch(() => undefined);
       };
       try {
-        const storedConversationId = readImageWorkbenchStorage(ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY);
+        const storedConversationId = pendingLibraryPrompt.current ? null : activeStudioConversation(session.key);
         let storedSelectionDetailTransientFailure = false;
 
         const {
@@ -1469,8 +1513,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       return;
     }
 
-    writeImageWorkbenchStorage(ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY, selectedConversationId);
-  }, [historyError, isLoadingHistory, selectedConversationId]);
+    storeActiveStudioConversation(session.key, selectedConversationId);
+  }, [historyError, isLoadingHistory, selectedConversationId, session.key]);
 
   useEffect(() => {
     const handleOpenConversation = (event: Event) => {
@@ -1524,8 +1568,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         }
         const preferences = modelConfigPreferencesRef.current;
         setAgentEfforts(result.config.agent_reasoning_efforts);
-        setContextTextModels(result.config.text_models);
-        setContextTextModel(current => resolveConfiguredModel(result.config.text_models, current, preferences.workbench.context_text_model, preferences.default_text_model, result.config.default_text_model));
+        setConfiguredTextModels(result.config.text_models);
+        setDefaultTextModel(result.config.default_text_model);
         const imageOptions = modelOptionsFromNames(result.config.image_models);
         const nextImageDefault = resolveConfiguredModel(
           result.config.image_models,
@@ -1601,8 +1645,9 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     videoModelSettingsRef.current = { ...imageGenerationPreferences.video_model_settings };
     applyImageWorkbenchSettings(imageModelSettingsRef.current[imageModel] || imageWorkbenchSettings(workbench.image_model === imageModel ? workbench : DEFAULT_CREATION_WORKBENCH_PREFERENCES));
     applyVideoWorkbenchSettings(videoModelSettingsRef.current[videoModel] || (workbench.video_model === videoModel ? videoWorkbenchSettings(workbench) : defaultVideoWorkbenchSettings(videoModel)));
-    setComposerMode(workbench.composer_mode);
+    setComposerMode(pendingLibraryPrompt.current ? "image" : workbench.composer_mode);
     setSmartContextEnabled(workbench.smart_context_enabled);
+    setSelectedContextModel(workbench.context_text_model);
     currentWorkbenchSignatureRef.current = "";
     workbenchBaselinePendingRef.current = true;
     setWorkbenchPreferencesReady(true);
@@ -1640,58 +1685,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       if (getCachedAuthSession()?.key === persistenceSessionKey) void saver.flush(); else saver.stop();
     };
   }, [session.key]);
-
-  useEffect(() => {
-    if (
-      !workbenchPreferencesReady
-      || !imageModelConfigReady
-      || imageGenerationPreferencesSessionKey !== session.key
-    ) return;
-    const workbench: CreationWorkbenchPreferences = {
-      smart_context_enabled: smartContextEnabled,
-      context_text_model: contextTextModel,
-      composer_mode: composerMode === "video" ? "video" : "image",
-      video_task_count: videoTaskCount,
-      video_parameters: videoParameters,
-      image_model: imageModel,
-      image_size: imageSize || "auto",
-      image_size_mode: imageSizeMode,
-      image_aspect_ratio: imageAspectRatio,
-      image_resolution: imageResolution,
-      image_custom_ratio: imageCustomRatio,
-      image_custom_width: imageCustomWidth,
-      image_custom_height: imageCustomHeight,
-      image_snap_to_multiple_16: imageSnapToMultiple16,
-      image_quality: isImageQuality(imageQuality) ? imageQuality : "",
-      image_count: normalizedImageWorkbenchCount(Number(imageCount)),
-      image_options: { ...imageOptions, markup: undefined },
-      image_output_format: imageOutputFormat,
-      image_output_compression: supportsImageOutputCompression(imageOutputFormat)
-        ? String(normalizeOutputCompressionValue(imageOutputCompression) ?? "")
-        : "",
-      video_model: videoModel,
-      video_size: videoSize,
-      video_seconds: videoSeconds,
-      video_resolution: videoResolution,
-      video_generate_audio: videoGenerateAudio,
-      video_watermark: videoWatermark,
-    };
-    if (reusedImageRef.current?.model !== imageModel) reusedImageRef.current = null;
-    if (reusedVideoRef.current?.model !== videoModel) reusedVideoRef.current = null;
-    if (reusedImageRef.current) Object.assign(workbench, reusedImageRef.current.preferences(imageWorkbenchSettings(workbench), imageModelSettingsRef.current[imageModel]));
-    if (reusedVideoRef.current) Object.assign(workbench, reusedVideoRef.current.preferences(videoWorkbenchSettings(workbench), videoModelSettingsRef.current[videoModel]));
-    imageModelSettingsRef.current[imageModel] = imageWorkbenchSettings(workbench);
-    videoModelSettingsRef.current[videoModel] = videoWorkbenchSettings(workbench);
-    const signature = workbenchPreferenceSignature(workbench);
-    if (workbenchBaselinePendingRef.current) {
-      workbenchBaselinePendingRef.current = false;
-      currentWorkbenchSignatureRef.current = signature;
-      return;
-    }
-    if (signature === currentWorkbenchSignatureRef.current) return;
-    currentWorkbenchSignatureRef.current = signature;
-    workbenchSaverRef.current?.enqueue(workbench);
-  }, [smartContextEnabled, contextTextModel, imageOptions, composerMode, imageAspectRatio, imageCount, imageCustomHeight, imageCustomRatio, imageCustomWidth, imageGenerationPreferencesSessionKey, imageModel, imageModelConfigReady, imageOutputCompression, imageOutputFormat, imageQuality, imageResolution, imageSize, imageSizeMode, imageSnapToMultiple16, session.key, videoGenerateAudio, videoModel, videoParameters, videoTaskCount, videoResolution, videoSeconds, videoSize, videoWatermark, workbenchPreferencesReady]);
 
   useEffect(() => {
     setConversationDetailId(selectedConversationId);
@@ -1864,6 +1857,104 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     [finishConversationWrite, reportHistorySyncError],
   );
 
+  useLayoutEffect(() => {
+    if (!workbenchPreferencesReady || selectedConversationNeedsDetail || workbenchOwner === selectedConversationId) return;
+    const saved = selectedConversation?.workbench;
+    const defaults = imageGenerationPreferences.workbench;
+    const settings = saved?.settings || defaults;
+    const nextImage = resolveConfiguredModel(imageCreationModelOptions.map(item => item.value), settings.image_model, imageGenerationPreferences.default_image_model, defaultImageModel);
+    const nextVideo = resolveConfiguredVideoModel(videoModelOptions.map(item => item.value), settings.video_model, imageGenerationPreferences.default_video_model);
+    const lastAgent = selectedConversation?.turns.findLast(turn => turn.mode !== "video" && turn.studioAgent)?.studioAgent;
+    reusedImageRef.current = null;
+    reusedVideoRef.current = null;
+    imageModelSettingsRef.current = { ...imageGenerationPreferences.image_model_settings };
+    videoModelSettingsRef.current = { ...imageGenerationPreferences.video_model_settings };
+    setImageModel(nextImage);
+    setAdditionalModels(saved?.additionalModels?.filter(model => model !== nextImage && imageCreationModelOptions.some(item => item.value === model)) ?? []);
+    setVideoModel(nextVideo);
+    applyImageWorkbenchSettings(settings.image_model === nextImage ? imageWorkbenchSettings(settings)
+      : imageModelSettingsRef.current[nextImage] || imageWorkbenchSettings(DEFAULT_CREATION_WORKBENCH_PREFERENCES));
+    applyVideoWorkbenchSettings(settings.video_model === nextVideo ? videoWorkbenchSettings(settings)
+      : videoModelSettingsRef.current[nextVideo] || defaultVideoWorkbenchSettings(nextVideo));
+    setVideoDraft(Boolean(saved?.videoDraft && nextVideo === settings.video_model && videoSupportsDraft(nextVideo)));
+    setComposerMode(selectedConversation ? conversationComposerMode(selectedConversation) : defaults.composer_mode);
+    setSmartContextEnabled(saved?.settings.smart_context_enabled ?? (selectedConversation ? Boolean(selectedConversation.turns.findLast(turn => turn.mode !== "video")?.studioAgent) : defaults.smart_context_enabled));
+    setSelectedContextModel(saved?.settings.context_text_model ?? lastAgent?.model ?? defaults.context_text_model);
+    setModelChanges(saved?.modelChanges);
+    setReasoning(saved?.reasoning ?? (lastAgent?.reasoningEffort ? { [lastAgent.model]: lastAgent.reasoningEffort } : {}));
+    workbenchBaselinePendingRef.current = true;
+    setWorkbenchOwner(selectedConversationId);
+  }, [workbenchPreferencesReady, selectedConversationNeedsDetail, selectedConversation, selectedConversationId, workbenchOwner, imageGenerationPreferences, imageCreationModelOptions, videoModelOptions, defaultImageModel]);
+
+  useEffect(() => {
+    if (
+      !workbenchPreferencesReady || workbenchOwner !== selectedConversationId || selectedConversationNeedsDetail
+      || !imageModelConfigReady
+      || imageGenerationPreferencesSessionKey !== session.key
+    ) return;
+    const workbench: CreationWorkbenchPreferences = {
+      smart_context_enabled: smartContextEnabled,
+      context_text_model: contextTextModel,
+      composer_mode: composerMode === "video" ? "video" : "image",
+      video_task_count: videoTaskCount,
+      video_parameters: videoParameters,
+      image_model: imageModel,
+      image_size: imageSize || "auto",
+      image_size_mode: imageSizeMode,
+      image_aspect_ratio: imageAspectRatio,
+      image_resolution: imageResolution,
+      image_custom_ratio: imageCustomRatio,
+      image_custom_width: imageCustomWidth,
+      image_custom_height: imageCustomHeight,
+      image_snap_to_multiple_16: imageSnapToMultiple16,
+      image_quality: isImageQuality(imageQuality) ? imageQuality : "",
+      image_count: normalizedImageWorkbenchCount(Number(imageCount)),
+      image_options: { ...imageOptions, markup: undefined },
+      image_output_format: imageOutputFormat,
+      image_output_compression: supportsImageOutputCompression(imageOutputFormat)
+        ? String(normalizeOutputCompressionValue(imageOutputCompression) ?? "")
+        : "",
+      video_model: videoModel,
+      video_size: videoSize,
+      video_seconds: videoSeconds,
+      video_resolution: videoResolution,
+      video_generate_audio: videoGenerateAudio,
+      video_watermark: videoWatermark,
+    };
+    const snapshot = { settings: { ...workbench }, reasoning, videoDraft, modelChanges, additionalModels: additionalModels.length ? additionalModels : undefined };
+    currentWorkbench.current = snapshot;
+    if (selectedConversationId) {
+      imageModelSettingsRef.current[imageModel] = imageWorkbenchSettings(workbench);
+      videoModelSettingsRef.current[videoModel] = videoWorkbenchSettings(workbench);
+      const signature = JSON.stringify(snapshot);
+      const changed = !workbenchBaselinePendingRef.current && signature !== currentWorkbenchSignatureRef.current;
+      workbenchBaselinePendingRef.current = false;
+      currentWorkbenchSignatureRef.current = signature;
+      if (changed) {
+        void updateConversation(selectedConversationId, current => {
+          if (!current || current.historySummaryOnly) throw new Error("会话未加载");
+          return { ...current, composerMode: workbench.composer_mode, workbench: snapshot };
+        }, { persist: "coalesced" }).catch(reportHistorySyncError);
+      }
+      return;
+    }
+    if (reusedImageRef.current?.model !== imageModel) reusedImageRef.current = null;
+    if (reusedVideoRef.current?.model !== videoModel) reusedVideoRef.current = null;
+    if (reusedImageRef.current) Object.assign(workbench, reusedImageRef.current.preferences(imageWorkbenchSettings(workbench), imageModelSettingsRef.current[imageModel]));
+    if (reusedVideoRef.current) Object.assign(workbench, reusedVideoRef.current.preferences(videoWorkbenchSettings(workbench), videoModelSettingsRef.current[videoModel]));
+    imageModelSettingsRef.current[imageModel] = imageWorkbenchSettings(workbench);
+    videoModelSettingsRef.current[videoModel] = videoWorkbenchSettings(workbench);
+    const signature = workbenchPreferenceSignature(workbench);
+    if (workbenchBaselinePendingRef.current) {
+      workbenchBaselinePendingRef.current = false;
+      currentWorkbenchSignatureRef.current = signature;
+      return;
+    }
+    if (signature === currentWorkbenchSignatureRef.current) return;
+    currentWorkbenchSignatureRef.current = signature;
+    workbenchSaverRef.current?.enqueue(workbench);
+  }, [workbenchOwner, additionalModels, selectedConversationId, selectedConversationNeedsDetail, reasoning, videoDraft, modelChanges, updateConversation, reportHistorySyncError, smartContextEnabled, contextTextModel, imageOptions, composerMode, imageAspectRatio, imageCount, imageCustomHeight, imageCustomRatio, imageCustomWidth, imageGenerationPreferencesSessionKey, imageModel, imageModelConfigReady, imageOutputCompression, imageOutputFormat, imageQuality, imageResolution, imageSize, imageSizeMode, imageSnapToMultiple16, session.key, videoGenerateAudio, videoModel, videoParameters, videoTaskCount, videoResolution, videoSeconds, videoSize, videoWatermark, workbenchPreferencesReady]);
+
   const handleAgentImageReady = useCallback((conversationId: string, turnId: string, runId: string, image: StoredImage) => {
     void updateConversation(conversationId, current => {
       if (!current) throw new ImageTaskDispatchAbortedError();
@@ -1943,9 +2034,6 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   const clearComposerInputs = useCallback(() => {
     promptApplyRequestIdRef.current += 1;
     setImagePrompt("");
-    setImageCount("1");
-    setImageOutputFormat(DEFAULT_IMAGE_OUTPUT_FORMAT);
-    setImageOutputCompression("");
     setDefaultImageVisibility("private");
     setVideoReferenceImageURLs([]);
     setVideoReferenceVideoURLs([]);
@@ -1966,6 +2054,9 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
   }, [clearComposerInputs]);
 
   const handleCreateDraft = () => {
+    setAdditionalModels([]);
+    setModelChanges(undefined);
+    setReasoning({});
     setSelectedConversationId(null);
     resetComposer();
     textareaRef.current?.focus();
@@ -2027,84 +2118,90 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       ));
   }, [imageCreationModelOptions, imageModel]);
 
-  const handleApplyMarketPrompt = useCallback(async (prompt: BananaPrompt) => {
-    if (composerMode === "video") {
-      promptApplyRequestIdRef.current += 1;
-      setImagePrompt(prompt.prompt);
-      setMarketTarget(null);
-      textareaRef.current?.focus();
-      toast.success("已套用视频提示词");
-      return;
+  function marketReferenceError(count: number, model = imageModel) {
+    const existing = referenceImagesRef.current.length + referenceUploadPendingCountRef.current;
+    if (composerMode !== "video") {
+      if (!imageWorkbenchAcceptsReferenceImages(model)) return "当前模型不支持参考图，请切换图片模型";
+      return imageConversationReferenceLimitMessage(existing, count, imageWorkbenchReferenceImageLimit(model));
     }
+    const contract = videoModelContract(videoModel);
+    const imageCount = existing + cleanReferenceURLs(videoReferenceImageURLs).length + count;
+    const fields = videoContractUIState(contract, {
+      first_frame: videoFirstFrameURL, last_frame: videoLastFrameURL,
+      reference_image: imageCount, reference_video: videoReferenceVideoURLs.length, reference_audio: videoReferenceAudioURLs.length,
+      size: videoSize, resolution: videoResolution, duration: Number(videoSeconds),
+      generate_audio: videoGenerateAudio, watermark: videoWatermark,
+    });
+    if (!contract || !videoWorkbenchMaterialSections(contract).image || fields.hidden.has("reference_image") || fields.disabled.has("reference_image")) {
+      return "当前视频设置不支持参考图，请调整模型或参考素材";
+    }
+    return videoWorkbenchReferenceLimitError(videoModel, imageCount, videoReferenceVideoURLs.length, videoReferenceAudioURLs.length);
+  }
 
-    const referenceImageUrls = getPromptReferenceImageUrls(prompt);
-    const requestId = promptApplyRequestIdRef.current + 1;
-    promptApplyRequestIdRef.current = requestId;
-
-    const applyPrompt = (loadedReferences: StoredReferenceImage[], nextModel?: string) => {
-      setComposerMode("image");
-      if (nextModel) {
-        setImageModel(nextModel);
-      }
-      setImagePrompt(prompt.prompt);
-      setImageCount("1");
-      setImageSizeMode("auto");
-      setImageAspectRatio("");
-      setImageResolution("auto");
-      setImageCustomRatio(DEFAULT_IMAGE_CUSTOM_RATIO);
-      setImageCustomWidth(DEFAULT_IMAGE_CUSTOM_WIDTH);
-      setImageCustomHeight(DEFAULT_IMAGE_CUSTOM_HEIGHT);
-      setImageQuality("");
-      setImageOutputFormat(DEFAULT_IMAGE_OUTPUT_FORMAT);
-      setImageOutputCompression("");
-      setDefaultImageVisibility("private");
-      replaceReferenceImages(loadedReferences);
+  const handleApplyMarketPrompt = useStableCallback(async ({ prompt, referenceImageUrls }: PromptApplication, newDraft = false) => {
+    const request = ++promptApplyRequestIdRef.current;
+    const count = referenceImageUrls.length;
+    const apply = () => {
+      if (prompt) setImagePrompt(prompt);
       setMarketTarget(null);
-      if (fileInputRef.current) {
-        fileInputRef.current.value = "";
-      }
       textareaRef.current?.focus();
     };
-
-    if (referenceImageUrls.length === 0) {
-      applyPrompt([]);
-      toast.success("已套用提示词");
+    if (!count) {
+      apply();
+      toast.success("已填入提示词");
       return;
     }
 
-    const referenceModel = findReferenceModel(referenceImageUrls.length);
-    applyPrompt([], referenceModel);
-    if (!referenceModel) {
-      toast.error(`提示词已套用，但当前模型列表没有支持 ${referenceImageUrls.length} 张参考图的模型`);
+    const model = newDraft ? findReferenceModel(count) : imageModel;
+    const error = newDraft && !model ? `没有支持 ${count} 张参考图的图片模型` : marketReferenceError(count, model);
+    if (error) {
+      toast.error(error);
       return;
     }
 
-    const toastId = toast.loading(`正在读取 ${referenceImageUrls.length} 张参考图`);
+    const epoch = referenceUploadEpochRef.current;
+    const isCurrent = () => {
+      const draft = composerSubmissionStateRef.current;
+      return request === promptApplyRequestIdRef.current && epoch === referenceUploadEpochRef.current
+        && draft.selectedConversationId === selectedConversationId && draft.composerMode === composerMode
+        && draft.imageModel === imageModel && draft.videoModel === videoModel
+        && (!prompt || draft.imagePrompt === imagePrompt);
+    };
+    referenceUploadPendingCountRef.current += count;
+    const toastId = toast.loading(`正在读取 ${count} 张参考图`);
     try {
-      const loadedReferences = await buildReferenceImagesFromUrls(referenceImageUrls, "prompt-reference", assertPageSessionCurrent);
-      if (promptApplyRequestIdRef.current !== requestId) {
-        toast.dismiss(toastId);
-        return;
-      }
-      replaceReferenceImages(loadedReferences);
-      toast.success("已套用提示词和参考图", { id: toastId });
+      const loaded = await buildReferenceImagesFromUrls(referenceImageUrls, "prompt-reference", () => {
+        assertPageSessionCurrent();
+        if (!isCurrent()) throw new DOMException("Draft changed", "AbortError");
+      }, composerMode);
+      if (!isCurrent()) return;
+      if (loaded.length !== count) throw new Error("未能载入全部参考图");
+      if (newDraft && model) { setImageModel(model); setAdditionalModels([]); }
+      setReferenceImages(previous => {
+        const next = [...previous, ...loaded];
+        referenceImagesRef.current = next;
+        return next;
+      });
+      apply();
+      toast.success(prompt ? "已填入提示词并添加参考图" : "已添加参考图");
     } catch (error) {
-      if (promptApplyRequestIdRef.current !== requestId) {
-        toast.dismiss(toastId);
-        return;
-      }
-      const message = error instanceof Error ? error.message : "未知错误";
-      toast.error(`提示词已套用，但参考图读取失败：${message}`, { id: toastId });
+      if (isCurrent()) toast.error(error instanceof Error ? error.message : "参考图读取失败，未修改草稿");
+    } finally {
+      if (epoch === referenceUploadEpochRef.current) referenceUploadPendingCountRef.current -= count;
+      toast.dismiss(toastId);
     }
-  }, [assertPageSessionCurrent, composerMode, findReferenceModel, replaceReferenceImages]);
+  });
 
   useEffect(() => {
-    if (!imageModelConfigReady) {
+    if (!workbenchPreferencesReady || isLoadingHistory || historyError || !pendingLibraryPrompt.current) return;
+    const selection = pendingLibraryPrompt.current;
+    pendingLibraryPrompt.current = null;
+    if (selectedConversationId || composerMode !== "image" || imagePrompt || referenceImages.length) {
+      toast.info("草稿已更改，未填入素材");
       return;
     }
-    const pendingPrompt = consumePromptForWorkbench(session.key);
-    if (pendingPrompt) void handleApplyMarketPrompt(pendingPrompt);
-  }, [handleApplyMarketPrompt, imageModelConfigReady, session.key]);
+    void handleApplyMarketPrompt(selection, true);
+  }, [composerMode, handleApplyMarketPrompt, historyError, imagePrompt, isLoadingHistory, referenceImages.length, selectedConversationId, workbenchPreferencesReady]);
 
   const restoreConversationHistoryWindow = async () => {
     const {
@@ -2352,7 +2449,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     });
   }, []);
 
-  const handleImageModelChange = useCallback((model: ImageModel) => {
+  const handleImageModelsChange = useCallback(([model, ...others]: string[]) => {
     if (referenceUploadPendingCountRef.current > 0) {
       toast.error("参考图正在上传，请稍候再切换模型");
       return;
@@ -2361,9 +2458,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       toast.error(`模型 ${model} 暂不支持参考图编辑，请先移除参考图`);
       return;
     }
-    applyImageWorkbenchSettings(imageModelSettingsRef.current[model] || imageWorkbenchSettings(DEFAULT_CREATION_WORKBENCH_PREFERENCES));
-    setImageModel(model);
-  }, []);
+    if (!model) return;
+    setAdditionalModels(others);
+    if (model !== imageModel) {
+      applyImageWorkbenchSettings(imageModelSettingsRef.current[model] || imageWorkbenchSettings(DEFAULT_CREATION_WORKBENCH_PREFERENCES));
+      setImageModel(model);
+    }
+  }, [imageModel]);
 
   const handleComposerModeChange = useCallback((mode: "image" | "video") => {
     if (referenceUploadPendingCountRef.current > 0) {
@@ -2375,20 +2476,17 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       return;
     }
     setComposerMode(mode);
-    if (selectedConversationId) {
-      void updateConversation(selectedConversationId, current => { if (!current) throw new Error("对话不存在"); return { ...current, composerMode: mode }; }).catch(error => toast.error(formatCreationTaskError(error, "保存创作类型失败")));
-    }
-  }, [imageModel, selectedConversationId, updateConversation]);
+  }, [imageModel]);
 
   useEffect(() => { setMaskEdit(null); }, [session.key]);
 
-  const handleOpenMaskEdit = useCallback((conversationId: string, turnId: string, sourceURL: string) => {
+  const handleOpenMaskEdit = useCallback((conversationId: string, turnId: string, sourceURL: string, sourceModel?: string) => {
     if (maskOperationRef.current) return;
     try {
       assertPageSessionCurrent();
       const source = conversationsRef.current.find((item) => item.id === conversationId)?.turns.find((turn) => turn.id === turnId);
       if (!source) throw new Error("原生成记录已不存在");
-      const model = imageCreationModelOptions.find((option) => option.value === source.model && imageWorkbenchAcceptsReferenceImages(option.value))?.value
+      const model = imageCreationModelOptions.find((option) => option.value === (sourceModel || source.model) && imageWorkbenchAcceptsReferenceImages(option.value))?.value
         || imageCreationModelOptions.find((option) => imageWorkbenchAcceptsReferenceImages(option.value))?.value;
       if (!model) throw new Error("请先启用支持参考图的图片模型");
       if (!sourceURL) throw new Error("未找到可用的原图地址");
@@ -2658,6 +2756,23 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       toast.error("当前轮次正在处理，稍后再编辑");
       return;
     }
+    if (targetTurn.imageTargets?.length) {
+      const models = targetTurn.imageTargets.map(item => item.model);
+      if (models.some(model => !imageCreationModelOptions.some(option => option.value === model))) {
+        toast.error("部分对比模型已不可用，请重新选择");
+        return;
+      }
+      setImageModel(models[0]);
+      setAdditionalModels(models.slice(1));
+      setComposerMode("image");
+      setSmartContextEnabled(Boolean(targetTurn.studioAgent));
+      setImagePrompt(targetTurn.prompt);
+      replaceReferenceImages(targetTurn.referenceImages);
+      const size = restoreImageSizeSelection(targetTurn.sizeSelection, targetTurn.size);
+      applyImageWorkbenchSettings(reusedImageSettings(targetTurn, models[0], size, imageModelSettingsRef.current[models[0]]));
+      textareaRef.current?.focus();
+      return;
+    }
     if (targetTurn.mode === "video") {
       if (targetTurn.videoRenderer) {
         if (!canAccessPath(session, "/motion")) return;
@@ -2669,10 +2784,11 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       setComposerMode("video");
       setImagePrompt(targetTurn.prompt);
       setVideoModel(targetTurn.model);
-      setVideoSize(targetTurn.size || "1280x720");
+      setVideoSize(targetTurn.size || videoDefaultSize(targetTurn.model));
+      setVideoTaskCount(Math.max(1, Math.min(6, Math.floor(targetTurn.count || 1))));
       setVideoParameters(targetTurn.videoParameters || {});
       setVideoSeconds(String(targetTurn.videoSeconds || videoDefaultSeconds(targetTurn.model)));
-      setVideoResolution(targetTurn.videoResolution || "720p");
+      setVideoResolution(targetTurn.videoResolution || videoDefaultResolution(targetTurn.model));
       setVideoGenerateAudio(targetTurn.videoGenerateAudio ?? false);
       setVideoWatermark(targetTurn.videoWatermark ?? false);
       setVideoFirstFrameURL(targetTurn.videoFirstFrameURL || "");
@@ -2785,6 +2901,25 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
     setEditingTurnDraft(null);
   }, []);
+
+  const recordSubmittedModels = useStableCallback((conversation: ImageConversation, turn: ImageTurn) => {
+    const draft = turnModelDrafts.current.get(turn.id);
+    if (!draft) return;
+    turnModelDrafts.current.delete(turn.id);
+    const index = conversation.turns.findIndex(item => item.id === turn.id);
+    const changes = draft.dispatch(turn.mode === "video" ? { video: turn.model } : {
+      image: turn.model, text: turn.studioAgent?.model,
+    }, conversation.turns[index - 1]?.id ?? "");
+    if (!changes.length) return;
+    if (workbenchOwner === conversation.id && selectedConversationId === conversation.id) {
+      setModelChanges(current => [...current ?? [], ...changes]);
+      return;
+    }
+    void updateConversation(conversation.id, current => {
+      if (!current?.workbench) throw new Error("会话未加载");
+      return { ...current, workbench: { ...current.workbench, modelChanges: [...current.workbench.modelChanges ?? [], ...changes] } };
+    }, { persist: "coalesced" }).catch(reportHistorySyncError);
+  });
 
   const runConversationQueue = useCallback(
     async (conversationId: string) => {
@@ -3021,7 +3156,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           contextControllersRef.current.set(activeTurnKey, controller);
           let latestResult: StudioAgentResult | undefined;
           try {
-            latestResult = (await startStudioAgent(conversationId, activeTurn, controller.signal)).result;
+            // Only observe existing video runs. Resubmitting them as direct tasks could charge twice.
+            if (activeTurn.mode !== "video") {
+              assertTaskDispatchAllowed();
+              const submission = startStudioAgent(conversationId, activeTurn, controller.signal);
+              recordSubmittedModels(snapshot, activeTurn);
+              latestResult = (await submission).result;
+            }
 
             const result = await waitStudioAgent(activeTurn.studioAgent.runId, controller.signal, run => {
               latestResult = run.result;
@@ -3033,7 +3174,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               });
             });
             assertTaskDispatchAllowed();
-            const tasks = result.tasks.length ? (await fetchCreationTasks(result.tasks.map(task => task.id), creationTaskRequestOptions)).items : [];
+            const ids = result.tasks.filter(task => !task.error).map(task => task.id);
+            const tasks = ids.length ? (await fetchCreationTasks(ids, creationTaskRequestOptions)).items : [];
             await updateConversation(conversationId, current => {
               if (!current) throw new ImageTaskDispatchAbortedError();
               return { ...current, turns: current.turns.map(turn => turn.id === activeTurn.id
@@ -3143,39 +3285,30 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           : activeTurn.mode === "video"
             ? Array.from(new Set([...(activeTurn.videoReferenceImageURLs || []), ...uploadedVideoReferenceURLs]))
             : [];
-        // Persisted custom dimensions already include the submit-time alignment choice.
-        const activeTurnSizeRequest = buildEffectiveImageSizeRequest(
-          activeTurn.model,
-          restoreImageSizeSelection(activeTurn.sizeSelection, activeTurn.size),
-          false,
-          activeTurn.quality,
-        );
-        const taskOutputFormat = imageOutputFormatForModel(
-          activeTurn.model,
-          activeTurn.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT,
-        );
-        const taskOutputCompression =
-          taskOutputFormat === undefined
-            ? undefined
-            : imageOutputCompressionForModel(activeTurn.model, taskOutputFormat, activeTurn.outputCompression);
-        const taskImageResolution =
-          supportsStructuredImageParameters(activeTurn.model) && activeTurnSizeRequest.selection?.resolution !== "auto"
-            ? activeTurnSizeRequest.selection?.resolution
-            : undefined;
-        const taskQuality = imageQualityForRequest(activeTurn.quality || "");
-        const taskStream = Boolean(activeTurn.stream && imageOutputSupportsStreaming(taskOutputFormat));
-        const taskPartialImages = taskStream ? normalizedImagePartialImages(Number(activeTurn.partialImages)) : 0;
-        const pendingTaskGroups = imageWorkbenchTaskDispatches(
-          activeTurn.images.flatMap((image, imageIndex) =>
-            image.status === "loading"
-              ? [imageTaskIdForImage(activeTurn.id, activeTurn.images, imageIndex)]
-              : [],
-          ),
-        );
-        const submitTaskGroups = createStudioTaskSubmitter({
-          conversationId,
-          turn: activeTurn,
-          image: {
+        const requestForTarget = (target: StudioImageTarget) => {
+          // Persisted custom dimensions already include the submit-time alignment choice.
+          const activeTurnSizeRequest = buildEffectiveImageSizeRequest(
+            target.model,
+            restoreImageSizeSelection(target.sizeSelection, target.size),
+            false,
+            target.quality,
+          );
+          const taskOutputFormat = imageOutputFormatForModel(
+            target.model,
+            target.outputFormat || DEFAULT_IMAGE_OUTPUT_FORMAT,
+          );
+          const taskOutputCompression =
+            taskOutputFormat === undefined
+              ? undefined
+              : imageOutputCompressionForModel(target.model, taskOutputFormat, target.outputCompression);
+          const taskImageResolution =
+            supportsStructuredImageParameters(target.model) && activeTurnSizeRequest.selection?.resolution !== "auto"
+              ? activeTurnSizeRequest.selection?.resolution
+              : undefined;
+          const taskQuality = imageQualityForRequest(target.quality || "");
+          const taskStream = Boolean(target.stream && imageOutputSupportsStreaming(taskOutputFormat));
+          const taskPartialImages = taskStream ? normalizedImagePartialImages(Number(target.partialImages)) : 0;
+          return {
             referenceFiles,
             size: activeTurnSizeRequest.upstreamSize,
             requestedSize: activeTurnSizeRequest.size,
@@ -3188,9 +3321,23 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             responseFormatB64JSON: imageResponseFormatB64JSON,
             codexCLICompatibility: imageCodexCLICompatibility,
             systemPrompt: imageGenerationPreferences.system_prompt,
-          },
+          };
+        };
+        const primaryRequest = requestForTarget(activeTurn);
+        const pendingTaskGroups = imageWorkbenchTaskDispatches(
+          activeTurn.images.flatMap((image, imageIndex) =>
+            image.status === "loading"
+              ? [imageTaskIdForImage(activeTurn.id, activeTurn.images, imageIndex)]
+              : [],
+          ),
+        );
+        const submitTaskGroups = createStudioTaskSubmitter({
+          conversationId,
+          turn: activeTurn,
+          image: primaryRequest,
+          comparison: activeTurn.imageTargets?.map(target => ({ target, image: requestForTarget(target) })),
           videoReferenceURLs: videoReferenceUrls,
-          requestOptions: creationTaskRequestOptions,
+          requestOptions: { ...creationTaskRequestOptions, onDispatch: () => recordSubmittedModels(snapshot, activeTurn) },
           assertDispatchAllowed: assertTaskDispatchAllowed,
           isSessionCurrent,
         });
@@ -3223,7 +3370,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                       }
                     : image;
                 });
-                return { ...turn, ...deriveTurnStatus({ ...turn, images }), images };
+                const state = deriveTurnStatus({ ...turn, images });
+                return { ...turn, ...state, images, completedAt: state.status === "error" ? new Date().toISOString() : undefined };
               }),
             };
           }, { persist: "coalesced" });
@@ -3329,9 +3477,9 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           }
           const latestAfterApply = conversationsRef.current.find((conversation) => conversation.id === conversationId);
           const latestTurnAfterApply = latestAfterApply?.turns.find((turn) => turn.id === activeTurn.id);
-          if (taskList.missing_ids.length > 0 && latestTurnAfterApply?.mode === "video") {
+          if (taskList.missing_ids.length > 0 && (latestTurnAfterApply?.mode === "video" || latestTurnAfterApply?.imageTargets)) {
             pollingUnavailable = true;
-            updateTurnProgress(conversationId, activeTurn.id, { message: "原视频任务暂时不可用", detail: "保留原任务，稍后同步结果" });
+            updateTurnProgress(conversationId, activeTurn.id, { message: "原任务暂时不可用", detail: "保留原任务，稍后同步结果" });
             break;
           }
           if (taskList.missing_ids.length > 0 && latestTurnAfterApply) {
@@ -3379,7 +3527,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                                   height: undefined,
                                   resolution: undefined,
                                   qualityCheck: undefined,
-                                  taskCreatedAt: undefined,
+                                  taskStartedAt: undefined, taskCreatedAt: undefined,
                                   taskUpdatedAt: undefined,
                                   generationDurationMs: undefined,
                                 }
@@ -3436,7 +3584,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               turn.id === activeTurn.id
                 ? {
                     ...turn,
-                    status: "error",
+                    status: "error", completedAt: new Date().toISOString(),
                     error: message,
                     images: turn.images.map((image) =>
                       image.status === "loading" ? {
@@ -3460,6 +3608,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
           const turnWasCancelled = cancelledTurnIdsRef.current.has(activeTurnKey);
           clearTurnProgress(conversationId, activeTurn.id);
           cancelledTurnIdsRef.current.delete(activeTurnKey);
+          turnModelDrafts.current.delete(activeTurn.id);
           activeConversationQueueIdsRef.current.delete(conversationId);
           if (
             pollingUnavailable &&
@@ -3506,6 +3655,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       imageGenerationPreferences.system_prompt,
       imageModelConfigReady,
       imageResponseFormatB64JSON,
+      recordSubmittedModels,
       reportHistorySyncError,
       session.key,
       updateConversation,
@@ -3543,7 +3693,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         cancelledTurnIdsRef.current.add(turnKey);
         contextControllersRef.current.get(turnKey)?.abort();
         clearTurnProgress(conversationId, turnId);
-        await updateConversation(conversationId, current => { if (!current) throw new Error("对话不存在"); return { ...current, turns: current.turns.map(turn => turn.id === turnId ? { ...turn, status: "cancelled", images: turn.images.map(image => image.status === "loading" ? { ...image, status: "cancelled", taskStatus: "cancelled", error: "请求已终止" } : image) } : turn) }; });
+        await updateConversation(conversationId, current => { if (!current) throw new Error("对话不存在"); return { ...current, turns: current.turns.map(turn => turn.id === turnId ? { ...turn, status: "cancelled", completedAt: new Date().toISOString(), images: turn.images.map(image => image.status === "loading" ? { ...image, status: "cancelled", taskStatus: "cancelled", error: "请求已终止" } : image) } : turn) }; });
         return;
       }
       cancelledTurnIdsRef.current.add(turnKey);
@@ -3747,12 +3897,17 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         toast.error("当前会话正在生成，请等待完成后再重试");
         return;
       }
-      const { kind: retryKind, model: retryModel } = studioRetryRoute(targetTurn, imageModel, videoModel);
+      const target = targetImage.generationTarget ?? targetTurn.imageTargets?.find(item => item.model === targetImage.model);
+      if (targetTurn.imageTargets && !target) {
+        toast.error("找不到这张图的模型参数，请重新选择模型");
+        return;
+      }
+      const { kind: retryKind, model: retryModel } = target ? { kind: "image" as const, model: target.model } : studioRetryRoute(targetTurn, imageModel, videoModel);
       if (!targetTurn.prompt.trim() && !(retryKind === "video" && videoModelContract(retryModel)?.capability.prompt?.required === false)) {
         toast.error("请输入提示词");
         return;
       }
-      if (targetImage.status !== "error" && targetImage.status !== "message") {
+      if (targetImage.status !== "error" && targetImage.status !== "message" && !(target && targetImage.status === "success")) {
         toast.error("只有失败或仅返回文本的结果可以单独重试");
         return;
       }
@@ -3786,6 +3941,18 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       retryingImageIdsRef.current.add(retryKey);
       const retryTaskId = imageTaskBatchId(`${targetTurn.id}-${createId()}`, imageIndex);
       try {
+        if (target) {
+          const id = createId();
+          const next = comparisonRetryTurn(targetConversation, targetTurn, targetImage, target, id, relayTokenNameForKind("image", target.model));
+          const saved = await updateConversation(conversationId, current => {
+            if (!current || imageConversationHasActiveTurn(current) || !current.turns.some(turn => turn.id === turnId && turn.images[imageIndex]?.id === targetImage.id)) {
+              throw new Error("会话已变化，请刷新后重试");
+            }
+            return { ...current, updatedAt: next.createdAt, turns: [...current.turns, next] };
+          }, { persist: "durable" });
+          if (saved) void runConversationQueue(conversationId);
+          return;
+        }
         const retryPersisted = await updateConversation(conversationId, (current) => {
           const conversation = current ?? targetConversation;
           if (isImageConversationHistorySummaryOnly(conversation) || imageConversationHasActiveTurn(conversation)) {
@@ -3818,7 +3985,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                       height: undefined,
                       resolution: undefined,
                       qualityCheck: undefined,
-                      taskCreatedAt: undefined,
+                      taskStartedAt: undefined, taskCreatedAt: undefined,
                       taskUpdatedAt: undefined,
                       generationDurationMs: undefined,
                       visibility: targetTurn.visibility || "private",
@@ -3832,6 +3999,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               return {
                 ...turn,
                 ...derived,
+                completedAt: undefined,
                 model: retryModel,
                 studioAgent: undefined,
                 promptContext: turn.promptContext && !turn.promptContext.preparedPrompt
@@ -3878,7 +4046,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     if (imageConversationHasActiveTurn(conversation)) { toast.error("当前会话正在生成，请等待完成"); return; }
     const id = createId();
     const now = new Date().toISOString();
-    const turn: ImageTurn = { ...source, id, count: 1, videoDraft: false, videoDraftSourceTaskId: image.taskId, videoResolution: "1080p", referenceImages: [], videoFirstFrameURL: undefined, videoLastFrameURL: undefined, videoReferenceImageURLs: [], videoReferenceVideoURLs: [], videoReferenceAudioURLs: [], videoParameters: undefined, studioAgent: undefined, promptContext: undefined, createdAt: now, status: "queued", images: [{ id: `${id}-0`, taskId: `${id}-video-0`, taskStatus: "queued", status: "loading", mediaType: "video", visibility: source.visibility || "private" }] };
+    const turn: ImageTurn = { ...source, id, count: 1, completedAt: undefined, videoDraft: false, videoDraftSourceTaskId: image.taskId, videoResolution: "1080p", referenceImages: [], videoFirstFrameURL: undefined, videoLastFrameURL: undefined, videoReferenceImageURLs: [], videoReferenceVideoURLs: [], videoReferenceAudioURLs: [], videoParameters: undefined, studioAgent: undefined, promptContext: undefined, createdAt: now, status: "queued", images: [{ id: `${id}-0`, taskId: `${id}-video-0`, taskStatus: "queued", status: "loading", mediaType: "video", visibility: source.visibility || "private" }] };
     try {
       await updateConversation(conversationId, current => {
         if (!current || isImageConversationHistorySummaryOnly(current) || imageConversationHasActiveTurn(current)) throw new Error("会话正在同步或生成，请稍后重试");
@@ -4007,6 +4175,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               const baseTurn = {
                 ...turn,
                 prompt,
+                imageTargets: undefined,
+                completedAt: undefined,
                 studioAgent: regenerate && draft.useSmartContext !== false && turn.studioAgent && !usesNativeGeminiImageConversation(draft.model, draft.mode) ? { ...turn.studioAgent, runId: `${turn.id}-${regenerationId}-agent` } : undefined,
                 promptContext: draft.useSmartContext !== false && turn.promptContext ? {
                   model: turn.promptContext.model, tokenName: turn.promptContext.tokenName,
@@ -4109,12 +4279,13 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         if (imageConversationHasActiveTurn({ ...current, turns: current.turns.filter(turn => turn.id !== turnId) })) throw new Error("当前会话正在生成，请稍后再试");
         const source = current.turns.find((turn) => turn.id === turnId);
         if (!source) throw new Error("原生成记录已不存在");
-        const next = createMaskEditTurn(source, id, payload.prompt, payload.model, reference, now);
-        if (source.model !== payload.model) {
+        const target = source.imageTargets?.find(item => item.model === payload.model);
+        const next = createMaskEditTurn(target ? { ...source, ...target } : source, id, payload.prompt, payload.model, reference, now);
+        if (!target && source.model !== payload.model) {
           next.tokenGroup = undefined;
           next.tokenName = nextTokenNameForModel("image", payload.model) || undefined;
           next.outputFormat = imageOutputFormatForModel(payload.model, source.outputFormat || "png");
-          next.outputCompression = next.outputFormat === undefined ? undefined : imageOutputCompressionForModel(payload.model, next.outputFormat, source.outputCompression || "");
+          next.outputCompression = next.outputFormat === undefined ? undefined : imageOutputCompressionForModel(payload.model, next.outputFormat, source.outputCompression ?? "");
         }
         return { ...current, updatedAt: now, turns: [...current.turns, next] };
       }, { persist: "durable" });
@@ -4178,7 +4349,19 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     if (!requireRelayToken(videoMode ? "video" : "image", effectiveModel)) {
       return;
     }
-    const useSmartContext = smartContextEnabled && !usesNativeGeminiImageConversation(effectiveModel, videoMode ? "video" : "image");
+    const models = videoMode ? [effectiveModel] : [effectiveModel, ...additionalModels];
+    for (const model of models.slice(1)) {
+      if (!imageCreationModelOptions.some(option => option.value === model) || model === effectiveModel) {
+        toast.error(`请重新选择图片模型：${model}`);
+        return;
+      }
+      if (!requireRelayToken("image", model)) return;
+      if (referenceImages.length > imageWorkbenchReferenceImageLimit(model)) {
+        toast.error(`${model} 最多支持 ${imageWorkbenchReferenceImageLimit(model)} 张参考图`);
+        return;
+      }
+    }
+    const useSmartContext = !videoMode && smartContextEnabled && !models.some(model => usesNativeGeminiImageConversation(model, composerMode));
     if (useSmartContext) {
       if (!contextTextModels.includes(contextTextModel)) {
         toast.error("智能生成需要支持工具调用和图片理解的文本模型，请先配置或切换为直接生成");
@@ -4187,20 +4370,20 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       if (!requireRelayToken("text", contextTextModel)) return;
     }
     const selectedVideoSeconds = videoMode ? Number(videoWorkbenchDisplaySeconds(effectiveModel, videoSeconds)) : undefined;
-    if (videoMode && !smartContextEnabled && videoRequiresReferenceImage(effectiveModel) && !hasVideoReferenceImage) {
+    if (videoMode && videoRequiresReferenceImage(effectiveModel) && !hasVideoReferenceImage) {
       toast.error(`模型 ${effectiveModel} 仅支持参考图生成，请上传一张参考图`);
       return;
     }
     const normalizedVideoReferenceVideos = cleanReferenceURLs(videoReferenceVideoURLs).map(absoluteReferenceURL);
     const normalizedVideoReferenceAudios = cleanReferenceURLs(videoReferenceAudioURLs).map(absoluteReferenceURL);
-	if (videoMode && !smartContextEnabled && videoRequiresReferenceVideo(effectiveModel) && normalizedVideoReferenceVideos.length === 0) {
-	  toast.error(`模型 ${effectiveModel} 必须提供参考视频`);
-	  return;
-	}
-	if (videoMode && !smartContextEnabled && videoRequiresReferenceAudio(effectiveModel) && normalizedVideoReferenceAudios.length === 0) {
-	  toast.error(`模型 ${effectiveModel} 必须提供参考音频`);
-	  return;
-	}
+    if (videoMode && videoRequiresReferenceVideo(effectiveModel) && normalizedVideoReferenceVideos.length === 0) {
+      toast.error(`模型 ${effectiveModel} 必须提供参考视频`);
+      return;
+    }
+    if (videoMode && videoRequiresReferenceAudio(effectiveModel) && normalizedVideoReferenceAudios.length === 0) {
+      toast.error(`模型 ${effectiveModel} 必须提供参考音频`);
+      return;
+    }
     const hasOrdinaryVideoImages = referenceImages.length > 0 || cleanReferenceURLs(videoReferenceImageURLs).length > 0;
     const hasOrdinaryVideoMedia = normalizedVideoReferenceVideos.length > 0 || normalizedVideoReferenceAudios.length > 0;
     const effectiveVideoReferenceMode: VideoReferenceMode = (
@@ -4211,14 +4394,14 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     // Local images are persisted separately and uploaded by the queue before
     // dispatch. Only explicit URL inputs belong in the URL list here.
     const normalizedVideoReferenceImages = cleanReferenceURLs(videoReferenceImageURLs).map(absoluteReferenceURL);
-    if (videoMode && !smartContextEnabled && videoModelRequiresHTTPSReferences(effectiveModel)) {
+    if (videoMode && videoModelRequiresHTTPSReferences(effectiveModel)) {
       const referenceURLs = [
         normalizedFirstFrameURL,
         normalizedLastFrameURL,
         ...normalizedVideoReferenceImages,
         ...normalizedVideoReferenceVideos,
         ...normalizedVideoReferenceAudios,
-          ].filter((url): url is string => Boolean(url));
+      ].filter((url): url is string => Boolean(url));
       if (referenceURLs.some((url) => !isPublicHTTPSReferenceURL(url))) {
         toast.error("该 MiniMax 模型的参考资产必须是公网 HTTPS 链接，请将 IMAGE_BASE_URL 配置为 https://... 后重新上传");
         return;
@@ -4237,7 +4420,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
     let normalizedVideoParameters: ReturnType<typeof normalizeVideoRequest> | undefined;
     try {
-      if (videoMode && !smartContextEnabled) {
+      if (videoMode) {
         const videoInput = {
           model: effectiveModel,
           size: videoSize,
@@ -4265,7 +4448,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       toast.error(error instanceof Error ? error.message : "视频参数无效");
       return;
     }
-    if (videoMode && !smartContextEnabled && effectiveVideoReferenceMode === "reference") {
+    if (videoMode && effectiveVideoReferenceMode === "reference") {
       const referenceImageCount = referenceImages.length + normalizedVideoReferenceImages.length;
       if (referenceImageCount + normalizedVideoReferenceVideos.length + normalizedVideoReferenceAudios.length === 0) {
         toast.error("请至少上传一个参考图、参考视频或参考音频");
@@ -4290,16 +4473,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       toast.error(referenceLimitMessage);
       return;
     }
-    const normalizedVideoTurnFields = videoMode && smartContextEnabled ? {
-      size: videoSize, videoSeconds: selectedVideoSeconds, videoParameters,
-      videoDraft, videoResolution, videoGenerateAudio, videoWatermark,
-      videoReferenceMode: effectiveVideoReferenceMode,
-      videoFirstFrameURL: normalizedFirstFrameURL || undefined,
-      videoLastFrameURL: normalizedLastFrameURL || undefined,
-      videoReferenceImageURLs: normalizedVideoReferenceImages,
-      videoReferenceVideoURLs: normalizedVideoReferenceVideos,
-      videoReferenceAudioURLs: normalizedVideoReferenceAudios,
-    } : normalizedVideoParameters ? videoTurnFieldsFromNormalizedRequest(normalizedVideoParameters) : undefined;
+    const normalizedVideoTurnFields = normalizedVideoParameters ? videoTurnFieldsFromNormalizedRequest(normalizedVideoParameters) : undefined;
     isSubmitDispatchingRef.current = true;
     setIsSubmitDispatching(true);
     const submittedComposerState = composerSubmissionStateRef.current;
@@ -4309,7 +4483,11 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       const effectiveImageMode = getComposerConversationMode(composerMode, referenceImages);
       const requestedCount = videoMode
         ? Math.max(1, Math.min(6, Math.floor(Number(videoTaskCount) || 1)))
-        : normalizeRequestedImageCount(imageCount);
+        : normalizeRequestedImageCount(imageCount) * models.length;
+      if (requestedCount > 15) {
+        toast.error("本轮最多生成 15 张图片，请减少模型或每个模型的张数");
+        return;
+      }
       const rawImageSizeSelection = {
         mode: imageSizeMode,
         aspectRatio: imageAspectRatio,
@@ -4362,7 +4540,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         prompt,
         studioAgent: useSmartContext ? {
           model: contextTextModel,
-          reasoningEffort: agentChoice.value === "auto" ? undefined : agentChoice.value,
+          reasoningEffort: agentChoice.value,
           tokenName: nextTokenNameForModel("text", contextTextModel),
           runId: `${turnId}-agent`,
         } : undefined,
@@ -4414,6 +4592,14 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         status: "queued",
       };
 
+      if (models.length > 1) {
+        draftTurn.imageTargets = models.map((model, index) => {
+          const tokenName = index ? nextTokenNameForModel("image", model) : draftTurn.tokenName;
+          return comparisonImageTarget(draftTurn, model, tokenName, imageSnapToMultiple16);
+        });
+        draftTurn.images.forEach((image, index) => { image.model = models[index % models.length]; });
+      }
+      const submittedWorkbench = currentWorkbench.current;
       const baseConversation: ImageConversation = targetConversation
         ? {
             ...targetConversation,
@@ -4426,6 +4612,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             createdAt: now,
             updatedAt: now,
             turns: [draftTurn],
+            workbench: submittedWorkbench,
             composerMode: videoMode ? "video" : "image",
           };
 
@@ -4435,15 +4622,17 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
         detail: "正在保存提示词和生成参数",
         startedAt: Date.parse(now),
       });
+      turnModelDrafts.current.set(turnId, modelDraft);
       const draftPersisted = await updateConversation(conversationId, (current) => {
         if (current && (isImageConversationHistorySummaryOnly(current) || (imageConversationHasActiveTurn(current) && !editingResult))) {
           throw new Error("会话正在同步或生成，请稍后再发送");
         }
         return current
-          ? { ...current, composerMode: videoMode ? "video" : "image", updatedAt: now, turns: [...current.turns, draftTurn] }
+          ? { ...current, workbench: submittedWorkbench, composerMode: videoMode ? "video" : "image", updatedAt: now, turns: [...current.turns, draftTurn] }
           : baseConversation;
       }, { persist: "durable" });
       if (!draftPersisted) {
+        turnModelDrafts.current.delete(turnId);
         clearTurnProgress(conversationId, turnId);
         return;
       }
@@ -4464,6 +4653,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
       void runConversationQueue(conversationId);
     } catch (error) {
       if (draftProgressTarget) {
+        turnModelDrafts.current.delete(draftProgressTarget.turnId);
         clearTurnProgress(draftProgressTarget.conversationId, draftProgressTarget.turnId);
       }
       if (pageActiveRef.current) {
@@ -4475,6 +4665,8 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
     }
   };
 
+  const selectedImageModels = [imageModel, ...additionalModels];
+  const nativeConversation = selectedImageModels.some(model => usesNativeGeminiImageConversation(model, composerMode));
   const isEmptyWorkspace = !displayedConversation && !isLoadingHistory && !historyError && !selectedConversationNeedsDetail;
 
   return (
@@ -4738,7 +4930,7 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
               </Button>
             </ErrorAlert>
           ) : null}
-          <header className="flex min-h-12 shrink-0 items-center justify-between gap-2 border-b px-page py-1 sm:min-h-14 sm:gap-4" aria-label="当前会话">
+          <header className="grid min-h-12 shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 border-b px-page py-1 sm:min-h-14 sm:gap-x-4 @3xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]" aria-label="当前会话">
             <div className="flex min-w-0 items-center gap-1 sm:gap-2">
               <TooltipHint content={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"}><Button variant="ghost" size="icon" className="hidden lg:inline-flex" aria-label={sidebarOpen ? "收起会话侧栏" : "展开会话侧栏"} aria-expanded={sidebarOpen} aria-controls="studio-conversation-sidebar" onClick={() => setSidebarOpen((open) => !open)}><PanelLeftClose className="size-5" /></Button></TooltipHint>
               <TooltipHint content="历史记录"><Button variant="ghost" size="icon" className="lg:hidden" aria-label={`历史记录 (${conversations.length})`} onClick={() => setIsHistoryOpen(true)}><History /></Button></TooltipHint>
@@ -4747,45 +4939,51 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 <h1 className="truncate text-sm font-semibold" data-tooltip={displayedConversation?.title}>{displayedConversation?.title || "创作台"}</h1>
               )}
             </div>
-            <Tabs value={composerMode} className="shrink-0" onValueChange={(mode) => { if (mode === "image" || mode === "video") handleComposerModeChange(mode); }}>
-              <TabsList
-                aria-label="创作类型"
-                className="grid w-28 grid-cols-2 grid-rows-1 group-data-horizontal/tabs:h-9 min-[380px]:w-36 sm:w-46"
-                onPointerDownCapture={event => { event.currentTarget.dataset.pointer = ""; }}
-                onKeyDownCapture={event => { delete event.currentTarget.dataset.pointer; }}
-                onBlur={event => {
-                  if (!event.currentTarget.contains(event.relatedTarget)) delete event.currentTarget.dataset.pointer;
-                }}
-              >
-                <span
-                  aria-hidden="true"
-                  data-slot="tabs-indicator"
-                  className={cn(
-                    "pointer-events-none col-start-1 row-start-1 size-full rounded-md border motion-safe:transition-transform motion-safe:duration-200 motion-safe:ease-out",
-                    composerMode === "video" && "translate-x-full",
-                  )}
-                />
-                <TabsTrigger value="image" className="col-start-1 row-start-1 h-full transition-colors motion-reduce:transition-none">
+            {composerMode === "image" && (
+              <div className="col-span-2 row-start-2 flex min-w-0 items-center justify-center gap-2 @3xl:col-span-1 @3xl:col-start-2 @3xl:row-start-1">
+                {nativeConversation ? <Badge variant="secondary">{additionalModels.length ? "含原生多轮模型 · 直接生成" : "多轮对话"}</Badge> : (
+                  <Tabs
+                    className="min-w-38 flex-1 @3xl:flex-none"
+                    value={smartContextEnabled ? "smart" : "direct"}
+                    onValueChange={value => setSmartContextEnabled(value === "smart")}
+                  >
+                    <StudioModeTabsList label="生成方式" className="w-full @3xl:w-48">
+                      <TabsTrigger value="direct" disabled={!workbenchPreferencesReady} data-tooltip="直接使用本轮提示词和参考素材">直接生成</TabsTrigger>
+                      <TabsTrigger value="smart" disabled={!workbenchPreferencesReady} data-tooltip="使用文本 Key 理解对话和参考素材，整理提示词并调整生成参数">智能生成</TabsTrigger>
+                    </StudioModeTabsList>
+                  </Tabs>
+                )}
+              </div>
+            )}
+            <Tabs value={composerMode} className="col-start-2 row-start-1 justify-self-end @3xl:col-start-3" onValueChange={(mode) => { if (mode === "image" || mode === "video") handleComposerModeChange(mode); }}>
+              <StudioModeTabsList label="创作类型" className="w-28 min-[380px]:w-36 sm:w-46">
+                <TabsTrigger value="image">
                   <ImageSquareIcon aria-hidden="true" className="hidden min-[380px]:block" />图片
                 </TabsTrigger>
-                <TabsTrigger value="video" className="col-start-2 row-start-1 h-full transition-colors motion-reduce:transition-none">
+                <TabsTrigger value="video">
                   <Video aria-hidden="true" className="hidden min-[380px]:block" />视频
                 </TabsTrigger>
-              </TabsList>
+              </StudioModeTabsList>
             </Tabs>
           </header>
 
+          <ModelChangeTimeline draft={modelDraft} changes={modelChanges} onRecord={change => {
+            const afterId = displayedConversation?.turns.at(-1)?.id ?? "";
+            setModelChanges(current => [...(current ?? []), { ...change, afterId }]);
+          }}>
           <div data-studio-workspace data-empty={isEmptyWorkspace} className={cn("flex min-h-0 flex-1 flex-col", isEmptyWorkspace && "justify-center-safe overflow-y-auto py-page [scrollbar-gutter:stable_both-edges]")}>
           {isEmptyWorkspace ? <div className="studio-column mb-4 shrink-0 sm:mb-5">
             <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">{composerMode === "video" ? "让想象，动起来" : "把想法，变成画面"}</h1>
             <p className="mt-2 text-sm text-muted-foreground">{composerMode === "video" ? "描述一个场景，开启你的下一段故事。" : "从一句描述、一张参考图，开始新的创作。"}</p>
           </div> : null}
 
+          {isEmptyWorkspace && modelChanges?.length ? <div className="studio-column mb-4 grid gap-3"><ModelChangeHistory /></div> : null}
           <div
             data-creation-results
             className={cn("studio-results relative min-h-0 min-w-0 flex-1", isEmptyWorkspace && "hidden")}
           >
             <Conversation key={`${session.key}:${selectedConversationId ?? "draft"}:${Boolean(displayedConversation && !displayedConversation.historySummaryOnly)}`} ref={conversationViewportRef} aria-label="创作对话" className="size-full" contentClassName="studio-column gap-5 px-0 py-4 sm:gap-6 sm:py-5">
+                {!isEmptyWorkspace && <ModelChangeHistory />}
                 <ImageResults
                   motionEnabled={canAccessPath(session, "/motion")}
                   conversationId={selectedConversationId}
@@ -4832,18 +5030,20 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 </Alert>
               ) : null}
               <ImageComposer
+                agentModelPicker={composerMode === "image" && smartContextEnabled && !nativeConversation ? (
+                  <ReasoningEffortPicker
+                    label="智能生成文本模型"
+                    className="ml-auto"
+                    model={contextTextModel}
+                    selection={{ models: contextTextModels, onModelChange: setSelectedContextModel }}
+                    choice={agentChoice}
+                    disabled={!workbenchPreferencesReady}
+                  />
+                ) : null}
                 submitDisabled={Boolean(submitDisabledReason)}
                 submitDisabledReason={submitDisabledReason}
                 composerMode={composerMode}
                 prompt={imagePrompt}
-                contextSettingsReady={workbenchPreferencesReady}
-                smartContextEnabled={smartContextEnabled}
-                contextTextModel={contextTextModel}
-                agentReasoning={agentChoice}
-                contextTextModels={contextTextModels}
-                onSmartContextEnabledChange={setSmartContextEnabled}
-                onContextTextModelChange={setContextTextModel}
-                onConfigureContextKey={() => setRelayTokenDialogKind("text")}
                 imageCount={imageCount}
                 imageModel={imageModel}
                 imageModelOptions={composerModelOptions}
@@ -4881,7 +5081,9 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
                 fileInputRef={fileInputRef}
                 onPromptChange={setImagePrompt}
                 onImageCountChange={setImageCount}
-                onImageModelChange={handleImageModelChange}
+                imageModels={selectedImageModels}
+                onImageModelsChange={handleImageModelsChange}
+                onImageModelChange={model => handleImageModelsChange([model])}
                 onImageSizeModeChange={setImageSizeMode}
                 onImageAspectRatioChange={setImageAspectRatio}
                 onImageResolutionChange={setImageResolution}
@@ -4949,14 +5151,20 @@ function ImagePageContent({ session }: { session: StoredAuthSession }) {
             </div>}
           </section> : null}
           </div>
+          </ModelChangeTimeline>
         </section>
       </div>
 
       <ImagePromptMarket
         open={marketTarget !== null}
-        imageTarget={marketTarget && marketTarget !== "prompt" ? ({ first: "首帧", last: "尾帧", reference: "参考图" } as const)[marketTarget] : undefined}
+        destination={selectedConversationId ? `当前对话 · ${selectedConversation?.title || "未命名对话"}` : "当前草稿"}
+        imagePicker={marketTarget && marketTarget !== "prompt" ? {
+          target: ({ first: "首帧", last: "尾帧", reference: "参考图" } as const)[marketTarget],
+          onPick: pickMarketImage,
+        } : undefined}
         onOpenChange={open => { if (!open) { promptApplyRequestIdRef.current++; setMarketTarget(null); } }}
-        onApplyPrompt={marketTarget === "prompt" ? handleApplyMarketPrompt : pickMarketImage}
+        referenceError={marketReferenceError}
+        onApplyPrompt={handleApplyMarketPrompt}
       />
 
       {maskEdit ?

@@ -129,7 +129,7 @@ func (s *ImageTaskService) RecoverVideoTask(identity Identity, taskID string) (m
 	payload := map[string]any{"client_task_id": taskID, "owner_id": ownerID(identity), "model": task["model"], VideoTaskRecoveryPayloadKey: recovery, "video_recovery_attempt": task["video_recovery_attempt"], VideoTaskTimeoutSecondsPayloadKey: task["timeout_seconds"]}
 	s.taskWorkers.Add(1)
 	s.startRemoteMonitorLocked()
-	s.notifyTaskSubscribersLocked()
+	s.notifyTaskSubscribersLocked(task)
 	result := publicTask(task, identity)
 	go func() {
 		defer s.taskWorkers.Done()

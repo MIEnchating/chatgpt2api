@@ -1,19 +1,13 @@
 package service
 
 import (
-	"chatgpt2api/internal/storage"
 	"encoding/json"
-	"path/filepath"
 	"reflect"
 	"testing"
 )
 
 func TestWorkbenchSettingsPersistPerAccountAndModel(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "preferences.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	svc := NewImageGenerationPreferenceService(backend)
 	patch := func(owner string, value CreationWorkbenchPreferences) ImageGenerationPreferences {
 		t.Helper()
@@ -78,11 +72,7 @@ func TestWorkbenchSettingsPersistPerAccountAndModel(t *testing.T) {
 }
 
 func TestWorkbenchProfileAudioUpdatePreservesModelParameters(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "preferences.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	svc := NewImageGenerationPreferenceService(backend)
 	video := defaultCreationWorkbenchPreferences()
 	video.ComposerMode = "video"
@@ -126,11 +116,7 @@ func TestWorkbenchSettingsRejectInvalidValues(t *testing.T) {
 }
 
 func TestWorkbenchContextPreferencesPersistAcrossModelsAndAccounts(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "preferences.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	svc := NewImageGenerationPreferenceService(backend)
 	assertContext := func(owner string, enabled bool, textModel string) {
 		t.Helper()

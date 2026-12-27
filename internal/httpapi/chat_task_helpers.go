@@ -2,8 +2,10 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"slices"
 	"sort"
@@ -18,17 +20,47 @@ import (
 
 type agentModelLogUsageKey struct{}
 
+type agentModelMetrics struct {
+	tokens       map[string]int64
+	inflight     int64
+	dispatchedAt time.Time
+	upstreamTime time.Duration
+	actualCost   *float64
+}
+
+// Capture only upstream-reported costs. Missing charges must not appear as free calls.
+func (m *agentModelMetrics) record(usage map[string]any, responses bool) {
+	m.tokens = service.AgentModelUsage(usage, responses)
+	var cost float64
+	switch n := usage["actual_cost"].(type) {
+	case float64:
+		cost = n
+	case json.Number:
+		value, err := n.Float64()
+		if err != nil {
+			return
+		}
+		cost = value
+	default:
+		return
+	}
+	if cost >= 0 && !math.IsNaN(cost) && !math.IsInf(cost, 0) {
+		m.actualCost = &cost
+	}
+}
+
 func (a *App) runLoggedChatTask(ctx context.Context, identity service.Identity, payload map[string]any) (map[string]any, error) {
 	if project, ok := payload["motion_project_id"].(string); ok {
-		images, err := a.motionImages(ctx, identity, util.AsStringSlice(payload["motion_image_ids"]))
+		images, media, err := a.prepareMotionAssets(ctx, identity, payload)
 		if err != nil {
 			return nil, err
 		}
 		chat := chatTaskRequestMetadata(payload)
 		chat["model"] = payload["model"]
-		chat["messages"] = service.MotionImageMessages(util.AsMapSlice(payload["messages"]), images)
+		chat["messages"] = service.MotionAssetMessages(util.AsMapSlice(payload["messages"]), images, media)
 		chat[service.TextOutputCallbackPayloadKey] = payload[service.TextOutputCallbackPayloadKey]
-		return a.runMotionModel(ctx, identity, project, chat, "planning", "导演规划")
+		task := &motionModelTask{project: project, id: util.Clean(payload["client_task_id"])}
+		return a.runMotionModel(ctx, identity, task, chat, "planning", "导演规划")
 	}
 	return a.runLoggedChatTaskWithContext(ctx, identity, payload, "/api/creation-tasks/chat-completions", "文本生成")
 }
@@ -38,11 +70,11 @@ func (a *App) runLoggedChatTaskWithContext(ctx context.Context, identity service
 }
 
 // Resolve preferences only after applying the actual transport binding.
-func (a *App) applyTextReasoningPreference(identity service.Identity, payload map[string]any) error {
+func (a *App) applyTextReasoningPreference(identity service.Identity, payload map[string]any, method model.ModelCallMethod) error {
 	if _, explicit := payload["reasoning_effort"]; explicit || payload["reasoning_enabled"] != nil {
 		return nil
 	}
-	levels := model.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))
+	levels := model.ChatReasoningEfforts(method.ReasoningTarget(util.Clean(payload["model"])), util.Clean(payload["api_mode"]))
 	if len(levels) == 0 {
 		return nil
 	}
@@ -52,6 +84,8 @@ func (a *App) applyTextReasoningPreference(identity service.Identity, payload ma
 	}
 	if slices.Contains(levels, preferences.DefaultTextReasoningEffort) {
 		payload["reasoning_effort"] = preferences.DefaultTextReasoningEffort
+	} else {
+		payload["reasoning_effort"] = levels[0]
 	}
 	return nil
 }
@@ -75,10 +109,10 @@ func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Id
 		a.logCall(ctx, identity, summary, http.MethodPost, endpoint, model, start, "failed", protocolErrorHTTPStatus(err), err.Error(), nil, requestCapture)
 		return nil, err
 	}
-	resolved, _, err := a.resolveTextCallMethod(payload)
+	resolved, method, err := a.resolveTextCallMethod(payload)
 	if err == nil {
 		payload = resolved
-		err = a.applyTextReasoningPreference(identity, payload)
+		err = a.applyTextReasoningPreference(identity, payload, method)
 	}
 	if err != nil {
 		a.logCall(ctx, identity, summary, http.MethodPost, endpoint, model, start, "failed", protocolErrorHTTPStatus(err), err.Error(), nil, requestCapture)
@@ -88,10 +122,35 @@ func (a *App) runLoggedChatTaskCaptured(ctx context.Context, identity service.Id
 	if agentCall && payload["stream"] == true && (payload["api_mode"] == "chat" || util.Clean(payload["api_mode"]) == "") {
 		payload["stream_options"] = map[string]any{"include_usage": true}
 	}
-	result, err := a.executeChatTaskRequest(ctx, payload)
+	var metrics agentModelMetrics
+	if agentCall {
+		before, _ := ctx.Value(agentModelDispatchKey{}).(func() error)
+		ctx = context.WithValue(ctx, agentModelDispatchKey{}, func() error {
+			if before != nil {
+				if err := before(); err != nil {
+					return err
+				}
+			}
+			if metrics.inflight == 0 {
+				metrics.inflight = a.agentModelInflight.Add(1)
+				metrics.dispatchedAt = time.Now()
+			}
+			return nil
+		})
+	}
+	result, err := func() (map[string]any, error) {
+		defer func() {
+			if metrics.inflight > 0 {
+				metrics.upstreamTime = time.Since(metrics.dispatchedAt)
+				a.agentModelInflight.Add(-1)
+			}
+		}()
+		return a.executeChatTaskRequest(ctx, payload)
+	}()
 	data := chatCompletionTaskData(result)
 	if agentCall {
-		ctx = context.WithValue(ctx, agentModelLogUsageKey{}, service.AgentModelUsage(util.StringMap(data["usage"]), payload["api_mode"] == "responses"))
+		metrics.record(util.StringMap(data["usage"]), payload["api_mode"] == "responses")
+		ctx = context.WithValue(ctx, agentModelLogUsageKey{}, metrics)
 	}
 	if err != nil {
 		a.logCall(ctx, identity, summary, http.MethodPost, endpoint, model, start, "failed", protocolErrorHTTPStatus(err), err.Error(), nil, requestCapture)

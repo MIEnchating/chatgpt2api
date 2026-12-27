@@ -1,19 +1,14 @@
 package service
 
-import (
-	"testing"
-
-	"chatgpt2api/internal/storage"
-)
+import "testing"
 
 func TestWorkflowLoadIsolatesInvalidStoredItem(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	store := backend.(storage.JSONDocumentBackend)
 	document := map[string]any{"items": []any{
 		map[string]any{"id": "bad", "owner_id": "alice", "name": ""},
 		map[string]any{"id": "good", "owner_id": "alice", "name": "ok", "revision": 1},
 	}}
-	if err := store.SaveJSONDocument(workflowDocumentName, document); err != nil {
+	if err := backend.SaveJSONDocument(workflowDocumentName, document); err != nil {
 		t.Fatal(err)
 	}
 	items, err := NewWorkflowService(backend).List("alice")

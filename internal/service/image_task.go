@@ -64,7 +64,9 @@ type ImageTaskHandler func(context.Context, Identity, map[string]any) (map[strin
 
 type VideoTaskProgressUpdate struct {
 	MotionActivity string
+	MotionNote     string
 	MotionShot     int
+	MotionStep     int
 	Status         string
 	UpstreamStatus string
 	UpstreamTaskID string
@@ -125,7 +127,7 @@ type ImageTaskService struct {
 	persistenceStop      chan struct{}
 	stopping             bool
 	closed               bool
-	taskSubscribers      map[chan struct{}]struct{}
+	taskSubscribers      map[taskEventKey]taskListeners
 	videoRecovery        ImageTaskHandler
 }
 
@@ -185,7 +187,7 @@ func newImageTaskService(store storage.JSONDocumentBackend, generation ImageTask
 		ownerSubmitTimes:  map[string][]time.Time{},
 		ownerRunningUnits: map[string]int{},
 		persistenceStop:   make(chan struct{}),
-		taskSubscribers:   make(map[chan struct{}]struct{}),
+		taskSubscribers:   make(map[taskEventKey]taskListeners),
 	}
 	s.creationUnitCond = sync.NewCond(&s.mu)
 	if len(limitGetters) > 0 {
@@ -229,7 +231,9 @@ func (s *ImageTaskService) Close() error {
 	s.closeOnce.Do(func() {
 		s.mu.Lock()
 		s.stopping = true
-		s.notifyTaskSubscribersLocked()
+		for _, listeners := range s.taskSubscribers {
+			listeners.notify()
+		}
 		close(s.persistenceStop)
 		cancels := make([]context.CancelFunc, 0, len(s.cancels))
 		for _, cancel := range s.cancels {
@@ -375,7 +379,7 @@ func (s *ImageTaskService) submitImageWithMetadataAndOptions(identity Identity, 
 	}
 	mergeImageTaskMetadata(payload, metadata)
 	mergeImageOutputOptions(payload, options)
-	mergeImageToolOptions(payload, toolOptions)
+	toolOptions.ApplyTo(payload)
 	return s.submit(identity, clientTaskID, mode, payload)
 }
 
@@ -507,7 +511,7 @@ func (s *ImageTaskService) CancelTask(identity Identity, clientTaskID string) (m
 		if task["data"] == nil {
 			task["data"] = []any{}
 		}
-		bumpImageTaskRevision(task)
+		s.markTaskChangedLocked(task)
 		cancel = s.cancels[key]
 		delete(s.cancels, key)
 		saveErr := s.saveWithRetryLocked()
@@ -574,6 +578,7 @@ func (s *ImageTaskService) DeleteTasks(identity Identity, taskIDs []string) (map
 			active = append(active, id)
 			continue
 		}
+		s.notifyTaskSubscribersLocked(task)
 		delete(s.tasks, key)
 		s.deletedTasks[key] = deletedAt
 		deleted = append(deleted, id)
@@ -609,6 +614,9 @@ func (s *ImageTaskService) submit(identity Identity, clientTaskID, mode string, 
 	taskID := strings.TrimSpace(clientTaskID)
 	if taskID == "" {
 		return nil, fmt.Errorf("client_task_id is required")
+	}
+	if _, motion := payload["motion_project_id"]; motion {
+		payload["client_task_id"] = taskID
 	}
 	owner := ownerID(identity)
 	key := taskKey(owner, taskID)
@@ -717,7 +725,7 @@ func (s *ImageTaskService) submit(identity Identity, clientTaskID, mode string, 
 		return result, nil
 	}
 	result := publicTask(s.tasks[key], identity)
-	s.notifyTaskSubscribersLocked()
+	s.notifyTaskSubscribersLocked(s.tasks[key])
 	s.taskWorkers.Add(1)
 	s.startRemoteMonitorLocked()
 	s.mu.Unlock()
@@ -790,31 +798,37 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 			return release, nil
 		}
 	} else if mode == "chat" || mode == "video" || mode == "audio" {
-		release, err := s.AcquireCreationUnit(runCtx, identity)
-		if err != nil {
-			status := TaskStatusError
-			message := err.Error()
-			if ctx.Err() != nil {
-				status = TaskStatusCancelled
-				message = "任务已终止"
-			} else if runCtx.Err() == context.DeadlineExceeded {
-				if mode == "video" {
-					message = "视频生成超时，请稍后重试"
-				} else if mode == "audio" {
-					message = "音频生成超时，请稍后重试"
-				} else {
-					message = "图片生成超时，请稍后重试或降低分辨率"
+		// Motion acquires a creation unit inside each admitted model attempt.
+		_, planning := payload["motion_project_id"].(string)
+		_, production := payload["production"]
+		motion := mode == "chat" && planning || mode == "video" && production && IsMotionRenderer(payload["renderer"])
+		if !motion {
+			release, err := s.AcquireCreationUnit(runCtx, identity)
+			if err != nil {
+				status := TaskStatusError
+				message := err.Error()
+				if ctx.Err() != nil {
+					status = TaskStatusCancelled
+					message = "任务已终止"
+				} else if runCtx.Err() == context.DeadlineExceeded {
+					if mode == "video" {
+						message = "视频生成超时，请稍后重试"
+					} else if mode == "audio" {
+						message = "音频生成超时，请稍后重试"
+					} else {
+						message = "图片生成超时，请稍后重试或降低分辨率"
+					}
 				}
-			}
-			if updateErr := updateTask(map[string]any{"status": status, "error": message, "data": []any{}}); updateErr != nil {
+				if updateErr := updateTask(map[string]any{"status": status, "error": message, "data": []any{}}); updateErr != nil {
+					return
+				}
 				return
 			}
-			return
+			defer release()
 		}
 		if mode != "video" {
 			active, activationErr := s.ensureTaskRunning(key)
 			if activationErr != nil {
-				release()
 				if updateErr := updateTask(map[string]any{
 					"status": TaskStatusError,
 					"error":  ImageTaskPersistenceError{Err: activationErr}.Error(),
@@ -825,7 +839,6 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 				return
 			}
 			if !active {
-				release()
 				return
 			}
 		}
@@ -840,7 +853,6 @@ func (s *ImageTaskService) runTask(ctx context.Context, key, mode string, identi
 			}
 			s.updateTextTaskPartialData(key, text)
 		}
-		defer release()
 	}
 	if handler == nil {
 		if updateErr := updateTask(map[string]any{"status": TaskStatusError, "error": "任务处理器未配置", "data": []any{}}); updateErr != nil {
@@ -1122,6 +1134,16 @@ func (s *ImageTaskService) AcquireCreationUnits(ctx context.Context, identity Id
 		s.removeCreationUnitWaiterLocked(waiter)
 		s.creationUnitCond.Broadcast()
 	}()
+	// A blocked model can give up its Agent slot, but must regain it before
+	// charging a creation unit. Keep its waiter while asleep, never while
+	// rejoining the Agent queue, and recheck both budgets after reentry.
+	permit, _ := ctx.Value(agentModelPermitKey{}).(*agentPermit)
+	var suspended func()
+	defer func() {
+		if suspended != nil {
+			suspended()
+		}
+	}()
 	for {
 		if s.stopping || s.closed {
 			return nil, ErrImageTaskServiceClosed
@@ -1133,13 +1155,28 @@ func (s *ImageTaskService) AcquireCreationUnits(ctx context.Context, identity Id
 		if limitOwner {
 			limit = s.userConcurrentLimitValue()
 		}
-		if limitOwner && limit > 0 && units > limit {
+		if limit > 0 && units > limit {
 			return nil, ImageTaskLimitError{Message: fmt.Sprintf("任务需要 %d 个并发额度，超过用户并发上限 %d", units, limit)}
 		}
-		ownerAvailable := !limitOwner || limit <= 0 || s.ownerRunningUnits[owner]+units <= limit
+		ownerAvailable := limit <= 0 || s.ownerRunningUnits[owner]+units <= limit
 		globalAvailable := s.globalRunningUnits+units <= defaultGlobalImageTaskConcurrentUnits
 		waiter.globalBlocked = ownerAvailable && !globalAvailable
 		if ownerAvailable && globalAvailable && !s.creationUnitWaiterBlockedLocked(waiter) {
+			if suspended != nil {
+				s.removeCreationUnitWaiterLocked(waiter)
+				s.creationUnitCond.Broadcast()
+				s.mu.Unlock()
+				err := permit.reenter()
+				suspended()
+				suspended = nil
+				s.mu.Lock()
+				if err != nil {
+					return nil, err
+				}
+				s.creationUnitWaiters = append(s.creationUnitWaiters, waiter)
+				continue
+			}
+
 			s.globalRunningUnits += units
 			if limitOwner {
 				s.ownerRunningUnits[owner] += units
@@ -1167,7 +1204,16 @@ func (s *ImageTaskService) AcquireCreationUnits(ctx context.Context, identity Id
 				s.creationUnitCond.Broadcast()
 			}, nil
 		}
+		if permit == nil {
+			s.creationUnitCond.Wait()
+			continue
+		}
+		if suspended == nil && permit.release != nil {
+			suspended = permit.yieldSlot()
+		}
+		start := time.Now()
 		s.creationUnitCond.Wait()
+		permit.creationTime += time.Since(start)
 	}
 }
 
@@ -1226,7 +1272,7 @@ func (s *ImageTaskService) activateTaskRunning(key string, outputIndex int, acti
 	if len(statuses) > 0 {
 		task["output_statuses"] = statuses
 	}
-	bumpImageTaskRevision(task)
+	s.markTaskChangedLocked(task)
 	mutated := util.CopyMap(task)
 	if saveErr := s.saveWithRetryLocked(); saveErr != nil {
 		if current := s.tasks[key]; reflect.DeepEqual(current, mutated) {
@@ -1266,7 +1312,7 @@ func (s *ImageTaskService) updateActiveTask(key string, updates map[string]any, 
 	for k, v := range updates {
 		task[k] = v
 	}
-	bumpImageTaskRevision(task)
+	s.markTaskChangedLocked(task)
 	if saveErr := s.saveWithRetryLocked(); saveErr != nil {
 		if refreshErr != nil {
 			return errors.Join(refreshErr, saveErr)
@@ -1308,7 +1354,7 @@ func (s *ImageTaskService) updateVideoTaskProgress(key string, update VideoTaskP
 		changed = true
 	}
 	if update.MotionActivity != "" {
-		task["data"] = []map[string]any{{"motion_activity": update.MotionActivity, "motion_shot": update.MotionShot}}
+		task["data"] = []map[string]any{{"motion_activity": update.MotionActivity, "motion_shot": update.MotionShot, "motion_step": update.MotionStep, "motion_note": update.MotionNote}}
 		changed = true
 	}
 	if upstreamStatus := strings.TrimSpace(update.UpstreamStatus); upstreamStatus != "" && util.Clean(task["upstream_status"]) != upstreamStatus {
@@ -1335,7 +1381,7 @@ func (s *ImageTaskService) updateVideoTaskProgress(key string, update VideoTaskP
 	if !changed {
 		return true
 	}
-	bumpImageTaskRevision(task)
+	s.markTaskChangedLocked(task)
 	_ = s.saveWithRetryLocked()
 	return true
 }
@@ -1369,8 +1415,7 @@ func (s *ImageTaskService) updateImageTaskPartialData(key string, data []map[str
 	if statusesChanged {
 		task["output_statuses"] = statuses
 	}
-	bumpImageTaskRevision(task)
-	s.notifyTaskSubscribersLocked()
+	s.markTaskChangedLocked(task)
 	return true
 }
 
@@ -1390,8 +1435,7 @@ func (s *ImageTaskService) updateTextTaskPartialData(key, text string) bool {
 	}
 	task["output_type"] = "text"
 	task["data"] = []map[string]any{{"text_response": text}}
-	bumpImageTaskRevision(task)
-	s.notifyTaskSubscribersLocked()
+	s.markTaskChangedLocked(task)
 	return true
 }
 
@@ -1416,7 +1460,6 @@ func (s *ImageTaskService) loadLocked() (map[string]map[string]any, error) {
 // so callers can read the document outside s.mu and decode it under the lock.
 func (s *ImageTaskService) decodeTasksLocked(raw any) (map[string]map[string]any, error) {
 	if obj, ok := raw.(map[string]any); ok {
-		newDeletion := false
 		for _, item := range util.AsMapSlice(obj["deleted_tasks"]) {
 			id := util.Clean(item["id"])
 			owner := util.Clean(item["owner_id"])
@@ -1427,11 +1470,10 @@ func (s *ImageTaskService) decodeTasksLocked(raw any) (map[string]map[string]any
 			deletedAt := firstNonEmpty(util.Clean(item["deleted_at"]), util.NowISO())
 			if current := s.deletedTasks[key]; current == "" || parseTaskTime(deletedAt).After(parseTaskTime(current)) {
 				s.deletedTasks[key] = deletedAt
-				newDeletion = newDeletion || current == ""
+				if current == "" {
+					s.taskSubscribers[taskEventKey{owner: owner, id: id}].notify()
+				}
 			}
-		}
-		if newDeletion {
-			s.notifyTaskSubscribersLocked()
 		}
 		raw = obj["tasks"]
 	}
@@ -1474,6 +1516,7 @@ func (s *ImageTaskService) decodeTasksLocked(raw any) (map[string]map[string]any
 		}
 		mergeMediaTaskFields(normalized, task, mode)
 		mergePublicImageToolTaskFields(normalized, task)
+		copyImageTaskTiming(normalized, task)
 		if mode == "video" {
 			if origin := util.StringMap(task["video_draft_origin"]); len(origin) > 0 {
 				normalized["video_draft_origin"] = origin
@@ -1772,16 +1815,16 @@ func (s *ImageTaskService) mergeTaskMapsLocked(remote, local map[string]map[stri
 		}
 	}
 	for key := range s.deletedTasks {
+		if task := local[key]; task != nil {
+			s.notifyTaskSubscribersLocked(task)
+		}
 		delete(merged, key)
 	}
-	if len(merged) != len(local) {
-		s.notifyTaskSubscribersLocked()
-	} else {
+	if len(s.taskSubscribers) > 0 {
 		for key, task := range merged {
 			previous := local[key]
 			if previous == nil || util.ToInt(task["revision"], 0) != util.ToInt(previous["revision"], 0) || task["status"] != previous["status"] || task["updated_at"] != previous["updated_at"] {
-				s.notifyTaskSubscribersLocked()
-				break
+				s.notifyTaskSubscribersLocked(task)
 			}
 		}
 	}
@@ -1828,7 +1871,6 @@ func imageTaskSnapshotNewer(candidate, current map[string]any) bool {
 // failure is retried by at most one service-level worker. The worker always
 // serializes the latest in-memory state instead of replaying a stale snapshot.
 func (s *ImageTaskService) saveWithRetryLocked() error {
-	defer s.notifyTaskSubscribersLocked()
 	if s.closed {
 		return ErrImageTaskServiceClosed
 	}
@@ -1956,7 +1998,7 @@ func (s *ImageTaskService) recoverUnfinishedLocked() bool {
 			if mode == "generate" || mode == "edit" {
 				task["output_statuses"] = finalImageOutputStatuses(storedImageOutputCount(task), nil, TaskStatusError)
 			}
-			bumpImageTaskRevision(task)
+			s.markTaskChangedLocked(task)
 			changed = true
 		}
 	}
@@ -1982,6 +2024,7 @@ func (s *ImageTaskService) cleanupLocked() bool {
 			continue
 		}
 		if parseTaskTime(task["updated_at"]).Before(cutoff) {
+			s.notifyTaskSubscribersLocked(task)
 			delete(s.tasks, key)
 			removed = true
 		}
@@ -2039,6 +2082,7 @@ func publicTask(task map[string]any, identity Identity) map[string]any {
 		}
 	}
 	mergePublicImageToolTaskFields(item, task)
+	copyImageTaskTiming(item, task)
 	mergeMediaTaskFields(item, task, mode)
 	if mode == "video" {
 		item["can_recover_video"] = (util.Clean(task["status"]) == TaskStatusError || util.Clean(task["status"]) == TaskStatusCancelled) && videoTaskRecovery(task) != nil
@@ -2219,6 +2263,9 @@ func mergeTaskRoutingMetadata(payload map[string]any, metadata map[string]any) {
 	if project, ok := metadata["motion_project_id"].(string); ok {
 		payload["motion_project_id"] = project
 		payload["motion_image_ids"] = metadata["motion_image_ids"]
+		if media, ok := metadata["motion_media"]; ok {
+			payload["motion_media"] = media
+		}
 	}
 	if IsMotionRenderer(metadata["renderer"]) {
 		payload["renderer"] = metadata["renderer"]
@@ -2300,7 +2347,7 @@ func mergeImageOutputOptions(payload map[string]any, options ImageOutputOptions)
 	payload["output_compression"] = compression
 }
 
-func mergeImageToolOptions(payload map[string]any, options ImageToolOptions) {
+func (options ImageToolOptions) ApplyTo(payload map[string]any) {
 	for key, value := range map[string]string{"complexity": options.Options.Complexity, "background": options.Options.Background, "markup": options.Options.Markup, "thinking_level": options.Options.ThinkingLevel, "response_mode": options.Options.ResponseMode, "image_task": options.Options.ImageTask} {
 		if value != "" {
 			payload[key] = value
@@ -2515,6 +2562,33 @@ func imageTaskPartialValuePresent(value any) bool {
 		return strings.TrimSpace(text) != ""
 	}
 	return true
+}
+
+func copyImageTaskTiming(dst, task map[string]any) {
+	for _, key := range []string{"started_at", "completed_at"} {
+		if value := util.Clean(task[key]); value != "" {
+			dst[key] = value
+		}
+	}
+}
+
+func (s *ImageTaskService) markTaskChangedLocked(task map[string]any) {
+	bumpImageTaskRevision(task)
+	switch task["status"] {
+	case TaskStatusQueued:
+		delete(task, "started_at")
+		delete(task, "completed_at")
+	case TaskStatusRunning:
+		if task["started_at"] == nil {
+			task["started_at"] = task["updated_at"]
+		}
+		delete(task, "completed_at")
+	case TaskStatusSuccess, TaskStatusError, TaskStatusCancelled:
+		if task["completed_at"] == nil {
+			task["completed_at"] = task["updated_at"]
+		}
+	}
+	s.notifyTaskSubscribersLocked(task)
 }
 
 func bumpImageTaskRevision(task map[string]any) {

@@ -20,18 +20,14 @@ func replaceImageGenerationPreferences(service *ImageGenerationPreferenceService
 }
 
 func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "preferences.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	preferences := NewImageGenerationPreferenceService(backend)
 	defaults, err := preferences.Preferences("user-a")
 	if err != nil {
 		t.Fatalf("Preferences(default) error = %v", err)
 	}
-	if defaults.NodeRegenerateBehavior != "new-node" || defaults.APIMode != "images" || defaults.Stream || defaults.PartialImages != 1 || defaults.ResponseFormatB64JSON || defaults.CodexCLICompatibility || defaults.CanvasDefaultImageCount != 1 || defaults.DefaultAudioVoice != "" || defaults.DefaultAudioFormat != "" || defaults.DefaultAudioSpeed != 1 || defaults.DefaultTextReasoningEffort != "auto" {
+	if defaults.NodeRegenerateBehavior != "new-node" || defaults.APIMode != "images" || defaults.Stream || defaults.PartialImages != 1 || defaults.ResponseFormatB64JSON || defaults.CodexCLICompatibility || defaults.CanvasDefaultImageCount != 1 || defaults.DefaultAudioVoice != "" || defaults.DefaultAudioFormat != "" || defaults.DefaultAudioSpeed != 1 || defaults.DefaultTextReasoningEffort != "" {
 		t.Fatalf("default preferences = %#v", defaults)
 	}
 
@@ -179,17 +175,7 @@ func TestImageGenerationPreferencesArePersistentAndPersonal(t *testing.T) {
 }
 
 func TestImageGenerationPreferenceServiceMergesConcurrentPatches(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-preferences.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendA.Close()
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendB.Close()
+	backendA, backendB := newSharedTestBackends(t)
 
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewImageGenerationPreferenceService(newFirstSaveBarrierBackend(t, backendA, barrier))
@@ -228,17 +214,7 @@ func TestImageGenerationPreferenceServiceMergesConcurrentPatches(t *testing.T) {
 }
 
 func TestImageGenerationPreferenceServiceProfileUpdatePreservesConcurrentOptionalFields(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-profile-preferences.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendA.Close()
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendB.Close()
+	backendA, backendB := newSharedTestBackends(t)
 
 	initial := defaultImageGenerationPreferences()
 	initial.SystemPrompt = "before"
@@ -303,11 +279,7 @@ func TestImageGenerationPreferenceServiceClassifiesStorageErrors(t *testing.T) {
 }
 
 func TestInitializeRelayTokensPreservesExplicitChoicesAndEmptySelections(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "preferences.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	s := NewImageGenerationPreferenceService(backend)
 	if err := s.store.SaveJSONDocument(imageGenerationPreferenceDocumentName("alice"), map[string]any{"default_text_relay_token_names": []string{"chosen"}, "default_image_relay_token_names": []string{}, "system_prompt": "keep"}); err != nil {
 		t.Fatal(err)

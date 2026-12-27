@@ -34,6 +34,7 @@ docs/examples/*
 !docs/canvas-alignment.md
 !docs/canvas-content-node-design.md
 !docs/canvas-agent-kernel.md
+!docs/canvas-agent-evaluation.md
 !docs/canvas-production-review.md
 !docs/channel-parameter-translation.md
 !docs/model-call-methods.md

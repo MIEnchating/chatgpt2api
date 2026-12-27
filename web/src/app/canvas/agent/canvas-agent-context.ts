@@ -10,6 +10,7 @@ export type CanvasAgentGenerationConfig = {
   imageModel: string;
   videoModel: string;
   audioModel: string;
+  imageDefaults?: Partial<CanvasNode>;
   imageQuality: string;
   imageResolution?: string;
   imageSize: string;
@@ -18,6 +19,8 @@ export type CanvasAgentGenerationConfig = {
   imageCount: number;
   videoSeconds: number;
   videoGenerateAudio: boolean;
+  videoWatermark?: boolean;
+  videoParameters?: CanvasNode["generation_video_parameters"];
   videoSupportsAudio: boolean | null;
   audioVoice: string;
   audioLanguage: string;

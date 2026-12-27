@@ -3,13 +3,7 @@
 # Base images are pinned by digest; update tag and digest together.
 ARG BUN_IMAGE=oven/bun:1.3.13-alpine@sha256:4de475389889577f346c636f956b42a5c31501b654664e9ae5726f94d7bb5349
 ARG GO_IMAGE=golang:1.26.10-bookworm@sha256:23ce71337b726608afb1bc00986e630a05034a87a87ea1fc2cd1ae5cf33387eb
-ARG RUNTIME_IMAGE=node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
-
-FROM --platform=$BUILDPLATFORM ${RUNTIME_IMAGE} AS agent-deps
-WORKDIR /app/agent-runtime
-COPY agent-runtime/package.json agent-runtime/package-lock.json ./
-RUN npm ci --omit=dev --ignore-scripts
-COPY agent-runtime/*.mjs ./
+ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS web-deps
 
@@ -70,12 +64,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=go-build /out/chatgpt2api ./chatgpt2api
-COPY --from=agent-deps /app/agent-runtime ./agent-runtime
 
 # /app must be writable: the service persists admin settings to /app/.env.
-RUN mkdir -p /app/data && chown node:node /app /app/data && chmod +x /app/chatgpt2api
+RUN mkdir -p /app/data && chown 1000:1000 /app /app/data && chmod +x /app/chatgpt2api
 
-USER node
+USER 1000:1000
 
 EXPOSE 8080
 

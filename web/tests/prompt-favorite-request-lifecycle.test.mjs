@@ -2,22 +2,12 @@ import { describe, expect, test } from "bun:test";
 
 import { PromptFavoriteRequestLifecycle } from "../src/app/image/prompt-favorite-request-lifecycle.ts";
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((promiseResolve, promiseReject) => {
-    resolve = promiseResolve;
-    reject = promiseReject;
-  });
-  return { promise, reject, resolve };
-}
-
 describe("prompt favorite request lifecycle", () => {
   test("a deferred GET cannot replace a newer POST snapshot", async () => {
     const lifecycle = new PromptFavoriteRequestLifecycle();
     lifecycle.activate();
-    const getResponse = deferred();
-    const postResponse = deferred();
+    const getResponse = Promise.withResolvers();
+    const postResponse = Promise.withResolvers();
     const load = lifecycle.beginLoad();
     expect(load).not.toBeNull();
 
@@ -45,8 +35,8 @@ describe("prompt favorite request lifecycle", () => {
   test("manual retries share one load controller and only the latest GET commits", async () => {
     const lifecycle = new PromptFavoriteRequestLifecycle();
     lifecycle.activate();
-    const firstResponse = deferred();
-    const retryResponse = deferred();
+    const firstResponse = Promise.withResolvers();
+    const retryResponse = Promise.withResolvers();
     const firstLoad = lifecycle.beginLoad();
     const retryLoad = lifecycle.beginLoad();
     expect(firstLoad).not.toBeNull();
@@ -72,8 +62,8 @@ describe("prompt favorite request lifecycle", () => {
   test("closing invalidates deferred GET and DELETE state or toast commits", async () => {
     const lifecycle = new PromptFavoriteRequestLifecycle();
     lifecycle.activate();
-    const getResponse = deferred();
-    const deleteResponse = deferred();
+    const getResponse = Promise.withResolvers();
+    const deleteResponse = Promise.withResolvers();
     const load = lifecycle.beginLoad();
     const mutation = lifecycle.beginMutation();
     expect(load).not.toBeNull();

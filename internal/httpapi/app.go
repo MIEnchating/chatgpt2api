@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"chatgpt2api/internal/config"
@@ -55,6 +56,7 @@ type App struct {
 	history                 *service.ImageConversationHistoryService
 	canvasAgent             *service.CanvasAgentService
 	agentExecutions         *service.AgentExecutionService
+	agentModelInflight      atomic.Int64
 	canvas                  *service.CanvasDocumentService
 	agentSkills             *service.AgentSkillService
 	autoDL                  *service.AutoDLService
@@ -359,6 +361,10 @@ func NewApp() (*App, error) {
 	app.agentExecutions.Register("video_contract", app.executeVideoContractAgent)
 	app.agentExecutions.Register("studio", app.executeStudioAgent)
 	app.canvasAgent = service.NewCanvasAgentService(ctx, app.agentExecutions, canvas, app.agentSkills, app.runAgentModel, app.runCanvasAgentMedia)
+	app.canvasAgent.SetReasoningTarget(func(name, id string) string {
+		_, method, _ := app.resolveTextCallMethod(map[string]any{"model": name, "call_method_id": id})
+		return method.ReasoningTarget(name)
+	})
 	app.canvasAgent.SetWorkflowService(workflows)
 	app.canvasAgent.SetPromptCatalog(app.canvasAgentPromptCatalog)
 	app.canvasAgent.SetGenerationTasks(app.tasks, app.history)

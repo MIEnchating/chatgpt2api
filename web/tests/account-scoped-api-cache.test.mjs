@@ -1,30 +1,12 @@
+import { loadSource } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import test from "node:test";
-import vm from "node:vm";
-import ts from "typescript";
 import { AUTH_SESSION_CHANGE_EVENT } from "../src/lib/auth-session.ts";
 import { RELAY_MODEL_CONFIG_CHANGED_EVENT } from "../src/lib/relay-token-models.ts";
 
-const require = createRequire(import.meta.url);
 const window = new EventTarget();
 let preferenceRequests = 0;
 const modelRequests = [];
-
-function loadSource(path, dependencies = {}, globals = {}) {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8");
-  const output = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(output, {
-    exports,
-    require: (name) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
-    ...globals,
-  }, { filename: path });
-  return exports;
-}
 
 const contracts = loadSource("../src/lib/video-model-contracts.ts", {}, { structuredClone });
 const imageDefinitions = loadSource("../src/lib/image-model-definitions.ts");

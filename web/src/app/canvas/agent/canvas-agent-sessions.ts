@@ -59,6 +59,9 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
       && message.followUpActions.every(action => record(action) && strings(action, ["title", "prompt"])
         && String(action.title).trim().length > 0 && String(action.title).length <= 80 && String(action.prompt).trim().length > 0 && String(action.prompt).length <= 500))
     && (message.canvasChangeSummary === undefined || message.role === "assistant" && validCanvasAgentChangeSummary(message.canvasChangeSummary))
+    && (message.codexTurns === undefined || message.role === "assistant" && Array.isArray(message.codexTurns) && message.codexTurns.every(turn =>
+      record(turn) && strings(turn, ["model"]) && optionalStrings(turn, ["reasoningEffort"])))
+    && (message.mediaSubmissions === undefined || message.role === "assistant" && Array.isArray(message.mediaSubmissions) && message.mediaSubmissions.every(validGenerationReviewNode))
     && (message.generationReviews === undefined || message.role === "assistant" && Array.isArray(message.generationReviews) && message.generationReviews.every(review =>
       record(review) && strings(review, ["id"]) && ["generate", "defer"].includes(String(review.choice)) && Array.isArray(review.items)
       && (review.source === undefined || record(review.source) && strings(review.source, ["reviewId", "nodeId"]) && Boolean(String(review.source.reviewId).trim()) && Boolean(String(review.source.nodeId).trim()) && review.source.reviewId !== review.id)
@@ -129,7 +132,7 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
   }
   if (value.messageQueue !== undefined) {
     const queue = value.messageQueue;
-    if (!record(queue) || typeof queue.paused !== "boolean" || queue.serverManaged !== undefined && typeof queue.serverManaged !== "boolean" || !optionalStrings(queue, ["steeringId"]) || !Array.isArray(queue.messages) || queue.messages.length > MAX_AGENT_QUEUED_MESSAGES) return false;
+    if (!record(queue) || typeof queue.paused !== "boolean" || queue.serverManaged !== undefined && typeof queue.serverManaged !== "boolean" || queue.capacityPaused !== undefined && typeof queue.capacityPaused !== "boolean" || !optionalStrings(queue, ["steeringId"]) || !Array.isArray(queue.messages) || queue.messages.length > MAX_AGENT_QUEUED_MESSAGES) return false;
     const ids = new Set<string>();
     for (const item of queue.messages) {
       if (!record(item) || !strings(item, ["id", "text", "createdAt"]) || !String(item.id) || !String(item.text).trim() || ids.has(String(item.id)) || !Array.isArray(item.references) || !item.references.every(reference => record(reference) && strings(reference, ["id", "type", "title"]) && optionalStrings(reference, ["label", "url", "dataUrl", "thumbnailUrl", "storageKey", "mimeType", "text"]) && (reference.source === undefined || reference.source === "attachment"))) return false;
@@ -142,6 +145,8 @@ export function isCanvasAgentSession(value: unknown): value is CanvasAssistantSe
   return optionalStrings(value, ["contextCheckpoint", "codexThreadId", "codexServiceId", "resumeAssistantMessageId", "parentSessionId", "forkAtMessageId"])
     && (value.inheritedMessageCount === undefined || Number.isSafeInteger(value.inheritedMessageCount) && Number(value.inheritedMessageCount) >= 0)
     && (value.engine === undefined || value.engine === "native" || value.engine === "codex")
+    && (value.modelChanges === undefined || Array.isArray(value.modelChanges) && value.modelChanges.every(change =>
+      record(change) && strings(change, ["afterId", "text"]) && (change.kind === "model" || change.kind === "effort")))
     && (value.activeSkillIds === undefined || stringArray(value.activeSkillIds))
     && Array.isArray(value.protocolMessages) && value.protocolMessages.every((message) => {
       if (!record(message)) return false;

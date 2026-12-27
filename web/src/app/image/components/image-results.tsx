@@ -11,6 +11,7 @@ import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Badge } from "@/components/ui/badge";
 import { Attachment, AttachmentDescription, AttachmentGroup, AttachmentMedia, AttachmentTitle, AttachmentTrigger } from "@/components/ui/attachment";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ModelChangeHistory } from "@/components/model-change-notice";
 import { MessageScrollerItem, useMessageScroller } from "@/components/ui/message-scroller";
 import { Message, MessageContent, MessageFooter, MessageHeader } from "@/components/ai-elements/message";
 import { RunStatus } from "@/components/ai-elements/run-status";
@@ -56,7 +57,8 @@ import { canRecoverVideoTask, videoTaskErrorMessage } from "@/lib/video-task-err
 import { ChatMarkdown } from "@/app/image/components/chat-markdown";
 import { waitForCreationTask } from "@/lib/creation-task-events";
 import { imageSelectionKey, isStoredVideo, parseCreationTaskTime, STUDIO_RESULT_DRAG_TYPE, taskDataToStoredImage } from "../studio-task-results";
-import { StudioAgentProcess } from "./studio-agent-process";
+import { Task } from "@/components/ai-elements/task";
+import { StudioAgentProcess, StudioTaskTiming } from "./studio-agent-process";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverHeader, PopoverTitle, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea, ScrollAreaRoot, ScrollAreaViewport, ScrollBar } from "@/components/ui/scroll-area";
@@ -147,7 +149,7 @@ type ImageResultsProps = {
   onReusePrompt: (turn: ImageTurn) => void;
   onReferenceVideo: (key: string) => void;
   onContinueEdit: (image: StoredImage) => void;
-  onMaskEdit: (conversationId: string, turnId: string, sourceURL: string) => void;
+  onMaskEdit: (conversationId: string, turnId: string, sourceURL: string, sourceModel?: string) => void;
   motionEnabled: boolean;
   onEditTurn: (conversationId: string, turnId: string) => void;
   onCancelTurn: (conversationId: string, turnId: string) => void | Promise<void>;
@@ -657,7 +659,10 @@ export const ImageResults = memo(function ImageResults({
           for (const image of turn.images) {
             if (image.status === "success" && image.taskId && !ready.has(image.taskId)) ready.set(image.taskId, image);
           }
-          images = agentTasks.map(task => ready.get(task.id) ?? { id: `${task.id}-0`, taskId: task.id, status: "loading" });
+          images = agentTasks.map(task => ({
+            id: `${task.id}-0`, taskId: task.id, status: task.error ? "error" : "loading", error: task.error,
+            ...ready.get(task.id), model: typeof task.settings.model === "string" ? task.settings.model : turn.model,
+          }));
         }
         const displayedReferenceImages = [
           ...(turn.videoFirstFrameURL ? [{ name: "首帧", dataUrl: turn.videoFirstFrameURL }] : []),
@@ -711,11 +716,10 @@ export const ImageResults = memo(function ImageResults({
         const resultQualityCheckLabel = mismatchedImages.length > 1
           ? `${mismatchedImages.length} 张检测异常`
           : mismatchedImages.length ? imageQualityCheckLabel(mismatchedImages[0]) : "";
-        const generationDurations = successfulVisualImages
-          .map((image) => image.generationDurationMs)
-          .filter((duration): duration is number => typeof duration === "number" && Number.isFinite(duration) && duration >= 0);
-        const durationLabel = generationDurations.length > 1 ? "最长耗时" : "耗时";
-        const resultGenerationDuration = generationDurations.length ? formatGenerationDuration(Math.max(...generationDurations)) : "";
+        const durationLabel = "本轮总耗时";
+        const resultGenerationDuration = turnBusy ? "" : formatGenerationDuration(parseCreationTaskTime(turn.completedAt) - parseCreationTaskTime(turn.createdAt));
+        const hasStages = images.some(image => image.taskStartedAt && image.taskUpdatedAt && image.status !== "loading");
+        const comparison = Boolean(turn.imageTargets?.length);
         const resultDimensions = [...new Set(downloadableImages
           .filter(item => !item.video || mediaAspectRatio(item.resolutionLabel, ""))
           .map(item => item.resolutionLabel).filter(Boolean))];
@@ -737,15 +741,18 @@ export const ImageResults = memo(function ImageResults({
         const mediaUnit = isVideoTurn ? "个视频" : "张";
         const modelLabel = isVideoTurn ? "视频模型" : "图片模型";
         const ReplyIcon = turn.studioAgent ? AgentIcon : Sparkles;
-        const qualityLabel = IMAGE_QUALITY_OPTIONS.find(option => option.value === turn.quality)?.label ?? IMAGE_WORKBENCH_QUALITY_OPTIONS[0].label;
+        const submitted = agentTasks.at(-1)?.settings;
+        const qualityLabel = IMAGE_QUALITY_OPTIONS.find(option => option.value === (submitted?.quality ?? turn.quality))?.label ?? IMAGE_WORKBENCH_QUALITY_OPTIONS[0].label;
         const selection = !isVideoTurn && !turn.studioAgent ? turn.sizeSelection : undefined;
         const multipleSizes = pendingSizes.size > 1 || (turn.studioAgent && resultDimensions.length > 1);
         let frameLabel = formatImageAspectRatio(requestedSize) || "自动画幅";
         if (multipleSizes) frameLabel = "多尺寸";
         else if (selection?.mode === "custom") frameLabel = formatImageSizeDisplay(requestedSize);
         else if (selection?.mode === "ratio" && selection.aspectRatio) frameLabel = turnFrameAspectRatio.replace(" / ", ":");
-        const resolution = selection?.mode === "ratio" && selection.resolution !== "auto" ? selection.resolution?.toUpperCase() : "";
-        const completed = showResultSummary && effectiveStatus === "success" && resultCount > 0;
+        const tier = submitted ? submitted.image_resolution : turn.sizeSelection?.resolution;
+        const resolution = !isVideoTurn && !multipleSizes && typeof tier === "string" && tier !== "auto"
+          && (turn.studioAgent || selection?.mode === "ratio") ? tier.toUpperCase() : "";
+        const completed = showResultSummary && !turnBusy && resultCount > 0;
         const singleResult = completed && visualCount === 1;
         const singleImage = singleResult && successfulTurnImages.length === 1;
         const imageBatch = visualCount > 1 && !isVideoTurn && successfulTurnImages.length === visualCount;
@@ -776,7 +783,7 @@ export const ImageResults = memo(function ImageResults({
         const showSelectedDownload = showBatchDownload && selectedDownloadableImages.length > 0;
         const showTurnDetails = showResultSummary && !resultCount;
         const showTurnStatus = !completed && (!turn.studioAgent || showResultSummary) && !delivered;
-        const showResultHeader = showTurnStatus || turnBusy || showTurnDetails || showBatchDownload || mismatchedImages.length > 0;
+        const showResultHeader = resultGenerationDuration || showTurnStatus || turnBusy || showTurnDetails || showBatchDownload || mismatchedImages.length > 0;
         const renderDownload = (items: DownloadableImage[], key: string, label: string, primary = true) => (
           <Button
             type="button"
@@ -792,10 +799,13 @@ export const ImageResults = memo(function ImageResults({
         const renderDetails = (item?: typeof downloadableImages[number]) => {
           const image = item && images[item.imageIndex];
           const task = image?.taskId ? taskByID?.get(image.taskId) : undefined;
-          const requested = image?.qualityCheck?.requested_size || (typeof task?.settings.size === "string" ? task.settings.size : "");
+          const target = image?.generationTarget ?? turn.imageTargets?.find(entry => entry.model === image?.model);
+          const requested = image?.qualityCheck?.requested_size || target?.size || (typeof task?.settings.size === "string" ? task.settings.size : "");
           // An Agent turn stores the last task's size, which may differ from this image.
           const sharedSize = image && turn.studioAgent && visualCount > 1 ? "" : requestedSizeLabel;
           const requestedLabel = requested ? formatRequestedSize(requested) : sharedSize;
+          const selectedQuality = task?.settings.quality ?? target?.quality ?? (visualCount === 1 ? turn.quality : undefined);
+          const requestedQuality = IMAGE_QUALITY_OPTIONS.find(option => option.value === selectedQuality)?.label;
           const dimensions = item ? item.resolutionLabel : resultDimensionsLabel;
           const format = item ? item.fileName.split(".").at(-1)?.toUpperCase() : "";
           const fileInfo = [format, item?.sizeLabel].filter(Boolean).join(" · ");
@@ -833,18 +843,19 @@ export const ImageResults = memo(function ImageResults({
                       <dl className="grid grid-cols-2 gap-x-3 gap-y-3 [&_dt]:text-xs [&_dt]:text-muted-foreground [&_dd]:mt-0.5 [&_dd]:font-medium [&_dd]:[overflow-wrap:anywhere]">
                         {dimensions ? <div><dt>实际尺寸</dt><dd>{dimensions}</dd></div> : null}
                         {fileInfo ? <div><dt>文件信息</dt><dd>{fileInfo}</dd></div> : null}
-                        {duration ? <div><dt>{image ? "生成耗时" : durationLabel}</dt><dd>{duration}</dd></div> : null}
+                        {duration ? <div><dt>{image ? "任务耗时" : durationLabel}</dt><dd>{duration}</dd></div> : null}
                         {updatedAt ? <div><dt>完成时间</dt><dd>{formatConversationTime(updatedAt)}</dd></div> : null}
                       </dl>
                       <Separator />
                     </>
                   ) : null}
                   <dl className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 [&>dt]:text-xs [&>dt]:text-muted-foreground [&>dd]:text-right [&>dd]:[overflow-wrap:anywhere]">
-                    <dt>{modelLabel}</dt><dd>{turn.model}</dd>
+                    <dt>{modelLabel}</dt><dd>{image?.model || turn.model}</dd>
                     {isVideoTurn ? <>
                       <dt>视频参数</dt><dd>{videoSummary}{!autoMotion && ` · ${videoAudioLabel}`}</dd>
                     </> : null}
                     {requestedLabel ? <><dt>{isVideoTurn ? "画幅" : "请求尺寸"}</dt><dd>{requestedLabel}</dd></> : null}
+                    {(turn.studioAgent || comparison) && !isVideoTurn && requestedQuality ? <><dt>请求画质</dt><dd>{requestedQuality}</dd></> : null}
                   </dl>
                   {turn.promptContext ? (
                     <Collapsible>
@@ -875,10 +886,6 @@ export const ImageResults = memo(function ImageResults({
                   <span role="status" className="whitespace-nowrap tabular-nums">已返回 {resultCount} / {visualCount} 张</span>
                 ) : completed ? <>
                   {!singleResult && !multipleSizes && resultDimensionsLabel ? <span className={cn("hidden tabular-nums", showBatchDownload ? "@md:inline" : "@xs:inline")}>{resultDimensionsLabel}</span> : null}
-                  {!singleResult && resultGenerationDuration ? <span className={cn("inline-flex items-center gap-1 whitespace-nowrap tabular-nums", showBatchDownload && "@max-[22rem]:hidden")}>
-                    <Clock3 className="size-3.5" aria-hidden="true" />
-                    <span>{durationLabel} {resultGenerationDuration}</span>
-                  </span> : null}
                 </> : showTurnStatus ? <>
                   <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground"><ReplyIcon className="size-4" aria-hidden="true" /><span>{turn.studioAgent ? modelLabel : "模型回复"}</span></span>
                   <TooltipHint content={turn.model}><span className="min-w-0 max-w-[min(100%,16rem)] truncate">{turn.model}</span></TooltipHint>
@@ -887,6 +894,10 @@ export const ImageResults = memo(function ImageResults({
                   </Badge> : null}
                   {showResultSummary ? <span>{countLabel} {mediaUnit}</span> : null}
                 </> : null}
+                {resultGenerationDuration ? <span className="inline-flex items-center gap-1 whitespace-nowrap tabular-nums">
+                  <Clock3 className="size-3.5" aria-hidden="true" />
+                  <span>{durationLabel} {resultGenerationDuration}</span>
+                </span> : null}
                 {mismatchedImages.length > 0 ? <Badge variant="destructive">{resultQualityCheckLabel}</Badge> : null}
               </div>
               {turnBusy || showTurnDetails || showBatchDownload ? (
@@ -916,16 +927,17 @@ export const ImageResults = memo(function ImageResults({
 
         const renderResultFooter = (download: typeof downloadableImages[number] | undefined, position: number, actions: React.ReactNode) => (
           <>
-            {download && (download.resolutionLabel || download.durationLabel) ? (
+            {download && (comparison || download.resolutionLabel || download.durationLabel) ? (
               <div className="flex w-full flex-wrap items-center gap-x-2 gap-y-1 px-2 pt-2 text-xs whitespace-nowrap text-muted-foreground tabular-nums @[22rem]:px-3">
-                {imageBatch || (download.video && visualCount > 1) ? (
+                {comparison ? <span className="max-w-full truncate font-medium text-foreground" data-tooltip={images[download.imageIndex].model}>{images[download.imageIndex].model}</span> : null}
+                {!comparison && (imageBatch || (download.video && visualCount > 1)) ? (
                   <span className="@max-[17rem]:sr-only">第 {position + 1} {download.video ? "个" : "张"}</span>
                 ) : null}
                 {download.resolutionLabel ? <span>{download.resolutionLabel}</span> : null}
                 {download.durationLabel ? (
                   <span className="ml-auto inline-flex items-center gap-1">
                     <Clock3 className="size-3.5" aria-hidden="true" />
-                    <span>耗时 {download.durationLabel}</span>
+                    <span>任务耗时 {download.durationLabel}</span>
                   </span>
                 ) : null}
               </div>
@@ -934,6 +946,8 @@ export const ImageResults = memo(function ImageResults({
               {actions}
               {download ? (
                 <div role="group" aria-label={`第 ${position + 1} ${download.video ? "个视频" : "张图片"}操作`} className="ml-auto flex items-center gap-1">
+                  {comparison ? <TooltipButton type="button" tooltip="用此模型再生成一张" aria-label="用此模型再生成一张" disabled={turnBusy}
+                    onClick={() => void onRetryImage(selectedConversation.id, turn.id, download.imageIndex)}><ArrowClockwiseIcon /></TooltipButton> : null}
                   {showResultSummary ? renderDetails(download) : null}
                   {renderDownload([download], download.selectionKey, "下载")}
                 </div>
@@ -975,8 +989,8 @@ export const ImageResults = memo(function ImageResults({
                       <div role="group" aria-label="生成参数" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1 tabular-nums @max-[29rem]:contents">
                         <span className="flex min-w-0 items-center justify-end gap-2 @max-[29rem]:basis-full">
                           {turn.studioAgent ? <Badge variant="secondary"><AgentIcon />智能生成</Badge> : null}
-                          <TooltipHint content={turn.model}>
-                            <span className="max-w-64 truncate">{turn.model}</span>
+                          <TooltipHint content={turn.imageTargets?.map(item => item.model).join("、") || turn.model}>
+                            <span className="max-w-64 truncate">{comparison ? `${turn.imageTargets?.length} 个图片模型` : turn.model}</span>
                           </TooltipHint>
                         </span>
                         <span className="flex flex-wrap items-center justify-end gap-x-2 tabular-nums">
@@ -1000,10 +1014,14 @@ export const ImageResults = memo(function ImageResults({
                 <MessageContent className={cn(singleImage && "max-w-xl")}>
                 {turn.studioAgent ? <StudioAgentProcess key={turn.studioAgent.runId}
                   runId={turn.studioAgent.runId} model={turn.studioAgent.model} active={turnBusy} liveRun={agentRun}
-                  needsResult={!turnBusy && turn.status !== "success" && turn.status !== "message"}
-                  video={isVideoTurn} actions={resultHeader}
+                  needsResult={!turnBusy && !resultCount && !turn.completedAt && turn.status !== "success" && turn.status !== "message"}
+                  images={images} video={isVideoTurn} actions={resultHeader}
                   onExpand={() => scrollToMessage(turn.id)}
-                  onResume={() => onResumeAgent(selectedConversation.id, turn.id)} /> : resultHeader}
+                  onResume={() => onResumeAgent(selectedConversation.id, turn.id)} /> : !turnBusy && hasStages ?
+                  <Task status={effectiveStatus === "error" ? "error" : effectiveStatus === "cancelled" ? "cancelled" : "success"}
+                    title="生成过程" defaultOpen={false} actions={resultHeader}>
+                    <StudioTaskTiming images={images} />
+                  </Task> : resultHeader}
 
 
                 {!delivered && textReplyImages.length > 0 ? (
@@ -1281,7 +1299,7 @@ export const ImageResults = memo(function ImageResults({
                               </TooltipButton>
                               <TooltipButton
                                 type="button"
-                                onClick={() => onMaskEdit(selectedConversation.id, turn.id, imageSrc)}
+                                onClick={() => onMaskEdit(selectedConversation.id, turn.id, imageSrc, image.model)}
                                 className="inline-flex items-center justify-center transition disabled:opacity-50"
                                 variant="secondary"
                                 aria-label="局部重绘"
@@ -1365,7 +1383,7 @@ export const ImageResults = memo(function ImageResults({
                     if (image.status === "error") {
                       return (
                         <ErrorAlert key={image.id} className="max-w-xs self-start">
-                          <AlertTitle className="flex items-center justify-between gap-1">{video ? "视频生成失败" : "生成失败"}<GenerationErrorCopy turn={turn} image={image} /></AlertTitle>
+                          <AlertTitle className="flex items-center justify-between gap-1">{comparison && image.model ? `${image.model} · ` : ""}{video ? "视频生成失败" : "生成失败"}<GenerationErrorCopy turn={turn} image={image} /></AlertTitle>
                           <AlertDescription>
                             <ScrollArea className="max-h-48" contentClassName="whitespace-pre-wrap">
                               {video ? videoTaskErrorMessage(image.error) : image.error || "请稍后重试"}
@@ -1391,12 +1409,12 @@ export const ImageResults = memo(function ImageResults({
                       return <ImageGenerationPlaceholder key={image.id} agentTaskId={task.id} visibility={turn.visibility}
                         onReady={output => onAgentImageReady(selectedConversation.id, turn.id, agentRun.id, output)}
                         size={size && size !== "auto" ? formatImageSizeDisplay(size) : "自动"} ratio={generationFrameAspectRatio({ size })}
-                        position={visualCount > 1 ? `第 ${index + 1} 张` : undefined} />;
+                        position={comparison ? image.model : visualCount > 1 ? `第 ${index + 1} 张` : undefined} />;
                     }
                     return <ImageGenerationPlaceholder key={image.id} taskCreatedAt={image.taskCreatedAt} phase={getStoredImageLoadingPhase(image, turn)}
                       progress={image.taskProgress} message={progress?.message} previewSrc={imageSrc} size={requestedSizeLabel}
                       ratio={image.width && image.height ? `${image.width} / ${image.height}` : turnFrameAspectRatio}
-                      position={visualCount > 1 ? `第 ${index + 1} 张` : undefined} />;
+                      position={comparison ? image.model : visualCount > 1 ? `第 ${index + 1} 张` : undefined} />;
                     })}
                   </div>
                 ) : null}
@@ -1407,6 +1425,7 @@ export const ImageResults = memo(function ImageResults({
                 </MessageContent>
               </Message>
             </section>
+            <ModelChangeHistory afterId={turn.id} />
           </MessageScrollerItem>
         );
       })}

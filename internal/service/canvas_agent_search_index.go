@@ -52,9 +52,9 @@ func (s *CanvasDocumentService) agentSearchMessages(owner, project string, docum
 	}
 	index.mu.Unlock()
 
-	s.mu.Lock()
+	unlock := s.lockWorkspace(owner)
 	raw, err := s.agentHistorySessionBodyLocked(owner, project, document, item)
-	s.mu.Unlock()
+	unlock()
 	if err != nil {
 		return nil, err
 	}

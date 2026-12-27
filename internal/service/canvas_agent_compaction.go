@@ -36,27 +36,29 @@ func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, pro
 		return result, invalidCanvasDocument("无效的上下文整理请求")
 	}
 
-	if req.ReasoningEffort != "" && req.ReasoningEffort != "auto" {
-		if err := model.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
+	if req.ReasoningEffort != "" {
+		if err := s.validateReasoningEffort(req); err != nil {
 			return result, invalidCanvasDocument(err.Error())
 		}
 	}
-	s.mu.Lock()
-	if s.closed || s.active[key] != nil {
-		s.mu.Unlock()
+	unlock := s.projects.lock(key)
+	if s.projectActive(key) || !s.beginAdmission() {
+		unlock()
 		return result, ErrCanvasAgentBusy
 	}
+	defer s.wg.Done()
 	leaseToken, err := s.canvas.acquireAgentCompactionLease(owner, project, req.SessionID)
 	if err != nil {
-		s.mu.Unlock()
+		unlock()
 		return result, err
 	}
 	runCtx, cancel := context.WithCancel(s.ctx)
 	stopParentContext := context.AfterFunc(ctx, cancel)
+	s.mu.Lock()
 	s.active[key] = cancel
 	s.compacting[key] = nil
-	s.wg.Add(1)
 	s.mu.Unlock()
+	unlock()
 	leaseRenewalStop := make(chan struct{})
 	leaseRenewalDone := make(chan error, 1)
 	go func() {
@@ -90,18 +92,18 @@ func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, pro
 		if releaseErr := s.canvas.releaseAgentCompactionLease(owner, project, leaseToken); releaseErr != nil && err == nil {
 			err = releaseErr
 		}
+		defer s.projects.lock(key)()
 		s.mu.Lock()
 		queued := s.compacting[key]
 		delete(s.compacting, key)
 		delete(s.active, key)
-		if queued != nil && !s.closed {
-			if _, startErr := s.startLocked(identity, project, *queued, nil); startErr != nil {
+		s.mu.Unlock()
+		if queued != nil && s.ctx.Err() == nil {
+			if _, startErr := s.startLocked(identity, project, *queued, nil, nil); startErr != nil {
 				slog.Error("Failed to start queued canvas message after compaction", "project_id", project, "error", startErr)
 			}
 		}
-		s.mu.Unlock()
 		s.notifyProgress(identity, project)
-		s.wg.Done()
 	}()
 
 	doc, err := s.canvas.Project(owner, project)
@@ -139,7 +141,7 @@ func (s *CanvasAgentService) Compact(ctx context.Context, identity Identity, pro
 		}
 		config["legacy"] = legacy
 	}
-	err = s.execution.RunSDK(runCtx, config, func(method string, params map[string]any) (any, error) {
+	err = w.permit.run(s.execution, runCtx, identity, config, nil, func(method string, params map[string]any) (any, error) {
 		if err := runCtx.Err(); err != nil {
 			return nil, err
 		}

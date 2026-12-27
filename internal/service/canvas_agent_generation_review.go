@@ -16,6 +16,36 @@ func canvasAgentReviewNode(node CanvasNode) map[string]any {
 	return snapshot
 }
 
+// Keep only display parameters, including for automatic runs without a review.
+func (w *canvasAgentWorker) recordMediaSubmission(node CanvasNode) {
+	message := w.assistant()
+	if message == nil {
+		return
+	}
+	fields := []string{"id", "title", "type", "task_id"}
+	switch node.Type {
+	case "image":
+		fields = append(fields, "generation_model", "generation_size", "generation_quality", "generation_resolution", "generation_count")
+	case "video":
+		fields = append(fields, "generation_video_model", "generation_video_size", "generation_video_seconds", "generation_video_resolution", "generation_video_audio")
+	case "audio":
+		fields = append(fields, "generation_audio_model", "generation_audio_gemini_voice", "generation_audio_mimo_voice", "generation_audio_mimo_format")
+		for _, prefix := range []string{"generation_audio_", "generation_audio_glm_", "generation_audio_grok_"} {
+			fields = append(fields, prefix+"voice", prefix+"speed", prefix+"format")
+		}
+	default:
+		return
+	}
+	source := canvasAgentReviewNode(node)
+	params := map[string]any{}
+	for _, field := range fields {
+		if value, ok := source[field]; ok {
+			params[field] = value
+		}
+	}
+	message["mediaSubmissions"] = append(util.AsMapSlice(message["mediaSubmissions"]), params)
+}
+
 // Review content stays immutable; results are bound once to the submitted task.
 func (w *canvasAgentWorker) recordGenerationReview(id string, nodeIDs []string, generate bool) {
 	message := w.assistant()

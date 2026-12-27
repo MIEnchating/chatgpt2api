@@ -48,7 +48,17 @@ try {
   });
   for (const [id, selector] of [["agent","[data-ref-label]"],["config","[data-reference-node-id]"],["files","[data-attachment-id]"]]) {
     const chip = page.locator("#" + id + " " + selector);
-    await chip.waitFor({state:"attached"});
+    await chip.waitFor();
+    const offset = await chip.evaluate(node => {
+      const text = node.nextSibling ?? node.previousSibling;
+      const range = document.createRange();
+      range.setStart(text, text.length);
+      range.collapse(true);
+      const caret = range.getBoundingClientRect();
+      const media = node.getBoundingClientRect();
+      return caret.top + caret.height / 2 - (media.top + media.height / 2);
+    });
+    assert.ok(Math.abs(offset) <= 0.5, `${id} caret is off center by ${offset}px`);
     const value = () => page.locator("#" + id).getAttribute("data-value");
     const initial = await value();
     for (const key of ["Backspace","Delete"]) {
@@ -174,6 +184,8 @@ try {
     await library.setViewportSize({width,height:900});
     const columns = await grid.evaluate(el=>{
       if (el.scrollWidth > el.clientWidth || Array.from(el.children).some(card=>card.scrollWidth > card.clientWidth)) throw Error("horizontal overflow");
+      const heights = new Set(Array.from(el.children, card => card.offsetHeight));
+      if (heights.size !== 1) throw Error(`Uneven canvas card heights: ${[...heights].join(", ")}`);
       return new Set(Array.from(el.children,card=>card.offsetLeft)).size;
     });
     console.log(width,columns,"columns");

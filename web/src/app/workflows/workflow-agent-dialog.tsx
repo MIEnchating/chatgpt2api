@@ -1,3 +1,5 @@
+import type { ModelChange, ModelChangeDraft } from "@/lib/model-changes";
+import { ModelChangeNotice, ModelChangeProvider } from "@/components/model-change-notice";
 import { useRef } from "react";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
@@ -31,6 +33,8 @@ type WorkflowAgentDialogProps = {
   prompt: string;
   scope: "private" | "public";
   model: string;
+  modelDraft: ModelChangeDraft;
+  submittedChange?: ModelChange;
   reasoning: ReasoningChoice;
   models: ModelConfig | null;
   references: WorkflowReference[];
@@ -56,6 +60,8 @@ export function WorkflowAgentDialog({
   prompt,
   scope,
   model,
+  modelDraft,
+  submittedChange,
   reasoning,
   models,
   references,
@@ -97,6 +103,8 @@ export function WorkflowAgentDialog({
                   <SelectItem value="public">公开工作流</SelectItem>
                 </SelectContent>
               </Select>
+              <ModelChangeProvider draft={modelDraft} submitted={submittedChange}>
+              <ModelChangeNotice />
               <PromptInput>
                 <InputGroupTextarea aria-label="创作需求" className="min-h-36 @min-[50rem]/draft:min-h-56 [@media(max-height:540px)]:h-20 [@media(max-height:540px)]:min-h-20" rows={6} required disabled={busy} value={prompt} onChange={(event) => onPromptChange(event.target.value)} placeholder="例如：创建一个电商海报工作流，输入产品名称、核心卖点和活动信息，生成摄影方案与营销文案。" />
                 <PromptInputFooter>
@@ -104,6 +112,7 @@ export function WorkflowAgentDialog({
                   <PromptInputSubmit disabled={busy || !prompt.trim() || !modelAvailable} aria-label="生成工作流草稿" onClick={onRun}>{busy ? <Spinner /> : <ArrowUpIcon />}</PromptInputSubmit>
                 </PromptInputFooter>
               </PromptInput>
+              </ModelChangeProvider>
               <Card className="p-3 gap-0">
                 <div className="flex items-center justify-between">
                   <h3 className="text-xs font-semibold">参考图</h3>

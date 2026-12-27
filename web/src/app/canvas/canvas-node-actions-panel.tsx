@@ -21,7 +21,7 @@ import { MagnifyingGlassPlusIcon as ZoomIn } from "@phosphor-icons/react/dist/cs
 import { InfoIcon } from "@phosphor-icons/react/dist/csr/Info";
 import { TrashSimpleIcon } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
-import { canUploadCanvasMedia, hasCanvasImageToolbar, nodeSpecs } from "./canvas-node-specs";
+import { canUploadCanvasMedia, hasCanvasImageToolbar, isCanvasMergedVideo, nodeSpecs } from "./canvas-node-specs";
 import { CanvasImageToolbar, type ImageTool as QuickAction } from "./canvas-image-toolbar";
 import { useRef } from "react";
 
@@ -112,16 +112,22 @@ export function CanvasNodeQuickActions({
     return <CanvasImageToolbar tools={tools} src={node.url} />;
   }
   if (node.type === "video" && hasMedia) {
-    if (onVideoEdit) groups.push([{ key: "edit-video", label: "分段编辑", icon: Brush, disabled: busy, onClick: onVideoEdit }]);
-    if (onConvertDraft) groups.push([{ key: "convert-draft", label: "生成正片（1080p）", icon: Film, disabled: busy || convertingDraft, onClick: onConvertDraft }]);
+    const videoTools: QuickAction[][] = [];
+    if (onVideoEdit) videoTools.push([{ key: "edit-video", label: "分段编辑", icon: Brush, disabled: busy, onClick: onVideoEdit }]);
+    if (onConvertDraft) videoTools.push([{ key: "convert-draft", label: "生成正片（1080p）", icon: Film, disabled: busy || convertingDraft, onClick: onConvertDraft }]);
     moreActions.push({ key: "first-frame", label: "截取首帧", icon: Camera, disabled: busy, onClick: () => onMediaOperation("frame-first") });
     moreActions.push({ key: "last-frame", label: "截取尾帧", icon: Camera, disabled: busy, onClick: () => onMediaOperation("frame-last") });
-    moreActions.push({ key: "upload", label: uploading ? "上传中" : "替换视频", icon: Upload, disabled: busy || uploading, onClick: onUpload });
-    groups.push([
+    videoTools.push([
       { key: "current-frame", label: "截取当前帧", icon: Camera, disabled: busy, onClick: () => onMediaOperation("frame-current") },
       { key: "extract-audio", label: "分离音频", icon: WaveformIcon, disabled: busy, onClick: () => onMediaOperation("extract-audio") },
       { key: "trim-video", label: "截取视频", icon: Scissors, disabled: busy, onClick: () => onMediaOperation("trim-video") },
     ]);
+    if (isCanvasMergedVideo(node)) {
+      moreActions.unshift(...videoTools.flat());
+    } else {
+      groups.push(...videoTools);
+      moreActions.push({ key: "upload", label: uploading ? "上传中" : "替换视频", icon: Upload, disabled: busy || uploading, onClick: onUpload });
+    }
     groups.push([
       { key: "save-asset", label: "存入我的资产", icon: FolderPlus, onClick: onSaveAsset },
     ]);

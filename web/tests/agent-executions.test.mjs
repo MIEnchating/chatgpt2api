@@ -1,15 +1,14 @@
+import { compileModule } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import ts from "typescript";
 let calls = [], handler, streamHandler;
 const loaded = new Map();
 function loadModule(name) {
  if (loaded.has(name)) return loaded.get(name);
  const module = { exports: {} };
  const require = createRequire(import.meta.url);
- const source = ts.transpileModule(readFileSync(new URL(["agent-executions", "agent-execution-monitor", "generation-task-contract"].includes(name) ? `../src/lib/${name}.ts` : `../src/services/api/${name}.ts`, import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+ const source = compileModule(["agent-executions", "agent-execution-monitor", "generation-task-contract"].includes(name) ? `../src/lib/${name}.ts` : `../src/services/api/${name}.ts`);
  new Function("require", "module", "exports", source)((id) => {
   if (id === "@/lib/request") return {
    httpRequest: async (path, options = {}) => { calls.push({ path, options }); return handler(path, options); },
@@ -61,8 +60,6 @@ test("an incomplete success response cannot be presented as a completed draft",a
 
 const { AgentExecutionMonitor } = loadModule("agent-execution-monitor");
 const execution = (status = "running") => ({ id: "saved", domain: "workflow", status, events: [], updatedAt: "2026-11-09T10:00:00Z" });
-function deferred() { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; }
-
 test("Agent observation reconnects with saved progress and ignores a repeated snapshot", async () => {
  calls = [];
  const result = { draft: true };
@@ -101,7 +98,7 @@ test("studio observation receives the pending question and then the completed ru
 });
 
 test("an obsolete success response cannot reach a detached observer", async () => {
- calls = []; const response = deferred(); const controller = new AbortController(); let progress = 0;
+ calls = []; const response = Promise.withResolvers(); const controller = new AbortController(); let progress = 0;
  handler = () => response.promise;
  const pending = observeAgentExecution("saved", controller.signal, () => progress++);
  controller.abort(); response.resolve({ run: { ...execution("success"), result: { draft: true } } });
@@ -112,7 +109,7 @@ test("an observer rejects progress belonging to a different execution", async ()
  await assert.rejects(observeAgentExecution("saved", new AbortController().signal), /标识不匹配/);
 });
 test("disposing a recovery monitor discards in-flight progress without cancelling the server task", async () => {
- const response = deferred(); let stops = 0, changes = 0;
+ const response = Promise.withResolvers(); let stops = 0, changes = 0;
  const monitor = new AgentExecutionMonitor("workflow", { fetch: () => response.promise, stop: async () => { stops++; } });
  monitor.subscribe(() => changes++);
  const pending = monitor.refresh(); const before = changes;
@@ -128,7 +125,7 @@ test("recovery fetch errors remain visible and can be explicitly retried", async
  } finally { monitor.dispose(); }
 });
 test("recovery uses one explicit resume and suppresses duplicate clicks", async () => {
- const response = deferred(); let resumes = 0, results = 0;
+ const response = Promise.withResolvers(); let resumes = 0, results = 0;
  const monitor = new AgentExecutionMonitor("workflow", {
   fetch: async () => execution("interrupted"),
   resume: async id => { assert.equal(id, "saved"); resumes++; await response.promise; return execution(); },
@@ -142,7 +139,7 @@ test("recovery uses one explicit resume and suppresses duplicate clicks", async 
  } finally { monitor.dispose(); }
 });
 test("stop interrupts observation, reads server state and rejects late results", async () => {
- const response = deferred(), stopped = deferred(); let stops = 0, progress, results = 0, resumes = 0;
+ const response = Promise.withResolvers(), stopped = Promise.withResolvers(); let stops = 0, progress, results = 0, resumes = 0;
  const monitor = new AgentExecutionMonitor("workflow", {
   fetch: async query => execution("id" in query ? "cancelled" : "running"),
   watch: async () => execution(),
@@ -160,7 +157,7 @@ test("stop interrupts observation, reads server state and rejects late results",
  } finally { monitor.dispose(); }
 });
 test("a stopped monitor cannot apply results after an account change", async () => {
- const response = deferred(); let applied = 0;
+ const response = Promise.withResolvers(); let applied = 0;
  const monitor = new AgentExecutionMonitor("workflow", { fetch: async () => execution("success"), observe: () => response.promise });
  await monitor.refresh(); const pending = monitor.continueRun(() => applied++);
  monitor.dispose(); response.resolve({ draft: true }); await pending; assert.equal(applied, 0);
@@ -190,7 +187,7 @@ test("live progress subscribes once by submitted ID before the run is persisted"
  } finally { monitor.dispose(); }
 });
 test("a superseded progress response cannot overwrite a newer snapshot", async () => {
- const first = deferred(); let count = 0;
+ const first = Promise.withResolvers(); let count = 0;
  const monitor = new AgentExecutionMonitor("workflow", { fetch: async () => ++count === 1 ? first.promise : execution("success") });
  try {
   const old = monitor.refresh(); await monitor.refresh(); first.resolve(execution("error")); await old;

@@ -12,6 +12,7 @@ import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/D
 import { FilmStripIcon as Film } from "@phosphor-icons/react/dist/csr/FilmStrip";
 import { ArrowClockwiseIcon as RotateCw } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { DotsSixVerticalIcon as GripVertical } from "@phosphor-icons/react/dist/csr/DotsSixVertical";
+import { PencilSimpleIcon } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
 import type { CanvasNode } from "@/services/api/canvas";
 import { Button } from "@/components/ui/button";
@@ -117,29 +118,28 @@ export function CanvasScriptPromptPanel({
 }) {
   const uploadRef = useRef<HTMLInputElement>(null);
   return (
-    <CanvasNodeInputContent header={<div className="flex shrink-0 items-center gap-2 pl-3 pr-12">
-        <Button type="button" variant="outline" size="sm" disabled={running} aria-label="上传脚本参考图" onClick={() => uploadRef.current?.click()}>
-          <PaperclipIcon className="size-3.5" />
-          参考图
-        </Button>
-        <input
-          ref={uploadRef}
-          type="file"
-          accept="image/*"
-          aria-label="上传脚本参考图"
-          disabled={running}
-          hidden
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            event.target.value = "";
-            if (file) onUploadReference(file);
-          }}
-        />
-      </div>} feedback={node.generation_error ? (
-        <FieldError>
-          {node.generation_error}
-        </FieldError>
-      ) : null} toolbar={<CanvasNodeInputToolbar
+    <CanvasNodeInputContent
+      feedback={node.generation_error ? <FieldError>{node.generation_error}</FieldError> : null}
+      toolbar={<CanvasNodeInputToolbar
+        upload={<>
+          <Button type="button" variant="ghost" size="sm" disabled={running} aria-label="上传脚本参考图" onClick={() => uploadRef.current?.click()}>
+            <PaperclipIcon />
+            参考图
+          </Button>
+          <input
+            ref={uploadRef}
+            type="file"
+            accept="image/*"
+            aria-label="上传脚本参考图"
+            disabled={running}
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              if (file) onUploadReference(file);
+            }}
+          />
+        </>}
         action={
           <CanvasGenerationFooter
             running={running}
@@ -166,9 +166,9 @@ export function CanvasScriptPromptPanel({
           onChange={(prompt) => onChange({ prompt })}
           disabled={running}
           maxLength={12000}
-          placeholder="描述剧情片段、故事，为你生成分镜脚本。输入 @ 引用画布资产"
+          placeholder="描述故事和分镜要求，输入 @ 引用画布资产"
           containerClassName="min-h-full"
-          className="min-h-full resize-none px-2.5 py-0"
+          className="min-h-full w-full resize-none overflow-hidden py-0"
         />
       </PromptTextareaFrame>
     </CanvasNodeInputContent>
@@ -176,6 +176,8 @@ export function CanvasScriptPromptPanel({
 }
 
 export function CanvasScriptActions({
+  editing,
+  onToggleStory,
   running,
   ready,
   onGenerate,
@@ -183,6 +185,8 @@ export function CanvasScriptActions({
   onVideos,
   onDownload,
 }: {
+  editing: boolean;
+  onToggleStory: () => void;
   running: boolean;
   ready: { image: boolean; video: boolean };
   onGenerate: () => void;
@@ -192,6 +196,10 @@ export function CanvasScriptActions({
 }) {
   return (
     <CanvasNodeActionBar>
+      <Button type="button" variant="ghost" size="sm" aria-expanded={editing} onClick={onToggleStory}>
+        <PencilSimpleIcon />
+        {editing ? "收起故事" : "编辑故事"}
+      </Button>
       <Button variant="ghost" size="sm" disabled={running} onClick={onGenerate}>
         <RotateCw  />
         重新生成

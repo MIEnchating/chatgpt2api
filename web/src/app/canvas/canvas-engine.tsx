@@ -1,6 +1,6 @@
 import { CanvasNodeView, type NodeViewProps } from "./canvas-node-renderers";
 import { nodeMeta } from "./canvas-node-icons";
-import { canUploadCanvasMedia, nodeSpecs } from "./canvas-node-specs";
+import { canUploadCanvasMedia, isCanvasMergedVideo, nodeSpecs } from "./canvas-node-specs";
 import { CanvasDocumentPreview } from "./canvas-document-node";
 import { contentFormats, contentInputText } from "./canvas-content";
 import { CanvasGroupNode } from "./canvas-group-node";
@@ -895,7 +895,7 @@ export function CanvasEngine({
   } satisfies CSSProperties;
   const selectedNode = !exporting && tool === "select" && selectedNodeIDs.size === 1 ? nodeByID.get([...selectedNodeIDs][0]) : null;
   const actionNode = selectedNode && !disabledModules.includes(selectedNode.type) ? selectedNode : null;
-  const spec = actionNode && nodeSpecs[actionNode.type];
+  const spec = actionNode && !isCanvasMergedVideo(actionNode) ? nodeSpecs[actionNode.type] : null;
   const editorOpen = Boolean(actionNode && spec?.editor && panelNodeID === actionNode.id);
   const pickedSources = useMemo(() => pickableIDs
     ? new Set(connections.filter(edge => edge.to_node_id === panelNodeID).map(edge => edge.from_node_id))

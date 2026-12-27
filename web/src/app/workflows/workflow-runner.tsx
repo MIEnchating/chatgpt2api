@@ -16,7 +16,7 @@ import { SlidersHorizontalIcon as Settings2 } from "@phosphor-icons/react/dist/c
 import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { UploadSimpleIcon as Upload } from "@phosphor-icons/react/dist/csr/UploadSimple";
-import { isWorkflowModelConfigured, resolveWorkflowTextModel, type WorkflowSeriesDraft } from "@/app/workflows/workflow-runtime";
+import { isWorkflowModelConfigured, resolveWorkflowTextModel, workflowSeriesTargetCount, type WorkflowSeriesDraft } from "@/app/workflows/workflow-runtime";
 import { buildImageSize } from "@/lib/image-options";
 import { Button } from "@/components/ui/button";
 import { CodeBlockCopyButton } from "@/components/ui/code-block";
@@ -74,27 +74,38 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
   const completedDraftCount = drafts.filter((draft) => draft.status === "success").length;
   const runnableDraftCount = drafts.filter((draft) => draft.status !== "running" && draft.status !== "success" && draft.prompt.trim()).length;
   const allDraftsComplete = drafts.length > 0 && completedDraftCount === drafts.length;
+  const autoGenerate = workflow.mode === "multi_image_series" && workflow.series_config.review_required === false;
+  const targetCount = workflow.mode === "multi_image_series" ? workflowSeriesTargetCount(workflow) : 1;
+  const startLabel = autoGenerate ? `生成 ${targetCount} 张图片` : "生成提示词";
+  const canPlan = textModelAvailable && (!autoGenerate || imageModelAvailable);
+  const generationBlocked = !imageModelAvailable || draftLoading || referenceBusy || referenceOverflow || missingProductReference || missingRequiredVariables > 0;
   const primaryModelAvailable = workflow.mode === "multi_image_series" && drafts.length === 0
-    ? textModelAvailable
+    ? canPlan
     : imageModelAvailable;
+  const steps = autoGenerate
+    ? ["填写内容", "生成提示词", "生成图片"]
+    : ["填写内容", "生成提示词", "审核提示词", "生成图片"];
   const seriesStep = missingRequiredVariables > 0
     ? 1
     : draftLoading || drafts.length === 0
       ? 2
       : runningDraftCount > 0 || allDraftsComplete
-        ? 4
+        ? steps.length
         : 3;
-  const seriesNextStep = missingRequiredVariables > 0
-    ? `还有 ${missingRequiredVariables} 个必填项。`
-    : draftLoading
-      ? "正在拆分多图提示词，生成完成后请逐条审核。"
-      : drafts.length === 0
-        ? `下一步：生成 ${workflow.series_config.target_count || workflow.config.count || 4} 条提示词草稿。`
-        : runningDraftCount > 0
-          ? `正在生成 ${runningDraftCount} 张图片，可在任务记录查看进度。`
-          : allDraftsComplete
-            ? "全部图片已生成，可关闭窗口并在任务记录中查看结果。"
-            : `下一步：审核提示词，然后生成${runnableDraftCount ? `剩余 ${runnableDraftCount} 张` : "图片"}。`;
+  let seriesNextStep: string;
+  if (missingRequiredVariables > 0) {
+    seriesNextStep = `还有 ${missingRequiredVariables} 个必填项。`;
+  } else if (draftLoading) {
+    seriesNextStep = autoGenerate ? "正在拆分提示词，完成后将自动生成图片。" : "正在拆分多图提示词，生成完成后请逐条审核。";
+  } else if (!drafts.length) {
+    seriesNextStep = autoGenerate ? `将自动拆分提示词并生成 ${targetCount} 张图片。` : `下一步是生成 ${targetCount} 条提示词草稿。`;
+  } else if (runningDraftCount > 0) {
+    seriesNextStep = `正在生成 ${runningDraftCount} 张图片，可在任务记录查看进度。`;
+  } else if (allDraftsComplete) {
+    seriesNextStep = "全部图片已生成，可关闭窗口并在任务记录中查看结果。";
+  } else {
+    seriesNextStep = autoGenerate ? "可继续生成未完成的图片。" : "请审核提示词，然后生成图片。";
+  }
   const imageSize = buildImageSize(imageSettings, { snapToMultiple16: imageSettings.snapToMultiple16 }) || "自动";
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -212,21 +223,21 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                 <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-2">
                   {reasoningPicker}
                   {drafts.length ? <>
-                    <Button size="sm" variant="outline" disabled={!textModelAvailable || draftLoading || runningDraftCount > 0} onClick={onGenerateDrafts}>
+                    <Button size="sm" variant="outline" disabled={!canPlan || referenceBusy || referenceOverflow || missingProductReference || missingRequiredVariables > 0 || draftLoading || runningDraftCount > 0} onClick={onGenerateDrafts}>
                       {draftLoading ? <Spinner /> : null}
-                      重新生成提示词
+                      {autoGenerate ? `重新规划并生成 ${targetCount} 张图片` : "重新生成提示词"}
                     </Button>
-                    <Button size="sm" disabled={!imageModelAvailable || !runnableDraftCount || runningDraftCount > 0} onClick={onRunAll}>
+                    <Button size="sm" disabled={generationBlocked || !runnableDraftCount || runningDraftCount > 0} onClick={onRunAll}>
                       <Play />生成{runnableDraftCount ? `剩余 ${runnableDraftCount} 张` : "图片"}
                     </Button>
                   </> : null}
                 </div>
               </div>
               <div className="p-4">
-                <div data-workflow-series-steps className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                  {["填写内容", "生成提示词", "审核提示词", "生成图片"].map((label, index) => {
+                <div data-workflow-series-steps className={cn("grid grid-cols-2 gap-2", autoGenerate ? "sm:grid-cols-3" : "sm:grid-cols-4")}>
+                  {steps.map((label, index) => {
                     const step = index + 1;
-                    const complete = step < seriesStep || allDraftsComplete && step === 4;
+                    const complete = step < seriesStep || allDraftsComplete && step === steps.length;
                     const current = step === seriesStep && !allDraftsComplete;
                     return (
                       <Card
@@ -262,7 +273,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                           index={index}
                           first={index === 0}
                           last={index === drafts.length - 1}
-                          generationDisabled={!imageModelAvailable}
+                          generationDisabled={generationBlocked}
                           onChange={(patch) => onDraftChange(draft.id, patch)}
                           onMove={(direction) => onDraftMove(draft.id, direction)}
                           onDelete={() => onDraftDelete(draft.id)}
@@ -272,7 +283,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                     </div>
                   </>
                 ) : (
-                  draftLoading ? <LoadingState className="mt-4 min-h-44" label="正在生成多图提示词" description="生成后可逐条修改、排序或单独生成。" /> : <EmptyState className="mt-4 min-h-44" icon={Sparkles} title="还没有提示词草稿" description="系统会根据工作流规划拆分每张图片的标题和提示词。" action={<Button size="sm" disabled={!textModelAvailable || missingRequiredVariables > 0} onClick={onGenerateDrafts}><Layers3 />生成提示词</Button>} />
+                  draftLoading ? <LoadingState className="mt-4 min-h-44" label="正在生成多图提示词" description={autoGenerate ? "提示词就绪后自动生成图片。" : "生成后可逐条修改、排序或单独生成。"} /> : <EmptyState className="mt-4 min-h-44" icon={Sparkles} title="还没有提示词草稿" description="系统会根据工作流规划拆分每张图片的标题和提示词。" action={<Button size="sm" disabled={!canPlan || missingRequiredVariables > 0 || referenceBusy || referenceOverflow || missingProductReference} onClick={onGenerateDrafts}><Layers3 />{startLabel}</Button>} />
                 )}
               </div>
             </section>
@@ -303,7 +314,7 @@ export function WorkflowRunner({ workflow, values, prompt, references, reference
                   : runningDraftCount > 0
                     ? "正在生成图片"
                     : `生成${runnableDraftCount ? ` ${runnableDraftCount} 张图片` : "图片"}`
-                : "生成提示词"
+                : startLabel
               : "启动任务"}
           </Button>
         </DialogFooter>

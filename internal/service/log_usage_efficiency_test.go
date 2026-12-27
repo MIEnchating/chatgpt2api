@@ -40,26 +40,24 @@ func usageTestLog(userID string, status int) map[string]any {
 
 func TestUserUsageStatsPaginatesWithoutUnboundedLogReads(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	logStore := backend.(storage.LogBackend)
 	for index := 0; index < 1003; index++ {
 		status := 200
 		if index%2 == 0 {
 			status = 500
 		}
-		if err := logStore.AppendLog(usageTestLog("alice", status)); err != nil {
+		if err := backend.AppendLog(usageTestLog("alice", status)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	pager := backend.(storage.LogPageBackend)
-	spy := &usagePageTestBackend{LogBackend: logStore}
+	spy := &usagePageTestBackend{LogBackend: backend}
 	spy.queryPage = func(cursor *storage.LogCursor, limit int) (storage.LogPage, error) {
 		if limit < 1 || limit > 1000 {
 			return storage.LogPage{}, fmt.Errorf("unbounded page size %d", limit)
 		}
-		page, err := pager.QueryLogPage("", "", cursor, limit)
+		page, err := backend.QueryLogPage("", "", cursor, limit)
 		if cursor == nil && err == nil {
 			// New rows must not enter an aggregation that already has a snapshot.
-			if err := logStore.AppendLog(usageTestLog("alice", 200)); err != nil {
+			if err := backend.AppendLog(usageTestLog("alice", 200)); err != nil {
 				return storage.LogPage{}, err
 			}
 		}
@@ -111,7 +109,7 @@ func TestUserUsageStatsSharesConcurrentCacheFillWithoutBlockingLogWrites(t *test
 	release := make(chan struct{})
 	var releaseOnce sync.Once
 	defer releaseOnce.Do(func() { close(release) })
-	spy := &usagePageTestBackend{LogBackend: newTestStorageBackend(t).(storage.LogBackend)}
+	spy := &usagePageTestBackend{LogBackend: newTestStorageBackend(t)}
 	var startedOnce sync.Once
 	spy.queryPage = func(*storage.LogCursor, int) (storage.LogPage, error) {
 		startedOnce.Do(func() { close(started) })

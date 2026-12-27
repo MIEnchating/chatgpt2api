@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -44,7 +45,6 @@ func TestMotionPlanForBrowser(t *testing.T) {
 	if err := json.Unmarshal([]byte(scenes), &storyboard); err != nil {
 		t.Fatal(err)
 	}
-	app.videoDir = t.TempDir()
 	result, err := app.runLoggedVideoTask(t.Context(), service.Identity{ID: "owner", Role: service.AuthRoleAdmin}, map[string]any{
 		"size": "9:16", "resolution": "720p", "seconds": 5, "generate_audio": false, "motion": service.MotionOptions{Count: 2, FPS: 30, Style: "studio", Transition: "fade", Font: "sans-serif", Music: "pulse", BPM: 120, Scenes: storyboard}, "model": "test-model", "client_task_id": "motion-test", "renderer": "hyperframes", "prompt": "做一个光影交汇的竖屏片，五秒，不要音乐",
 	})
@@ -74,9 +74,7 @@ func TestMotionPlanForBrowser(t *testing.T) {
 	if items := util.AsMapSlice(result["data"]); len(items) != 1 || items[0]["motion_plan"] == nil || items[0]["video_url"] != nil {
 		t.Fatal("missing validated plan")
 	}
-	if files, err := os.ReadDir(app.videoDir); err != nil || len(files) != 0 {
-		t.Fatal("server created a video")
-	}
+	assertNoServerVideo(t, app.videoDir)
 }
 
 func TestMotionDirectorContext(t *testing.T) {
@@ -227,6 +225,97 @@ func TestMotionImageAccess(t *testing.T) {
 	}
 }
 
+func uploadMotionMedia(t *testing.T, app *App, owner service.Identity) []motionMediaRef {
+	t.Helper()
+	video, err := app.storageFiles.Upload(t.Context(), identityScope(owner), false, "private.mp4", "video/mp4", []byte("\x00\x00\x00\x18ftypisom"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	audio, err := app.storageFiles.Upload(t.Context(), identityScope(owner), false, "private.wav", "audio/wav", testWAVReferenceBytes(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasAudio := true
+	return []motionMediaRef{
+		{ID: audio.ID, Kind: "audio", DurationMS: 3750, HasAudio: &hasAudio},
+		{ID: video.ID, Kind: "video", DurationMS: 2100, Width: 320, Height: 180, HasAudio: &hasAudio, PreviewID: uploadMotionImage(t, app, owner)},
+	}
+}
+
+func checkMotionMediaMessages(t *testing.T, body map[string]any, media []motionMediaRef) {
+	t.Helper()
+	raw := agentJSONValue(body)
+	for _, hidden := range []string{media[0].ID, media[1].ID, media[1].PreviewID, "private.wav", "private.mp4", "data:video/", "data:audio/"} {
+		if strings.Contains(raw, hidden) {
+			t.Error("raw media reference reached model")
+		}
+	}
+	if !strings.Contains(raw, "用户素材 视频1 · 2.100 秒 · 320×180 · 含原声") || !strings.Contains(raw, "用户素材 音频1 · 3.750 秒") {
+		t.Error("missing motion media metadata")
+	}
+}
+
+func TestMotionMediaAccess(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	owner := service.Identity{ID: "owner"}
+	other := service.Identity{ID: "other", Role: service.AuthRoleAdmin}
+	media := uploadMotionMedia(t, app, owner)
+	if _, err := app.motionMedia(t.Context(), other, media); err == nil {
+		t.Fatal("foreign media accepted")
+	}
+	if _, err := parseMotionMedia(media, []string{media[1].PreviewID}); err == nil {
+		t.Fatal("preview counted as static image")
+	}
+	if _, err := parseMotionMedia([]motionMediaRef{media[0], media[0]}, nil); err == nil {
+		t.Fatal("duplicate audio accepted")
+	}
+	for _, field := range []string{"durationMs", "width", "id", "previewId", "hasAudio", "kind"} {
+		var raw map[string]any
+		if err := json.Unmarshal([]byte(agentJSONValue(media[1])), &raw); err != nil {
+			t.Fatal(err)
+		}
+		delete(raw, field)
+		if _, err := parseMotionMedia([]any{raw}, nil); err == nil {
+			t.Errorf("accepted missing %s", field)
+		}
+	}
+	wrong := media[1]
+	wrong.PreviewID = uploadMotionImage(t, app, other)
+	if _, err := app.motionMedia(t.Context(), owner, []motionMediaRef{wrong}); err == nil {
+		t.Fatal("foreign preview accepted")
+	}
+	bad, err := app.storageFiles.Upload(t.Context(), identityScope(owner), false, "bad.mp4", "video/mp4", testWAVReferenceBytes(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{media[0].ID, bad.ID} {
+		wrong = media[1]
+		wrong.ID = id
+		if _, err := app.motionMedia(t.Context(), owner, []motionMediaRef{wrong}); err == nil {
+			t.Fatal("wrong video format accepted")
+		}
+	}
+}
+
+func TestMotionTaggedMP3(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	owner := service.Identity{ID: "owner"}
+	// The ID3 tag can contain artwork larger than the initial header read.
+	tag := append([]byte("ID3\x04\x00\x00\x00\x04\x00\x00"), make([]byte, 65536)...)
+	data := append(tag, 0xff, 0xfb, 0x90, 0x64)
+	audio, err := app.storageFiles.Upload(t.Context(), owner.ID, false, "cover.mp3", "audio/mpeg", data, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hasAudio := true
+	refs := []motionMediaRef{{ID: audio.ID, Kind: "audio", DurationMS: 3200, HasAudio: &hasAudio}}
+	if _, err := app.motionMedia(t.Context(), owner, refs); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestMotionLargeProjectImages(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
@@ -273,12 +362,10 @@ func TestMotionCacheIsolation(t *testing.T) {
 		fmt.Fprint(w, `data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":100,"prompt_tokens_details":{"cached_tokens":80}}}`+"\n\ndata: [DONE]\n\n")
 	}))
 	defer upstream.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatal(err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	call := func(owner, project, phase string) string {
 		payload := map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "test"}}}
-		_, err := app.runMotionModel(t.Context(), service.Identity{ID: owner, Role: service.AuthRoleAdmin}, project, payload, phase, "缓存测试")
+		_, err := app.runMotionModel(t.Context(), service.Identity{ID: owner, Role: service.AuthRoleAdmin}, &motionModelTask{project: project, id: "task-" + project}, payload, phase, "缓存测试")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -294,9 +381,26 @@ func TestMotionCacheIsolation(t *testing.T) {
 	}
 	for _, item := range logs.Items {
 		detail := util.StringMap(item["detail"])
+		args := util.StringMap(detail["request_args"])
+		project := util.Clean(args["motion_project_id"])
+		usage := util.StringMap(detail["motion_task_usage"])
+		if project == "" || args["agent_run_id"] != "task-"+project || util.StringMap(args["agent_model_attempt"])["requestId"] == nil || detail["agent_upstream_ms"] == nil || args["messages"] != nil || usage["known_cost"] != nil || util.ToInt(usage["unreported_requests"], 0) != 1 {
+			t.Fatalf("missing motion attribution or invented cost: %v %v", args, usage)
+		}
 		if util.ToInt(util.StringMap(detail["model_usage"])["cache_read_tokens"], -1) != 80 {
 			t.Fatal("cache usage lost")
 		}
+	}
+}
+
+func TestMotionUsageCountsExplicitZeroAndUnreportedCallsSeparately(t *testing.T) {
+	var task motionModelTask
+	cost, zero := 0.012, 0.0
+	task.record(&cost)
+	task.record(nil)
+	totals := task.record(&zero)
+	if totals["requests"] != 3 || totals["unreported_requests"] != 1 || totals["known_cost"] != cost {
+		t.Fatal(totals)
 	}
 }
 
@@ -311,7 +415,7 @@ func TestMotionDirectorEffort(t *testing.T) {
 		t.Fatal(err)
 	}
 	levels := app.modelConfig()["text_reasoning_efforts"].(map[string][]string)
-	if strings.Join(levels[modelName], ",") != "low,medium,high,xhigh,max" || strings.Join(levels["gpt-6.1-terra"], ",") != "none,low,medium,high,xhigh,max" || strings.Join(levels["claude-opus-4-6"], ",") != "low,medium,high,max" || levels["unknown"] != nil {
+	if strings.Join(levels[modelName], ",") != "low,medium,high,xhigh" || strings.Join(levels["gpt-6.1-terra"], ",") != "none,low,medium,high,xhigh,max" || strings.Join(levels["claude-opus-4-6"], ",") != "low,medium,high,max" || levels["unknown"] != nil {
 		t.Fatal(levels)
 	}
 	user := service.Identity{ID: "director", Role: service.AuthRoleUser}
@@ -322,16 +426,18 @@ func TestMotionDirectorEffort(t *testing.T) {
 	}
 	token := adminSessionToken(t, app)
 	owner := *app.auth.Authenticate(token)
+	media := uploadMotionMedia(t, app, owner)
 	imageIDs := make([]string, 7)
 	for i := range imageIDs {
 		imageIDs[i] = uploadMotionImage(t, app, owner)
 	}
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]any
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["reasoning_effort"] != "max" || body["model"] != modelName || r.URL.Path != "/v1/chat/completions" {
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["reasoning_effort"] != "xhigh" || body["model"] != modelName || r.URL.Path != "/v1/chat/completions" {
 			t.Errorf("director effort lost: %v %v", body["reasoning_effort"], err)
 		}
-		if !strings.HasPrefix(util.Clean(body["prompt_cache_key"]), "agent-") || util.StringMap(body["stream_options"])["include_usage"] != true || strings.Count(agentJSONValue(body["messages"]), "data:image/png;base64,") != len(imageIDs) || strings.Contains(agentJSONValue(body), imageIDs[0]) {
+		checkMotionMediaMessages(t, body, media)
+		if !strings.HasPrefix(util.Clean(body["prompt_cache_key"]), "agent-") || util.StringMap(body["stream_options"])["include_usage"] != true || strings.Count(agentJSONValue(body["messages"]), "data:image/png;base64,") != len(imageIDs)+1 || strings.Contains(agentJSONValue(body), imageIDs[0]) {
 			t.Error("missing director cache, usage or protected image transport")
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -344,28 +450,28 @@ func TestMotionDirectorEffort(t *testing.T) {
 		t.Fatal(err)
 	}
 	request := func(level any, plan bool) *httptest.ResponseRecorder {
-		body := map[string]any{"renderer": "hyperframes", "project_id": "test-project", "image_ids": imageIDs, "client_task_id": "director-effort", "prompt": "一段作品集", "model": modelName, "plan_only": plan, "reasoning_effort": level, "token_name": relay.TokenName, "api_mode": "messages"}
+		body := map[string]any{"renderer": "hyperframes", "project_id": "test-project", "image_ids": imageIDs, "motion_media": media, "client_task_id": "director-effort", "prompt": "一段作品集", "model": modelName, "plan_only": plan, "reasoning_effort": level, "token_name": relay.TokenName, "api_mode": "messages"}
 		req := httptest.NewRequest(http.MethodPost, "/api/creation-tasks/video-generations", strings.NewReader(agentJSONValue(body)))
 		setRequestAuthCookie(req, token)
 		w := httptest.NewRecorder()
 		app.Handler().ServeHTTP(w, req)
 		return w
 	}
-	for _, bad := range []any{"auto", nil, 123, "none", "minimal", "MAX"} {
+	for _, bad := range []any{nil, 123, "none", "minimal", "MAX", "max", "auto"} {
 		if w := request(bad, true); w.Code != 400 || !strings.Contains(w.Body.String(), "思考等级") {
 			t.Fatalf("accepted %v: %d %s", bad, w.Code, w.Body.String())
 		}
 	}
-	if w := request("max", false); w.Code != 400 {
+	if w := request("xhigh", false); w.Code != 400 {
 		t.Fatal(w.Body.String())
 	}
 	last := imageIDs[len(imageIDs)-1]
 	imageIDs[len(imageIDs)-1] = imageIDs[0]
-	if w := request("max", true); w.Code != 400 || !strings.Contains(w.Body.String(), "重复") {
+	if w := request("low", true); w.Code != 400 || !strings.Contains(w.Body.String(), "重复") {
 		t.Fatalf("accepted duplicate image: %d %s", w.Code, w.Body.String())
 	}
 	imageIDs[len(imageIDs)-1] = last
-	if w := request("max", true); w.Code != 200 {
+	if w := request("xhigh", true); w.Code != 200 {
 		t.Fatal(w.Body.String())
 	}
 	waitForHTTPMediaTaskSuccess(t, app, owner, "director-effort")
@@ -385,13 +491,13 @@ func testMotionAgentProduction(t *testing.T, renderer string) {
 	app := newTestApp(t)
 	defer app.Close()
 	t.Chdir("../..")
-	app.videoDir = t.TempDir()
 	const model = "gpt-6.3-astra"
 	if _, err := app.config.Update(map[string]any{"text_models": []string{model}}); err != nil {
 		t.Fatal(err)
 	}
 	token := adminSessionToken(t, app)
 	owner := *app.auth.Authenticate(token)
+	media := uploadMotionMedia(t, app, owner)
 	imageIDs := make([]string, 7)
 	for i := range imageIDs {
 		imageIDs[i] = uploadMotionImage(t, app, owner)
@@ -423,7 +529,11 @@ func testMotionAgentProduction(t *testing.T, renderer string) {
 		if util.StringMap(body["stream_options"])["include_usage"] != true {
 			t.Error("missing production usage")
 		}
-		if strings.Count(agentJSONValue(content), "data:image/png;base64,") != len(imageIDs) {
+		checkMotionMediaMessages(t, body, media)
+		if !strings.Contains(system, "videoFrame(") || !strings.Contains(system, "mixAudio(") {
+			t.Error("missing browser media API")
+		}
+		if strings.Count(agentJSONValue(content), "data:image/png;base64,") != len(imageIDs)+1 {
 			t.Error("missing production image")
 		}
 		var reply string
@@ -486,7 +596,7 @@ func testMotionAgentProduction(t *testing.T, renderer string) {
 		t.Fatal(err)
 	}
 	const id = "motion-agent-production"
-	request := map[string]any{"renderer": renderer, "model": model, "prompt": "制作短片", "project_id": "video-1", "image_ids": imageIDs, "client_task_id": id, "token_name": relay.TokenName, "reasoning_effort": "high",
+	request := map[string]any{"renderer": renderer, "model": model, "prompt": "制作短片", "project_id": "video-1", "image_ids": imageIDs, "motion_media": media, "client_task_id": id, "token_name": relay.TokenName, "reasoning_effort": "high",
 		"production": map[string]any{"brief": map[string]any{"title": "折射", "concept": "折射", "summary": "光穿过窗户", "direction": "冷色", "audio": true, "size": "16:9", "seconds": 3, "resolution": "720p", "fps": 24, "shots": []any{map[string]any{"chapter": "第一镜", "description": "开场", "start": 0}, map[string]any{"chapter": "第二镜", "description": "收束", "start": 1.5}}}, "files": map[string]string{entry: "// oldSource"}}}
 	var buf bytes.Buffer
 	if err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, 32, 32)), nil); err != nil {
@@ -544,8 +654,46 @@ func testMotionAgentProduction(t *testing.T, renderer string) {
 			production["inspection"] = service.MotionInspection{Cuts: jpg, Frames: []service.MotionSnapshot{{Time: 0, Image: jpg}, {Time: 1, Image: jpg}, {Time: 1.5, Image: jpg}, {Time: 2.5, Image: jpg}}}
 		}
 	}
-	if files, err := os.ReadDir(app.videoDir); err != nil || len(files) != 0 || !seenReview.Load() {
-		t.Fatal("server generated a file or missed review")
+	logs, err := app.logs.SearchPage(service.LogQuery{Summary: "代码动画 ·", Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	seenTasks := map[string]int{}
+	for _, item := range logs.Items {
+		detail := util.StringMap(item["detail"])
+		args := util.StringMap(detail["request_args"])
+		taskID := util.Clean(args["agent_run_id"])
+		if args["motion_project_id"] != "video-1" || !strings.HasPrefix(taskID, id+"-") || util.Clean(args["phase"]) == "" {
+			t.Fatalf("missing task binding: %v", args)
+		}
+		seenTasks[taskID] = max(seenTasks[taskID], util.ToInt(util.StringMap(detail["motion_task_usage"])["requests"], 0))
+	}
+	if len(seenTasks) != 4 {
+		t.Fatalf("expected four separately tracked productions: %v", seenTasks)
+	}
+	for taskID, n := range seenTasks {
+		if n == 0 {
+			t.Fatalf("no dispatched calls for %s", taskID)
+		}
+	}
+	if !seenReview.Load() {
+		t.Fatal("agent missed review")
+	}
+	assertNoServerVideo(t, app.videoDir)
+}
+
+func assertNoServerVideo(t *testing.T, videoDir string) {
+	t.Helper()
+	if err := filepath.WalkDir(videoDir, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !entry.IsDir() {
+			return fmt.Errorf("server created a video file: %s", path)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -576,9 +724,7 @@ func TestMotionDraftOnRepeatedFailure(t *testing.T) {
 		fmt.Fprintf(w, "data: {\"choices\":[{\"delta\":{\"content\":%q},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n", "```main.js\nconst bad=;\n```")
 	}))
 	defer upstream.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatal(err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	owner := service.Identity{ID: "test", Role: service.AuthRoleAdmin}
 	var production any
 	if err := json.Unmarshal([]byte(`{"brief":{"title":"雾","summary":"凝结","concept":"晨雾","direction":"冷色","fps":24,"audio":false,"seconds":3,"resolution":"720p","size":"16:9","shots":[{"chapter":"开场","start":0,"description":"晨雾弥漫"}]}}`), &production); err != nil {
@@ -596,4 +742,122 @@ func TestMotionDraftOnRepeatedFailure(t *testing.T) {
 	if len(data) != 1 || data[0]["video_url"] != nil || data[0]["motion_draft"].(map[string]string)["main.js"] != "const bad=;\n" {
 		t.Fatalf("expected draft only, got %v", data)
 	}
+}
+
+func TestMotionRepairSharesProductionRequestLimit(t *testing.T) {
+	t.Setenv("AGENT_MODEL_REQUEST_LIMIT", "1")
+	app := newTestApp(t)
+	defer app.Close()
+	var calls atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"no project files\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	setTestRelayURL(t, app, upstream.URL)
+	var production any
+	if err := json.Unmarshal([]byte(`{"brief":{"title":"雾","summary":"凝结","concept":"晨雾","direction":"冷色","fps":24,"audio":false,"seconds":3,"resolution":"720p","size":"16:9","shots":[{"chapter":"开场","start":0,"description":"晨雾弥漫"}]}}`), &production); err != nil {
+		t.Fatal(err)
+	}
+	payload := map[string]any{"renderer": service.HyperFrames, "motion_project_id": "limit", "model": "test-model", relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}}
+	_, err := app.runMotionProduction(t.Context(), service.Identity{ID: "test", Role: service.AuthRoleAdmin}, payload, production)
+	if err == nil || !strings.Contains(err.Error(), "请求上限") || calls.Load() != 1 {
+		t.Fatalf("repair escaped budget: %v after %d calls", err, calls.Load())
+	}
+}
+
+func TestMotionAndAgentShareSingleCreationUnitWithoutCircularWait(t *testing.T) {
+	t.Setenv("AGENT_MAX_CONCURRENT", "8")
+	t.Setenv("AGENT_MAX_CONCURRENT_PER_USER", "1")
+	t.Setenv("AGENT_QUEUE_SIZE", "64")
+	var dispatched atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		dispatched.Add(1)
+		w.Header().Set("Content-Type", "text/event-stream")
+		if r.URL.Path == "/v1/responses" {
+			fmt.Fprint(w, `data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"ok"}]}]}}`+"\n\n")
+			return
+		}
+		fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n")
+	}))
+	defer upstream.Close()
+	app := newTestApp(t)
+	defer app.Close()
+	_, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL, "user_default_concurrent_limit": 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.config.UserDefaultConcurrentLimit() != 1 {
+		t.Fatal("missing limit")
+	}
+	externalWorkflowTestClient(app, upstream)
+	id := service.Identity{ID: "motion-owner", Role: service.AuthRoleUser}
+	config, err := app.customRelayConfigs.Create(id.ID, "text", "test", "http://mock-model.example", "test-only-key", "openai", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	messages := []map[string]any{{"role": "user", "content": "test"}}
+	request := service.AgentModelRequest{Model: "test-model", Messages: messages, Metadata: map[string]any{"api_mode": "chat", "stream": true, "relay_token_name": config.TokenName}}
+	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Second)
+	defer cancel()
+	started, goAhead, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		done <- app.agentExecutions.RunHarness(ctx, id, map[string]any{"hostModelTurn": true}, nil, func(ctx context.Context, method string, _ map[string]any) (any, error) {
+			if method != "model" {
+				return nil, nil
+			}
+			close(started)
+			select {
+			case <-goAhead:
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			}
+			return app.runAgentModel(ctx, id, request)
+		})
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	_, err = app.tasks.SubmitChatWithMetadata(ctx, id, "plan", "plan", "test-model", messages, map[string]any{"motion_project_id": "project", relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-only-key"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		result, err := app.tasks.ListTasksWithError(id, []string{"plan"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		items := util.AsMapSlice(result["items"])
+		if len(items) > 0 && items[0]["status"] == "running" {
+			break
+		}
+		if ctx.Err() != nil {
+			t.Fatal("plan did not enter running")
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(goAhead)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	task, err := service.WaitCanvasAgentTask(ctx, app.tasks, id, "plan", nil, nil)
+	if err != nil || task["status"] != "success" || dispatched.Load() != 2 {
+		t.Fatalf("motion status=%v dispatches=%d error=%v", task["status"], dispatched.Load(), err)
+	}
+	logs, err := app.logs.SearchPage(service.LogQuery{Summary: "代码动画 · 导演规划", Limit: 10})
+	if err != nil || len(logs.Items) != 1 {
+		t.Fatalf("planning logs=%d err=%v", len(logs.Items), err)
+	}
+	args := util.StringMap(util.StringMap(logs.Items[0]["detail"])["request_args"])
+	if args["motion_project_id"] != "project" || args["agent_run_id"] != "plan" || args["phase"] != "planning" {
+		t.Fatalf("planning task lost: %v", args)
+	}
+	release, err := app.tasks.AcquireCreationUnit(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	release()
 }

@@ -6,10 +6,13 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
+	"chatgpt2api/internal/config"
 	"chatgpt2api/internal/model"
+	"chatgpt2api/internal/protocol"
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
 )
@@ -19,6 +22,7 @@ func TestNativeChatTransportHeadersStreamsAndUsage(t *testing.T) {
 		for _, stream := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/%v", mode, stream), func(t *testing.T) {
 				app := newTestApp(t)
+				defer app.Close()
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					header := "x-api-key"
 					path := "/v1/messages"
@@ -60,9 +64,7 @@ func TestNativeChatTransportHeadersStreamsAndUsage(t *testing.T) {
 					}
 				}))
 				defer upstream.Close()
-				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-					t.Fatal(err)
-				}
+				setTestRelayURL(t, app, upstream.URL)
 				var progress strings.Builder
 				result, err := app.executeChatTaskRequest(context.Background(), map[string]any{"api_key": "test-key", "api_mode": mode, "model": "native", "stream": stream, "reasoning_enabled": false, "prompt_cache_key": "do-not-forward", "messages": []map[string]any{{"role": "user", "content": "hi"}}, service.TextOutputCallbackPayloadKey: func(text string) { progress.Reset(); progress.WriteString(text) }})
 				if err != nil {
@@ -82,6 +84,7 @@ func TestNativeChatTransportHeadersStreamsAndUsage(t *testing.T) {
 }
 func TestCustomCallMethodResolvesOnServer(t *testing.T) {
 	app := newTestApp(t)
+	defer app.Close()
 	methods := model.ModelCallMethods{Definitions: []model.ModelCallMethod{{ID: "custom:messages", Name: "Native", Kind: "text", Protocol: "messages", Path: "/v1/provider/messages"}}, TextModels: map[string]string{"native": "custom:messages"}}
 	if _, err := app.config.Update(map[string]any{"model_call_methods": methods}); err != nil {
 		t.Fatal(err)
@@ -93,7 +96,7 @@ func TestCustomCallMethodResolvesOnServer(t *testing.T) {
 		fmt.Fprint(w, `{"content":[{"type":"text","text":"bound"}],"stop_reason":"end_turn"}`)
 	}))
 	defer upstream.Close()
-	_, _ = app.config.Update(map[string]any{"relay_base_url": upstream.URL})
+	setTestRelayURL(t, app, upstream.URL)
 	payload := map[string]any{"api_key": "test-key", "model": "native", "messages": []map[string]any{{"role": "user", "content": "hi"}}}
 	result, err := app.executeChatTaskRequest(context.Background(), payload)
 	if err != nil || chatCompletionTaskData(result)["text_response"] != "bound" {
@@ -169,7 +172,7 @@ func TestUserProtocolOverridesUseAdministratorModelBinding(t *testing.T) {
 	user := service.Identity{ID: "user", Role: service.AuthRoleUser}
 	req := service.CanvasAgentRequest{Model: "model", APIMode: "chat", CallMethodID: "text-chat", ReasoningEffort: "high", Reasoning: true}
 	app.applyUserAgentCallMethod(user, &req)
-	if req.APIMode != "messages" || req.CallMethodID != "text-messages" || req.ReasoningEffort != "auto" || req.Reasoning {
+	if req.APIMode != "messages" || req.CallMethodID != "text-messages" || req.ReasoningEffort != "" || req.Reasoning {
 		t.Fatalf("user overrode binding: %#v", req)
 	}
 	payload := map[string]any{"model": "model", "api_mode": "chat", "call_method_id": "custom:forged", "reasoning_effort": "high"}
@@ -212,11 +215,12 @@ func TestUserTextReasoningPreferenceAppliesWhenModelSupportsIt(t *testing.T) {
 		{model: "claude-sonnet-4-6", mode: "messages", want: "high"},
 		{model: "gemini-3-pro-preview", mode: "gemini", want: "high"},
 		{model: "gpt-5", mode: "messages"},
+		{model: "grok-4.3", mode: "chat", want: "none"},
 		{model: "unknown-custom-model", mode: "chat"},
 	} {
 		payload := map[string]any{"model": test.model}
 		app.applyUserTextCallMethod(user, payload, test.mode)
-		if err := app.applyTextReasoningPreference(user, payload); err != nil {
+		if err := app.applyTextReasoningPreference(user, payload, model.ModelCallMethod{}); err != nil {
 			t.Fatal(err)
 		}
 		if got := util.Clean(payload["reasoning_effort"]); got != test.want {
@@ -224,9 +228,15 @@ func TestUserTextReasoningPreferenceAppliesWhenModelSupportsIt(t *testing.T) {
 		}
 	}
 
+	for _, tc := range []struct{ model, want string }{{"grok-4.3", "none"}, {"gpt-6.1-sol", "low"}, {"gpt-5", "minimal"}, {"unknown", ""}} {
+		empty := map[string]any{"model": tc.model, "api_mode": "chat"}
+		if err := app.applyTextReasoningPreference(service.Identity{ID: "no-prefs"}, empty, model.ModelCallMethod{}); err != nil || util.Clean(empty["reasoning_effort"]) != tc.want {
+			t.Errorf("first effort for %s: %v, %v", tc.model, empty, err)
+		}
+	}
 	payload := map[string]any{"model": "gpt-6.3-astra", "reasoning_effort": "medium"}
 	app.applyUserTextCallMethod(user, payload, "responses")
-	if err := app.applyTextReasoningPreference(user, payload); err != nil {
+	if err := app.applyTextReasoningPreference(user, payload, model.ModelCallMethod{}); err != nil {
 		t.Fatal(err)
 	}
 	if payload["reasoning_effort"] != "medium" {
@@ -253,5 +263,32 @@ func TestGroupedTextTransportAppliesToNewModelsAndUserRequests(t *testing.T) {
 	result, err := app.executeChatTaskRequest(context.Background(), payload)
 	if err != nil || chatCompletionTaskData(result)["text_response"] != "group reply" {
 		t.Fatalf("%v %v", result, err)
+	}
+}
+
+func TestGroupedReasoningProfiles(t *testing.T) {
+	method := model.ModelCallMethod{ID: "custom:xai", Kind: "text", Name: "XAI", Protocol: "responses", Path: "/v1/responses", ReasoningModel: "grok-4.3"}
+	methods := model.ModelCallMethods{Definitions: []model.ModelCallMethod{method}, TextGroups: map[string]string{"GROK": method.ID}, TextModels: map[string]string{"grok-direct": "text-chat"}}
+	for name, expected := range map[string][]string{"grok-alias": {"none", "low", "medium"}, "grok-4.7": {"low", "medium", "high", "xhigh"}, "grok-direct": nil} {
+		if got := textReasoningEfforts(name, "chat", methods, config.ModelGroups{}); !slices.Equal(got, expected) {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	if err := model.ValidateModelCallMethod(method); err != nil {
+		t.Fatal(err)
+	}
+	bad := method
+	bad.Protocol = "gemini"
+	if model.ValidateModelCallMethod(bad) == nil {
+		t.Fatal("accepted incompatible profile")
+	}
+	payload := map[string]any{"model": "grok-alias", "api_mode": "responses", "reasoning_effort": "medium"}
+	_, body, err := protocol.ChatTaskRequest(method, payload)
+	if err != nil || body["model"] != "grok-alias" || util.StringMap(body["reasoning"])["effort"] != "medium" || util.StringMap(body["reasoning"])["summary"] != nil {
+		t.Fatal(body, err)
+	}
+	payload["reasoning_effort"] = "high"
+	if _, _, err = protocol.ChatTaskRequest(method, payload); err == nil {
+		t.Fatal("accepted unsupported effort")
 	}
 }

@@ -14,8 +14,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"chatgpt2api/internal/storage"
 )
 
 func storeConversationAsset(assets *ImageConversationAssetService, ownerID, filename string, data []byte) (ImageConversationAsset, error) {
@@ -608,13 +606,13 @@ func TestImageConversationAssetServiceCleanupOnlyRemovesExpiredOrphans(t *testin
 	}
 }
 
-func TestImageConversationAssetServiceCleanupExpiredIncludesReferencedAssets(t *testing.T) {
-	assets := NewImageConversationAssetService(t.TempDir())
+func storeOldAndRecentAssets(t *testing.T, assets *ImageConversationAssetService, age time.Duration) (ImageConversationAsset, ImageConversationAsset) {
+	t.Helper()
 	oldAsset, err := storeConversationAsset(assets, "owner", "old.png", imageConversationAssetTestPNG(t))
 	if err != nil {
 		t.Fatalf("Store(old) error = %v", err)
 	}
-	newData := append([]byte(nil), imageConversationAssetTestPNG(t)...)
+	newData := imageConversationAssetTestPNG(t)
 	newData[len(newData)-1] ^= 1
 	newAsset, err := storeConversationAsset(assets, "owner", "new.png", newData)
 	if err != nil {
@@ -624,10 +622,16 @@ func TestImageConversationAssetServiceCleanupExpiredIncludesReferencedAssets(t *
 	if err != nil {
 		t.Fatalf("Access(old) error = %v", err)
 	}
-	oldTime := time.Now().Add(-48 * time.Hour)
+	oldTime := time.Now().Add(-age)
 	if err := os.Chtimes(oldAccess.Path, oldTime, oldTime); err != nil {
 		t.Fatalf("Chtimes(old) error = %v", err)
 	}
+	return oldAsset, newAsset
+}
+
+func TestImageConversationAssetServiceCleanupExpiredIncludesReferencedAssets(t *testing.T) {
+	assets := NewImageConversationAssetService(t.TempDir())
+	oldAsset, newAsset := storeOldAndRecentAssets(t, assets, 48*time.Hour)
 
 	result, err := assets.CleanupExpired(1)
 	if err != nil {
@@ -646,24 +650,7 @@ func TestImageConversationAssetServiceCleanupExpiredIncludesReferencedAssets(t *
 
 func TestImageConversationAssetServiceCleanupToMaxBytesRemovesOldestFirst(t *testing.T) {
 	assets := NewImageConversationAssetService(t.TempDir())
-	oldAsset, err := storeConversationAsset(assets, "owner", "old.png", imageConversationAssetTestPNG(t))
-	if err != nil {
-		t.Fatalf("Store(old) error = %v", err)
-	}
-	newData := append([]byte(nil), imageConversationAssetTestPNG(t)...)
-	newData[len(newData)-1] ^= 1
-	newAsset, err := storeConversationAsset(assets, "owner", "new.png", newData)
-	if err != nil {
-		t.Fatalf("Store(new) error = %v", err)
-	}
-	oldAccess, err := assets.Access(oldAsset.AssetPath, "owner", false)
-	if err != nil {
-		t.Fatalf("Access(old) error = %v", err)
-	}
-	oldTime := time.Now().Add(-time.Hour)
-	if err := os.Chtimes(oldAccess.Path, oldTime, oldTime); err != nil {
-		t.Fatalf("Chtimes(old) error = %v", err)
-	}
+	oldAsset, newAsset := storeOldAndRecentAssets(t, assets, time.Hour)
 
 	result, err := assets.CleanupToMaxBytes(newAsset.Size)
 	if err != nil {
@@ -756,7 +743,6 @@ func TestImageConversationAssetFilesystemScansAllowMissingDirectories(t *testing
 
 func TestImageConversationHistoryMergeAssetizesBeforeAcceptedHash(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	rows := backend.(storage.ImageConversationBackend)
 	assets := NewImageConversationAssetService(t.TempDir())
 	history := NewImageConversationHistoryService(backend)
 	history.SetConversationAssetService(assets)
@@ -767,7 +753,7 @@ func TestImageConversationHistoryMergeAssetizesBeforeAcceptedHash(t *testing.T) 
 	if err != nil || len(acknowledgements) != 1 || !acknowledgements[0].Accepted {
 		t.Fatalf("initial merge acknowledgements=%#v generation=%d error=%v", acknowledgements, generation, err)
 	}
-	record, exists, err := rows.Load(context.Background(), ownerID, "assetized-merge")
+	record, exists, err := backend.Load(context.Background(), ownerID, "assetized-merge")
 	if err != nil || !exists {
 		t.Fatalf("Load() record=%#v exists=%v error=%v", record, exists, err)
 	}
@@ -849,7 +835,6 @@ func TestImageConversationHistoryBatchPreflightRejectsBeforeWritingAnyAsset(t *t
 
 func TestImageConversationHistoryDetailLazyAssetizationUpdatesAcceptedHash(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	rows := backend.(storage.ImageConversationBackend)
 	ownerID := "lazy-asset-owner"
 	item := imageConversationAssetHistoryItem(t, "lazy-asset", 7, "success")
 	withoutAssets := NewImageConversationHistoryService(backend)
@@ -857,7 +842,7 @@ func TestImageConversationHistoryDetailLazyAssetizationUpdatesAcceptedHash(t *te
 	if err != nil || !acknowledgements[0].Accepted {
 		t.Fatalf("seed merge acknowledgements=%#v error=%v", acknowledgements, err)
 	}
-	before, exists, err := rows.Load(context.Background(), ownerID, "lazy-asset")
+	before, exists, err := backend.Load(context.Background(), ownerID, "lazy-asset")
 	if err != nil || !exists || !bytes.Contains(before.Data, []byte("data:image")) {
 		t.Fatalf("seed record=%#v exists=%v error=%v", before, exists, err)
 	}
@@ -873,7 +858,7 @@ func TestImageConversationHistoryDetailLazyAssetizationUpdatesAcceptedHash(t *te
 	if !strings.HasPrefix(reference["dataUrl"].(string), ImageConversationAssetURLPrefix) {
 		t.Fatalf("lazy detail reference = %#v", reference)
 	}
-	after, exists, err := rows.Load(context.Background(), ownerID, "lazy-asset")
+	after, exists, err := backend.Load(context.Background(), ownerID, "lazy-asset")
 	if err != nil || !exists || after.Revision != before.Revision || after.StorageVersion != before.StorageVersion+1 || after.AcceptedHash == before.AcceptedHash {
 		t.Fatalf("lazy rewritten record before=%#v after=%#v exists=%v error=%v", before, after, exists, err)
 	}
@@ -885,7 +870,7 @@ func TestImageConversationHistoryDetailLazyAssetizationUpdatesAcceptedHash(t *te
 	if err != nil || len(replayed) != 1 || !replayed[0].Accepted || replayed[0].ActualRevision != 7 {
 		t.Fatalf("same revision replay acknowledgements=%#v error=%v", replayed, err)
 	}
-	unchanged, _, _ := rows.Load(context.Background(), ownerID, "lazy-asset")
+	unchanged, _, _ := backend.Load(context.Background(), ownerID, "lazy-asset")
 	if unchanged.StorageVersion != after.StorageVersion {
 		t.Fatalf("idempotent replay rewrote row: before=%d after=%d", after.StorageVersion, unchanged.StorageVersion)
 	}

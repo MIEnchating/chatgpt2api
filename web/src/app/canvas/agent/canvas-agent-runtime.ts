@@ -17,7 +17,6 @@ export type RunCanvasAgentInput = {
   model: string;
   apiMode?: TextAPIMode;
   callMethodId?: string;
-  reasoningEnabled?: boolean;
   stream?: boolean;
   contextCheckpoint?: string;
   activeSkills?: AgentSkill[];

@@ -18,8 +18,7 @@ type CanvasAgentTextTaskDetail struct {
 
 // Read the task and its target from the same workspace snapshot.
 func (s *CanvasDocumentService) AgentTextTaskDetail(ownerID, projectID, sessionID, taskID string, revision int) (CanvasAgentTextTaskDetail, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	document, history, err := s.agentHistoryIndexLocked(ownerID, projectID)
 	if err != nil {
 		return CanvasAgentTextTaskDetail{}, err
@@ -252,6 +251,10 @@ func (w *canvasAgentWorker) draftCanvasTextTasks(call map[string]any) (map[strin
 		ids = append(ids, id)
 		tasks[id] = task
 	}
+	roles := agentStrings(agentMap(call["arguments"])["roles"])
+	if len(roles) > 0 && len(roles) != len(ids) {
+		return agentError("invalid_text_task", "分工数量必须与任务数量一致"), nil
+	}
 	for _, task := range tasks {
 		setCanvasTextTaskStatus(task, "in_progress")
 		task["ownerRunId"], task["ownerCallId"] = w.req.ID, call["id"]
@@ -260,7 +263,7 @@ func (w *canvasAgentWorker) draftCanvasTextTasks(call map[string]any) (map[strin
 		return nil, err
 	}
 	delegation := util.CopyMap(call)
-	delegation["arguments"] = map[string]any{"nodeIds": ids, "question": "按各任务的修改要求起草"}
+	delegation["arguments"] = map[string]any{"nodeIds": ids, "question": "按各任务的修改要求起草", "roles": roles}
 	result, err := w.reviewCanvasNodes(delegation, tasks)
 	if err != nil {
 		return nil, err

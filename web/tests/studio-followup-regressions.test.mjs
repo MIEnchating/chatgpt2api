@@ -1,6 +1,6 @@
+import { compileModule, sourceFile, sourceHandler } from "./source-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import ts from "typescript";
 import * as imageOptions from "../src/lib/image-options.ts";
 import { isRetryableTaskPollError } from "../src/lib/generation-task-contract.ts";
@@ -17,11 +17,7 @@ import { studioRetryRoute, videoTurnFieldsFromNormalizedRequest } from "../src/a
 import { imageConversationHasActiveTurn, canDispatchImageTurn, canStartImageConversationQueueRunner } from "../src/lib/image-task-state.ts";
 import { DEFAULT_PROMPT_MARKET_SOURCES, normalizePromptMarketSources } from "../src/app/image/banana-prompts.ts";
 
-const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/image/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const submission = ts.transpileModule(
-  readFileSync(new URL("../src/app/image/studio-task-submission.ts", import.meta.url), "utf8"),
-  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } },
-).outputText;
+const submission = compileModule("../src/app/image/studio-task-submission.ts");
 
 function studioSubmitter(api, timer = callback => callback()) {
   const exports = {};
@@ -58,32 +54,13 @@ test("Google image submission sends its saved conversation identity and bypasses
 });
 
 // Execute source functions with deferred API boundaries to exercise races.
-function extract(name, context, sourceFile = source) {
-  context = { videoModelRequiresHTTPSReferences, videoWorkbenchDisplaySeconds, isPublicHTTPSReferenceURL, usesNativeGeminiImageConversation, ...context };
-  let expression;
-  function visit(node) {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) expression = node.getText(sourceFile);
-    if (ts.isVariableDeclaration(node) && node.name.getText(sourceFile) === name) {
-      const value = node.initializer;
-      expression = ts.isCallExpression(value) && ["useCallback", "useMemo"].includes(value.expression.getText(sourceFile))
-        ? value.arguments[0].getText(sourceFile) : value.getText(sourceFile);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(sourceFile);
-  assert.ok(expression, `Missing function ${name}`);
-  const code = ts.transpile(`const handler = ${expression};`, { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${code}\nreturn handler;`)(...Object.values(context));
-}
-
-function deferred() {
-  let resolve;
-  return { promise: new Promise(done => { resolve = done; }), resolve: value => resolve(value) };
+function extract(name, context, path = "../src/app/image/page.tsx") {
+  return sourceHandler(path, name, { videoModelRequiresHTTPSReferences, videoWorkbenchDisplaySeconds, isPublicHTTPSReferenceURL, usesNativeGeminiImageConversation, ...context });
 }
 
 for (const name of ["buildReferenceImagesFromUrls", "buildReferenceImageFromStoredImage", "ensureReferenceImageAsset"]) {
   test(`${name} stops before upload when the session expires during download`, async () => {
-    const download = deferred();
+    const download = Promise.withResolvers();
     let current = true;
     let uploads = 0;
     const guard = () => { if (!current) throw new DOMException("Session changed", "AbortError"); };
@@ -122,10 +99,10 @@ test("queue recovery waits for model contracts before touching active tasks", as
 
 test("history recovery stops between saves after an account change", async () => {
   const saved = [];
-  const firstSave = deferred();
+  const firstSave = Promise.withResolvers();
   const active = { current: true };
   const revision = { current: 0 };
-  const done = deferred();
+  const done = Promise.withResolvers();
   const recover = extract("recoverLoadedItems", {
     cancelled: false, pageActiveRef: active, session: { key: "a" },
     getCachedAuthSession: () => ({ key: active.current ? "a" : "b" }),
@@ -146,7 +123,7 @@ test("history recovery stops between saves after an account change", async () =>
 
 test("a video submission cancelled in flight runs compensation", async () => {
   let allowed = true;
-  const response = deferred();
+  const response = Promise.withResolvers();
   const cancellations = [];
   const { createStudioTaskSubmitter, ImageTaskDispatchAbortedError } = studioSubmitter({
     createVideoGenerationTask: () => response.promise,
@@ -164,8 +141,8 @@ test("a video submission cancelled in flight runs compensation", async () => {
 });
 
 test("video queue does not upload a reference downloaded by an expired session", async () => {
-  const download = deferred();
-  const downloading = deferred();
+  const download = Promise.withResolvers();
+  const downloading = Promise.withResolvers();
   const active = { current: true };
   const epoch = { current: 0 };
   let uploads = 0;
@@ -269,7 +246,7 @@ test("video submit validates and normalizes the displayed duration for a stale d
 });
 
 test("canvas prompt loading preserves explicitly disabled built-in sources", async () => {
-  const canvasSource = ts.createSourceFile("side-panel.tsx", readFileSync(new URL("../src/app/canvas/canvas-side-panel.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const canvasSource = "../src/app/canvas/canvas-side-panel.tsx";
   const configured = DEFAULT_PROMPT_MARKET_SOURCES.map(item => ({ ...item, enabled: false }));
   const load = extract("loadSidePanelPrompts", {
     sidePanelPromptCache: new Map(), cachedSidePanelPrompts: () => null, sidePanelPromptRequests: new Map(),
@@ -286,7 +263,7 @@ test("canvas prompt loading preserves explicitly disabled built-in sources", asy
 
 for (const stage of ["configuration", "prompts"]) {
   test(`closing the prompt market prevents late ${stage} from changing state`, async () => {
-    const marketSource = ts.createSourceFile("market.tsx", readFileSync(new URL("../src/app/image/components/image-prompt-market.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const marketSource = sourceFile("../src/app/image/components/image-prompt-market.tsx");
     let effect;
     function visit(node) {
       if (ts.isCallExpression(node) && node.expression.getText(marketSource) === "useEffect"
@@ -297,7 +274,7 @@ for (const stage of ["configuration", "prompts"]) {
     }
     visit(marketSource);
     assert.ok(effect);
-    const response = deferred();
+    const response = Promise.withResolvers();
     let promptsRequested = 0;
     const commits = [];
     const context = {
@@ -321,7 +298,7 @@ for (const stage of ["configuration", "prompts"]) {
 test("compensating cancellation stops after the session changes during its delay", async () => {
   let current = true;
   let allowed = true;
-  const response = deferred();
+  const response = Promise.withResolvers();
   const cancelled = [];
   const { createStudioTaskSubmitter, ImageTaskDispatchAbortedError } = studioSubmitter({
     createVideoGenerationTask: () => response.promise,
@@ -340,7 +317,7 @@ test("compensating cancellation stops after the session changes during its delay
 });
 
 test("first and last frame uploads keep the remaining slot busy", async () => {
-  const uploads = [deferred(), deferred()];
+  const uploads = [Promise.withResolvers(), Promise.withResolvers()];
   const busy = [];
   let next = 0;
   const upload = extract("handleVideoFrameFileChange", {
@@ -367,7 +344,7 @@ const videoUploadDraft = {
 };
 
 test("an obsolete upload cannot decrement a new draft's pending count", async () => {
-  const old = deferred();
+  const old = Promise.withResolvers();
   const epoch = { current: 0 };
   const count = { current: 0 };
   const busy = [];
@@ -388,7 +365,7 @@ test("an obsolete upload cannot decrement a new draft's pending count", async ()
 
 for (const kind of ["video", "audio"]) {
   test(`${kind} upload remains busy until all concurrent files finish`, async () => {
-    const uploads = [deferred(), deferred()];
+    const uploads = [Promise.withResolvers(), Promise.withResolvers()];
     const busy = [];
     let next = 0;
     const context = {
@@ -418,7 +395,7 @@ for (const kind of ["video", "audio"]) {
 }
 
 test("delayed audio inspection counts another upload that already completed", async () => {
-  const inspections = [deferred(), deferred()];
+  const inspections = [Promise.withResolvers(), Promise.withResolvers()];
   const metadata = { current: new Map() };
   let next = 0;
   let uploads = 0;
@@ -483,7 +460,7 @@ for (const outcome of ["success", "download-error", "session-change", "replaced-
     original.taskId = "completed-video";
     original.canRecoverVideo = true;
     original.error = "视频已生成但保存失败: video content returned status 502";
-    const response = deferred();
+    const response = Promise.withResolvers();
     const session = { current: "original-session" };
     let downloads = 0;
     const retry = extract("handleRetryImage", {
@@ -655,11 +632,11 @@ for (const align of [false, true]) {
       const request = extract(requestName, context);
       assert.equal(request.size, expected);
       const stored = helpers.serializeImageSizeSelection(helpers.applyNormalizedCustomImageSize(request.selection, request.size));
-      const queued = extract("activeTurnSizeRequest", { ...helpers, activeTurn: { model: "image", size: request.size, sizeSelection: stored } });
+      const queued = extract("activeTurnSizeRequest", { ...helpers, target: { model: "image", size: request.size, sizeSelection: stored } });
       assert.equal(queued.size, expected);
       assert.equal(queued.upstreamSize, expected);
     }
-    const panel = ts.createSourceFile("image-settings-panel.tsx", readFileSync(new URL("../src/components/generation/image-settings-panel.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const panel = "../src/components/generation/image-settings-panel.tsx";
     const preview = extract("computedSize", { ...helpers, value: { ...selection, snapToMultiple16: align } }, panel);
     assert.equal(preview, expected);
   });
@@ -757,7 +734,7 @@ test("market image selection appends within model limits and ignores closed or s
   for (const state of ["append", "full", "closed", "switched"]) {
     const refs = [{ name: "original" }];
     const errors = [];
-    const preview = deferred();
+    const preview = Promise.withResolvers();
     const context = {
       marketTarget: "reference", composerMode: "image", imageModel: "model", videoModel: "", videoReferenceImageURLs: [],
       promptApplyRequestIdRef: { current: 0 }, referenceUploadEpochRef: { current: 0 }, referenceUploadPendingCountRef: { current: 0 },
@@ -777,4 +754,82 @@ test("market image selection appends within model limits and ignores closed or s
     assert.deepEqual(context.referenceImagesRef.current.map(file => file.name), state === "append" ? ["original", "cover"] : ["original"]);
     assert.deepEqual(errors, state === "full" ? ["full"] : []);
   }
+});
+
+test("a delayed library selection cannot replace a newer draft or partially apply text", async () => {
+  for (const state of ["switched", "typed", "closed", "incomplete"]) {
+    const upload = Promise.withResolvers();
+    const draft = { selectedConversationId: "first", imagePrompt: "old", composerMode: "image", imageModel: "model", videoModel: "" };
+    const pendingCount = { current: 0 };
+    const request = { current: 0 };
+    const errors = [];
+    const apply = extract("handleApplyMarketPrompt", {
+      ...draft, composerSubmissionStateRef: { current: draft }, useStableCallback: callback => callback,
+      promptApplyRequestIdRef: request, referenceUploadEpochRef: { current: 0 }, referenceUploadPendingCountRef: pendingCount,
+      marketReferenceError: () => "", buildReferenceImagesFromUrls: () => upload.promise,
+      setReferenceImages: () => assert.fail("Unexpected attachment"), setImagePrompt: () => assert.fail("Unexpected prompt change"),
+      toast: { loading() {}, dismiss() {}, error: error => errors.push(error) },
+    });
+    const pending = apply({ prompt: "replacement", referenceImageUrls: ["one.png", "two.png"] });
+    assert.equal(pendingCount.current, 2);
+    if (state === "switched") draft.selectedConversationId = "second";
+    if (state === "typed") draft.imagePrompt = "newer";
+    if (state === "closed") request.current++;
+    upload.resolve(state === "incomplete" ? [{}] : [{}, {}]);
+    await pending;
+    assert.equal(pendingCount.current, 0);
+    assert.deepEqual(errors, state === "incomplete" ? ["未能载入全部参考图"] : []);
+  }
+});
+
+test("comparison dispatches models concurrently with separate credentials and failure states", async () => {
+  const requests = [];
+  const slow = Promise.withResolvers();
+  const { createStudioTaskSubmitter } = studioSubmitter({
+    createImageGenerationTask: async (...args) => {
+      requests.push(args);
+      if (args[0] === "a") return slow.promise;
+      throw new Error("unsupported request");
+    },
+  });
+  const options = studioSubmissionOptions({ mode: "generate", images: [{ taskId: "a", model: "first" }, { taskId: "b", model: "second" }] });
+  options.comparison = ["first", "second"].map((model, index) => ({
+    target: { model, tokenName: model + "-key" },
+    image: { ...options.image, size: index ? "9:16" : "1024x1024" },
+  }));
+  const pending = createStudioTaskSubmitter(options)([{ taskId: "a", count: 1 }, { taskId: "b", count: 1 }]);
+  assert.deepEqual(requests.map(args => [args[1], args[2], args[3], args[15]]), [
+    ["fixture", "first", "1024x1024", "first-key"], ["fixture", "second", "9:16", "second-key"],
+  ]);
+  slow.resolve({ id: "a" });
+  const { submitted, failed } = await pending;
+  assert.deepEqual(submitted, [{ id: "a" }]);
+  assert.equal(failed[0].group.taskId, "b");
+});
+
+test("comparison adapts a common ratio and requests clarification for unsupported exact dimensions", async () => {
+  const capabilities = await import("../src/lib/image-model-capabilities.ts");
+  const controls = await import("../src/lib/image-generation-options.ts");
+  const helpers = { ...imageOptions, ...capabilities, ...controls, DEFAULT_IMAGE_OUTPUT_FORMAT: "png", supportsImageOutputCompression: format => format === "jpeg" };
+  for (const name of ["effectiveImageSizeSelection", "buildEffectiveImageSizeRequest", "serializeImageSizeSelection", "restoreImageSizeSelection", "imageOutputFormatForModel", "normalizeOutputCompressionValue", "imageOutputCompressionForFormat", "imageOutputCompressionForModel"]) {
+    helpers[name] = extract(name, helpers);
+  }
+  const target = extract("comparisonImageTarget", helpers);
+  const turn = { size: "9:16", outputFormat: "jpeg", outputCompression: 0, quality: "high", referenceImages: [],
+    sizeSelection: { mode: "ratio", aspectRatio: "9:16", resolution: "2k", customRatio: "", customWidth: "1008", customHeight: "784" } };
+  const grok = target(turn, "grok-imagine-image-2.0", "grok", true);
+  assert.equal(grok.size, "9:16");
+  assert.equal(grok.quality, undefined);
+  assert.equal(grok.outputCompression, undefined);
+  assert.equal(grok.sizeSelection.resolution, "2k");
+  const gpt = target(turn, "gpt-image-2.6-sunburst", "gpt", true);
+  assert.equal(gpt.quality, "high");
+  assert.equal(gpt.outputCompression, 0);
+  assert.match(gpt.size, /^\d+x\d+$/);
+  turn.sizeSelection.mode = "custom";
+  turn.size = "1008x784";
+  assert.throws(() => target(turn, "grok-imagine-image-2.0", "grok", true), /不支持所选尺寸/);
+  const conflict = target({ ...turn, studioAgent: {} }, "grok-imagine-image-2.0", "grok", true);
+  assert.equal(conflict.confirmSize, true);
+  assert.equal(conflict.sizeSelection.mode, "auto");
 });

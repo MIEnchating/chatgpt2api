@@ -36,6 +36,9 @@ func TestCanvasAgentQuestionResumeRestoresLabeledImagesWithoutNewAttachments(t *
 			t.Errorf("turn %d received %d images, want %d", turn, images, wantImages)
 		}
 		if turn < 3 {
+			if turn == 2 {
+				return agentTurn(agentCall("q2", "ask_user_question", map[string]any{"question": "新发现两种不兼容的包装，保留哪一种？", "reason": "产品版本冲突", "kind": "clarification", "options": []string{"新版", "旧版"}})), nil
+			}
 			return agentTurn(agentCall(fmt.Sprintf("q%d", turn), "ask_user_question", map[string]any{"question": "采用正面关门的方案吗？", "reason": "确认交付偏好", "kind": "clarification", "options": []string{"采用正面关门图", "采用开门图"}})), nil
 		}
 		if turn == 3 && !strings.Contains(agentJSON(r.Messages), "用户第二次回答") {

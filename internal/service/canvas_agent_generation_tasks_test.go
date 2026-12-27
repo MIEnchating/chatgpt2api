@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"chatgpt2api/internal/storage"
 )
 
 func TestCanvasAgentGenerationTasksSourcesAndLiveStatus(t *testing.T) {
@@ -28,7 +26,7 @@ func TestCanvasAgentGenerationTasksSourcesAndLiveStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := backend.(storage.JSONDocumentBackend).SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{
+	if err := backend.SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{
 		{"owner_id": "mine", "id": "task-movie", "mode": "video", "status": TaskStatusRunning, "updated_at": now, "created_at": now, "revision": 1},
 		{"owner_id": "other", "id": "task-photo", "mode": "image", "status": TaskStatusSuccess, "updated_at": now, "created_at": now, "revision": 1},
 		{"owner_id": "mine", "id": "unrelated", "mode": "image", "status": TaskStatusSuccess, "updated_at": now, "created_at": now, "revision": 1},

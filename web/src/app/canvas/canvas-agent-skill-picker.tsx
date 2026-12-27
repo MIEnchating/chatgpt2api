@@ -62,7 +62,7 @@ function SkillPicker({ onItemsChange, selectedIds, onChange, disabled, compact, 
     setLoading(true);
     void fetchAgentSkills(false, controller.signal).then(({ items }) => {
       if (controller.signal.aborted || getCachedAuthSession()?.key !== sessionKey) return;
-      const enabled = items.filter(item => item.enabled);
+      const enabled = items.filter(item => item.enabled && !item.memory);
       setItems(enabled);
       onItemsChange?.(enabled);
       setError("");
@@ -172,7 +172,7 @@ function SkillManager({ open, onClose, context }: { context?: SkillDraftContext;
       await operation(controller.signal);
       if (controller.signal.aborted || getCachedAuthSession()?.key !== sessionKey) return;
       setEditorOpen(false); setDeleteID(""); setRefresh((value) => value + 1);
-      toast.success("Skill 已保存");
+      toast.success("更改已保存");
     } catch (error) {
       if (!controller.signal.aborted && getCachedAuthSession()?.key === sessionKey) toast.error(error instanceof Error ? error.message : "Skill 操作失败");
     } finally {
@@ -214,11 +214,12 @@ function SkillManager({ open, onClose, context }: { context?: SkillDraftContext;
 
   return <Dialog open={open} onOpenChange={(value) => { if (!value && !busy) { invalidateRead(); setEditorOpen(false); setDeleteID(""); onClose(); } }}>
     {open ? <DialogContent className="w-[min(94vw,768px)] sm:max-w-none">
-      <DialogHeader><DialogTitle>Skill 管理</DialogTitle><DialogDescription>维护可复用的创作规则。个人 Skill 随账号保存，系统 Skill 由管理员维护。</DialogDescription></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
+      <DialogHeader><DialogTitle>Skill 管理</DialogTitle><DialogDescription>启用的个人记忆自动用于各项目的内置画布创作，最多 10 条。Skill 需手动选择。候选经你审核启用后生效。</DialogDescription></DialogHeader><ScrollArea data-slot="dialog-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
       <div className="flex flex-wrap items-center gap-2">
         <Toggle type="button"  pressed={!system} disabled={busy} onClick={() => { invalidateRead(); setSystem(false); setEditorOpen(false); setDeleteID(""); }}>个人</Toggle>
         {admin ? <Toggle type="button"  pressed={system} disabled={busy} onClick={() => { invalidateRead(); setSystem(true); setEditorOpen(false); setDeleteID(""); }}>系统</Toggle> : null}
         <Button type="button" variant="outline" disabled={busy} onClick={() => { invalidateRead(); setEditing(null); setDraft(blankSkill()); setEditorOpen(true); }}><Plus />新建</Button>
+        {!system ? <Button type="button" variant="outline" disabled={busy} onClick={() => { invalidateRead(); setEditing(null); setDraft({ ...blankSkill(), memory: true }); setEditorOpen(true); }}>新建记忆</Button> : null}
         <Button type="button" variant="outline" disabled={busy} onClick={() => importRef.current?.click()}><Upload />导入 Markdown</Button>
         {context && !system && !editorOpen ? generating ?
           <Button type="button" variant="outline" onClick={() => mutationRef.current?.abort()}><Spinner />停止生成</Button>
@@ -235,14 +236,45 @@ function SkillManager({ open, onClose, context }: { context?: SkillDraftContext;
       {editorOpen ? <FieldSet disabled={busy || reading} className="space-y-3">
         <LabeledField className="grid gap-1 text-sm" label={<span>名称（必填）</span>}>{(fieldId) => <><Input id={fieldId} required value={draft.name} maxLength={80} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></>}</LabeledField>
         <LabeledField className="grid gap-1 text-sm" label={<span>说明</span>}>{(fieldId) => <><Input id={fieldId} value={draft.description} maxLength={500} onChange={(event) => setDraft({ ...draft, description: event.target.value })} /></>}</LabeledField>
-        <LabeledField className="grid gap-1 text-sm" label={<span>创作规则（必填）</span>}>{(fieldId) => <><Textarea id={fieldId} required aria-label="创作规则" value={draft.content} className="min-h-40 sm:min-h-64" rows={8} onChange={(event) => setDraft({ ...draft, content: event.target.value })} placeholder="描述适用场景、创作步骤、输出格式和约束。" /></>}</LabeledField>
+        <LabeledField className="grid gap-1 text-sm" label={draft.memory ? "个人记忆（必填，最多 320 字）" : "创作规则（必填）"}>{(fieldId) => <><Textarea id={fieldId} required aria-label={draft.memory ? "个人记忆" : "创作规则"} maxLength={draft.memory ? 320 : undefined} value={draft.content} className="min-h-40 sm:min-h-64" rows={8} onChange={(event) => setDraft({ ...draft, content: event.target.value })} placeholder={draft.memory ? "例如，产品海报默认使用竖版构图。" : "描述适用场景、创作步骤、输出格式和约束。"} /></>}</LabeledField>
+        {editing?.candidate ? <p className="text-sm">这是 Agent 提取的候选。请先检查内容，移除项目专属信息，再决定是否启用。</p> : null}
+        {editing?.suggestion ? <Card className="gap-2 p-3">
+          <p className="text-sm font-medium">Agent 修改建议</p>
+          <p className="whitespace-pre-wrap break-words text-sm">{editing.suggestion}</p>
+          <Button type="button" variant="outline" size="sm" onClick={() => setDraft({ ...draft, content: editing.suggestion ?? draft.content })}>将建议填入正文</Button>
+          <p className="text-xs text-muted-foreground">保存后以编辑框内容为准，并清除此建议。</p>
+        </Card> : null}
+        {editing?.previous ? <div className="space-y-1">
+          <Button type="button" variant="outline" size="sm" onClick={() => setDraft({ ...draft, ...editing.previous })}>恢复上一版到编辑框</Button>
+          <p className="text-xs text-muted-foreground">保存后生效，只保留上一版。</p>
+        </div> : null}
         <Label className="flex items-center gap-2 text-sm"><Checkbox checked={draft.enabled} onCheckedChange={(checked) => setDraft({ ...draft, enabled: checked === true })} />启用</Label>
         {system ? <div className="space-y-2"><Button type="button" variant="outline" size="sm" onClick={() => attachmentRef.current?.click()}><FilePlus2 />添加附属文件</Button><input ref={attachmentRef} type="file" accept=".md,.txt" multiple hidden onChange={(event) => { void addAttachments(event.target.files); event.target.value = ""; }} /><p className="text-xs text-muted-foreground">在创作规则中引用下面的相对路径，Agent 会按需读取。</p><AttachmentGroup className="flex-wrap overflow-x-visible">{Object.keys(draft.files || {}).map((path) => <Attachment key={path} size="sm" className="w-full">
           <AttachmentMedia><FileText /></AttachmentMedia><AttachmentContent><AttachmentTitle data-tooltip={path}>{path}</AttachmentTitle></AttachmentContent>
           <AttachmentActions><AttachmentAction aria-label={`移除 ${path}`} disabled={busy || reading} onClick={() => setDraft((current) => ({ ...current, files: Object.fromEntries(Object.entries(current.files || {}).filter(([key]) => key !== path)) }))}><X /></AttachmentAction></AttachmentActions>
         </Attachment>)}</AttachmentGroup></div> : null}
       </FieldSet> : <div className="space-y-2">
-        {loading ? <LoadingState className="h-auto" label="正在加载 Skill" /> : error ? <ErrorAlert><AlertDescription>{error}</AlertDescription><Button type="button" variant="ghost" onClick={() => setRefresh((value) => value + 1)}>重试</Button></ErrorAlert> : !items.length ? <EmptyState compact title="暂无 Skill" description="可以新建或导入 Markdown。" /> : items.map((skill) => <Card key={skill.id} className="p-3 gap-0"><div className="flex items-center gap-2"><div className="min-w-0 flex-1"><p className="text-sm font-medium">{skill.name}{!skill.enabled ? "（已停用）" : ""}</p><p className="text-xs text-muted-foreground">{skill.description}</p></div><Button type="button" size="icon" variant="ghost" disabled={busy} aria-label={`编辑 ${skill.name}`} onClick={() => { invalidateRead(); setEditing(skill); setDraft({ name: skill.name, description: skill.description, content: skill.content, enabled: skill.enabled, files: skill.files || {} }); setEditorOpen(true); }}><Pencil /></Button><Button type="button" size="icon" variant="ghost" disabled={busy} aria-label={`删除 ${skill.name}`} onClick={() => setDeleteID(skill.id)}><Trash2 /></Button></div></Card>)}
+        {loading ? <LoadingState className="h-auto" label="正在加载 Skill" /> : error ? <ErrorAlert><AlertDescription>{error}</AlertDescription><Button type="button" variant="ghost" onClick={() => setRefresh((value) => value + 1)}>重试</Button></ErrorAlert> : !items.length ? <EmptyState compact title="暂无 Skill" description="可以新建或导入 Markdown。" /> : items.map((skill) => (
+          <Card key={skill.id} className="gap-2 p-3">
+            <div className="flex items-center gap-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="break-words text-sm font-medium">{skill.name}</span>
+                  {skill.memory ? <Badge variant="secondary">个人记忆</Badge> : null}
+                  {skill.candidate || skill.suggestion ? <Badge variant="outline">{skill.candidate ? "待审核" : "有修改建议"}</Badge> : !skill.enabled ? <Badge variant="outline">已停用</Badge> : null}
+                </div>
+                <p className="line-clamp-2 break-words text-xs text-muted-foreground">{skill.memory || skill.candidate ? skill.content : skill.description}</p>
+              </div>
+              <Button type="button" size="icon" variant="ghost" disabled={busy} aria-label={`编辑 ${skill.name}`} onClick={() => {
+                invalidateRead();
+                setEditing(skill);
+                setDraft({ name: skill.name, description: skill.description, content: skill.content, enabled: skill.enabled, memory: skill.memory, files: skill.files || {} });
+                setEditorOpen(true);
+              }}><Pencil /></Button>
+              <Button type="button" size="icon" variant="ghost" disabled={busy} aria-label={`删除 ${skill.name}`} onClick={() => setDeleteID(skill.id)}><Trash2 /></Button>
+            </div>
+          </Card>
+        ))}
       </div>}
       {editorOpen ? <DialogFooter>
         <Button type="button" variant="outline" disabled={busy || reading} onClick={() => { invalidateRead(); setEditorOpen(false); }}>取消</Button>
@@ -252,8 +284,8 @@ function SkillManager({ open, onClose, context }: { context?: SkillDraftContext;
     <ConfirmDialog
       open={Boolean(deleteID)}
       onOpenChange={(open) => { if (!open) setDeleteID(""); }}
-      title="删除 Skill？"
-      description="删除后，该 Skill 将不再供 Agent 使用。"
+      title={items.find((item) => item.id === deleteID)?.memory ? "删除个人记忆？" : "删除 Skill？"}
+      description="删除后，该条目、修改建议和上一版都会移除，已有对话记录不变。"
       confirmLabel="删除"
       destructive
       busy={busy}

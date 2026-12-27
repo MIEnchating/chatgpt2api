@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	models "chatgpt2api/internal/model"
 	"chatgpt2api/internal/util"
 )
 
@@ -31,7 +32,7 @@ func TestNativeChatToolHistoryAndSignatures(t *testing.T) {
 			if len(calls) != 1 {
 				t.Fatal(data)
 			}
-			_, body, err := ChatTaskRequest(map[string]any{"api_mode": mode, "model": "native-test", "messages": []map[string]any{{"role": "system", "content": "rules"}, {"role": "user", "content": "read"}, {"role": "assistant", "tool_calls": calls, "response_items": data["response_items"]}, {"role": "tool", "tool_call_id": calls[0]["id"], "content": "{\"value\":1}"}}, "tools": []map[string]any{{"type": "function", "function": map[string]any{"name": "read", "parameters": map[string]any{"type": "object"}}}}, "tool_choice": "required"})
+			_, body, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"api_mode": mode, "model": "native-test", "messages": []map[string]any{{"role": "system", "content": "rules"}, {"role": "user", "content": "read"}, {"role": "assistant", "tool_calls": calls, "response_items": data["response_items"]}, {"role": "tool", "tool_call_id": calls[0]["id"], "content": "{\"value\":1}"}}, "tools": []map[string]any{{"type": "function", "function": map[string]any{"name": "read", "parameters": map[string]any{"type": "object"}}}}, "tool_choice": "required"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -83,11 +84,11 @@ func TestNativeStreamsRequireTerminalAndPreserveWhitespace(t *testing.T) {
 }
 func TestNativeChatImageAndValidation(t *testing.T) {
 	for _, mode := range []string{"messages", "gemini"} {
-		path, body, err := ChatTaskRequest(map[string]any{"api_mode": mode, "model": "example", "stream": true, "messages": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,aW1hZ2U="}}}}}})
+		path, body, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"api_mode": mode, "model": "example", "stream": true, "messages": []map[string]any{{"role": "user", "content": []map[string]any{{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64,aW1hZ2U="}}}}}})
 		if err != nil || body == nil || (mode == "gemini" && path != "/v1beta/models/example:streamGenerateContent?alt=sse") {
 			t.Fatalf("%s %#v %v", path, body, err)
 		}
-		if _, _, err = ChatTaskRequest(map[string]any{"api_mode": mode, "model": "example", "reasoning_effort": "high"}); err == nil {
+		if _, _, err = ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"api_mode": mode, "model": "example", "reasoning_effort": "high"}); err == nil {
 			t.Fatal("accepted unsupported effort")
 		}
 	}

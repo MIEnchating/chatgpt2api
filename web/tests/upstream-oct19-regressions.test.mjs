@@ -1,26 +1,13 @@
+import { sourceHandler as callback } from "./source-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { createMaskEditTurn, imageMaskEditPrompt } from "../src/lib/image-mask-edit.ts";
 
-function callback(path, name, context) {
-  const source = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let expression;
-  const visit = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) expression = node.getText(source).replace(/^export /, "");
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) expression = `const ${name} = ${node.initializer.getText(source)};`;
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  assert.ok(expression, `Missing ${name}`);
-  const code = ts.transpile(expression.replaceAll("import.meta.url", JSON.stringify(new URL(path, import.meta.url).href)), { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${code}\nreturn ${name};`)(...Object.values(context));
-}
 function sourceTurn() {
   return {
     id: "original", model: "image-model", prompt: "Original prompt", mode: "generate", count: 3, size: "1536x1024",
     sizeSelection: { mode: "custom", customWidth: "1536", customHeight: "1024" }, quality: "high", outputFormat: "webp", outputCompression: 88,
+    imageOptions: { background: "opaque", markup: "data:image/png;base64,abc", image_task: "upscale" },
     apiMode: "responses", imageSystemPrompt: "Original system", stream: true, partialImages: 2,
     responseFormatB64JSON: true, codexCLICompatibility: true, moderation: "low", tokenGroup: "group", tokenName: "key", visibility: "private",
     images: [{ id: "old-output", status: "success", url: "/images/original.webp" }], referenceImages: [],
@@ -34,6 +21,7 @@ test("mask editing creates a fresh queued task without modifying source configur
   const result = createMaskEditTurn(source, "new-turn", "换成红色", source.model, reference, "now");
   assert.deepEqual(source, original);
   for (const key of ["model", "size", "sizeSelection", "quality", "outputFormat", "outputCompression", "apiMode", "imageSystemPrompt", "stream", "partialImages", "responseFormatB64JSON", "codexCLICompatibility", "moderation", "tokenGroup", "tokenName", "visibility"]) assert.deepEqual(result[key], source[key], key);
+  assert.deepEqual(result.imageOptions, { background: "opaque" });
   assert.equal(result.mode, "edit");
   assert.equal(result.source, "image-workbench");
   assert.equal(result.count, 1);

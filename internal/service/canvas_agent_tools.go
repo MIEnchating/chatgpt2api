@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -167,8 +168,10 @@ func (w *canvasAgentWorker) tool(call map[string]any) (map[string]any, error) {
 			w.finalBlocked = true
 			return map[string]any{"ok": true, "status": "error", "text": util.Clean(args["text"])}, nil
 		}
-		if w.state["mediaGenerationDeferred"] != true && (w.hasPendingPlan() || len(agentStrings(w.state["pendingTaskIds"])) > 0) {
-			return agentError("task_incomplete", "计划或媒体任务仍未完成，请核对真实状态后继续执行，需要用户回答时调用 ask_user_question"), nil
+		if steps, pending := w.pendingStepIDs(), agentStrings(w.state["pendingTaskIds"]); w.state["mediaGenerationDeferred"] != true && (len(steps) > 0 || len(pending) > 0) {
+			result := agentError("task_incomplete", "请按未完成步骤核对工具结果并更新计划，查询已提交任务，不重复生成。")
+			result["pendingStepIds"], result["pendingTaskIds"] = steps, pending
+			return result, nil
 		}
 		if w.finalBlocked || w.batchFailed {
 			return agentError("task_incomplete", "仍有未解决的操作错误；请核对已有结果，无法修复时用 finish_task（status=error）说明阻塞并结束本轮"), nil
@@ -739,6 +742,33 @@ func (w *canvasAgentWorker) deleteNode(id string) map[string]any {
 	w.doc.Connections = slices.DeleteFunc(w.doc.Connections, func(c CanvasConnection) bool { return removed[c.FromNodeID] || removed[c.ToNodeID] })
 	return map[string]any{"ok": true, "deletedNodeId": id, "deletedCount": len(removed)}
 }
+func (w *canvasAgentWorker) configureImageNode(n *CanvasNode, args map[string]any) error {
+	generation := w.req.Generation
+	n.GenerationModel = util.Clean(generation["imageModel"])
+	n.GenerationSize = util.Clean(args["size"])
+	n.GenerationCount = util.ToInt(args["count"], 1)
+	n.GenerationQuality = firstNonEmpty(util.Clean(args["quality"]), util.Clean(generation["imageQuality"]))
+	n.GenerationResolution = firstNonEmpty(util.Clean(args["resolution"]), util.Clean(generation["imageResolution"]))
+	if generation["imageDefaults"] == nil {
+		return nil
+	}
+	var defaults CanvasNode
+	if err := json.Unmarshal([]byte(agentJSON(generation["imageDefaults"])), &defaults); err != nil {
+		return fmt.Errorf("图片默认参数无效")
+	}
+	n.GenerationImageOptions = defaults.GenerationImageOptions
+	n.GenerationImageOptions.Markup = ""
+	n.GenerationImageOptions.ImageTask = ""
+	n.GenerationOutputFormat = defaults.GenerationOutputFormat
+	n.GenerationOutputCompression = defaults.GenerationOutputCompression
+	n.GenerationStream = defaults.GenerationStream
+	n.GenerationPartialImages = defaults.GenerationPartialImages
+	n.GenerationSnapToMultiple16 = defaults.GenerationSnapToMultiple16
+	n.GenerationResponseFormatB64JSON = defaults.GenerationResponseFormatB64JSON
+	n.GenerationCodexCLICompatibility = defaults.GenerationCodexCLICompatibility
+	return nil
+}
+
 func (w *canvasAgentWorker) createMedia(name string, args map[string]any) (map[string]any, error) {
 	kind := "image"
 	if name == "generate_video" {
@@ -768,22 +798,12 @@ func (w *canvasAgentWorker) createMedia(name string, args map[string]any) (map[s
 	}
 	switch kind {
 	case "image":
-		n.GenerationModel = model
-		n.GenerationSize = util.Clean(args["size"])
-		n.GenerationCount = util.ToInt(args["count"], 1)
-		n.GenerationQuality = util.Clean(args["quality"])
-		n.GenerationResolution = util.Clean(args["resolution"])
+		if err := w.configureImageNode(&n, args); err != nil {
+			return agentError("invalid_media_parameters", err.Error()), nil
+		}
 		n.GenerationReferenceURLs = sources.Images
 	case "video":
-		n.GenerationVideoModel = model
-		n.GenerationVideoSize = util.Clean(args["size"])
-		n.GenerationVideoSeconds = util.ToInt(args["seconds"], 0)
-		n.GenerationVideoResolution = util.Clean(args["resolution"])
-		audio := canvasAgentVideoAudio(args, w.req.Generation)
-		n.GenerationVideoAudio = &audio
-		videoCapabilities := agentMap(agentMap(w.req.Generation["capabilities"])["video"])
-		n.GenerationVideoParameters, err = normalizeCanvasAgentVideoParameters(videoCapabilities, agentMap(args["videoParameters"]))
-		if err != nil {
+		if err := w.configureVideoNode(&n, args); err != nil {
 			return agentError("invalid_media_parameters", err.Error()), nil
 		}
 		n.GenerationVideoReferenceImages = sources.Images
@@ -998,7 +1018,8 @@ func (w *canvasAgentWorker) generateNode(id string) (map[string]any, error) {
 		return result, err
 	}
 	var updateErr error
-	task, err := w.service.media(withCanvasAgentTaskObserver(w.ctx, func(task map[string]any) error {
+	ctx := context.WithValue(w.ctx, agentMediaPermitKey{}, &w.permit)
+	task, err := w.service.media(withCanvasAgentTaskObserver(ctx, func(task map[string]any) error {
 		if updateErr == nil {
 			updateErr = w.generationTaskSnapshot(job, task)
 		}
@@ -1067,6 +1088,12 @@ func (w *canvasAgentWorker) submissionInputs(n CanvasNode) (CanvasNode, error) {
 		for _, id := range ids {
 			source := w.node(id)
 			if source == nil {
+				continue
+			}
+			// A shot binding tracks ownership. Its full script would mix other scenes into this shot.
+			if source.ScriptProject != nil && slices.ContainsFunc(source.ScriptProject.Shots, func(shot CanvasScriptShot) bool {
+				return shot.ImageNodeID == n.ID || shot.VideoNodeID == n.ID
+			}) {
 				continue
 			}
 			if source.Type == "document" && source.DocumentSource != "" {
@@ -1146,10 +1173,24 @@ func (w *canvasAgentWorker) prepareGeneration(id string) (*canvasAgentGeneration
 		w.record(w.activeCall, map[string]any{"ok": true, "nodeId": id, "taskId": taskID, "status": "loading", "submitted": true})
 	}
 	beforeSubmission := cloneCanvasAgentDocument(w.doc)
-	if err := w.save(); err != nil {
-		return nil, nil, err
+	// Publish parameters with the task ID even when the provider reports no intermediate progress.
+	message := w.assistant()
+	previousSubmissions := message["mediaSubmissions"]
+	if previousTaskID != taskID {
+		w.recordMediaSubmission(node)
 	}
-	if w.canvasChanged || canvasAgentGenerationChanged(beforeSubmission, w.doc, id) {
+	err := w.save()
+	if err != nil || w.canvasChanged || canvasAgentGenerationChanged(beforeSubmission, w.doc, id) {
+		if message != nil && previousTaskID != taskID {
+			if previousSubmissions == nil {
+				delete(message, "mediaSubmissions")
+			} else {
+				message["mediaSubmissions"] = previousSubmissions
+			}
+		}
+		if err != nil {
+			return nil, nil, err
+		}
 		if previousTaskID != taskID {
 			w.state["pendingTaskIds"] = slices.DeleteFunc(agentStrings(w.state["pendingTaskIds"]), func(id string) bool { return id == taskID })
 		}

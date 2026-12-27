@@ -18,7 +18,6 @@ export type CanvasBackendAgentRequest = {
   apiMode: TextAPIMode;
   callMethodId?: string;
   stream: boolean;
-  reasoningEnabled: boolean;
   reasoningEffort?: string;
   configuredSystemPrompt?: string;
   generation: CanvasAgentGenerationConfig;

@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"path"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -17,7 +19,7 @@ import (
 
 const (
 	maxVideoContractDocumentScripts = 24
-	maxVideoContractScriptBytes     = 1 << 20
+	maxVideoContractEntryBytes      = 5 << 20
 	videoContractDynamicPageError   = "文档页面需要 JavaScript 加载，当前未读取到接口正文；请提供公开的文档 JSON、Markdown 或 OpenAPI 链接，或上传文档"
 )
 
@@ -90,10 +92,10 @@ func videoContractHTMLIsLoadingShell(data []byte) bool {
 
 // Recognize the public catalog protocol from the page's own scripts. Scripts are
 // inspected as text only; they never execute and cannot choose arbitrary APIs.
-func discoverVideoContractDynamicCatalog(ctx context.Context, initial fetchedVideoContractDocument, remainingBytes *int, client videoContractHTTPClient) (bool, error) {
+func discoverVideoContractDynamicDocument(ctx context.Context, initial fetchedVideoContractDocument, remainingBytes *int, client videoContractHTTPClient) (string, videoContractImportSource, error) {
 	document, err := html.Parse(bytes.NewReader(initial.data))
 	if err != nil {
-		return false, err
+		return "", videoContractImportSource{}, err
 	}
 	var scripts []*url.URL
 	seen := map[string]bool{}
@@ -134,26 +136,92 @@ func discoverVideoContractDynamicCatalog(ctx context.Context, initial fetchedVid
 		}
 	}
 	walk(document)
-	for index, script := range scripts {
-		if foundList && foundDetail {
-			return true, nil
+	// Prefer the application entry point over large vendor libraries.
+	slices.SortStableFunc(scripts, func(a, b *url.URL) int {
+		priority := func(u *url.URL) int {
+			if strings.HasPrefix(path.Base(u.Path), "index.") {
+				return 0
+			}
+			return 1
 		}
+		return priority(a) - priority(b)
+	})
+	if c, ok := client.(*http.Client); ok {
+		scoped := *c
+		scoped.CheckRedirect = func(r *http.Request, via []*http.Request) error {
+			if len(via) >= 5 || r.URL.User != nil || !sameHTTPOrigin(initial.url, r.URL) {
+				return http.ErrUseLastResponse
+			}
+			if c.CheckRedirect != nil {
+				return c.CheckRedirect(r, via)
+			}
+			return nil
+		}
+		client = &scoped
+	}
+	var chunks []string
+	for index := 0; index < len(scripts) && !(foundList && foundDetail); index++ {
 		if index >= maxVideoContractDocumentScripts || *remainingBytes <= 0 {
-			return false, errors.New("动态文档脚本超过读取数量或大小限制；请提供文档数据接口链接或上传文档")
+			return "", videoContractImportSource{}, errors.New("动态文档脚本超过读取数量或大小限制；请提供文档数据接口链接或上传文档")
 		}
-		page, fetchErr := fetchVideoContractURL(ctx, script.String(), min(*remainingBytes, maxVideoContractScriptBytes), client)
+		limit := maxVideoContractIndexBytes
+		if strings.HasPrefix(path.Base(scripts[index].Path), "index.") {
+			limit = maxVideoContractEntryBytes
+		}
+		page, fetchErr := fetchVideoContractURL(ctx, scripts[index].String(), min(*remainingBytes, limit), client)
+		*remainingBytes -= len(page.data)
 		if ctx.Err() != nil {
-			return false, ctx.Err()
+			return "", videoContractImportSource{}, ctx.Err()
 		}
 		if fetchErr != nil {
+			if chunks != nil || *remainingBytes <= 0 {
+				return "", videoContractImportSource{}, fmt.Errorf("读取动态文档资源失败：%w", fetchErr)
+			}
 			continue
 		}
-		*remainingBytes -= len(page.data)
-		if sameHTTPOrigin(initial.url, page.url) {
-			inspect(page.data)
+		if !sameHTTPOrigin(initial.url, page.url) {
+			continue
 		}
+		inspect(page.data)
+		if foundList && foundDetail {
+			break
+		}
+		if chunks == nil && strings.HasPrefix(path.Base(scripts[index].Path), "index.") {
+			routes := videoDocumentationChunks(page.data, initial.url)
+			if len(routes) > 0 {
+				scripts = append(scripts[:index+1], routes...)
+				chunks = []string{}
+			}
+			continue
+		}
+		if chunks == nil {
+			continue
+		}
+		if match := videoDocsMarkdownPath.FindSubmatch(page.data); match != nil {
+			target := initial.url.ResolveReference(&url.URL{Path: string(match[1])})
+			doc, err := fetchVideoContractURL(ctx, target.String(), *remainingBytes, client)
+			if err != nil {
+				return "", videoContractImportSource{}, err
+			}
+			if !sameHTTPOrigin(initial.url, doc.url) || isVideoContractHTML(doc.contentType, doc.name) {
+				return "", videoContractImportSource{}, errors.New("未获取到同源 Markdown 文档")
+			}
+			*remainingBytes -= len(doc.data)
+			body, err := extractVideoContractDocument(doc.data, doc.name, doc.contentType)
+			if err != nil || body == "" {
+				return "", videoContractImportSource{}, errors.New("Markdown 文档正文无效")
+			}
+			return body, videoContractImportSource{Type: "url", Name: doc.name, documentBytes: maxVideoContractDocumentBytes - *remainingBytes}, nil
+		}
+		chunks = append(chunks, string(page.data))
 	}
-	return foundList && foundDetail, nil
+	if foundList && foundDetail {
+		return fetchVideoContractDynamicCatalog(ctx, initial, *remainingBytes, client)
+	}
+	if content := videoDocumentationTables(chunks); content != "" {
+		return content, videoContractImportSource{Type: "url", Name: initial.url.Hostname() + " 视频接口", Warnings: []string{"已提取视频接口表和示例。示例中的占位名称不能作为可调用的模型 ID。"}, documentBytes: maxVideoContractDocumentBytes - *remainingBytes}, nil
+	}
+	return "", videoContractImportSource{}, nil
 }
 
 type videoContractCatalogEnvelope struct {

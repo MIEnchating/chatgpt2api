@@ -42,8 +42,7 @@ func (s *CanvasDocumentService) AgentHistoryPage(ownerID, projectID, cursor stri
 			return CanvasAgentHistoryPage{}, invalidCanvasDocument("invalid canvas history cursor")
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	document, reference, err := s.agentHistoryIndexLocked(ownerID, projectID)
 	if err != nil {
 		return CanvasAgentHistoryPage{}, err
@@ -71,8 +70,7 @@ func (s *CanvasDocumentService) AgentHistorySession(ownerID, projectID, sessionI
 	if strings.TrimSpace(sessionID) == "" || revision < 0 {
 		return nil, invalidCanvasDocument("history session id and revision are required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	document, reference, err := s.agentHistoryIndexLocked(ownerID, projectID)
 	if err != nil {
 		return nil, err
@@ -177,9 +175,9 @@ func (s *CanvasDocumentService) SearchAgentHistory(ctx context.Context, ownerID,
 		}
 		position = next
 	}
-	s.mu.Lock()
+	unlock := s.lockWorkspace(ownerID)
 	document, reference, err := s.agentHistoryIndexLocked(ownerID, projectID)
-	s.mu.Unlock()
+	unlock()
 	if err != nil {
 		return CanvasAgentHistorySearchPage{}, err
 	}

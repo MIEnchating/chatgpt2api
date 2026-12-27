@@ -1,30 +1,13 @@
+import { evaluateExpression, sourceFile, sourceHandler } from "./source-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import ts from "typescript";
 
-const sources = Object.fromEntries(["users", "rbac"].map(name => [name, ts.createSourceFile(`${name}.tsx`, readFileSync(new URL(`../src/app/${name}/page.tsx`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)]));
-
-function compile(expression, context) {
-  const code = ts.transpile(`const callback = ${expression};`, { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${code}\nreturn callback;`)(...Object.values(context));
-}
+const sources = Object.fromEntries(["users", "rbac"].map(name => [name, sourceFile(`../src/app/${name}/page.tsx`)]));
 
 // Execute production callbacks with deferred API responses and shared refs.
 function callback(domain, name, context) {
-  const source = sources[domain];
-  let expression;
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
-      const value = node.initializer;
-      expression = ts.isCallExpression(value) && value.expression.getText(source) === "useCallback"
-        ? value.arguments[0].getText(source) : value.getText(source);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(expression, `Missing ${domain}.${name}`);
-  return compile(expression, context);
+  return sourceHandler(`../src/app/${domain}/page.tsx`, name, context);
 }
 
 function dialogChange(domain, openExpression, context) {
@@ -42,7 +25,7 @@ function dialogChange(domain, openExpression, context) {
   }
   visit(source);
   assert.ok(expression, `Missing ${domain} dialog ${openExpression}`);
-  return compile(expression, context);
+  return evaluateExpression(expression, context);
 }
 
 function confirmDialogProp(domain, openExpression, propName) {
@@ -61,11 +44,6 @@ function confirmDialogProp(domain, openExpression, propName) {
   visit(source);
   assert.ok(expression, `Missing ${domain} confirm dialog ${openExpression}`);
   return expression;
-}
-
-function deferred() {
-  let resolve;
-  return { promise: new Promise(done => { resolve = done; }), resolve: value => resolve(value) };
 }
 
 function usersFixture(response) {
@@ -95,7 +73,7 @@ function usersFixture(response) {
 
 for (const name of ["handleCreate", "handleToggle", "handleSaveRole", "handleDelete"]) {
   test(`users ${name} refreshes using the filters selected while its request was pending`, async () => {
-    const response = deferred();
+    const response = Promise.withResolvers();
     const fixture = usersFixture(response);
     const action = callback("users", name, fixture.context);
     const pending = action(fixture.user);
@@ -109,7 +87,7 @@ for (const name of ["handleCreate", "handleToggle", "handleSaveRole", "handleDel
   });
 
   test(`users ${name} does not refresh or clear forms after unmount`, async () => {
-    const response = deferred();
+    const response = Promise.withResolvers();
     const fixture = usersFixture(response);
     const pending = callback("users", name, fixture.context)(fixture.user);
     fixture.context.pageActiveRef.current = false;
@@ -122,7 +100,7 @@ for (const name of ["handleCreate", "handleToggle", "handleSaveRole", "handleDel
 
 test("users synchronously reject duplicate mutations before a render", async () => {
   for (const name of ["handleCreate", "handleToggle", "handleSaveRole", "handleDelete"]) {
-    const response = deferred();
+    const response = Promise.withResolvers();
     const fixture = usersFixture(response);
     let calls = 0;
     const context = { ...fixture.context };
@@ -164,7 +142,7 @@ function rolesFixture(response) {
 
 for (const name of ["handleSave", "handleCreate", "handleDelete"]) {
   test(`rbac ${name} excludes other mutations and full-table refreshes until it settles`, async () => {
-    const response = deferred();
+    const response = Promise.withResolvers();
     const fixture = rolesFixture(response);
     const pending = callback("rbac", name, fixture.context)();
     for (const other of ["handleSave", "handleCreate", "handleDelete", "loadRBAC"]) {
@@ -177,7 +155,7 @@ for (const name of ["handleSave", "handleCreate", "handleDelete"]) {
   });
 
   test(`rbac ${name} cannot apply a response after its page unmounts`, async () => {
-    const response = deferred();
+    const response = Promise.withResolvers();
     const fixture = rolesFixture(response);
     const pending = callback("rbac", name, fixture.context)();
     fixture.context.pageActiveRef.current = false;
@@ -189,8 +167,8 @@ for (const name of ["handleSave", "handleCreate", "handleDelete"]) {
 }
 
 test("a role mutation invalidates an older full-table load", async () => {
-  const loadResponse = deferred();
-  const mutationResponse = deferred();
+  const loadResponse = Promise.withResolvers();
+  const mutationResponse = Promise.withResolvers();
   const fixture = rolesFixture(mutationResponse);
   fixture.context.fetchManagedRoles = () => loadResponse.promise;
   const loading = callback("rbac", "loadRBAC", fixture.context)();
@@ -206,7 +184,7 @@ test("a role mutation invalidates an older full-table load", async () => {
 });
 
 test("role deletion preserves another selected role and its unsaved draft", async () => {
-  const response = deferred();
+  const response = Promise.withResolvers();
   const fixture = rolesFixture(response);
   const deleting = callback("rbac", "handleDelete", fixture.context)();
   fixture.context.selectedRoleIdRef.current = "role-b";
@@ -240,14 +218,14 @@ test("delete confirmations stay busy while their mutation is pending", () => {
   const userBusy = confirmDialogProp("users", "Boolean(deletingUser)", "busy");
   const roleBusy = confirmDialogProp("rbac", "Boolean(deletingRole)", "busy");
   const deletingUser = { id: "user-a" };
-  assert.equal(compile(userBusy, { deletingUser, pendingIds: new Set(["user-a"]) }), true);
-  assert.equal(compile(userBusy, { deletingUser, pendingIds: new Set() }), false);
-  assert.equal(compile(roleBusy, { isMutating: true }), true);
-  assert.equal(compile(roleBusy, { isMutating: false }), false);
+  assert.equal(evaluateExpression(userBusy, { deletingUser, pendingIds: new Set(["user-a"]) }), true);
+  assert.equal(evaluateExpression(userBusy, { deletingUser, pendingIds: new Set() }), false);
+  assert.equal(evaluateExpression(roleBusy, { isMutating: true }), true);
+  assert.equal(evaluateExpression(roleBusy, { isMutating: false }), false);
 });
 
 test("user creation keeps its form open and unchanged while submitting", () => {
-  const fixture = usersFixture(deferred());
+  const fixture = usersFixture(Promise.withResolvers());
   fixture.context.creatingUserRef.current = true;
   const close = callback("users", "closeCreateDialog", fixture.context);
   close(false);

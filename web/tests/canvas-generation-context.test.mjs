@@ -78,6 +78,31 @@ test("canvas generation preserves the shared reference-project size contract", (
   assert.equal(canvasGenerationRequestSize("codex-gpt-image-2", "1024x768", "auto"), "1024x768");
 });
 
+test("shot prompts omit the owning script but keep explicit text references", () => {
+  const nodes = [
+    node("script", "script", { prompt: "日出、水滴、鲸、极光", script_project: { shots: [{ image_node_id: "frame", video_node_id: "clip" }] } }),
+    node("note", "text", { prompt: "微距" }),
+    node("clip", "video"), node("frame", "image"), node("poster", "image"),
+  ];
+  for (const target of ["clip", "frame", "poster"]) {
+    const edges = ["script", "note"].map(id => ({ id, from_node_id: id, to_node_id: target }));
+    const context = buildCanvasGenerationContext(target, nodes, edges, "水滴");
+    assert.equal(context.prompt, target === "poster" ? "水滴\n\n日出、水滴、鲸、极光\n\n微距" : "水滴\n\n微距");
+  }
+});
+
+const emptyInputs = {
+  referenceImageURLs: [],
+  firstFrameURL: null,
+  lastFrameURL: null,
+  referenceVideoURLs: [],
+  referenceAudioURLs: [],
+  textCount: 0,
+  imageCount: 0,
+  videoCount: 0,
+  audioCount: 0,
+};
+
 test("generation context appends direct upstream text in connection order", () => {
   const nodes = [
     node("target", "image"),
@@ -92,16 +117,9 @@ test("generation context appends direct upstream text in connection order", () =
   ];
 
   assert.deepEqual(buildCanvasGenerationContext("target", nodes, connections, "当前提示词"), {
+    ...emptyInputs,
     prompt: "当前提示词\n\n第一段\n\n第二段",
-    referenceImageURLs: [],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
     textCount: 2,
-    imageCount: 0,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
@@ -117,16 +135,10 @@ test("generation context collects direct upstream images and ignores their promp
   ];
 
   assert.deepEqual(buildCanvasGenerationContext("target", nodes, connections, "修改图片"), {
+    ...emptyInputs,
     prompt: "修改图片",
     referenceImageURLs: ["/images/a.png", "/images/b.png"],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
-    textCount: 0,
     imageCount: 2,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
@@ -138,32 +150,16 @@ test("blank upstream image nodes are not coerced into text inputs", () => {
   const connections = [{ id: "blank-target", from_node_id: "blank-image", to_node_id: "target" }];
 
   assert.deepEqual(buildCanvasGenerationContext("target", nodes, connections, "增加雨雾"), {
+    ...emptyInputs,
     prompt: "增加雨雾",
-    referenceImageURLs: [],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
-    textCount: 0,
-    imageCount: 0,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
 test("generation context preserves the caller prompt without direct upstream inputs", () => {
   const nodes = [node("target", "image"), node("other", "text", { prompt: "无关内容" })];
   assert.deepEqual(buildCanvasGenerationContext("target", nodes, [], "  当前提示词  "), {
+    ...emptyInputs,
     prompt: "  当前提示词  ",
-    referenceImageURLs: [],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
-    textCount: 0,
-    imageCount: 0,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
@@ -189,16 +185,11 @@ test("a generation configuration combines connected text with additional instruc
     { id: "reference-config", from_node_id: "reference", to_node_id: "config" },
   ];
   assert.deepEqual(buildCanvasGenerationContext("config", nodes, connections, "补充柔和光线"), {
+    ...emptyInputs,
     prompt: "补充柔和光线\n\n一只白猫",
     referenceImageURLs: ["/images/reference.png"],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
     textCount: 1,
     imageCount: 1,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
@@ -218,16 +209,11 @@ test("a node connected to a configuration combines shared configuration inputs w
   ];
 
   assert.deepEqual(buildCanvasGenerationContext("source", nodes, connections, "修改主体"), {
+    ...emptyInputs,
     prompt: "修改主体\n\n保留暖色调\n\n直接引用的补充要求",
     referenceImageURLs: ["/images/reference.png"],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
     textCount: 2,
     imageCount: 1,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
@@ -244,66 +230,37 @@ test("explicit configuration references select connected text and media", () => 
     { id: "b-config", from_node_id: "image-b", to_node_id: "config" },
   ];
   assert.deepEqual(buildCanvasGenerationContext("config", nodes, connections, "让 @[node:image-b] 参考 @[node:text-a]"), {
+    ...emptyInputs,
     prompt: "让 图片1 参考 【文本1】\n\n【文本1】\n保留主体",
     referenceImageURLs: ["/images/b.png", "/images/a.png"],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
     textCount: 1,
     imageCount: 2,
-    videoCount: 0,
-    audioCount: 0,
   });
 });
 
-test("plain composer content includes card references without inserting labels into the draft", () => {
-  const nodes = [
-    node("config", "config", { composer_content: "只生成一张极简海报" }),
-    node("image", "image", { url: "/images/reference.png" }),
-    node("text", "text", { prompt: "来自文字节点" }),
-  ];
-  const connections = [
-    { id: "image-config", from_node_id: "image", to_node_id: "config" },
-    { id: "text-config", from_node_id: "text", to_node_id: "config" },
-  ];
-  assert.deepEqual(buildCanvasGenerationContext("config", nodes, connections, "只生成一张极简海报"), {
-    prompt: "只生成一张极简海报\n\n【文本1】\n来自文字节点",
-    referenceImageURLs: ["/images/reference.png"],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
-    textCount: 1,
-    imageCount: 1,
-    videoCount: 0,
-    audioCount: 0,
+for (const [name, draft, expectedPrompt] of [
+  ["plain composer content includes card references without inserting labels into the draft", "只生成一张极简海报", "只生成一张极简海报\n\n【文本1】\n来自文字节点"],
+  ["clearing the written instructions keeps references until their connections are removed", "", "\n\n【文本1】\n来自文字节点"],
+]) {
+  test(name, () => {
+    const nodes = [
+      node("config", "config", { composer_content: draft }),
+      node("image", "image", { url: "/images/reference.png" }),
+      node("text", "text", { prompt: "来自文字节点" }),
+    ];
+    const connections = [
+      { id: "image-config", from_node_id: "image", to_node_id: "config" },
+      { id: "text-config", from_node_id: "text", to_node_id: "config" },
+    ];
+    assert.deepEqual(buildCanvasGenerationContext("config", nodes, connections, draft), {
+      ...emptyInputs,
+      prompt: expectedPrompt,
+      referenceImageURLs: ["/images/reference.png"],
+      textCount: 1,
+      imageCount: 1,
+    });
   });
-});
-
-test("clearing the written instructions keeps references until their connections are removed", () => {
-  const nodes = [
-    node("config", "config", { composer_content: "" }),
-    node("image", "image", { url: "/images/reference.png" }),
-    node("text", "text", { prompt: "来自文字节点" }),
-  ];
-  const connections = [
-    { id: "image-config", from_node_id: "image", to_node_id: "config" },
-    { id: "text-config", from_node_id: "text", to_node_id: "config" },
-  ];
-  assert.deepEqual(buildCanvasGenerationContext("config", nodes, connections, ""), {
-    prompt: "\n\n【文本1】\n来自文字节点",
-    referenceImageURLs: ["/images/reference.png"],
-    firstFrameURL: null,
-    lastFrameURL: null,
-    referenceVideoURLs: [],
-    referenceAudioURLs: [],
-    textCount: 1,
-    imageCount: 1,
-    videoCount: 0,
-    audioCount: 0,
-  });
-});
+}
 
 test("a populated source image follows connected references without discarding them", () => {
   assert.deepEqual(canvasGenerationReferenceImageURLs(node("target", "image", { url: "/images/source.png" }), ["/images/upstream-a.png", "/images/upstream-b.png"], 4), ["/images/upstream-a.png", "/images/upstream-b.png", "/images/source.png"]);
@@ -323,14 +280,10 @@ test("generation context collects connected video and audio references in connec
     { id: "voice-target", from_node_id: "voice", to_node_id: "target" },
   ];
   assert.deepEqual(buildCanvasGenerationContext("target", nodes, connections, "镜头平移"), {
+    ...emptyInputs,
     prompt: "镜头平移",
-    referenceImageURLs: [],
-    firstFrameURL: null,
-    lastFrameURL: null,
     referenceVideoURLs: ["https://cdn.example.com/direct.mp4"],
     referenceAudioURLs: ["https://cdn.example.com/voice.mp3"],
-    textCount: 0,
-    imageCount: 0,
     videoCount: 1,
     audioCount: 1,
   });
@@ -351,14 +304,10 @@ test("configuration card references include unmentioned video and audio inputs",
     { id: "audio-a-config", from_node_id: "audio-a", to_node_id: "config" },
   ];
   assert.deepEqual(buildCanvasGenerationContext("config", nodes, connections, nodes[0].composer_content), {
+    ...emptyInputs,
     prompt: "让 视频1 跟随 音频1",
-    referenceImageURLs: [],
-    firstFrameURL: null,
-    lastFrameURL: null,
     referenceVideoURLs: ["https://cdn.example.com/b.mp4", "https://cdn.example.com/a.mp4"],
     referenceAudioURLs: ["https://cdn.example.com/a.mp3", "https://cdn.example.com/b.mp3"],
-    textCount: 0,
-    imageCount: 0,
     videoCount: 2,
     audioCount: 2,
   });

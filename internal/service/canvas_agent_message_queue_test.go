@@ -267,3 +267,98 @@ func TestCanvasAgentQueuedHistoryReferenceUsesEnqueueSnapshot(t *testing.T) {
 		t.Fatalf("queued request did not finish: %+v", done.AgentRun)
 	}
 }
+
+func TestCanvasAgentQueuedFollowupWhileSchedulerFull(t *testing.T) {
+	for _, action := range []string{"auto", "resume", "pause", "remove"} {
+		t.Run(action, func(t *testing.T) {
+			t.Setenv("AGENT_MAX_CONCURRENT", "1")
+			t.Setenv("AGENT_QUEUE_SIZE", "0")
+			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+			defer cancel()
+			entered, finish := make(chan struct{}), make(chan struct{})
+			var calls atomic.Int32
+			svc, identity, doc, req := agentFixture(t, func(modelCtx context.Context, _ Identity, r AgentModelRequest) (map[string]any, error) {
+				if calls.Add(1) == 1 {
+					close(entered)
+					select {
+					case <-finish:
+					case <-modelCtx.Done():
+						return nil, modelCtx.Err()
+					}
+				} else if strings.Count(agentJSON(r.Messages), "接着生成") != 1 {
+					t.Error("follow-up missing or duplicated")
+				}
+				return agentTurn(), nil
+			}, nil)
+			if _, err := svc.Start(identity, doc.ID, req); err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			if _, err := svc.UpdateQueue(identity, doc.ID, CanvasAgentQueueMutation{Action: "append", SessionID: req.SessionID, AfterRun: req.ID, Settings: req, Message: map[string]any{"id": "follow", "text": "接着生成", "createdAt": util.NowISO(), "references": []any{}}}); err != nil {
+				t.Fatal(err)
+			}
+			q := svc.execution.scheduler
+			// An already accepted document takes the next slot even with zero new queue capacity.
+			document, err := q.reserve("document", true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			close(finish)
+			select {
+			case <-document.ready:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			done := agentWait(t, svc, identity, doc.ID, 5*time.Second)
+			if done.AgentRun.Status != "success" || calls.Load() != 1 {
+				t.Fatal(done.AgentRun)
+			}
+			if action == "auto" {
+				// A second project over the bounded backlog must visibly pause instead of disappearing.
+				other := Identity{ID: "another-owner"}
+				next, err := loadCanvas(svc.canvas, other.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				next.AgentSessions = done.AgentSessions
+				next.AgentRun = done.AgentRun
+				next.ActiveAgentSessionID = req.SessionID
+				if _, err = svc.canvas.saveAgent(other.ID, next); err != nil {
+					t.Fatal(err)
+				}
+				saved, err := svc.Start(other, next.ID, queuedCanvasRunSettings(req, req.ID, req.SessionID, false))
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, session, _ := agentSession(saved, req.SessionID)
+				queue := agentMap(session["messageQueue"])
+				if queue["paused"] != true || queue["capacityPaused"] != true || len(util.AsMapSlice(queue["messages"])) != 1 {
+					t.Fatalf("unreported overload: %v", queue)
+				}
+			}
+			if action != "auto" {
+				if _, err := svc.UpdateQueue(identity, doc.ID, CanvasAgentQueueMutation{Action: action, SessionID: req.SessionID, MessageID: "follow", Settings: req}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			document.release()
+			// Wait for all earlier admission attempts, including cancellation, to drain.
+			release, err := q.admit(ctx, svc.ctx, "barrier", nil, true, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			release()
+			done = agentWait(t, svc, identity, doc.ID, 5*time.Second)
+			_, session, _ := agentSession(done, req.SessionID)
+			queue := agentMap(session["messageQueue"])
+			run := action == "resume" || action == "auto"
+			if done.AgentRun.Status != "success" || canvasQueueMessageUsed(session, "follow") != run || run && calls.Load() != 2 || !run && calls.Load() != 1 || (action == "pause") != (len(util.AsMapSlice(queue["messages"])) == 1) {
+				t.Fatalf("run=%v calls=%d queue=%v", done.AgentRun, calls.Load(), queue)
+			}
+		})
+	}
+}

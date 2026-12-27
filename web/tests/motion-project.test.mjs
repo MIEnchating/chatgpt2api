@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parseMotionPlan, rendererLabels } from "../src/lib/motion.ts";
-import { projectUserTurn, planningPreview, addedImages, reviewHistory, revisionFiles, directorReply, projectMessages, projectRequest, projectFlow, recordProduction, motionPreviewText, shotName, projectSteps, storyboardFrames } from "../src/app/motion/project.ts";
+import { projectUserTurn, planningPreview, addedAssets, reviewHistory, revisionFiles, directorReply, projectMessages, projectRequest, projectFlow, recordProduction, motionPreviewText, shotName, shotPreviewText, projectSteps, storyboardFrames } from "../src/app/motion/project.ts";
 import { videoGenerationTaskRequestBody } from "../src/lib/video-request-normalizer.ts";
 
 const project = {
@@ -13,6 +13,15 @@ const plan = {
   style: "studio", font: "serif", transition: "fade", audio: false, volume: 0, bpm: 120, music: "keys",
   scenes: [{ title: "", caption: "", shape: "particles", color: "#ff5500", note: 0, description: "光点汇成星星" }],
 };
+
+test("director preserves model changes with the project without sending them as dialogue", () => {
+  const modelChanges = [{ afterId: "", kind: "effort", text: "推理强度已从 中 调整为 高" }];
+  const updated = { ...project, modelChanges };
+  assert.deepEqual(projectRequest(updated), projectRequest(project));
+  const reply = directorReply(updated, JSON.stringify({ question: "产品是什么？" }));
+  assert.deepEqual(reply.modelChanges, modelChanges);
+  assert.deepEqual(projectMessages(reply).records, project.turns);
+});
 
 test("director asks for missing details without rendering and passes answers back in order", () => {
   const asked = directorReply(project, JSON.stringify({ question: "产品是什么？", choices: ["笔记软件", null, ""] }));
@@ -139,6 +148,16 @@ test("shot titles strip only the matching display ordinal and preserve numeric s
     ["01:30 日出", 0, "01:30 日出"], ["1.5 倍速", 0, "1.5 倍速"], ["2026｜序章", 1, "2026｜序章"],
     ["01｜前奏", 1, "01｜前奏"], ["01｜", 0, "01｜"], ["12-24mm", 11, "12-24mm"],
   ]) assert.equal(shotName(name, index), expected);
+});
+
+test("collapsed shots skip a matching time label only when a description follows", () => {
+  assert.equal(shotPreviewText("0–2秒。圆月升起。水面泛光。", 0, 2), "圆月升起。");
+  assert.equal(shotPreviewText("2.5s – 4.0s: Boat arrives.", 2.5, 4), "Boat arrives.");
+  assert.equal(shotPreviewText("4 秒至 6 秒\n帆船驶向画面右侧。", 4, 6), "帆船驶向画面右侧。");
+  assert.equal(shotPreviewText("0–2秒。", 0, 2), "0–2秒。");
+  assert.equal(shotPreviewText("0–2秒。圆月升起。", 0, 4), "0–2秒。");
+  assert.equal(shotPreviewText("2–4秒内帆船驶过。", 2, 4), "2–4秒内帆船驶过。");
+  assert.equal(shotPreviewText("12–24mm 镜头推近。", 12, 24), "12–24mm 镜头推近。");
 });
 
 test("motion previews keep a complete short sentence, time codes and decimal values", () => {
@@ -357,17 +376,19 @@ test("director effort follows clarifications, edits and resumed plans but never 
   const ready = savedStoryboard(continued, JSON.stringify(plan));
   assert.ok(!("reasoning_effort" in body(ready)));
   assert.equal(body({ ...ready, stage: "planning", model: "gpt-6.1-terra", reasoningEffort: "none" }).reasoning_effort, "none");
-  assert.ok(!("reasoning_effort" in body({ ...start, reasoningEffort: "auto" })));
+  for (const reasoningEffort of [undefined, "auto"]) {
+    assert.ok(!("reasoning_effort" in body({ ...start, reasoningEffort })));
+  }
   assert.ok(!("reasoning_effort" in body(project)));
 });
 
-test("effort choices respect the selected model and preserve explicit none vs automatic", async () => {
+test("effort choices respect the selected model and select the first supported level", async () => {
   const { selectedReasoningEffort } = await import("../src/lib/reasoning-effort.ts");
-  assert.equal(selectedReasoningEffort(["low", "high"], "none"), "auto");
+  assert.equal(selectedReasoningEffort(["low", "high"], "none"), "low");
   assert.equal(selectedReasoningEffort(["none", "low", "high"], "none"), "none");
-  assert.equal(selectedReasoningEffort(["low", "high"], "max"), "auto");
-  assert.equal(selectedReasoningEffort([], "low"), "auto");
-  assert.equal(selectedReasoningEffort(["low", "medium", "high"]), "auto");
+  assert.equal(selectedReasoningEffort(["low", "high"], "max"), "low");
+  assert.equal(selectedReasoningEffort([], "low"), undefined);
+  assert.equal(selectedReasoningEffort(["low", "medium", "high"]), "low");
 });
 
 test("sound study survives approval, rendering and director revision with all timing cues intact", async () => {
@@ -585,10 +606,10 @@ test("only newly submitted images belong to the turn while future requests inher
   const first = { id: "one", name: "产品.png" };
   const next = { id: "two", name: "底图.png" };
   const images = [first, next];
-  const sent = addedImages([first], images);
+  const sent = addedAssets([first], images);
   assert.deepEqual(sent, [{ ...next, number: 2 }]);
-  assert.deepEqual(addedImages(images, images), []);
-  assert.deepEqual(addedImages(images, [next]), []);
+  assert.deepEqual(addedAssets(images, images), []);
+  assert.deepEqual(addedAssets(images, [next]), []);
   const restored = JSON.parse(JSON.stringify({ ...project, images, turns: [{ ...project.turns[0], images: sent }] }));
   assert.deepEqual(projectMessages(restored).records[0].images, sent);
   assert.deepEqual(projectRequest(restored).imageIds, ["one", "two"]);
@@ -604,6 +625,10 @@ test("planning previews only streamed fields and never invents the next shot", (
   const preview = planningPreview(text.slice(0,text.indexOf("镜头")));
   assert.equal(preview.summary, brief.summary);
   assert.equal(planningPreview('{"title":"短片","summary":"光点逐渐').summary, "光点逐渐");
+  for (const suffix of ["\\", "\\u", "\\u89", "\\u89c"]) {
+    assert.equal(planningPreview('{"direction":"暖色' + suffix).direction, "暖色");
+  }
+  assert.equal(planningPreview('{"direction":"暖色\\"').direction, '暖色"');
   assert.equal(preview.status, "正在写第 2 镜");
   assert.deepEqual(preview.shots[1], { chapter:"转场", start:1.25, description:"推近" });
   assert.equal(preview.shots[0].description, '第一句，"第二句"。');
@@ -660,4 +685,30 @@ test("review requests preserve the browser cut sheet and frames without adding m
   assert.equal(body.production.files["main.js"], "draw");
   assert.equal(body.motion, undefined);
   assert.equal(body.plan_only, undefined);
+});
+
+test("mixed project assets keep per-kind numbers and send only the render contract", () => {
+  const image = { name: "private.png", id: "i" };
+  const clip = { name: "private.mp4", id: "v", kind: "video", durationMs: 2500, width: 320, height: 180,
+    hasAudio: true, previewId: "p", previewKey: "server:p", storageKey: "server:v", mimeType: "video/mp4" };
+  const track = { id: "a", name: "private.wav", storageKey: "server:a", kind: "audio", hasAudio: true, durationMs: 5000 };
+  const gif = { ...clip, id: "gif", previewId: "g", hasAudio: false, mimeType: "image/gif" };
+  const sent = addedAssets([], [clip, track, image, gif]);
+  assert.deepEqual(sent.map(asset => asset.number), [1, 1, 1, 2]);
+  assert.equal(addedAssets([clip, track, image], [track, image, gif])[0].number, 1);
+  const restored = JSON.parse(JSON.stringify({ ...project, images: [image], media: [clip, track, gif],
+    turns: [{ ...project.turns[0], images: sent }] }));
+  assert.deepEqual(projectMessages(restored).records[0].images, sent);
+  for (const renderer of ["hyperframes", "remotion"]) {
+    for (const stage of ["planning", "rendering"]) {
+      const body = videoGenerationTaskRequestBody(projectRequest({ ...restored, renderer, stage, brief }));
+      assert.deepEqual(body.image_ids, ["i"]);
+      assert.deepEqual(body.motion_media, [
+        { kind: "video", id: "v", durationMs: 2500, width: 320, height: 180, hasAudio: true, previewId: "p" },
+        { kind: "audio", id: "a", durationMs: 5000, hasAudio: true },
+        { kind: "video", id: "gif", durationMs: 2500, width: 320, height: 180, hasAudio: false, previewId: "g" },
+      ]);
+      assert.doesNotMatch(JSON.stringify(body), /private\.|server:/);
+    }
+  }
 });

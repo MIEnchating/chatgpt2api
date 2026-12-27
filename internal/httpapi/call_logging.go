@@ -52,8 +52,20 @@ func (a *App) logCall(ctx context.Context, identity service.Identity, summary, m
 		detail["urls"] = dedupe(urls)
 	}
 	addAuditRequestDetail(detail, requestCapture)
-	if usage, ok := ctx.Value(agentModelLogUsageKey{}).(map[string]int64); ok && len(usage) > 0 {
-		detail["model_usage"] = usage
+	if metrics, ok := ctx.Value(agentModelLogUsageKey{}).(agentModelMetrics); ok {
+		if len(metrics.tokens) > 0 {
+			detail["model_usage"] = metrics.tokens
+		}
+		if metrics.inflight > 0 {
+			detail["agent_model_inflight"] = metrics.inflight
+			detail["agent_upstream_ms"] = metrics.upstreamTime.Milliseconds()
+			if requestCapture.motion != nil {
+				detail["motion_task_usage"] = requestCapture.motion.record(metrics.actualCost)
+			}
+		}
+		if metrics.actualCost != nil {
+			detail["agent_model_actual_cost"] = *metrics.actualCost
+		}
 	}
 	suffix := "调用完成"
 	if outcome == "failed" {

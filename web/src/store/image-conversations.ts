@@ -1,5 +1,6 @@
 "use client";
 
+import { readBrowserPreference, writeBrowserPreference } from "@/lib/browser-preferences";
 import { normalizeImageGenerationOptions } from "@/lib/image-generation-options";
 import { normalizeGeminiImageContext } from "@/lib/gemini-image-conversation";
 
@@ -40,7 +41,7 @@ import {
 import { getManagedImagePathFromUrl } from "@/lib/image-path";
 import { normalizeImageConversationAssetReference } from "@/lib/image-conversation-assets";
 import { normalizeStudioPromptContext } from "@/lib/studio-prompt-context";
-import { normalizeStudioAgent } from "@/lib/studio-agent";
+import { normalizeStudioAgent, normalizeStudioWorkbench } from "@/lib/studio-agent";
 import { normalizeMotionTurnFields } from "@/lib/motion";
 import { isWorkflowImageConversation } from "@/lib/image-conversation-source";
 import type {
@@ -109,15 +110,28 @@ export type ImageConversationHistoryPageRequestOptions = Omit<
 > & ImageConversationHistoryRequestOptions;
 
 export const IMAGE_CONVERSATIONS_CHANGED_EVENT = "chatgpt2api:image-conversations-changed";
-export const ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY = "chatgpt2api:image_active_conversation_id";
 export const IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT = "chatgpt2api:image-open-conversation";
 
-export function requestStudioConversation(conversationId: string) {
+export function activeStudioConversation(scope: string) {
+  const id = readBrowserPreference(`active:${scope}`);
+  if (typeof id === "string") return id;
   try {
-    window.localStorage.setItem(ACTIVE_IMAGE_CONVERSATION_STORAGE_KEY, conversationId);
+    const key = "chatgpt2api:image_active_conversation_id";
+    const previous = window.localStorage.getItem(key);
+    if (previous && writeBrowserPreference(`active:${scope}`, previous)) window.localStorage.removeItem(key);
+    return previous;
   } catch {
-    // Navigation and the active-conversation event still work without browser storage.
+    return null;
   }
+}
+
+export function storeActiveStudioConversation(scope: string, conversationId: string | null) {
+  writeBrowserPreference(`active:${scope}`, conversationId);
+}
+
+export function requestStudioConversation(conversationId: string) {
+  const session = getCachedAuthSession();
+  if (session) storeActiveStudioConversation(session.key, conversationId);
   window.dispatchEvent(
     new CustomEvent(IMAGE_ACTIVE_CONVERSATION_REQUEST_EVENT, {
       detail: { conversationId },
@@ -540,6 +554,23 @@ function normalizeStoredError(value: unknown) {
   return text;
 }
 
+function normalizeImageTarget(target: StoredImage["generationTarget"]) {
+  if (!target || typeof target.model !== "string" || !target.model) return;
+  return {
+    confirmSize: target.confirmSize === true || undefined,
+    model: target.model,
+    tokenName: typeof target.tokenName === "string" ? target.tokenName : undefined,
+    size: typeof target.size === "string" ? target.size : "",
+    sizeSelection: normalizeSizeSelection(target.sizeSelection),
+    imageOptions: normalizeImageGenerationOptions(target.imageOptions),
+    quality: isImageQuality(target.quality) ? target.quality : undefined,
+    outputFormat: isImageOutputFormat(target.outputFormat) ? target.outputFormat : undefined,
+    outputCompression: normalizeOutputCompression(target.outputCompression),
+    stream: target.stream === true,
+    partialImages: normalizePartialImages(target.partialImages),
+  };
+}
+
 function normalizeStoredImage(image: StoredImage): StoredImage {
   const url = typeof image.url === "string" && image.url ? image.url : undefined;
   const width = Number(image.width);
@@ -584,6 +615,11 @@ function normalizeStoredImage(image: StoredImage): StoredImage {
     resolution,
     outputFormat: isImageOutputFormat(image.outputFormat) ? image.outputFormat : undefined,
     qualityCheck: image.qualityCheck && typeof image.qualityCheck === "object" ? image.qualityCheck : undefined,
+    model: typeof image.model === "string" ? image.model : undefined,
+    generationTarget: normalizeImageTarget(image.generationTarget),
+    generationPrompt: typeof image.generationPrompt === "string" ? image.generationPrompt : undefined,
+    referenceIds: Array.isArray(image.referenceIds) ? normalizeStringList(image.referenceIds) : undefined,
+    taskStartedAt: typeof image.taskStartedAt === "string" ? image.taskStartedAt : undefined,
     taskCreatedAt: typeof image.taskCreatedAt === "string" && image.taskCreatedAt ? image.taskCreatedAt : undefined,
     taskUpdatedAt: typeof image.taskUpdatedAt === "string" && image.taskUpdatedAt ? image.taskUpdatedAt : undefined,
     generationDurationMs:
@@ -753,6 +789,8 @@ function normalizeTurn(turn: ImageTurn & Record<string, unknown>): ImageTurn {
     prompt: String(turn.prompt || ""),
     promptContext: normalizeStudioPromptContext(turn.promptContext),
     studioAgent: normalizeStudioAgent(turn.studioAgent),
+    completedAt: typeof turn.completedAt === "string" ? turn.completedAt : undefined,
+    imageTargets: Array.isArray(turn.imageTargets) ? turn.imageTargets.flatMap(target => normalizeImageTarget(target) ?? []) : undefined,
     model,
     mode,
     referenceImages,
@@ -820,6 +858,7 @@ function normalizeConversation(conversation: ImageConversation & Record<string, 
         ? Number(conversation.revision)
         : undefined,
     title: String(conversation.title || ""),
+    workbench: normalizeStudioWorkbench(conversation.workbench),
     composerMode: conversation.composerMode === "video" ? "video" : conversation.composerMode === "image" ? "image" : undefined,
     createdAt: String(conversation.createdAt || lastTurn?.createdAt || new Date().toISOString()),
     updatedAt: String(conversation.updatedAt || lastTurn?.createdAt || new Date().toISOString()),

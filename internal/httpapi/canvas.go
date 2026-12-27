@@ -77,7 +77,7 @@ func (a *App) handleCanvasDocument(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if projectsOnly {
-			util.WriteJSON(w, http.StatusOK, service.CanvasProjectList{Projects: workspace.Projects, ActiveProjectID: workspace.ActiveProjectID})
+			util.WriteJSON(w, http.StatusOK, service.CanvasProjectList{Projects: workspace.Projects, ActiveProjectID: workspace.ActiveProjectID, DeletedDirectorIDs: workspace.DeletedDirectorIDs})
 			return
 		}
 		workspace.Document, err = canvasHistoryResponse(r, workspace.Document)

@@ -203,10 +203,28 @@ func TestCreationTaskSubscriptionLimitsSnapshotAndFollowsWorkflowBatch(t *testin
 	}
 	readIDs("snapshot", "child-one,direct", "owned-deleted")
 	svc.mu.Lock()
-	svc.tasks[taskKey("owner", "child-two")] = newTask("child-two", "owner", TaskStatusRunning, "batch")
+	for _, key := range []string{taskKey("owner", "old"), taskKey("other", "foreign"), taskKey("owner", "unrelated")} {
+		svc.markTaskChangedLocked(svc.tasks[key])
+	}
+	svc.markTaskChangedLocked(newTask("batch", "owner", TaskStatusRunning, ""))
+	svc.mu.Unlock()
+	select {
+	case <-sub.Changed():
+		t.Fatal("unrelated task woke listener")
+	default:
+	}
+	svc.mu.Lock()
+	child := newTask("child-two", "owner", TaskStatusRunning, "batch")
+	svc.tasks[taskKey("owner", "child-two")] = child
+	svc.markTaskChangedLocked(child)
 	delete(svc.tasks, taskKey("owner", "child-one"))
 	svc.deletedTasks[taskKey("owner", "quick-deletion")] = util.NowISO()
 	svc.mu.Unlock()
+	select {
+	case <-sub.Changed():
+	default:
+		t.Fatal("missing workflow update")
+	}
 	readIDs("tasks", "child-two", "child-one,quick-deletion")
 	readIDs("tasks", "", "")
 }

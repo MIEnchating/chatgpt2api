@@ -119,7 +119,7 @@ func textReasoningEfforts(modelName, defaultMode string, methods model.ModelCall
 	if err != nil || method.Kind != "text" {
 		return nil
 	}
-	return model.ChatReasoningEfforts(modelName, method.Protocol)
+	return model.ChatReasoningEfforts(method.ReasoningTarget(modelName), method.Protocol)
 }
 
 func (a *App) resolveTextCallMethod(payload map[string]any) (map[string]any, model.ModelCallMethod, error) {
@@ -163,7 +163,7 @@ func (a *App) applyUserTextCallMethod(identity service.Identity, payload map[str
 		}
 	}
 	if payload["api_mode"] == "messages" || payload["api_mode"] == "gemini" {
-		if len(model.ChatReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]))) == 0 {
+		if len(textReasoningEfforts(util.Clean(payload["model"]), util.Clean(payload["api_mode"]), methods, a.config.ModelGroups())) == 0 {
 			delete(payload, "reasoning_effort")
 		}
 		delete(payload, "reasoning_enabled")
@@ -179,8 +179,8 @@ func (a *App) applyUserAgentCallMethod(identity service.Identity, req *service.C
 	req.APIMode = util.Clean(payload["api_mode"])
 	req.CallMethodID = util.Clean(payload["call_method_id"])
 	if req.APIMode == "messages" || req.APIMode == "gemini" {
-		if len(model.ChatReasoningEfforts(req.Model, req.APIMode)) == 0 {
-			req.ReasoningEffort = "auto"
+		if len(textReasoningEfforts(req.Model, req.APIMode, a.config.ModelCallMethods(), a.config.ModelGroups())) == 0 {
+			req.ReasoningEffort = ""
 		}
 		req.Reasoning = false
 	}

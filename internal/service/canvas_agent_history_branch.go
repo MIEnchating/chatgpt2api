@@ -23,11 +23,10 @@ func (s *CanvasAgentService) BranchHistory(identity Identity, project string, re
 	if len(request.BranchID) == 0 || len(request.BranchID) > 128 || strings.ContainsAny(request.BranchID, "\x00 /\t\r\n") {
 		return CanvasDocument{}, invalidCanvasDocument("无效的分支标识")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), project))()
 
 	owner := canvasAgentOwner(identity)
-	if s.active[agentKey(owner, project)] != nil {
+	if s.projectActive(agentKey(owner, project)) {
 		return CanvasDocument{}, ErrCanvasAgentBusy
 	}
 	document, err := s.canvas.Project(owner, project)

@@ -1,17 +1,18 @@
 .motion-stage {
   container: stage / size;
-  height: clamp(15rem, 42cqw, 40dvh);
   background: radial-gradient(ellipse, #1e2553, #06080f 85%);
 }
 
-.motion-caption {
-  width: 43%;
-  left: 6%;
-  top: 50%;
-  translate: 0 -50%;
-  gap: 0.625rem;
+.motion-outline { grid-template-rows: 4.5rem 3rem; }
+.motion-outline > p:last-child:not([aria-label]) { grid-row: 2; }
+.motion-split {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  background: radial-gradient(ellipse at 75% 48%, #334372, #0c1020 72%);
 }
-.motion-caption h3 { font-size: clamp(1.375rem, 4.5cqw, 2.25rem); }
+.motion-split[data-art="writing"] { background: radial-gradient(ellipse at 75% 48%, #353058, #080b15 72%); }
+.motion-caption { padding-left: 10%; gap: .625rem; }
+.motion-caption h3 { font-size: clamp(1.25rem, 4cqw, 2.25rem); }
 .motion-caption p {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -19,29 +20,60 @@
   overflow: hidden;
   font-size: .875rem;
   line-height: 1.5rem;
-  text-wrap: pretty;
   height: 4.5rem;
 }
-@container stage (aspect-ratio < 11 / 6) {
-  .motion-caption {
-    top: auto;
-    bottom: 6%;
-    translate: none;
-    width: 88%;
-    gap: .25rem;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
+@container stage (width < 28rem) {
+  .motion-split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
   }
-  .motion-caption h3 { font-size: 1.25rem; grid-area: 1 / 1; }
-  .motion-caption p {
-    grid-column: 1 / -1;
-    -webkit-line-clamp: 2;
-    line-height: 1.25rem;
-    height: 2.5rem;
-  }
+  .motion-art { grid-row: 1; }
+  .motion-caption { padding: .5rem 1rem .75rem; gap: .125rem; }
+  .motion-caption h3 { font-size: 1.125rem; }
+  .motion-caption p { height: 2.5rem; line-height: 1.25rem; -webkit-line-clamp: 2; }
+}
+.motion-revisit { box-shadow: inset 0 0 0 2px #64e9cd; }
+.motion-evidence::after {
+  content: "";
+  position: absolute;
+  inset: 10% 0 auto;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, #ffe1a0, transparent);
+}
+.motion-evidence[data-done=true]::after { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .motion-evidence::after { animation: motion-scan 2s ease-in-out infinite alternate; }
 }
 
-.motion-ruler { mask: repeating-linear-gradient(90deg, black 0 1px, transparent 1px 8px); }
+@container board (width >= 40rem) {
+  .motion-shots:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container stage (height < 10rem) {
+  .motion-caption { gap: .25rem; }
+  .motion-caption h3 { font-size: 1.125rem; }
+  .motion-caption p { height: 2.5rem; line-height: 1.25rem; -webkit-line-clamp: 2; }
+}
+
+@container (height < 36rem) {
+  .motion-timeline > p { min-height: 1.25rem; -webkit-line-clamp: 1; }
+}
+
+@container (height < 34rem) or ((width < 40rem) and (height < 40rem)) or (width < 30rem) {
+  .motion-shots:has(> :nth-child(7)) button { height: 1.875rem; }
+  .motion-shots:has(> :nth-child(7)) .motion-range { display: none; }
+  .motion-shots:has(> :nth-child(7)) img { height: 1.25rem; width: 1.75rem; }
+}
+
+@container (height < 30rem) {
+  .motion-timeline { gap: .25rem; }
+  .motion-shots button { height: 1.875rem; }
+  .motion-shots .motion-range { display: none; }
+  .motion-shots img { height: 1.25rem; width: 1.75rem; }
+  .motion-stage { min-height: 7rem; }
+}
+
+.motion-ruler { background-image: linear-gradient(90deg, currentColor 1px, transparent 1px); }
 .motion-cursor::before {
   content: "";
   position: absolute;
@@ -98,3 +130,34 @@
 @keyframes motion-still { from { transform: scale(.93); opacity: .45; } }
 @keyframes motion-caption { from { transform: translateY(10px); opacity: .3; } }
 @keyframes motion-caret { 50% { opacity: 0; } }
+
+.motion-opening h2 {
+  font-size: clamp(1.5rem, 5.4cqw, 3rem);
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -.03em;
+}
+.motion-planning [aria-current="step"] { color: var(--foreground); font-weight: 600; }
+.motion-planning header h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.motion-planning header [aria-label="主计划"] { -webkit-line-clamp: 2; }
+@container board (height < 34rem) {
+  .motion-planning { gap: .5rem; padding-block: .5rem; }
+  .motion-planning header [aria-label="主计划"] { -webkit-line-clamp: 1; }
+}
+
+.motion-repair {
+  background: radial-gradient(ellipse at 75% 45%, #153843, #080b15 82%);
+  grid-template-columns: 52% 48%;
+}
+.motion-repair-copy { padding-left: 8%; }
+.motion-repair-copy h3 { font-size: clamp(1.125rem, 3.6cqw, 2rem); }
+.motion-verdict { height: 2rem; }
+.motion-stage:has(.motion-verdict) .motion-screen { top: 2rem; }
+@container stage (width < 28rem) {
+  .motion-repair { grid-template-columns: 100%; grid-template-rows: auto minmax(0, 1fr); }
+  .motion-repair-copy { padding: .75rem 1rem 0; }
+}
+@container stage (height < 13rem) {
+  .motion-repair-copy { gap: .25rem; }
+  .motion-repair-copy p { line-height: 1.25rem; -webkit-line-clamp: 2; }
+}

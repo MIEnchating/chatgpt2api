@@ -7,9 +7,19 @@ import (
 	"chatgpt2api/internal/storage"
 )
 
-func newTestStorageBackend(t *testing.T) storage.Backend {
+func newTestStorageBackend(t *testing.T) *storage.DatabaseBackend {
 	t.Helper()
-	dbPath := filepath.Join(t.TempDir(), "chatgpt2api.db")
+	return openTestSQLite(t, filepath.Join(t.TempDir(), "chatgpt2api.db"))
+}
+
+func newSharedTestBackends(t *testing.T) (*storage.DatabaseBackend, *storage.DatabaseBackend) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "shared.db")
+	return openTestSQLite(t, path), openTestSQLite(t, path)
+}
+
+func openTestSQLite(t *testing.T, dbPath string) *storage.DatabaseBackend {
+	t.Helper()
 	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(dbPath))
 	if err != nil {
 		t.Fatalf("NewDatabaseBackend() error = %v", err)

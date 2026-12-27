@@ -12,7 +12,7 @@ const {CanvasAgentReasoningPicker}=await import('/src/app/canvas/canvas-agent-re
 const {Button}=await import('/src/components/ui/button.tsx');
 const {TooltipProvider}=await import('/src/components/ui/tooltip.tsx');
 const e=React.createElement;
-function App(){const [isAdmin,setAdmin]=React.useState(false);window.setAdmin=setAdmin;return e(TooltipProvider,null,e('main',{className:'p-8 flex items-center gap-3'},e('h1',{},isAdmin?'管理员':'普通用户'),e(CanvasAgentReasoningPicker,{config:{modelSettings:{}},model:'gpt-6.1-sol',disabled:false,onChange:()=>{}})));}
+function App(){const [isAdmin,setAdmin]=React.useState(false);window.setAdmin=setAdmin;return e(TooltipProvider,null,e('main',{className:'p-8 flex items-center gap-3'},e('h1',{},isAdmin?'管理员':'普通用户'),e(CanvasAgentReasoningPicker,{config:{modelSettings:{}},model:'gpt-6.1-sol',models:['gpt-6.1-sol'],canvasEfforts:{'gpt-6.1-sol':['low','medium','high']},disabled:false,onChange:()=>{}})));}
 createRoot(document.getElementById('root')).render(e(App));
 </script></body></html>`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox"] });
@@ -26,11 +26,12 @@ try {
   page.setDefaultTimeout(30000);page.on('pageerror',error=>errors.push(error.message));
   await page.route('**/__method-access',route=>route.fulfill({contentType:'text/html; charset=utf-8',body:html}));
   await page.goto(`${baseURL}/__method-access`);
+  await page.waitForFunction(() => Boolean(window.setAdmin));
   for (const admin of [false, true]) {
     await page.evaluate(value => window.setAdmin(value), admin);
-    await page.getByRole('button', { name: '思考强度：自动', exact: true }).click();
-    await page.getByRole('menu').waitFor();
-    assert.equal(await page.getByRole('menuitemradio').count(), 4);
+    await page.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，低', exact: true }).click();
+    await page.getByRole('slider', {name: '思考强度'}).waitFor();
+    assert.equal(await page.getByRole('button', {name: '自动', exact: true}).count(), 0);
     assert.equal(await page.getByRole('button', { name: '运行设置', exact: true }).count(), 0);
     assert.equal(await page.getByRole('dialog', { name: '选择调用方式', exact: true }).count(), 0);
     await page.keyboard.press('Escape');

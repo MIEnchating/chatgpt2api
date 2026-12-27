@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"slices"
@@ -58,6 +59,11 @@ func (w *canvasAgentWorker) refreshVideoGenerationConfig() {
 	if !available {
 		capabilities = map[string]any{"contractConfigured": false, "audioControl": "unknown"}
 	}
+	if model != util.Clean(w.req.Generation["videoModel"]) {
+		for _, key := range []string{"videoParameters", "videoWatermark", "videoSize", "videoQuality", "videoGenerateAudio", "videoSeconds"} {
+			delete(w.req.Generation, key)
+		}
+	}
 	w.req.Generation["videoModel"] = model
 	caps := agentMap(w.req.Generation["capabilities"])
 	caps["video"] = capabilities
@@ -66,7 +72,9 @@ func (w *canvasAgentWorker) refreshVideoGenerationConfig() {
 	if capabilities["contractConfigured"] == true {
 		w.req.Generation["videoSupportsAudio"] = capabilities["audioControl"] != "none"
 		for key, value := range entry.Defaults {
-			w.req.Generation[key] = value
+			if _, exists := w.req.Generation[key]; !exists || key == "videoGenerateAudio" {
+				w.req.Generation[key] = value
+			}
 		}
 	}
 }
@@ -104,6 +112,27 @@ func (w *canvasAgentWorker) videoModelTool(name string, args map[string]any) map
 	w.doc.AgentConfig, _ = json.Marshal(config)
 	w.refreshVideoGenerationConfig()
 	return map[string]any{"ok": true, "model": model, "scope": "canvas", "capabilities": agentMap(w.req.Generation["capabilities"])["video"], "submitted": false}
+}
+
+func (w *canvasAgentWorker) configureVideoNode(n *CanvasNode, args map[string]any) error {
+	generation := w.req.Generation
+	n.GenerationVideoModel = util.Clean(generation["videoModel"])
+	n.GenerationVideoSize = util.Clean(args["size"])
+	n.GenerationVideoSeconds = util.ToInt(args["seconds"], 0)
+	n.GenerationVideoResolution = firstNonEmpty(util.Clean(args["resolution"]), util.Clean(generation["videoQuality"]))
+	n.GenerationVideoAudio = new(canvasAgentVideoAudio(args, generation))
+	if watermark, ok := generation["videoWatermark"].(bool); ok {
+		n.GenerationVideoWatermark = &watermark
+	}
+	caps := agentMap(agentMap(generation["capabilities"])["video"])
+	parameters := util.CopyMap(agentMap(generation["videoParameters"]))
+	maps.Copy(parameters, agentMap(args["videoParameters"]))
+	normalized, err := normalizeCanvasAgentVideoParameters(caps, parameters)
+	if err != nil {
+		return err
+	}
+	n.GenerationVideoParameters = normalized
+	return nil
 }
 
 func normalizeCanvasAgentVideoParameters(capabilities map[string]any, input map[string]any) (map[string]any, error) {

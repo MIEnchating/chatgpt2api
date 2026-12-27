@@ -72,6 +72,7 @@ func runDatabaseBackendIntegration(t *testing.T, databaseURL, wantDriver string)
 	writeIntegrationCoreData(t, initial, wantDriver)
 	observer := openIntegrationBackend(t, wantDriver)
 	exerciseJSONDocumentObservation(t, initial, observer)
+	exerciseVersionedDocuments(t, initial, observer)
 	if err := observer.Close(); err != nil {
 		t.Fatal(err)
 	}

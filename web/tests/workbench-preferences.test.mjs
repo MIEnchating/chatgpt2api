@@ -2,10 +2,8 @@ import { test, expect } from 'bun:test';
 import { WorkbenchPreferenceSaver, workbenchPreferenceSignature } from '../src/lib/workbench-preferences.ts';
 import { DEFAULT_CREATION_WORKBENCH_PREFERENCES as defaults } from '../src/lib/use-image-generation-preferences.ts';
 const snapshot = (model, seconds='5') => ({...defaults, composer_mode:'video', video_model:model, video_seconds:seconds, video_task_count:3, video_parameters:{seed:42,audio:false}});
-const deferred = () => {let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
-
 test('slow writes cannot overtake newer settings and switching models keeps both edits',async()=>{
- const gate=deferred(),calls=[];
+ const gate=Promise.withResolvers(),calls=[];
  const saver=new WorkbenchPreferenceSaver(async value=>{calls.push(value);if(calls.length===1)await gate.promise;},()=>{});
  saver.enqueue(snapshot('a'));const running=saver.flush();
  saver.enqueue(snapshot('a','8'));saver.enqueue(snapshot('b','9'));saver.enqueue(snapshot('a','10'));
@@ -53,7 +51,7 @@ test('queued model settings always carry the latest global Agent switch',async()
 
 
 test('retrying a failed in-flight save cannot restore an old global Agent switch',async()=>{
- const gate=deferred(),calls=[];let fail=true;
+ const gate=Promise.withResolvers(),calls=[];let fail=true;
  const saver=new WorkbenchPreferenceSaver(async value=>{if(fail){await gate.promise;throw Error('offline');}calls.push(structuredClone(value));},()=>{});
  saver.enqueue({...snapshot('a'),smart_context_enabled:false});const running=saver.flush();
  saver.enqueue({...snapshot('b'),smart_context_enabled:true,context_text_model:'new'});

@@ -1,3 +1,5 @@
+import { ModelDraftContext } from "@/components/model-change-context";
+import { ModelChangeDraft } from "@/lib/model-changes";
 import { ErrorAlert } from "@/components/error-alert";
 import { LoadingState } from "@/components/ui/loading-state";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -74,7 +76,7 @@ function projectDate(value?: string) {
 const agentStatusLabel = { running: "运行中", waiting: "等待处理", error: "执行失败", interrupted: "执行中断", success: "有新结果" };
 const emptyAgentModels = { text: [], image: [], video: [] };
 
-const canvasProjectGridClassName = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-section";
+const canvasProjectGridClassName = "grid auto-rows-fr grid-cols-[repeat(auto-fill,minmax(min(100%,320px),1fr))] gap-section";
 
 export default function CanvasLibraryPage({ session }: { session: StoredAuthSession }) {
   const navigate = useNavigate();
@@ -94,6 +96,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
   const [pendingAssets, setPendingAssets] = useState<CanvasPendingAgentAsset[]>([]);
   const [uploadingAsset, setUploadingAsset] = useState(false);
   const uploadingAssetsRef = useRef(false);
+  const [modelDraft] = useState(() => new ModelChangeDraft());
   const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig>(defaultCanvasAgentStarterConfig);
   const [skills, setSkills] = useState<AgentSkill[]>([]);
   const changeSkills = (activeSkillIds: string[]) => setAgentConfig((current) => ({ ...current, activeSkillIds }));
@@ -261,7 +264,10 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
       await saveCanvasDocument({
         ...document,
         agent_config: agentConfig,
-        pending_agent_request: { prompt, assets: pendingAssets },
+        pending_agent_request: {
+          prompt, assets: pendingAssets,
+          modelChanges: modelDraft.changes({ text: agentTextModel, image: agentConfig.imageModel, video: agentConfig.videoModel }, ""),
+        },
       });
       navigate(canvasProjectPath(created.active_project_id));
     } catch (error) {
@@ -586,6 +592,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
               <Button type="button" size="sm" variant="outline" onClick={() => setAgentModelAttempt((n) => n + 1)}>重试</Button>
             </ErrorAlert>
           ) : null}
+          <ModelDraftContext value={modelDraft}>
           <PromptInput data-canvas-agent-starter className="@container/agent">
             <ScrollArea className="w-full max-h-[min(220px,40dvh)]" onKeyDownCapture={(event) => {
               if (event.key !== "Enter" || (!event.metaKey && !event.ctrlKey) || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -624,6 +631,7 @@ export default function CanvasLibraryPage({ session }: { session: StoredAuthSess
             </PromptInputFooter>
             <input ref={agentUploadInputRef} hidden type="file" accept="image/*,video/*,audio/*" onChange={onAgentUploadChange} />
           </PromptInput>
+          </ModelDraftContext>
         </DialogContent>
       </Dialog>
       <CanvasProjectDialog

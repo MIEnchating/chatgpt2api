@@ -1,30 +1,12 @@
+import { loadSource } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import test from "node:test";
-import vm from "node:vm";
-import ts from "typescript";
 
-const require = createRequire(import.meta.url);
 const httpCalls = [];
 const fetchCalls = [];
 let fetchImpl = async () => {
   throw new Error("fetch stub not configured");
 };
-
-function loadSource(path, dependencies = {}, globals = {}) {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8");
-  const output = ts.transpileModule(source, {
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
-  }).outputText;
-  const exports = {};
-  vm.runInNewContext(output, {
-    exports,
-    require: (name) => Object.hasOwn(dependencies, name) ? dependencies[name] : require(name),
-    ...globals,
-  }, { filename: path });
-  return exports;
-}
 
 const api = loadSource("../src/lib/api.ts", {
   "@/lib/request": {
@@ -69,7 +51,7 @@ test("image edit mask download is cancelled together with the task request", asy
     init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
   });
   const controller = new AbortController();
-  const pending = createEditTask({ inputImageMask: "blob:mask" }, { signal: controller.signal });
+  const pending = createEditTask({ inputImageMask: "blob:mask" }, { signal: controller.signal, onDispatch: () => assert.fail("cancelled mask request was never sent") });
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].signal, controller.signal);
   controller.abort();
@@ -81,7 +63,9 @@ test("image edit uploads the mask and submits the task when it is not cancelled"
   httpCalls.length = 0;
   fetchCalls.length = 0;
   fetchImpl = async () => new Response(new Blob(["mask"], { type: "image/png" }));
-  await createEditTask({ inputImageMask: "blob:mask" }, undefined);
+  const dispatches = [];
+  await createEditTask({ inputImageMask: "blob:mask" }, { onDispatch: () => dispatches.push(httpCalls.length) });
+  assert.deepEqual(dispatches, [1]);
   assert.equal(fetchCalls.length, 1);
   assert.equal(fetchCalls[0].signal, undefined);
   assert.equal(httpCalls.length, 1);

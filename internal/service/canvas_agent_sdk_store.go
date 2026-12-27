@@ -16,33 +16,30 @@ func (w *canvasAgentWorker) sdkStoreName() string {
 	return fmt.Sprintf("canvas_agent_runtime/%x.json", sum)
 }
 func (w *canvasAgentWorker) loadSDKSession() (bool, error) {
-	raw, err := loadStoredJSONBounded(w.service.canvas.store, w.sdkStoreName())
+	session := &AgentSDKSession{Items: []map[string]any{}}
+	version, err := readAgentDocument(w.service.canvas.runtimeStore, w.sdkStoreName(), session)
 	if err != nil {
 		return false, err
 	}
-	if raw == nil {
-		w.sdk = &AgentSDKSession{Items: []map[string]any{}}
-		return false, nil
+	if session.Items == nil {
+		session.Items = []map[string]any{}
 	}
-	w.sdk = &AgentSDKSession{}
-	if err = json.Unmarshal([]byte(agentJSON(raw)), w.sdk); err != nil {
-		return false, err
-	}
-	if w.sdk.Items == nil {
-		w.sdk.Items = []map[string]any{}
-	}
-	return true, nil
+	w.sdk, w.sdkVersion = session, version
+	return version != "", nil
 }
-func (w *canvasAgentWorker) saveSDKSession() error {
-	if len(agentJSON(w.sdk)) > 16<<20 {
+func (w *canvasAgentWorker) saveSDKSession() error { return w.commitSDKSession(w.sdk) }
+func (w *canvasAgentWorker) commitSDKSession(next *AgentSDKSession) error {
+	data, err := json.Marshal(next)
+	if err != nil {
+		return err
+	}
+	if len(data) > 16<<20 {
 		return errors.New("SDK 执行记录超过存储上限，已保留上次成功保存的进度")
 	}
-	return saveStoredJSONBounded(w.service.canvas.store, w.sdkStoreName(), w.sdk)
+	return writeAgentDocument(w.service.canvas.runtimeStore, w.sdkStoreName(), &w.sdkVersion, data)
 }
 func (w *canvasAgentWorker) sdkSession(params map[string]any) (any, error) {
-	return ApplyAgentSDKSession(w.sdk, params, func(next *AgentSDKSession) error {
-		return saveStoredJSONBounded(w.service.canvas.store, w.sdkStoreName(), next)
-	})
+	return ApplyAgentSDKSession(w.sdk, params, w.commitSDKSession)
 }
 
 func (w *canvasAgentWorker) sdkConfig() (map[string]any, error) {
@@ -66,6 +63,9 @@ func (w *canvasAgentWorker) sdkConfig() (map[string]any, error) {
 		w.conversation = false
 		w.readOnly = false
 		delete(w.assistant(), "interactionMode")
+	}
+	if err := w.loadCreativePreferences(); err != nil {
+		return nil, err
 	}
 	restoredReadOnly := w.sdk.ReadOnly
 	w.sdk.ReadOnly = w.readOnly
@@ -172,6 +172,9 @@ func (w *canvasAgentWorker) sdkConfig() (map[string]any, error) {
 		}
 	}
 	if len(question) == 0 && w.sdk.State == "" {
+		if !w.req.Resume {
+			w.sdk.LastClarification = ""
+		}
 		content := w.userContent()
 		if w.req.Resume {
 			guidance := "继续原任务的未完成部分。先核对当前画布、执行计划和已提交任务；不重复创建节点、不重新提交已付费任务，不自动恢复用户删除的节点。"

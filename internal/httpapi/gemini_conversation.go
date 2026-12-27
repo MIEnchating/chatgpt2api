@@ -19,6 +19,18 @@ type geminiImageConversation struct {
 	ReferenceImages []string
 }
 
+func studioTurnUsesModel(turn map[string]any, model string) bool {
+	if strings.EqualFold(util.Clean(turn["model"]), model) {
+		return true
+	}
+	for _, target := range util.AsMapSlice(turn["imageTargets"]) {
+		if strings.EqualFold(util.Clean(target["model"]), model) {
+			return true
+		}
+	}
+	return false
+}
+
 // Resolve history from the authenticated owner's saved conversation, never from client-supplied native parts.
 func (a *App) prepareGeminiImageConversation(ctx context.Context, identity service.Identity, body map[string]any) error {
 	delete(body, "gemini_contents")
@@ -54,7 +66,7 @@ func (a *App) prepareGeminiImageConversation(ctx context.Context, identity servi
 		return fail(http.StatusNotFound, "创作轮次不存在")
 	}
 	model := util.Clean(body["model"])
-	if !strings.EqualFold(util.Clean(turns[current]["model"]), model) || turns[current]["mode"] == "video" {
+	if !studioTurnUsesModel(turns[current], model) || turns[current]["mode"] == "video" {
 		return fail(http.StatusConflict, "创作轮次的图片模型已变化")
 	}
 	history := geminiImageConversation{Contents: []map[string]any{}}
@@ -67,12 +79,15 @@ func (a *App) prepareGeminiImageConversation(ctx context.Context, identity servi
 	}
 	// Signatures belong to their original model; switching models starts a new native chain.
 	start := current
-	for start > 0 && turns[start-1]["mode"] != "video" && strings.EqualFold(util.Clean(turns[start-1]["model"]), model) {
+	for start > 0 && turns[start-1]["mode"] != "video" && studioTurnUsesModel(turns[start-1], model) {
 		start--
 	}
 	for _, turn := range turns[start:current] {
 		seen := map[string]bool{}
 		for _, image := range util.AsMapSlice(turn["images"]) {
+			if !strings.EqualFold(firstNonEmpty(util.Clean(image["model"]), util.Clean(turn["model"])), model) {
+				continue
+			}
 			if image["status"] != "success" && image["status"] != "message" {
 				continue
 			}

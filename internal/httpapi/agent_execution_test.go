@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -25,6 +26,12 @@ func TestWorkflowAgentRepairsUndefinedTemplateVariableBeforeReturningDraft(t *te
 	if _, err := app.config.Update(map[string]any{"text_models": []string{"workflow-text"}}); err != nil {
 		t.Fatal(err)
 	}
+	pixels := httpTestPNGBytes(t)
+	file, err := app.storageFiles.Upload(t.Context(), identityScope(owner), false, "fixture.png", "image/png", pixels, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reference := "/api/files/" + file.ID + "/content"
 	var calls atomic.Int32
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var payload map[string]any
@@ -34,6 +41,9 @@ func TestWorkflowAgentRepairsUndefinedTemplateVariableBeforeReturningDraft(t *te
 			return
 		}
 		call := calls.Add(1)
+		if !strings.Contains(agentJSONValue(payload["messages"]), "data:image/png;base64,"+base64.StdEncoding.EncodeToString(pixels)) {
+			t.Errorf("model call %d missing original reference", call)
+		}
 		template := "{{missing}}"
 		if call > 1 {
 			messages := util.AsMapSlice(payload["messages"])
@@ -60,14 +70,31 @@ func TestWorkflowAgentRepairsUndefinedTemplateVariableBeforeReturningDraft(t *te
 	if err != nil {
 		t.Fatal(err)
 	}
-	body := agentJSONValue(service.WorkflowAgentDraftRequest{Prompt: "创建商品海报工作流", Model: "workflow-text", ChannelID: channel.TokenName})
-	request := httptest.NewRequest(http.MethodPost, "/api/workflows/agent-draft", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	setRequestAuthCookie(request, token)
-	response := httptest.NewRecorder()
-	app.Handler().ServeHTTP(response, request)
+	submit := func(references []string) *httptest.ResponseRecorder {
+		body := agentJSONValue(service.WorkflowAgentDraftRequest{Prompt: "创建商品海报工作流", Model: "workflow-text", ChannelID: channel.TokenName, References: references})
+		request := httptest.NewRequest(http.MethodPost, "/api/workflows/agent-draft", strings.NewReader(body))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("X-Agent-Run-ID", "workflow-reference")
+		setRequestAuthCookie(request, token)
+		response := httptest.NewRecorder()
+		app.Handler().ServeHTTP(response, request)
+		return response
+	}
+	foreign, err := app.storageFiles.Upload(t.Context(), "other", false, "other.png", "image/png", pixels, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, refs := range [][]string{{"data:image/png;base64,AAAA"}, {reference + "?other"}, {"https://example.org/image.png"}, {"/api/files/" + foreign.ID + "/content"}, strings.Split(strings.Repeat(reference+" ", 14)+reference, " ")} {
+		if response := submit(refs); response.Code != 400 || calls.Load() != 0 {
+			t.Fatalf("invalid references: status=%d calls=%d", response.Code, calls.Load())
+		}
+	}
+	response := submit([]string{reference})
 	if response.Code != http.StatusOK || calls.Load() != 2 || !strings.Contains(response.Body.String(), "{{product_name}}") {
 		t.Fatalf("workflow draft was not repaired: status=%d calls=%d response=%s", response.Code, calls.Load(), response.Body.String())
+	}
+	if err := app.myAssets.DeleteStorageObject(t.Context(), identityScope(owner), false, file.ID, nil); err != nil {
+		t.Fatalf("successful workflow kept the temporary image: %v", err)
 	}
 }
 
@@ -352,4 +379,42 @@ func TestAgentExecutionObserverDisconnectKeepsBackgroundRun(t *testing.T) {
 		time.Sleep(time.Millisecond)
 	}
 	t.Fatalf("explicit stop did not cancel: %+v %v", run, err)
+}
+
+func TestAgentExecutionFullQueueRejectsResumeWithoutChangingCheckpoint(t *testing.T) {
+	t.Setenv("AGENT_MAX_CONCURRENT", "1")
+	t.Setenv("AGENT_QUEUE_SIZE", "0")
+	app := newTestApp(t)
+	defer app.Close()
+	token := adminSessionToken(t, app)
+	owner := *app.auth.Authenticate(token)
+	app.agentExecutions.Register("workflow", func(ctx context.Context, _ service.Identity, w *service.AgentExecutionWorker) error {
+		if w.ID() == "busy" {
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	})
+	if _, err := app.agentExecutions.Start(owner, "paused", "workflow", nil); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	paused, _ := service.WaitAgentExecution(ctx, app.agentExecutions, owner, "paused", nil)
+	if paused.Status != "waiting" {
+		t.Fatal(paused)
+	}
+	if _, err := app.agentExecutions.Start(owner, "busy", "workflow", nil); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/agent-runs?id=paused", nil)
+	setRequestAuthCookie(req, token)
+	rec := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rec, req)
+	if rec.Code != http.StatusTooManyRequests {
+		t.Fatal(rec.Code, rec.Body.String())
+	}
+	if after, err := app.agentExecutions.Snapshot(owner, "paused", "workflow"); err != nil || after.Status != "waiting" || after.UpdatedAt != paused.UpdatedAt {
+		t.Fatal(after, err)
+	}
 }

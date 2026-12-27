@@ -70,6 +70,10 @@ export const nodeSpecs = {
 export const canvasNodeTypes = Object.keys(nodeSpecs) as NodeType[];
 export const CANVAS_NODE_DEFAULT_SIZE = Object.fromEntries(canvasNodeTypes.map(type => [type, nodeSpecs[type].size])) as Record<NodeType, NodeSpec["size"]>;
 
+export function isCanvasMergedVideo(node: CanvasNode) {
+  return node.type === "video" && node.generation_video_model === "local-video-merge";
+}
+
 export function canUploadCanvasMedia(node: CanvasNode) {
   return node.type === "image" || node.type === "video" || node.type === "audio" || node.type === "panorama";
 }

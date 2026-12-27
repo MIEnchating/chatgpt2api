@@ -1,18 +1,28 @@
 import { motionTimeline } from "../../../../motion/animation.js";
 import { questionResponses, type QuestionResponse } from "@/lib/agent-questions";
 import type { PlanStep } from "@/components/ai-elements/plan";
-import { validMotionBrief, type MotionPlan, type MotionBrief, type MotionArtifact, type MotionRevision, type MotionRenderer } from "@/lib/motion";
+import { validMotionBrief, type MotionMedia, type MotionPlan, type MotionBrief, type MotionArtifact, type MotionRevision, type MotionRenderer } from "@/lib/motion";
 import type { VideoGenerationTaskRequestInput } from "@/lib/video-request-normalizer";
 
 type Stage = "planning" | "question" | "review" | "rendering" | "complete" | "failed" | "cancelled";
 type Video = { seconds?: number; resolution?: string; renderer?: MotionRenderer; kind: "video"; title: string; url: string; storageKey?: string; mimeType: "video/mp4" };
-type Turn = { responses?: QuestionResponse[]; action?: boolean; id: string; role: "user" | "assistant"; content: string; video?: Video; images?: TurnImage[] };
-export type ProjectImage = { id: string; name: string };
-export type TurnImage = ProjectImage & { number: number };
+type Turn = { responses?: QuestionResponse[]; action?: boolean; id: string; role: "user" | "assistant"; content: string; video?: Video; images?: TurnAsset[] };
+export type ProjectImage = { id: string; name: string; storageKey?: string; kind?: "image" };
+export type ProjectMedia = MotionMedia & { name: string; mimeType: string; storageKey: string; previewKey?: string };
+export type ProjectAsset = ProjectImage | ProjectMedia;
+export type TurnAsset = ProjectAsset & { number: number };
 
-export function addedImages(saved: ProjectImage[] = [], images: ProjectImage[]): TurnImage[] {
-  const existing = new Set(saved.map(image => image.id));
-  return images.flatMap((image, i) => existing.has(image.id) ? [] : [{ ...image, number: i + 1 }]);
+export function projectAssets(project?: Project): ProjectAsset[] {
+  return [...(project?.images ?? []), ...(project?.media ?? [])];
+}
+
+export function addedAssets(saved: ProjectAsset[], assets: ProjectAsset[]): TurnAsset[] {
+  const existing = new Set(saved.map(asset => asset.id));
+  const counts = { image: 0, video: 0, audio: 0 };
+  return assets.flatMap(asset => {
+    const number = ++counts[asset.kind ?? "image"];
+    return existing.has(asset.id) ? [] : [{ ...asset, number }];
+  });
 }
 
 export type ProjectSummary = { id: string; title: string; updatedAt: string };
@@ -24,7 +34,9 @@ export type Project = ProjectSummary & {
   reasoningEffort?: import("@/lib/reasoning-effort").ReasoningEffort;
   tokenName: string;
   turns: Turn[];
+  modelChanges?: import("@/lib/model-changes").ModelChange[];
   images?: ProjectImage[];
+  media?: ProjectMedia[];
   stage: Stage;
   taskId: string;
   prompt: string;
@@ -80,7 +92,7 @@ export function directorReply(project: Project, text: string): Project {
   };
 }
 
-export function projectUserTurn(project: Project | undefined, id: string, content: string, images: TurnImage[], answers?: string[]): Turn {
+export function projectUserTurn(project: Project | undefined, id: string, content: string, images: TurnAsset[], answers?: string[]): Turn {
   const turn: Turn = { id, role: "user", content };
   if (images.length) turn.images = images;
   const pending = project?.turns.at(-1);
@@ -129,6 +141,11 @@ export function revisionFiles(project: Project | undefined, renderer: MotionRend
 export function projectRequest(project: Project): VideoGenerationTaskRequestInput {
   const request: VideoGenerationTaskRequestInput = {
     renderer: project.renderer ?? "hyperframes", projectId: project.id, imageIds: project.images?.map(image => image.id), clientTaskId: project.taskId, model: project.model,
+    motionMedia: project.media?.map((asset): MotionMedia => {
+      const { id, durationMs, hasAudio, kind } = asset;
+      return kind === "audio" ? { id, durationMs, hasAudio, kind }
+        : { id, durationMs, hasAudio, kind, width: asset.width, height: asset.height, previewId: asset.previewId };
+    }),
     relayTokenName: project.tokenName, prompt: project.prompt,
   };
   if (project.stage === "rendering" && project.brief) {
@@ -158,6 +175,15 @@ export function shotName(chapter: string, index: number) {
   const prefix = /^(?:第\s*|镜头\s*|分镜\s*)?(\d{1,2})(?:\s*镜(?:头)?)?\s*(?:[|｜、·]|[.．:：\-–—](?!\d))\s*/u.exec(name);
   if (!prefix || Number(prefix[1]) !== index + 1) return name;
   return name.slice(prefix[0].length) || name;
+}
+
+// The collapsed card already displays the shot's time range.
+export function shotPreviewText(description: string, start: number, end: number) {
+  const text = description.trim();
+  const range = /^(\d+(?:\.\d+)?)\s*[秒s]?\s*[-–—~～至到]\s*(\d+(?:\.\d+)?)\s*[秒s](?:\s*[。.:：，,]|\s)\s*/iu.exec(text);
+  const matches = range && Number(range[1]) === start && Number(range[2]) === end;
+  const body = matches ? text.slice(range[0].length) : text;
+  return motionPreviewText(body || text, 21);
 }
 
 // Prefer sentence and clause boundaries. Decimal points are not sentence breaks.
@@ -191,17 +217,26 @@ export function projectSteps(project: Project, phase: string): PlanStep[] {
 }
 
 export type BoardTab = "plan" | "process" | "video";
-export type ProductionEvent = { phase: string; detail: string };
+export type ProductionEvent = {
+  phase: string;
+  detail: string;
+  version?: string;
+  shot?: number;
+  result?: "抽帧完成" | "检查未通过" | "审片需修改" | "审片通过" | "复检未通过" | "已修改" | "工程需修正";
+  note?: string;
+};
 
-export function recordProduction(events: ProductionEvent[], phase: string, detail: string) {
+export function recordProduction(events: ProductionEvent[], phase: string, detail: string,
+  info: Omit<ProductionEvent, "phase" | "detail"> = {}) {
   if (!Object.hasOwn(productionPhases, phase)) return events;
   const last = events.at(-1);
-  if (last?.phase !== phase) return [...events, { phase, detail }];
-  if (!detail || last.detail === detail) return events;
-  return [...events.slice(0, -1), { phase, detail }];
+  if (last?.phase !== phase || last.version !== info.version) return [...events, { phase, detail, ...info }];
+  const next = { ...last, ...info, detail: detail || last.detail };
+  if (next.detail === last.detail && next.result === last.result && next.note === last.note && next.shot === last.shot) return events;
+  return [...events.slice(0, -1), next];
 }
 
-export function projectFlow(project: Project, phase: string, frameCount: number, progress: number, queued: boolean, stopping: boolean, shot?: number, planningText = "") {
+export function projectFlow(project: Project, phase: string, frameCount: number, progress: number, queued: boolean, stopping: boolean, shot?: number, planningText = "", writingStep = 0) {
   const { stage, brief } = project;
   const producing = stage === "rendering";
   const completed = stage === "complete" && !!project.video?.url;
@@ -245,7 +280,7 @@ export function projectFlow(project: Project, phase: string, frameCount: number,
     if (hasVideo) return "video";
     return hasProcess ? "process" : undefined;
   });
-  return { title, status, visualPhase, activePhase, draft, rendering, workingShot, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
+  return { title, status, visualPhase, activePhase, draft, rendering, workingShot, writingStep, hasProcess, hasVideo, hasFrames, hasPlan, tab, steps, current, targets, progressLabel };
 }
 
 export type ProjectFlow = ReturnType<typeof projectFlow>;
@@ -266,7 +301,9 @@ export function storyboardFrames(plan: MotionPlan) {
 export function planningPreview(text: string) {
   const shots: { chapter: string; description: string; start?: number }[] = [];
   let title = "", concept = "", summary = "", direction = "", key = "", inShots = false, writing = false;
-  for (const token of text.slice(0, 64000).matchAll(/"(?:[^"\\]|\\.)*(?:"|$)|true|false|null|[{}[\]:]|\d+(?:\.\d+)?/g)) {
+  // A streamed JSON escape can span updates. Keep the decoded prefix visible.
+  const partial = text.slice(0, 64000).replace(/((?:^|[^\\])(?:\\\\)*)\\(?:u[\da-fA-F]{0,3})?$/, "$1");
+  for (const token of partial.matchAll(/"(?:[^"\\]|\\.)*(?:"|$)|true|false|null|[{}[\]:]|\d+(?:\.\d+)?/g)) {
     const part = token[0];
     if (part === "[") {
       inShots = key === "shots";
@@ -283,7 +320,8 @@ export function planningPreview(text: string) {
     } else if (part !== ":") {
       let value: string;
       try {
-        value = part.startsWith('"') ? JSON.parse(part.endsWith('"') && part.length > 1 ? part : part + '"') : part;
+        const closed = part.length > 1 && /(?:^|[^\\])(?:\\\\)*"$/.test(part);
+        value = part.startsWith('"') ? JSON.parse(closed ? part : part + '"') : part;
       } catch {
         break;
       }

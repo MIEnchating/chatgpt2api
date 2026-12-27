@@ -34,9 +34,7 @@ func TestImageAPIModesKeepCustomEndpointCredentials(t *testing.T) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer defaultRelay.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": defaultRelay.URL}); err != nil {
-		t.Fatal(err)
-	}
+	setTestRelayURL(t, app, defaultRelay.URL)
 	for _, mode := range []string{"responses", "chat"} {
 		t.Run(mode, func(t *testing.T) {
 			requests := 0

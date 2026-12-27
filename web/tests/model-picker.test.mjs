@@ -1,8 +1,7 @@
+import { compileModule } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import { modelGroupProvider } from "../src/lib/model-providers.ts";
-import ts from "typescript";
 import { groupModelsByFamily, resolveModelGroupConfig } from "../src/lib/model-groups.ts";
 
 function pickerHarness() {
@@ -11,6 +10,11 @@ function pickerHarness() {
   const names = ["ModelSelector", "ModelSelectorContent", "ModelSelectorEmpty", "ModelSelectorGroup", "ModelSelectorInput", "ModelSelectorItem", "ModelSelectorList", "ModelSelectorName", "ModelSelectorTrigger"];
   const selectors = Object.fromEntries(names.map(name => [name, name]));
   const hook = {
+    useContext: () => null,
+    useRef(initial) {
+      const index = cursor++;
+      return state[index] ??= { current: initial };
+    },
     useState(initial) {
       const index = cursor++;
       if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial;
@@ -27,12 +31,14 @@ function pickerHarness() {
     },
   };
   const jsx = (type, props) => ({ type, props });
-  const source = readFileSync(new URL("../src/components/model-picker.tsx", import.meta.url), "utf8");
-  const code = ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+  const code = compileModule("../src/components/model-picker.tsx");
   const exports = {}, requests = [];
   const dependencies = {
     react: hook, "react/jsx-runtime": { jsx, jsxs: jsx }, "@phosphor-icons/react/dist/csr/CaretDown": { CaretDownIcon: "ChevronDown" },
+    "@/components/ui/switch": { Switch: "Switch" },
     "@/components/ai-elements/model-selector": selectors, "@/components/ui/button": { Button: "Button" },
+    "@/components/model-change-context": { ModelDraftContext: {} },
+    "@/components/model-change-notice": { ModelChangeMarker: "ModelChangeMarker" },
     "@/components/model-provider-icon": { ModelProviderIcon: "ModelProviderIcon" },
     "@/lib/model-providers": { modelGroupProvider },
     "@/lib/model-call-methods": { configuredModelGroups: () => undefined },
@@ -119,4 +125,26 @@ test("disabled and empty model pickers cannot build or open model menus", () => 
     assert.equal(find(tree, "ModelSelectorItem").length, 0);
     picker.unmount();
   }
+});
+
+test("model changes collapse by slot and only publish for models used by a request", async () => {
+  const { ModelChangeDraft } = await import("../src/lib/model-changes.ts");
+  const draft = new ModelChangeDraft();
+  const [a, b, c] = ["A", "B", "C"].map(value => ({ value, label: "模型 " + value }));
+  draft.select("image", a, b);
+  draft.select("image", b, a);
+  assert.deepEqual(draft.dispatch({ image: "A" }, "prev"), []);
+  draft.select("image", a, b);
+  draft.select("image", b, c);
+  draft.select("text", a, b);
+  assert.deepEqual(draft.dispatch({ video: "C" }, "prev"), []);
+  const expected = [{ afterId: "prev", kind: "model", text: "图片模型已从 模型 A 切换为 模型 C" }];
+  assert.deepEqual(draft.changes({ image: "C" }, "prev"), expected);
+  assert.deepEqual(draft.dispatch({ image: "C" }, "prev"), expected);
+  assert.deepEqual(draft.dispatch({ image: "C" }, "again"), []);
+  assert.deepEqual(draft.dispatch({ text: "B" }, ""), [{ afterId: "", kind: "model", text: "模型已从 模型 A 切换为 模型 B" }]);
+  draft.select("codex", a, b);
+  draft.select("image", b, c, "node:1");
+  assert.deepEqual(draft.dispatch({ image: "C", text: "B" }, ""), []);
+  assert.equal(draft.dispatch({ codex: "B", "node:1": "C" }, "").length, 2);
 });

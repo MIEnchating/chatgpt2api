@@ -1,24 +1,11 @@
+import { compileModule, sourceHandler } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
-import ts from "typescript";
 import { canAccessPath } from "../src/lib/auth-session.ts";
 
-function pageHandler(file, name) {
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let expression;
-  function visit(node) {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) expression = node.getText(source);
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(expression);
-  return new Function(`${ts.transpile(`const handler = ${expression}`, { target: ts.ScriptTarget.ES2022 })};return handler;`)();
-}
-
 const exports = {};
-vm.runInNewContext(ts.transpileModule(readFileSync(new URL("../src/lib/settings-navigation.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText, {
+vm.runInNewContext(compileModule("../src/lib/settings-navigation.ts"), {
   exports,
   require: name => name === "@/lib/auth-session" ? { canAccessPath } : new Proxy({}, { get: (_, key) => String(key) }),
 });
@@ -41,10 +28,11 @@ test("settings navigation respects route access and administrator-only sections"
 });
 
 test("system settings fragments follow the sections allowed for the current account", () => {
-  const resolve = pageHandler("settings/page.tsx", "settingsSectionFromHash");
+  const resolve = sourceHandler("../src/app/settings/page.tsx", "settingsSectionFromHash");
   const admin = getSystemSettingsSections(session("admin"));
   const delegated = getSystemSettingsSections(session("user", ["/settings"]));
   for (const item of admin) assert.equal(resolve(`#${item.id}`, admin), item.id);
+  assert.equal(resolve("#%E0%A4%A", [{ id: "config" }]), "config");
   assert.equal(resolve("#announcements", delegated), "config");
   assert.equal(resolve("#model-config", delegated), "config");
   assert.equal(resolve("#model-groups", delegated), "config");
@@ -55,7 +43,7 @@ test("system settings fragments follow the sections allowed for the current acco
 });
 
 test("personal settings fragments preserve direct links and include appearance", () => {
-  const resolve = pageHandler("profile/page.tsx", "profileSectionFromHash");
+  const resolve = sourceHandler("../src/app/profile/page.tsx", "profileSectionFromHash");
   for (const item of personalSettingsSections) assert.equal(resolve(`#${item.id}`), item.id);
   for (const hash of ["", "#unknown", "#%E0%A4%A"]) assert.equal(resolve(hash), "account");
 });

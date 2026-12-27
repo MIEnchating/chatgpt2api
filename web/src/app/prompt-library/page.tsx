@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { ImagePromptMarket } from "@/app/image/components/image-prompt-market";
 import type { BananaPrompt } from "@/app/image/banana-prompts";
-import { stagePromptForWorkbench } from "@/app/prompt-library/prompt-handoff";
+import { stagePromptForWorkbench, type PromptApplication } from "@/app/prompt-library/prompt-handoff";
 import { createMyAsset, fetchMyAssets, upsertMyAsset } from "@/lib/my-assets";
 import { PromptLibrarySkeleton } from "@/app/image/components/prompt-market-skeleton";
 import { useAuthGuard } from "@/lib/use-auth-guard";
@@ -70,9 +70,9 @@ function PromptLibraryContent({ session }: { session: StoredAuthSession }) {
       toast.error(error instanceof Error ? `保存资产失败：${error.message}` : "保存资产失败");
     }
   };
-  const applyPrompt = (prompt: BananaPrompt) => {
+  const applyPrompt = (prompt: PromptApplication) => {
     if (!stagePromptForWorkbench(prompt, session.key)) {
-      toast.error("套用提示词失败：浏览器无法保存提示词，请检查站点存储设置或清理空间后重试");
+      toast.error("无法暂存素材，请检查浏览器存储设置或清理空间后重试");
       return;
     }
     navigate("/studio");

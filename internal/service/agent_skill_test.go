@@ -3,10 +3,13 @@ package service
 import (
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"chatgpt2api/internal/storage"
+	"chatgpt2api/internal/util"
 )
 
 func agentSkillTestInput() AgentSkillInput {
@@ -207,7 +210,7 @@ func (b *agentSkillRetryBackend) SaveJSONDocument(name string, value any) error 
 func TestAgentSkillConflictReloadPreservesConcurrentChanges(t *testing.T) {
 	backend := newTestStorageBackend(t)
 	concurrent := NewAgentSkillService(backend)
-	retry := &agentSkillRetryBackend{Backend: backend, JSONDocumentBackend: backend.(storage.JSONDocumentBackend)}
+	retry := &agentSkillRetryBackend{Backend: backend, JSONDocumentBackend: backend}
 	retry.once = func() {
 		if _, err := concurrent.Save("owner", "", false, agentSkillTestInput()); err != nil {
 			t.Fatal(err)
@@ -240,5 +243,83 @@ func TestAgentSkillConflictReloadPreservesConcurrentChanges(t *testing.T) {
 	}
 	if _, err := svc.Save("owner", created.ID, false, input); !errors.Is(err, ErrAgentSkillConflict) {
 		t.Fatalf("stale item was overwritten after rebase: %v", err)
+	}
+}
+
+func TestAgentSkillSuggestionDoesNotReplaceLiveRules(t *testing.T) {
+	svc := NewAgentSkillService(newTestStorageBackend(t))
+	input := agentSkillTestInput()
+	saved, err := svc.Save("alice", "", false, input)
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed, err := svc.Save("alice", saved.ID, false, AgentSkillInput{Name: saved.Name, Content: "先核对产品包装，再验证文案", Revision: saved.Revision, candidate: true})
+	if err != nil || proposed.Content != input.Content || proposed.Suggestion == "" || !proposed.Enabled {
+		t.Fatal(proposed, err)
+	}
+	approved, err := svc.Save("alice", saved.ID, false, AgentSkillInput{Name: saved.Name, Content: proposed.Suggestion, Enabled: true, Revision: proposed.Revision})
+	if err != nil || approved.Previous == nil || approved.Previous.Content != input.Content || approved.Suggestion != "" {
+		t.Fatal(approved, err)
+	}
+	restored, err := svc.Save("alice", saved.ID, false, AgentSkillInput{Name: approved.Previous.Name, Content: approved.Previous.Content, Enabled: approved.Previous.Enabled, Revision: approved.Revision})
+	if err != nil || restored.Content != input.Content || restored.Previous.Content != approved.Content {
+		t.Fatal(restored, err)
+	}
+	if _, err := svc.Save("alice", "", true, AgentSkillInput{Name: "系统记忆", Content: "越权", Memory: true}); !errors.Is(err, ErrInvalidAgentSkill) {
+		t.Fatal(err)
+	}
+}
+
+func TestAgentSkillMemoryDatabaseReopen(t *testing.T) {
+	for _, db := range []struct{ name, url string }{
+		{"sqlite", "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "memory.db"))},
+		{"mysql", os.Getenv("TEST_MYSQL_DATABASE_URL")}, {"postgres", os.Getenv("TEST_POSTGRES_DATABASE_URL")},
+	} {
+		t.Run(db.name, func(t *testing.T) {
+			if db.url == "" {
+				t.Skip("isolated database not configured")
+			}
+			owner := util.NewUUID()
+			backend, err := storage.NewDatabaseBackend(db.url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() {
+				if backend != nil {
+					_ = backend.DeleteJSONDocument(agentSkillDocumentName(owner, false))
+					_ = backend.Close()
+				}
+			}()
+			svc := NewAgentSkillService(backend)
+			item, err := svc.Save(owner, "", false, AgentSkillInput{Name: "产品画幅", Content: "横版", Memory: true, candidate: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			approved, err := svc.Save(owner, item.ID, false, AgentSkillInput{Name: item.Name, Content: "竖版", Memory: true, Enabled: true, Revision: item.Revision})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err = backend.Close(); err != nil {
+				t.Fatal(err)
+			}
+			backend, err = storage.NewDatabaseBackend(db.url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			svc = NewAgentSkillService(backend)
+			stored, err := svc.Get(owner, item.ID, false)
+			if err != nil || !stored.Memory || stored.Candidate || !stored.Enabled || stored.Content != "竖版" || stored.Previous == nil || stored.Previous.Content != "横版" || stored.Revision != approved.Revision {
+				t.Fatalf("reopen: %+v, %v", stored, err)
+			}
+			if _, err := svc.Get(util.NewUUID(), item.ID, false); !errors.Is(err, ErrAgentSkillNotFound) {
+				t.Fatal(err)
+			}
+			if err := svc.Delete(owner, item.ID, false, stored.Revision); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Get(owner, item.ID, false); !errors.Is(err, ErrAgentSkillNotFound) {
+				t.Fatal(err)
+			}
+		})
 	}
 }

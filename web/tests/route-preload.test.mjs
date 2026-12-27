@@ -1,26 +1,17 @@
+import { compileModule } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import test from "node:test";
 import vm from "node:vm";
 import { createElement, Suspense } from "react";
 import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { matchRoutes } from "react-router-dom";
-import ts from "typescript";
 
 const require = createRequire(import.meta.url);
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
 function loadSource(path, resolveImport = require) {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8");
-  const output = ts.transpileModule(source, {
-    fileName: path,
-    compilerOptions: {
-      module: ts.ModuleKind.CommonJS,
-      target: ts.ScriptTarget.ES2022,
-      jsx: ts.JsxEmit.ReactJSX,
-    },
-  }).outputText;
+  const output = compileModule(path);
   const exports = {};
   vm.runInNewContext(output, { exports, require: resolveImport }, { filename: path });
   return exports;

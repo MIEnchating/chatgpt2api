@@ -2050,6 +2050,39 @@
               "additionalProperties": false
             },
             "description": "可选的后续动作提案。每项只提供按钮标题和用户确认后发送的普通文字请求，不直接执行工具，不用于补交当前任务。仅在任务成功完成且后续方向明确时提供。"
+          },
+          "learning": {
+            "type": "array",
+            "maxItems": 2,
+            "description": "仅在本次有新经验时提交候选。memory 是明确的长期偏好，最多 320 字。skill 要有实际交付节点，写出可复用步骤与验收标准。更新时沿用原名。",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "memory",
+                    "skill"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 80
+                },
+                "content": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 2000
+                }
+              },
+              "required": [
+                "kind",
+                "name",
+                "content"
+              ],
+              "additionalProperties": false
+            }
           }
         },
         "required": [
@@ -2142,6 +2175,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "roles": {
+            "type": "array",
+            "description": "按目标顺序分配专业角色，每个目标一个。简单修改无需委派。",
+            "items": {
+              "type": "string",
+              "enum": [
+                "编剧",
+                "导演",
+                "美术",
+                "分镜",
+                "质量审核"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 4
           }
         },
         "required": [
@@ -2173,6 +2222,22 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 2000
+          },
+          "roles": {
+            "type": "array",
+            "description": "按目标顺序分配专业角色，每个目标一个。简单修改无需委派。",
+            "items": {
+              "type": "string",
+              "enum": [
+                "编剧",
+                "导演",
+                "美术",
+                "分镜",
+                "质量审核"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 4
           }
         },
         "required": [
@@ -2318,6 +2383,22 @@
                 "expectedRevision"
               ],
               "additionalProperties": false
+            },
+            "minItems": 1,
+            "maxItems": 4
+          },
+          "roles": {
+            "type": "array",
+            "description": "按目标顺序分配专业角色，每个目标一个。简单修改无需委派。",
+            "items": {
+              "type": "string",
+              "enum": [
+                "编剧",
+                "导演",
+                "美术",
+                "分镜",
+                "质量审核"
+              ]
             },
             "minItems": 1,
             "maxItems": 4

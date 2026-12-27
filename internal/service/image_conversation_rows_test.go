@@ -138,7 +138,6 @@ func TestImageConversationRowsSaveInvalidatesCursorBeforeReorderedItemCanBeSkipp
 
 func TestImageConversationRowsLostAcknowledgementIsIdempotentAndStaleIsReadOnly(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	rows := backend.(storage.ImageConversationBackend)
 	history := NewImageConversationHistoryService(backend)
 	ownerID := "row-idempotence-owner"
 	base := imageConversationRowTestItem("conversation-idempotent", 1, "2026-07-19T10:00:00Z", "success")
@@ -151,14 +150,14 @@ func TestImageConversationRowsLostAcknowledgementIsIdempotentAndStaleIsReadOnly(
 	if acknowledgements, _, err := history.MergeWithAcknowledgementsMinimal(context.Background(), ownerID, []map[string]any{next}); err != nil || !acknowledgements[0].Accepted {
 		t.Fatalf("new revision acknowledgements=%#v error=%v", acknowledgements, err)
 	}
-	before, ok, err := rows.Load(context.Background(), ownerID, "conversation-idempotent")
+	before, ok, err := backend.Load(context.Background(), ownerID, "conversation-idempotent")
 	if err != nil || !ok {
 		t.Fatalf("Load(before replay) record=%#v ok=%v error=%v", before, ok, err)
 	}
 	if acknowledgements, _, err := history.MergeWithAcknowledgementsMinimal(context.Background(), ownerID, []map[string]any{next}); err != nil || !acknowledgements[0].Accepted || acknowledgements[0].ActualRevision != 2 {
 		t.Fatalf("replay acknowledgements=%#v error=%v", acknowledgements, err)
 	}
-	afterReplay, _, err := rows.Load(context.Background(), ownerID, "conversation-idempotent")
+	afterReplay, _, err := backend.Load(context.Background(), ownerID, "conversation-idempotent")
 	if err != nil || afterReplay.StorageVersion != before.StorageVersion || !reflect.DeepEqual(afterReplay.Data, before.Data) {
 		t.Fatalf("idempotent replay mutated row: before=%#v after=%#v error=%v", before, afterReplay, err)
 	}
@@ -169,7 +168,7 @@ func TestImageConversationRowsLostAcknowledgementIsIdempotentAndStaleIsReadOnly(
 	if err != nil || len(acknowledgements) != 1 || acknowledgements[0].Accepted || acknowledgements[0].Gone || acknowledgements[0].ActualRevision != 2 {
 		t.Fatalf("stale acknowledgements=%#v error=%v", acknowledgements, err)
 	}
-	afterStale, _, err := rows.Load(context.Background(), ownerID, "conversation-idempotent")
+	afterStale, _, err := backend.Load(context.Background(), ownerID, "conversation-idempotent")
 	if err != nil || afterStale.StorageVersion != before.StorageVersion || !reflect.DeepEqual(afterStale.Data, before.Data) {
 		t.Fatalf("stale write mutated row: before=%#v after=%#v error=%v", before, afterStale, err)
 	}
@@ -239,8 +238,6 @@ func TestImageConversationRowsReevaluatesEachConversationAfterDestructiveChanges
 
 func TestImageConversationRowsGetRechecksGenerationAfterRecordRead(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	rows := backend.(storage.ImageConversationBackend)
-	documents := backend.(storage.JSONDocumentBackend)
 	ownerID := "row-detail-generation-owner"
 	conversationID := "conversation-detail-race"
 	history := NewImageConversationHistoryService(backend)
@@ -251,8 +248,8 @@ func TestImageConversationRowsGetRechecksGenerationAfterRecordRead(t *testing.T)
 	}
 	tracing := &deleteImageConversationAfterLoadBackend{
 		Backend:                  backend,
-		JSONDocumentBackend:      documents,
-		ImageConversationBackend: rows,
+		JSONDocumentBackend:      backend,
+		ImageConversationBackend: backend,
 		ownerID:                  ownerID,
 		conversationID:           conversationID,
 	}
@@ -292,8 +289,8 @@ func TestImageConversationRowsMergeUsesOneBatchCAS(t *testing.T) {
 	backend := newTestStorageBackend(t)
 	tracing := &tracingImageConversationBatchBackend{
 		Backend:                  backend,
-		JSONDocumentBackend:      backend.(storage.JSONDocumentBackend),
-		ImageConversationBackend: backend.(storage.ImageConversationBackend),
+		JSONDocumentBackend:      backend,
+		ImageConversationBackend: backend,
 	}
 	history := NewImageConversationHistoryService(tracing)
 	items := []map[string]any{
@@ -325,8 +322,8 @@ func TestImageConversationRowsBatchConflictRetriesFromReturnedCurrent(t *testing
 	}
 	tracing := &conflictOnceImageConversationBatchBackend{
 		Backend:                  backend,
-		JSONDocumentBackend:      backend.(storage.JSONDocumentBackend),
-		ImageConversationBackend: backend.(storage.ImageConversationBackend),
+		JSONDocumentBackend:      backend,
+		ImageConversationBackend: backend,
 		competitor:               competitorRecord,
 	}
 	history := NewImageConversationHistoryService(tracing)

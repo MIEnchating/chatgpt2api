@@ -8,12 +8,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/png"
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -28,15 +25,12 @@ func TestCanvasAgentModelImagesKeepPublicURLsAndResolveProtectedImagesAtTranspor
 	app := newTestApp(t)
 	defer app.Close()
 	owner := service.Identity{ID: "image-owner"}
-	var pixels bytes.Buffer
-	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	upload, err := app.storageFiles.Upload(context.Background(), owner.ID, false, "product.png", "image/png", pixels.Bytes(), nil)
+	pixels := httpTestPNGBytes(t)
+	upload, err := app.storageFiles.Upload(context.Background(), owner.ID, false, "product.png", "image/png", pixels, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	validated, err := app.conversationAssets.ReadValidatedReader(context.Background(), bytes.NewReader(pixels.Bytes()))
+	validated, err := app.conversationAssets.ReadValidatedReader(context.Background(), bytes.NewReader(pixels))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +57,7 @@ func TestCanvasAgentModelImagesKeepPublicURLsAndResolveProtectedImagesAtTranspor
 			}
 			parts := util.AsMapSlice(converted[0]["content"])
 			transportImage := util.StringMap(parts[1]["image_url"])
-			if transportImage["url"] != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(pixels.Bytes()) || transportImage["detail"] != "high" || util.StringMap(parts[2]["image_url"])["url"] != public {
+			if transportImage["url"] != "data:image/png;base64,"+base64.StdEncoding.EncodeToString(pixels) || transportImage["detail"] != "high" || util.StringMap(parts[2]["image_url"])["url"] != public {
 				t.Fatal("incorrect image transport")
 			}
 			after, _ := json.Marshal(messages)
@@ -83,12 +77,11 @@ func TestCanvasAgentModelImageUsesDetailSizedVariantAndPreservesOriginal(t *test
 	app := newTestApp(t)
 	defer app.Close()
 	owner := service.Identity{ID: "image-owner"}
-	var pixels bytes.Buffer
-	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2400, 1200))); err != nil {
-		t.Fatal(err)
-	}
+	// Both detail levels must resize the long edge and preserve transparency.
+	const aspect = 16
+	pixels := httpTestAlphaPNGBytes(t, 2304, 2304/aspect)
 	ctx := context.Background()
-	file, err := app.storageFiles.Upload(ctx, owner.ID, false, "product.png", "image/png", pixels.Bytes(), nil)
+	file, err := app.storageFiles.Upload(ctx, owner.ID, false, "product.png", "image/png", pixels, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +93,11 @@ func TestCanvasAgentModelImageUsesDetailSizedVariantAndPreservesOriginal(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	for index, part := range util.AsMapSlice(messages[0]["content"]) {
+	variants := util.AsMapSlice(messages[0]["content"])
+	if len(variants) != len(parts) {
+		t.Fatalf("got %d image variants, want %d", len(variants), len(parts))
+	}
+	for index, part := range variants {
 		_, encoded, _ := strings.Cut(util.Clean(util.StringMap(part["image_url"])["url"]), ",")
 		data, err := base64.StdEncoding.DecodeString(encoded)
 		if err != nil {
@@ -108,15 +105,15 @@ func TestCanvasAgentModelImageUsesDetailSizedVariantAndPreservesOriginal(t *test
 		}
 		info, err := util.InspectRasterImage(data)
 		width := []int{768, 2048}[index]
-		if err != nil || info.Width != width || info.Height != width/2 || info.ContentType != "image/png" {
+		if err != nil || info.Width != width || info.Height != width/aspect || info.ContentType != "image/png" {
 			t.Fatalf("unexpected variant %d: %+v %v", index, info, err)
 		}
 	}
 	original, err := app.canvasAgentImage(ctx, owner, file.URL)
-	if err != nil || !bytes.Equal(original.Data, pixels.Bytes()) {
+	if err != nil || !bytes.Equal(original.Data, pixels) {
 		t.Fatal("model input transformation changed the source file", err)
 	}
-	if _, _, err := canvasAgentImageVariant(ctx, original, 768, 1); err == nil {
+	if _, _, err := canvasAgentImageVariant(ctx, protocol.UploadedImage{Data: httpTestPNGBytes(t)}, 8, 1); err == nil {
 		t.Fatal("impossible byte budget was accepted")
 	}
 }
@@ -151,11 +148,6 @@ func TestCanvasAgentProgressDeltaKeepsUnchangedCanvasAndTextOutOfFrame(t *testin
 }
 
 func TestCanvasAgentHTTPContinuesAfterRequestDisconnect(t *testing.T) {
-	runtimePath, pathErr := filepath.Abs("../../agent-runtime/worker.mjs")
-	if pathErr != nil {
-		t.Fatal(pathErr)
-	}
-	t.Setenv("AGENT_RUNTIME_PATH", runtimePath)
 	app := newTestApp(t)
 	defer app.Close()
 	if _, err := app.config.Update(map[string]any{"text_models": []string{"agent-test"}}); err != nil {
@@ -307,54 +299,53 @@ func TestCanvasAgentAudioReferenceEnforcesOwnership(t *testing.T) {
 }
 
 func TestCanvasAgentVideoReferenceHonorsContractTransport(t *testing.T) {
-	for _, transport := range []string{"url", "base64", "multipart"} {
-		for _, baseURL := range []string{"", "https://media.example.test", "https://media.example.test/base"} {
-			for _, site := range []string{"", "https://canvas.example.test", "http://127.0.0.1:8002"} {
-				t.Run(transport+"/"+baseURL+"/"+site, func(t *testing.T) {
-					t.Setenv("IMAGE_BASE_URL", baseURL)
-					app := newTestApp(t)
-					defer app.Close()
-					owner := service.Identity{ID: "reference-owner"}
-					var pixels bytes.Buffer
-					if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-						t.Fatal(err)
-					}
-					upload, err := app.storageFiles.Upload(context.Background(), owner.ID, false, "reference.png", "image/png", pixels.Bytes(), nil)
-					if err != nil {
-						t.Fatal(err)
-					}
-					contract := protocol.DefaultVideoContracts()[0]
-					contract.Transport.LocalMaterial = transport
-					ctx := context.WithValue(context.Background(), mediaBaseURLContextKey{}, site)
-					result, err := app.canvasAgentVideoReference(ctx, owner, upload.URL, "image", contract)
-					if transport == "url" && baseURL == "" && !isPublicReferenceURL(site) {
-						if err == nil || !strings.Contains(err.Error(), "IMAGE_BASE_URL") {
-							t.Fatalf("URL-only reference did not report unusable site: result=%q err=%v", result, err)
-						}
-						return
-					}
-					if err != nil || transport == "url" && !isPublicReferenceURL(result) || transport != "url" && !isLocalVideoReferencePath(result) {
-						t.Fatalf("reference transport mismatch: result=%q err=%v", result, err)
-					}
-					if transport == "url" {
-						wantBase := baseURL
-						if wantBase == "" {
-							wantBase = site
-						}
-						if !strings.HasPrefix(result, wantBase+"/") {
-							t.Fatalf("wrong reference base: %s", result)
-						}
-					}
-					file, local, localErr := app.localVideoReferenceFile(result)
-					if localErr != nil || !local || !bytes.Equal(file.Data, pixels.Bytes()) {
-						t.Fatalf("local reference resolution: local=%v err=%v", local, localErr)
-					}
-					if !app.validReferenceCapability(httptest.NewRequest(http.MethodGet, result, nil).URL, time.Now()) {
-						t.Fatal("reference signature was lost during transport conversion")
-					}
-				})
+	owner := service.Identity{ID: "reference-owner"}
+	pixels := httpTestPNGBytes(t)
+	for _, baseURL := range []string{"", "https://media.example.test", "https://media.example.test/base"} {
+		t.Run("base="+baseURL, func(t *testing.T) {
+			t.Setenv("IMAGE_BASE_URL", baseURL)
+			app := newTestApp(t)
+			defer app.Close()
+			upload, err := app.storageFiles.Upload(t.Context(), owner.ID, false, "reference.png", "image/png", pixels, nil)
+			if err != nil {
+				t.Fatal(err)
 			}
-		}
+			for _, transport := range []string{"url", "base64", "multipart"} {
+				for _, site := range []string{"", "https://canvas.example.test", "http://127.0.0.1:8002"} {
+					t.Run(transport+"/site="+site, func(t *testing.T) {
+						contract := protocol.DefaultVideoContracts()[0]
+						contract.Transport.LocalMaterial = transport
+						ctx := context.WithValue(context.Background(), mediaBaseURLContextKey{}, site)
+						result, err := app.canvasAgentVideoReference(ctx, owner, upload.URL, "image", contract)
+						if transport == "url" && baseURL == "" && !isPublicReferenceURL(site) {
+							if err == nil || !strings.Contains(err.Error(), "IMAGE_BASE_URL") {
+								t.Fatalf("URL-only reference did not report unusable site: result=%q err=%v", result, err)
+							}
+							return
+						}
+						if err != nil || transport == "url" && !isPublicReferenceURL(result) || transport != "url" && !isLocalVideoReferencePath(result) {
+							t.Fatalf("reference transport mismatch: result=%q err=%v", result, err)
+						}
+						if transport == "url" {
+							wantBase := baseURL
+							if wantBase == "" {
+								wantBase = site
+							}
+							if !strings.HasPrefix(result, wantBase+"/") {
+								t.Fatalf("wrong reference base: %s", result)
+							}
+						}
+						file, local, localErr := app.localVideoReferenceFile(result)
+						if localErr != nil || !local || !bytes.Equal(file.Data, pixels) {
+							t.Fatalf("local reference resolution: local=%v err=%v", local, localErr)
+						}
+						if !app.validReferenceCapability(httptest.NewRequest(http.MethodGet, result, nil).URL, time.Now()) {
+							t.Fatal("reference signature was lost during transport conversion")
+						}
+					})
+				}
+			}
+		})
 	}
 }
 
@@ -365,10 +356,7 @@ func TestCanvasAgentVideoReferenceResolvesConversationAssetsWithOwnership(t *tes
 	token := adminSessionToken(t, app)
 	owner := *app.auth.Authenticate(token)
 	asset := uploadHTTPTestConversationAssets(t, app, token, 1, true).Items[0]
-	var pixels bytes.Buffer
-	if err := encodeHTTPTestPNG(&pixels); err != nil {
-		t.Fatal(err)
-	}
+	pixels := httpTestPNGBytes(t)
 	for _, transport := range []string{"url", "base64", "multipart"} {
 		for _, source := range []string{asset.URL, "https://studio.example.test" + asset.URL} {
 			t.Run(transport+"/"+source, func(t *testing.T) {
@@ -379,7 +367,7 @@ func TestCanvasAgentVideoReferenceResolvesConversationAssetsWithOwnership(t *tes
 					t.Fatal(err)
 				}
 				file, local, err := app.localVideoReferenceFile(result)
-				if err != nil || !local || !bytes.Equal(file.Data, pixels.Bytes()) {
+				if err != nil || !local || !bytes.Equal(file.Data, pixels) {
 					t.Fatalf("conversation asset not converted to video reference: local=%v err=%v", local, err)
 				}
 				for _, identity := range []service.Identity{{ID: "other-owner"}, {ID: "other-admin", Role: service.AuthRoleAdmin}} {
@@ -397,11 +385,8 @@ func TestCanvasAgentGeneratedMaterialSubmissionPriority(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
 	owner := service.Identity{ID: "generated-material-owner"}
-	var pixels bytes.Buffer
-	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	upload, err := app.storageFiles.Upload(context.Background(), owner.ID, false, "generated.png", "image/png", pixels.Bytes(), nil)
+	pixels := httpTestPNGBytes(t)
+	upload, err := app.storageFiles.Upload(context.Background(), owner.ID, false, "generated.png", "image/png", pixels, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,7 +432,7 @@ func TestCanvasAgentGeneratedMaterialSubmissionPriority(t *testing.T) {
 						}
 						defer file.Close()
 						data, _ := io.ReadAll(file)
-						if !bytes.Equal(data, pixels.Bytes()) {
+						if !bytes.Equal(data, pixels) {
 							t.Error("uploaded material bytes changed")
 						}
 					} else {
@@ -459,7 +444,7 @@ func TestCanvasAgentGeneratedMaterialSubmissionPriority(t *testing.T) {
 						value := util.Clean(videoJSONPathValue(body, contract.Request.FirstFrameField))
 						expected := reference
 						if want == "base64" {
-							expected = base64.StdEncoding.EncodeToString(pixels.Bytes())
+							expected = base64.StdEncoding.EncodeToString(pixels)
 							if format == "data_url" {
 								expected = "data:image/png;base64," + expected
 							}
@@ -489,11 +474,8 @@ func TestCanvasAgentGeneratedMaterialSubmissionPriority(t *testing.T) {
 func TestCanvasAgentBase64ReferenceArrayKeepsStoredReferences(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
-	var pixels bytes.Buffer
-	if err := png.Encode(&pixels, image.NewRGBA(image.Rect(0, 0, 2, 2))); err != nil {
-		t.Fatal(err)
-	}
-	stored, err := app.storeReferenceUpload(context.Background(), referenceUpload{data: pixels.Bytes()}, ".png", "image/png", "image", "/video-image-references/")
+	pixels := httpTestPNGBytes(t)
+	stored, err := app.storeReferenceUpload(context.Background(), referenceUpload{data: pixels}, ".png", "image/png", "image", "/video-image-references/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -507,7 +489,7 @@ func TestCanvasAgentBase64ReferenceArrayKeepsStoredReferences(t *testing.T) {
 		t.Fatal(err)
 	}
 	encoded := util.AsStringSlice(videoJSONPathValue(request, "media.images"))
-	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pixels.Bytes())
+	want := "data:image/png;base64," + base64.StdEncoding.EncodeToString(pixels)
 	if len(encoded) != 2 || encoded[0] != want || encoded[1] != want || refs[0] != reference || refs[1] != reference {
 		t.Fatal("Base64 array conversion changed the stored material references")
 	}

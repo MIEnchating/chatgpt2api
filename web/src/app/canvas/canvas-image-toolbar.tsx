@@ -1,3 +1,4 @@
+import { readBrowserPreference, writeBrowserPreference } from "@/lib/browser-preferences";
 import { useState } from "react";
 import type { Icon } from "@phosphor-icons/react";
 import { DotsThreeIcon } from "@phosphor-icons/react/dist/csr/DotsThree";
@@ -26,11 +27,11 @@ export type ImageTool = {
 
 type ToolbarSettings = { hidden: string[]; labels: boolean };
 const defaults: ToolbarSettings = { hidden: ["resize"], labels: true };
-const storageKey = "yunmian-canvas-image-toolbar";
+const storageKey = "canvasToolbar";
 
 function readSettings(): ToolbarSettings {
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey) || "null");
+    const saved = readBrowserPreference(storageKey) as ToolbarSettings | undefined;
     if (Array.isArray(saved?.hidden) && saved.hidden.every((key: unknown) => typeof key === "string") && typeof saved.labels === "boolean") return saved;
   } catch {
     // Storage can be unavailable in private browsing.
@@ -64,9 +65,7 @@ export function CanvasImageToolbar({ tools, src }: { tools: ImageTool[]; src: st
   function save(next: ToolbarSettings) {
     setSettings(next);
     setDraft(null);
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(next));
-    } catch {
+    if (!writeBrowserPreference(storageKey, next)) {
       toast.error("无法保存到浏览器，工具栏设置仅在当前节点生效");
     }
   }

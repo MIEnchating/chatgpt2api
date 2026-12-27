@@ -1,5 +1,6 @@
 "use client";
 
+import { prepareDirectorCache } from "@/lib/director-cache";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -29,6 +30,7 @@ type PanoramaRemoval = Pick<CanvasDirectorPanorama, "edgeId" | "sourceNodeId">;
 type DirectorCapturePayload = { dataUrl?: unknown; fileName?: unknown } | null | undefined;
 
 export function CanvasDirector({
+  projectId,
   nodeId,
   project,
   panoramas,
@@ -39,6 +41,7 @@ export function CanvasDirector({
   onCapturesSent,
   onVideoSent,
 }: {
+  projectId: string;
   nodeId: string;
   project: unknown;
   panoramas: CanvasDirectorPanorama[];
@@ -54,6 +57,15 @@ export function CanvasDirector({
   const themeRef = useRef(theme);
   const sessionSentRef = useRef(false);
   const [ready, setReady] = useState(false);
+  const [instanceId, setInstanceId] = useState<string>();
+
+  useEffect(() => {
+    let active = true;
+    void prepareDirectorCache(projectId, nodeId).then(scope => {
+      if (active) setInstanceId(scope);
+    });
+    return () => { active = false; };
+  }, [projectId, nodeId]);
 
   useEffect(() => {
     projectRef.current = project;
@@ -134,11 +146,11 @@ export function CanvasDirector({
     if (!ready || sessionSentRef.current) return;
     sessionSentRef.current = true;
     postToDirector("storyai:director-session", {
-      instanceId: nodeId,
+      instanceId,
       theme: themeRef.current,
       project: projectRef.current,
     });
-  }, [nodeId, postToDirector, ready]);
+  }, [instanceId, postToDirector, ready]);
 
   useEffect(() => {
     if (!ready || !sessionSentRef.current) return;
@@ -150,12 +162,12 @@ export function CanvasDirector({
     <DialogContent data-canvas-director-workspace showCloseButton={false} className="h-dvh max-h-none w-screen max-w-none gap-0 p-0 sm:max-w-none">
       <DialogTitle className="sr-only">3D 导演台</DialogTitle>
       <DialogDescription className="sr-only">编辑场景、相机和镜头，将截图或视频发送到画布。</DialogDescription>
-      <iframe
+      {instanceId && <iframe
         ref={iframeRef}
         title="3D导演台"
-        src="/director/index.html"
+        src={`/director/index.html?instanceId=${encodeURIComponent(instanceId)}`}
         className="block min-h-0 w-full flex-1 border-0"
-      />
+      />}
     </DialogContent>
     </Dialog>
   );

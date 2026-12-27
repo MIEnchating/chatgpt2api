@@ -409,3 +409,20 @@ test("Agent keeps library groups, scoped references and task snapshots through t
   assert.equal(trace.tool.input.page, 2);
   assert.equal(trace.tool.output, result);
 });
+
+test("execution parameters retain distinct submissions without counting the same review twice", async () => {
+  const { canvasAgentExecutionParameters } = await import("../src/app/canvas/agent/canvas-agent-execution-parameters.ts");
+  const image = { id: "poster", type: "image", task_id: "a", generation_model: "image-original", generation_count: 4 };
+  const attempt = { model: "text-original", reasoningEffort: "high", purpose: "turn" };
+  const rows = canvasAgentExecutionParameters([{
+    modelAttempts: [attempt, attempt, { ...attempt, reasoningEffort: "low" }],
+    mediaSubmissions: [image, { ...image, task_id: "b", generation_count: 1 }],
+    generationReviews: [
+      { choice: "generate", items: [{ node: image, result: { ...image, generation_model: "edited-later" } }] },
+      { choice: "defer", items: [{ node: { id: "video", type: "video", generation_video_model: "video-b", generation_video_audio: false } }] },
+    ],
+  }]);
+  assert.deepEqual(rows.map(row => row.value), ["text-original · 思考强度 高", "text-original · 思考强度 低", "image-original · 4 张", "image-original · 1 张", "video-b · 无声"]);
+  assert.equal(rows.at(-1).title, "已暂缓");
+  assert.deepEqual(canvasAgentExecutionParameters([{ modelAttempts: [{ purpose: "turn" }] }]), []);
+});

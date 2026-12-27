@@ -22,7 +22,14 @@ export type StoredReferenceImage = {
   source?: StoredReferenceImageSource;
 };
 
+export type StudioImageTarget = Pick<ImageTurn, "model" | "tokenName" | "size" | "sizeSelection" | "quality" | "outputFormat" | "outputCompression" | "imageOptions" | "stream" | "partialImages"> & { confirmSize?: boolean };
+
 export type StoredImage = {
+  model?: string;
+  taskStartedAt?: string;
+  generationPrompt?: string;
+  generationTarget?: StudioImageTarget;
+  referenceIds?: string[];
   geminiContext?: import("./gemini-image-conversation").GeminiImageContext;
   id: string;
   videoContract?: VideoTaskContractReference;
@@ -66,6 +73,8 @@ export type StoredImageSizeSelection = {
 };
 
 export type ImageTurn = {
+  completedAt?: string;
+  imageTargets?: StudioImageTarget[];
   imageOptions?: import("./image-generation-options").ImageGenerationOptions;
   id: string;
   source?: "image-workbench" | "workflow";
@@ -124,7 +133,16 @@ export type ImageConversationHistorySummary = {
   running: number;
 };
 
+export type StudioWorkbench = {
+  additionalModels?: string[];
+  modelChanges?: import("./model-changes").ModelChange[];
+  settings: import("./api").CreationWorkbenchPreferences;
+  reasoning: Record<string, import("./reasoning-effort").ReasoningEffort>;
+  videoDraft: boolean;
+};
+
 export type ImageConversation = {
+  workbench?: StudioWorkbench;
   composerMode?: "image" | "video";
   id: string;
   revision?: number;

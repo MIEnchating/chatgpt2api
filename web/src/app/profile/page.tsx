@@ -80,7 +80,7 @@ import { useAuthGuard } from "@/lib/use-auth-guard";
 import { filterModelsByCapability } from "@/lib/model-capabilities";
 import { configuredModelNames, resolveConfiguredModel } from "@/lib/model-config-selection";
 import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
-import { reasoningEffortLabels, type ReasoningEffort } from "@/lib/reasoning-effort";
+import { modelEffortLevels, selectedReasoningEffort, type ModelReasoningEfforts, type ReasoningEffort } from "@/lib/reasoning-effort";
 import type { StoredAuthSession } from "@/lib/auth-session";
 import {
   AUDIO_FORMAT_OPTIONS,
@@ -414,7 +414,6 @@ const DEFAULT_IMAGE_GENERATION_PREFERENCES: ImageGenerationPreferences = {
   video_system_prompt: "",
   audio_instructions: "",
   default_text_model: "",
-  default_text_reasoning_effort: "auto",
   default_image_model: "",
   default_video_model: "",
   default_audio_model: "",
@@ -491,6 +490,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
     image: { models: [] as string[], defaultModel: "" },
     video: { models: [] as string[], defaultModel: "" },
     audio: { models: [] as string[], defaultModel: "" },
+    efforts: {} as ModelReasoningEfforts,
     capabilities: {} as Record<string, ModelCapability>,
   });
   const [isLoading, setIsLoading] = useState(true);
@@ -546,6 +546,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
             image: { models: configuredModels.image, defaultModel: resolveConfiguredModel(configuredModels.image, config.default_image_model) },
             video: { models: configuredModels.video, defaultModel: resolveConfiguredModel(configuredModels.video, config.default_video_model) },
             audio: { models: configuredModels.audio, defaultModel: resolveConfiguredModel(configuredModels.audio, config.default_audio_model) },
+            efforts: { ...config.canvas_reasoning_efforts, ...config.text_reasoning_efforts },
             capabilities: config.model_capabilities || {},
           });
         }
@@ -587,6 +588,7 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
     };
   }, [relayTokenSelectionKey, sessionKey]);
 
+  const textLevels = modelEffortLevels(modelConfig.efforts, preferences.default_text_model);
   const selectedAudioModel = resolveConfiguredModel(modelConfig.audio.models, preferences.default_audio_model, modelConfig.audio.defaultModel);
 
   useEffect(() => {
@@ -735,7 +737,8 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
                   const defaultModel = pulledModels[kind] === null ? modelConfig[kind].defaultModel : "";
                   const current = resolveConfiguredModel(options, preferences[field], defaultModel);
                   return <LabeledField key={kind} className="grid min-w-0 gap-2 text-sm font-medium" label={<span className="flex items-center gap-2"><Icon className="size-4 text-muted-foreground" /><span>{label}</span></span>}>{(fieldId) => <><span className="grid grid-cols-[minmax(0,1fr)_auto] gap-2">
-                      <ModelPicker id={fieldId} label={label} value={current} options={options} disabled={isLoading} priceKind={kind} placeholder={pulledModels[kind] !== null ? "该 Key 暂无可用模型" : "暂无可用模型"} onValueChange={(value) => setPreferences((state) => field === "default_audio_model" ? { ...state, [field]: value, ...audioPreferenceDefaults(value) } : { ...state, [field]: value })} />
+                      <ModelPicker id={fieldId} label={label} value={current} options={options} disabled={isLoading} priceKind={kind} placeholder={pulledModels[kind] !== null ? "该 Key 暂无可用模型" : "暂无可用模型"} onValueChange={(value) => setPreferences((state) => field === "default_audio_model" ? { ...state, [field]: value, ...audioPreferenceDefaults(value) }
+                        : { ...state, [field]: value })} />
                       <TooltipHint content={`按当前 Key 拉取${label}`}><Button
                         type="button"
                         variant="outline"
@@ -750,12 +753,12 @@ function ImageGenerationPreferencesCard({ sessionKey }: { sessionKey: string }) 
                     </span></>}</LabeledField>;
                 })}
               </div>
-              <LabeledField className="grid min-w-0 gap-2 border-t pt-4 text-sm font-medium @[32rem]/settings:grid-cols-[minmax(0,1fr)_12rem] @[32rem]/settings:items-center" label="默认文本思考等级">
+              <LabeledField className="grid min-w-0 gap-2 border-t pt-4 text-sm font-medium @[32rem]/settings:grid-cols-[minmax(0,1fr)_12rem] @[32rem]/settings:items-center" label="文本思考等级偏好">
                 {(fieldId) => <>
-                  <ReasoningEffortPicker id={fieldId} label="默认文本思考等级" className="w-full" disabled={isLoading || isSaving}
-                    choice={{ options: Object.keys(reasoningEffortLabels), value: preferences.default_text_reasoning_effort,
-                      onChange: (value: string) => setPreferences(current => ({ ...current, default_text_reasoning_effort: value as ReasoningEffort })) }} />
-                  <span className="col-span-full text-xs leading-5 font-normal text-muted-foreground">适用于文本生成和 Agent。手动选择优先，模型不支持偏好等级时使用自动。</span>
+                  {textLevels.length ? <ReasoningEffortPicker id={fieldId} label="文本思考等级偏好" className="w-full" disabled={isLoading || isSaving}
+                    choice={{ levels: textLevels, value: selectedReasoningEffort(textLevels, preferences.default_text_reasoning_effort),
+                      onChange: (value: ReasoningEffort) => setPreferences(current => ({ ...current, default_text_reasoning_effort: value })) }} /> : <span className="text-sm text-muted-foreground">该模型不支持调整思考强度</span>}
+                  <span className="col-span-full text-xs leading-5 font-normal text-muted-foreground">文本生成和 Agent 优先使用会话选择，其次使用个人偏好。两者都不可用时选用模型支持的第一档。</span>
                 </>}
               </LabeledField>
             </SettingsSection>

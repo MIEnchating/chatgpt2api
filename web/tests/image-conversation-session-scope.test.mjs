@@ -27,16 +27,6 @@ function session(overrides = {}) {
   };
 }
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, resolve, reject };
-}
-
 test("owner scope is stable across credential rotation and isolated by subject", () => {
   const first = imageConversationOwnerScope(session());
   const rotated = imageConversationOwnerScope(session({ key: "token-rotated" }));
@@ -51,8 +41,8 @@ test("owner scope is stable across credential rotation and isolated by subject",
 test("account switch rejects unsent old writes without blocking the new account", async () => {
   const coordinator = new ImageConversationSessionScopeCoordinator();
   const oldScope = coordinator.activate(imageConversationScopeBinding(session()));
-  const oldRequestStarted = deferred();
-  const finishOldRequest = deferred();
+  const oldRequestStarted = Promise.withResolvers();
+  const finishOldRequest = Promise.withResolvers();
   const publishedScopes = [];
   const requestCredentialScopes = [];
 
@@ -102,7 +92,7 @@ test("account switch rejects unsent old writes without blocking the new account"
 test("a credential change retires the previous lease even for the same owner", async () => {
   const coordinator = new ImageConversationSessionScopeCoordinator();
   const first = coordinator.activate(imageConversationScopeBinding(session()));
-  const blocker = deferred();
+  const blocker = Promise.withResolvers();
   const running = enqueueScopedWrite(first.writes, async () => blocker.promise);
   await Promise.resolve();
   const pending = enqueueScopedWrite(first.writes, async () => undefined);

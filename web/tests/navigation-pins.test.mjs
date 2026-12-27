@@ -9,13 +9,19 @@ function pins(browser) {
   const code = ts.transpileModule(readFileSync(new URL("../src/lib/navigation-pins.ts", import.meta.url), "utf8"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
   }).outputText;
-  vm.runInNewContext(code, { exports, window: browser });
+  const preferences = {};
+  const shared = ts.transpileModule(readFileSync(new URL("../src/lib/browser-preferences.ts", import.meta.url), "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  vm.runInNewContext(shared, { exports: preferences, window: browser });
+  vm.runInNewContext(code, { exports, window: browser, require: () => preferences });
   return exports;
 }
 
 function storage() {
   const values = new Map();
   return {
+    removeItem: key => values.delete(key),
     getItem: key => values.get(key) ?? null,
     setItem: (key, value) => values.set(key, value),
   };

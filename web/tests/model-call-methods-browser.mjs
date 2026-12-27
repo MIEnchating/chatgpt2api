@@ -11,9 +11,10 @@ const React=(await import('/node_modules/.vite/deps/react.js')).default;
 const {createRoot}=(await import('/node_modules/.vite/deps/react-dom_client.js')).default;
 const {ModelCallMethodDialog}=await import('/src/app/settings/components/model-call-method-dialog.tsx');
 const {CanvasAgentReasoningPicker}=await import('/src/app/canvas/canvas-agent-reasoning-picker.tsx');
-const {useSettingsStore}=await import('/src/app/settings/store.ts');
-const {installModelCallMethods}=await import('/src/lib/model-call-methods.ts');
-const {installVideoModelContracts}=await import('/src/lib/video-model-contracts.ts');
+const source=path=>performance.getEntriesByType('resource').find(entry=>new URL(entry.name).pathname===path).name;
+const {useSettingsStore}=await import(source('/src/app/settings/store.ts'));
+const {installModelCallMethods}=await import(source('/src/lib/model-call-methods.ts'));
+const {installVideoModelContracts}=await import(source('/src/lib/video-model-contracts.ts'));
 installVideoModelContracts([${JSON.stringify(video)}]);
 window.readImages=()=>useSettingsStore.getState().config.image_model_definitions;
 const {Button}=await import('/src/components/ui/button.tsx');
@@ -21,7 +22,7 @@ const {TooltipProvider}=await import('/src/components/ui/tooltip.tsx');
 useSettingsStore.setState({config:{model_call_methods:{definitions:[],text_models:{}},image_model_definitions:{}}});
 window.readMethods=()=>useSettingsStore.getState().config.model_call_methods;
 const e=React.createElement;
-function App(){const [open,setOpen]=React.useState(false),[kind,setKind]=React.useState('text'),[config,setConfig]=React.useState({textModel:'claude-sonnet-4-5',modelSettings:{}}),[model,setModel]=React.useState('claude-sonnet-4-5');window.agentConfig=config;return e(TooltipProvider,null,e('main',{className:'p-8 flex flex-wrap items-center gap-3'},e('h1',{className:'w-full text-xl font-semibold'},'模型调用方式与 Agent 运行设置'),e(Button,{onClick:()=>{setKind('text');setOpen(true)}},'设置模型调用方式'),e(Button,{onClick:()=>{setKind('image');setOpen(true)}},'设置图片调用方式'),e(Button,{onClick:()=>{setKind('video');setOpen(true)}},'设置视频调用方式'),e(Button,{variant:'outline',onClick:()=>installModelCallMethods(window.readMethods())},'保存模型设置'),e(Button,{variant:'outline',onClick:()=>setModel(model==='claude-sonnet-4-5'?'gemini-2.5-pro':'claude-sonnet-4-5')},'切换模型'),e('span',{},model),e(CanvasAgentReasoningPicker,{config,model,disabled:false,onChange:patch=>setConfig(current=>({...current,...patch}))}),open?e(ModelCallMethodDialog,{model:kind==='text'?'claude-sonnet-4-5':kind+'-test',kind,sessionKey:'fixture',onClose:()=>setOpen(false)}):null));}
+function App(){const [open,setOpen]=React.useState(false),[kind,setKind]=React.useState('text'),[config,setConfig]=React.useState({textModel:'claude-sonnet-4-5',modelSettings:{}}),[model,setModel]=React.useState('claude-sonnet-4-5');window.agentConfig=config;return e(TooltipProvider,null,e('main',{className:'p-8 flex flex-wrap items-center gap-3'},e('h1',{className:'w-full text-xl font-semibold'},'模型调用方式与 Agent 运行设置'),e(Button,{onClick:()=>{setKind('text');setOpen(true)}},'设置模型调用方式'),e(Button,{onClick:()=>{setKind('image');setOpen(true)}},'设置图片调用方式'),e(Button,{onClick:()=>{setKind('video');setOpen(true)}},'设置视频调用方式'),e(Button,{variant:'outline',onClick:()=>installModelCallMethods(window.readMethods())},'保存模型设置'),e(Button,{variant:'outline',onClick:()=>setModel(model==='claude-sonnet-4-5'?'gemini-2.5-pro':'claude-sonnet-4-5')},'切换模型'),e('span',{},model),e(CanvasAgentReasoningPicker,{config,model,models:[model],canvasEfforts:{},disabled:false,onChange:patch=>setConfig(current=>({...current,...patch}))}),open?e(ModelCallMethodDialog,{model:kind==='text'?'claude-sonnet-4-5':kind+'-test',kind,sessionKey:'fixture',onClose:()=>setOpen(false)}):null));}
 createRoot(document.getElementById('root')).render(e(App));
 </script></body></html>`;
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox"] });
@@ -65,7 +66,7 @@ try {
     await selector.getByRole('button', { name: '关闭', exact: true }).first().click();
     await page.getByRole('button', { name: '保存模型设置', exact: true }).click();
     assert.equal(await page.getByRole('button', { name: '运行设置', exact: true }).count(), 0);
-    assert.equal(await page.getByRole('button', { name: '思考强度：自动', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: /^模型与思考强度：/ }).count(), 0);
     await page.setViewportSize({ width: 390, height: 844 });
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false);
     await page.setViewportSize({ width: 1280, height: 900 });

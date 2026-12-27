@@ -43,11 +43,11 @@
 
 ## 导演模型的思考等级
 
-在输入框右下方选择模型和思考等级。未指定档位时跟随个人设置中的默认文本思考等级。偏好为“自动”或当前型号不支持该档位时，由上游决定思考强度。“关闭”是显式关闭推理，只在支持的型号和调用方式下提供。选择较高等级可能增加规划时间和文本模型费用。等级用于追问、规划、编写代码、改稿和审片，不改变本地渲染的帧率或分辨率。代码动画会随项目保存最近一次发送时使用的模型与等级。
+在输入框右下方选择模型和思考等级。选用规则见[文本思考等级](model-call-methods.md#文本思考等级)。“关闭”是显式关闭推理，只在支持的型号和调用方式下提供。选择较高等级可能增加规划时间和文本模型费用。等级用于追问、规划、编写代码、改稿和审片，不改变本地渲染的帧率或分辨率。代码动画会随项目保存最近一次发送时使用的模型与等级。
 
 服务端根据模型 ID 和管理员配置的调用方式，从 [模型能力表](../internal/model/chat_model_capabilities.json) 取得可用档位。没有匹配记录时隐藏选择器。自定义中转是否支持相同参数取决于中转服务。
 
-- [OpenAI 推理指南](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort)列出不同模型的限制。例如 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 支持低、中、高、超高和最高，[GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) 还支持关闭。
+- [OpenAI 推理指南](https://developers.openai.com/api/docs/guides/reasoning#reasoning-effort)列出不同模型的限制。例如 [GPT-6.3 Astra](https://developers.openai.com/api/docs/models/gpt-6.3-astra) 通过 Chat Completions 提供低、中、高和超高，通过 Responses 还可选最高。[GPT-6.1 Terra](https://developers.openai.com/api/docs/models/gpt-6.1-terra) 还支持关闭。
 - [Claude 思考强度](https://platform.claude.com/docs/en/build-with-claude/effort)通过原生 Messages 设置。[Claude 的 OpenAI 兼容接口](https://platform.claude.com/docs/en/api/openai-sdk)会忽略该参数。
 - Gemini 按[原生思考等级](https://ai.google.dev/gemini-api/docs/thinking)和 [OpenAI 兼容接口映射](https://ai.google.dev/gemini-api/docs/openai)区分型号。极低仍可能有少量思考。
 - [DeepSeek 思考模式](https://api-docs.deepseek.com/guides/thinking_mode)按实际生效的等级提供关闭、低、高和最高。

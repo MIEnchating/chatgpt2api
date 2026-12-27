@@ -19,6 +19,7 @@ export type WorkflowGenerationConfig = {
   image_options?: ImageGenerationOptions;
   image_resolution?: string;
   output_format?: ImageOutputFormat;
+  output_compression?: number;
   model: string;
   image_model: string;
   quality: string;
@@ -196,7 +197,7 @@ export async function draftWorkflowWithAgent(input: {
       prompt: input.prompt,
       scope: input.scope,
       ...(input.model ? { model: input.model } : {}),
-      ...(input.reasoningEffort && input.reasoningEffort !== "auto" ? { reasoning_effort: input.reasoningEffort } : {}),
+      ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
       ...(input.channelID ? { channel_id: input.channelID } : {}),
       ...(input.references?.length ? { references: input.references } : {}),
     },

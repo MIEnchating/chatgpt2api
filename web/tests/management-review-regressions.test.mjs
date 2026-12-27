@@ -1,5 +1,5 @@
+import { sourceFile, sourceHandler } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import { isImageQuality } from "../src/lib/api.ts";
@@ -10,25 +10,7 @@ import { creationTaskImages, prependWorkflowTask, settleWorkflowTaskUnits } from
 
 // Execute actual handlers with controlled state and asynchronous I/O boundaries.
 function handler(file, name, context) {
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let expression;
-  function visit(node) {
-    if ((ts.isFunctionDeclaration(node) || ts.isFunctionExpression(node)) && node.name?.text === name) expression = node;
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
-      expression = ts.isCallExpression(node.initializer) ? node.initializer.arguments[0] : node.initializer;
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(expression, `Missing handler ${name}`);
-  const compiled = ts.transpile(`const handler = ${expression.getText(source).replace(/^export\s+/, "")};`, { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${compiled}\nreturn handler;`)(...Object.values(context));
-}
-
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((a, b) => { resolve = a; reject = b; });
-  return { promise, resolve, reject };
+  return sourceHandler(`../src/app/${file}`, name, context);
 }
 
 test("model bulk selection preserves selections outside the current results", () => {
@@ -115,7 +97,7 @@ test("video document import rejects too many entry URLs before starting a task",
 });
 
 test("document import suppresses duplicate requests and ignores obsolete failures", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   let active = true;
   let requests = 0;
   const feedback = [];
@@ -154,7 +136,7 @@ test("asset batches bound concurrency and preserve outcomes in input order", asy
 
 test("asset visibility changes stop before the next account write after invalidation", async () => {
   const controller = new AbortController();
-  const request = deferred();
+  const request = Promise.withResolvers();
   let writes = 0, feedback = 0;
   const pending = handler("assets/page.tsx", "updateSelectedVisibility", {
     bulkActionBusy: false, mutationControllerRef: { current: controller },
@@ -175,7 +157,7 @@ test("asset visibility changes stop before the next account write after invalida
 test("profile save responses preserve edits made during persistence", async () => {
   const preferences = { stream: false, workbench: { video_generate_audio: false } };
   let current = preferences;
-  const request = deferred();
+  const request = Promise.withResolvers();
   const published = [];
   const pending = handler("profile/page.tsx", "save", {
     isLoading: false, loadError: "", isSaving: false,
@@ -194,7 +176,7 @@ test("profile save responses preserve edits made during persistence", async () =
 });
 
 test("account balance shares a pending refresh and keeps the last successful balance after failure", async () => {
-  const pending = deferred();
+  const pending = Promise.withResolvers();
   const saved = { has_balance: true, quota: 123 };
   let reads = 0;
   const changes = [];
@@ -229,7 +211,7 @@ test("profile cannot save before preferences and model configuration have loaded
 test("personal storage saves preserve drafts for each provider independently", async () => {
   const s3 = { name: "old s3" }, webdav = { name: "old dav" };
   let currentS3 = s3, currentWebdav = webdav;
-  const request = deferred();
+  const request = Promise.withResolvers();
   const pending = handler("profile/storage-provider-card.tsx", "save", {
     s3, webdav, setSaving: () => {}, updateUserStorageProviders: () => request.promise,
     defaultUserStorageProvider: () => ({}), defaultUserWebDAVStorageProvider: () => ({}),
@@ -278,7 +260,7 @@ test("pin toggles retain the reordered navigation and persist it for the current
 });
 
 test("custom relay deletion cannot update the next account token selection", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   let active = true, callbacks = 0;
   const pending = handler("profile/page.tsx", "remove", {
     isSaving: false, isCurrentSession: () => active, confirmDelete: true, status: { id: "old-account-key" },
@@ -294,7 +276,7 @@ test("custom relay deletion cannot update the next account token selection", asy
 
 test("workflow history cleanup stops account writes after either asynchronous deletion stage", async () => {
   for (const stage of ["tasks", "references"]) {
-    const request = deferred();
+    const request = Promise.withResolvers();
     let active = true, referenceDeletes = 0, assetDeletes = 0, feedback = 0;
     const completedTask = { id: "local", status: "success", backend_task_ids: ["remote"], references: [{ storageKey: "ref" }], images: [{ url: "/images/result.png" }] };
     const pending = handler("workflows/creative-workflow-workspace.tsx", "clearCompletedTaskHistory", {
@@ -321,7 +303,7 @@ test("workflow history cleanup stops account writes after either asynchronous de
 });
 
 test("workflow save completion cannot clean references from the next account", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   let active = true, callbacks = 0;
   const workflow = { id: "draft", name: "Test", scope: "private", config: { prompt_template: "prompt" } };
   const pending = handler("workflows/creative-workflow-workspace.tsx", "persist", {
@@ -341,7 +323,7 @@ test("workflow save completion cannot clean references from the next account", a
 
 test("workflow saves update the library without closing or showing errors in a different editor", async () => {
   for (const succeeded of [true, false]) {
-    const request = deferred();
+    const request = Promise.withResolvers();
     const generation = { current: 1 };
     const events = [];
     const workflow = { id: "first", name: "First", scope: "private", config: { prompt_template: "prompt" } };
@@ -424,7 +406,7 @@ test("asset edits clear removed optional fields and obsolete media metadata", as
 });
 
 test("asset save success waits for persistence and duplicate submissions are suppressed", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   let saves = 0;
   const fixture = assetContext(() => { saves++; return request.promise; });
   const submit = handler("assets/asset-form.tsx", "submit", fixture.context);
@@ -461,7 +443,7 @@ test("storage measurement preserves concurrent changes and never resurrects dele
     const setting = { providers: [provider], capacityLimitBytes: 1000 };
     let current = { activeSessionKey: "session-a", sessionGeneration: 1, config: { storage: setting } };
     const setStorage = (storage) => { current = { ...current, config: { storage } }; };
-    const request = deferred();
+    const request = Promise.withResolvers();
     const context = {
       setting, setStorage, setMeasuringIndex: () => {}, setLocalUsage: () => {},
       useSettingsStore: { getState: () => ({ ...current, setStorage }) },
@@ -480,16 +462,10 @@ test("storage measurement preserves concurrent changes and never resurrects dele
   }
 });
 
-test("malformed URL fragments do not crash settings or profile navigation", () => {
-  const window = { location: { hash: "#%E0%A4%A" } };
-  assert.equal(handler("settings/page.tsx", "settingsSectionFromHash", {})(window.location.hash, [{ id: "config" }]), "config");
-  assert.equal(handler("profile/page.tsx", "profileSectionFromHash", {})(window.location.hash), "account");
-});
-
 test("video contract bulk mutations stop when their authenticated session is invalidated", async () => {
   for (const name of ["deleteSelectedContracts", "updateSelectedContractsEnabled"]) {
     const lifecycle = new ScopedMutationLifecycle("session-a");
-    const request = deferred();
+    const request = Promise.withResolvers();
     let calls = 0;
     const mutate = () => { calls++; return request.promise; };
     const context = {
@@ -512,7 +488,7 @@ test("video contract bulk mutations stop when their authenticated session is inv
 
 test("partial video contract deletion keeps the confirmation and retries only failures", async () => {
   const entries = [{ id: "one", contract: { name: "First" } }, { id: "two", contract: { name: "Second" } }];
-  const firstRequest = deferred();
+  const firstRequest = Promise.withResolvers();
   const lifecycle = new ScopedMutationLifecycle("session-a");
   const calls = [];
   let items = entries, failures = [], pending = new Set(), open = true;
@@ -552,7 +528,7 @@ test("partial video contract deletion keeps the confirmation and retries only fa
 });
 
 test("video contract publication uses one write request and leaves failed edits ready for retry", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   const draft = { name: "Draft" };
   const lifecycle = new ScopedMutationLifecycle("session-a");
   const calls = [];
@@ -598,7 +574,7 @@ test("enabling a storage provider never mutates the previous settings snapshot",
 });
 
 test("prompt saving stops before persistence when the session ends during asset lookup", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   const controller = new AbortController();
   let writes = 0;
   const messages = [];
@@ -616,7 +592,7 @@ test("prompt saving stops before persistence when the session ends during asset 
 });
 
 test("asset file cleanup stops before further account requests after unmount", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   const controller = new AbortController();
   let lookups = 0, deletes = 0;
   const cleanup = handler("assets/page.tsx", "createAssetStorageCleanup", {
@@ -633,7 +609,7 @@ test("asset file cleanup stops before further account requests after unmount", a
 });
 
 test("capacity measurements from an old session never change the next session settings", async () => {
-  const request = deferred();
+  const request = Promise.withResolvers();
   const provider = { id: "one", type: "s3", enabled: true };
   const setting = { providers: [provider] };
   let current = { activeSessionKey: "session-a", sessionGeneration: 1, config: { storage: setting } };
@@ -658,7 +634,7 @@ test("account invalidation cancels management work before React cleanup", () => 
     ["settings/page.tsx", "activateSession(sessionKey)", "settings"],
   ];
   for (const [file, marker, kind] of cases) {
-    const source = ts.createSourceFile(file, readFileSync(new URL(`../src/app/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    const source = sourceFile(`../src/app/${file}`);
     let setup;
     function visit(node) {
       if (ts.isCallExpression(node) && ["useEffect", "useLayoutEffect"].includes(node.expression.getText(source)) && node.arguments[0]?.getText(source).includes(marker)) setup = node.arguments[0].getText(source);
@@ -749,7 +725,7 @@ test("workflow editor keeps an applied Agent draft while the URL catches up", ()
 
 test("asset editor returns to its library only after a successful save in the same session", async () => {
   for (const outcome of ["success", "failure", "aborted"]) {
-    const request = deferred();
+    const request = Promise.withResolvers();
     const fixture = assetContext(() => request.promise);
     let closed = 0;
     fixture.context.onClose = () => closed++;

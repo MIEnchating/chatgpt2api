@@ -1,6 +1,9 @@
 import { getRememberedLogin } from "@/lib/remembered-login";
 
 const DEPRECATED_EXACT_KEYS = new Set([
+  "chatgpt2api:motion_active_conversation_id",
+  "chatgpt2api:image-workflow-button-position",
+  "chatgpt2api:prompt-source-pull-schedule:v1",
   "chatgpt2api:image_composer_mode",
   "chatgpt2api:image_generation_response_format_b64_json",
   "chatgpt2api:image_generation_codex_cli_compatibility",
@@ -13,7 +16,10 @@ const DEPRECATED_EXACT_KEYS = new Set([
 ]);
 
 const DEPRECATED_KEY_PREFIXES = [
+  "canvas-agent-draft:",
   "chatgpt2api:image_last_",
+  "chatgpt2api:video_last_",
+  "chatgpt2api:image-conversations-migration:v1:",
   "chatgpt2api:profile_relay_token_name:",
   "yunmian:my-assets:",
 ];

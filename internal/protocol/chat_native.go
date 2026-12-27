@@ -11,7 +11,7 @@ import (
 )
 
 // NativeChatTaskRequest translates the common conversation without leaking relay metadata.
-func NativeChatTaskRequest(p map[string]any, mode string) (string, map[string]any, error) {
+func nativeChatTaskRequest(p map[string]any, mode, reasoningModel string) (string, map[string]any, error) {
 	body := util.CopyMap(p)
 	for _, key := range []string{"messages", "prompt", "tools", "tool_choice", "parallel_tool_calls", "stream_options", "reasoning_enabled", "reasoning_effort", "max_output_tokens", "prompt_cache_key", "n", "temperature", "top_p"} {
 		delete(body, key)
@@ -135,7 +135,7 @@ func NativeChatTaskRequest(p map[string]any, mode string) (string, map[string]an
 			body["thinking"] = map[string]any{"type": "disabled"}
 		} else if effort != "" {
 			body["output_config"] = map[string]any{"effort": effort}
-			model := util.Clean(p["model"])
+			model := reasoningModel
 			if strings.HasPrefix(model, "claude-") && strings.Contains(model, "-4-") && !strings.Contains(model, "-4-5") {
 				body["thinking"] = map[string]any{"type": "adaptive"}
 			}

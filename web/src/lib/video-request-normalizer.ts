@@ -1,3 +1,4 @@
+import { reasoningEffortLabels } from "./reasoning-effort";
 import { videoSupportsDraft } from "./video-model-capabilities.ts";
 import { normalizeVideoParameters, videoDurationValue } from "./video-parameters.ts";
 import type { VideoParameterValues } from "./video-model-contracts";
@@ -45,6 +46,7 @@ export type VideoGenerationTaskRequestInput = VideoRequestInput & {
   renderer?: import("./motion").MotionRenderer;
   projectId?: string;
   imageIds?: string[];
+  motionMedia?: import("./motion").MotionMedia[];
   motion?: import("./motion").MotionOptions;
   production?: { brief: import("./motion").MotionBrief; files?: Record<string, string>; resume?: boolean; inspection?: import("./motion").MotionInspection };
   planOnly?: boolean;
@@ -262,8 +264,9 @@ export function videoGenerationTaskRequestBody(input: VideoGenerationTaskRequest
     };
     if (input.planOnly || input.production) return {
       ...request, project_id: input.projectId, ...(input.imageIds?.length && { image_ids: input.imageIds }),
+      ...(input.motionMedia?.length && { motion_media: input.motionMedia }),
       ...(input.planOnly ? { plan_only: true, ...(input.dialogue && { dialogue: input.dialogue }) } : { production: input.production }),
-      ...(input.reasoningEffort && input.reasoningEffort !== "auto" && { reasoning_effort: input.reasoningEffort }),
+      ...(input.reasoningEffort && Object.hasOwn(reasoningEffortLabels, input.reasoningEffort) && { reasoning_effort: input.reasoningEffort }),
     };
     if (input.renderer === "remotion" || !input.motion?.scenes) throw new Error("请在代码动画生成并确认制作计划");
     return {

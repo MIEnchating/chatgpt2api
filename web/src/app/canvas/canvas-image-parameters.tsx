@@ -14,7 +14,7 @@ import {
   type ImageSettingsValue,
 } from "@/components/generation/image-settings-panel";
 import { ModelPicker } from "@/components/model-picker";
-import { imageOutputCountLimit } from "@/lib/api";
+import { imageOutputCountLimit, supportsImageOutputCompression } from "@/lib/api";
 import type { CanvasNode } from "@/services/api/canvas";
 
 import { CanvasParameterHeader } from "@/app/canvas/canvas-parameter-header";
@@ -73,6 +73,7 @@ export function CanvasImageParameterPopover({ node, imageModel, imageModels = []
       generation_quality: next.quality || undefined,
       generation_image_options: next.imageOptions,
       generation_output_format: next.outputFormat,
+      generation_output_compression: next.outputFormat && supportsImageOutputCompression(next.outputFormat) ? node.generation_output_compression : undefined,
       generation_count: next.count,
       generation_snap_to_multiple_16: next.snapToMultiple16,
     });

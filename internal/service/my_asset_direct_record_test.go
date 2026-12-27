@@ -3,12 +3,10 @@ package service
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
-	"chatgpt2api/internal/storage"
 	"chatgpt2api/internal/util"
 )
 
@@ -56,7 +54,7 @@ func TestMyAssetDirectRecordDeletionCoordinatesReferences(t *testing.T) {
 			objects := newMyAssetObjectStorageStub()
 			seedMyAssetDirectObject(objects, "direct-image", "owner")
 			object, _ := objects.InfoForIdentity("owner", false, "direct-image")
-			if err := backend.(storage.StorageObjectBackend).SaveStorageObject(object); err != nil {
+			if err := backend.SaveStorageObject(object); err != nil {
 				t.Fatal(err)
 			}
 			canvas := NewCanvasDocumentService(backend)
@@ -97,29 +95,19 @@ func TestMyAssetDirectRecordDeletionCoordinatesReferences(t *testing.T) {
 				t.Fatalf("referenced record deletion error = %v", err)
 			}
 			assertMyAssetDirectFileRetained(t, objects, "direct-image", true)
-			assertMyAssetPendingObjectDeletions(t, backend.(storage.JSONDocumentBackend), "owner", nil)
+			assertMyAssetPendingObjectDeletions(t, backend, "owner", nil)
 			removeReference()
 			if err := assets.DeleteDirectRecord(context.Background(), "owner", "direct-image"); err != nil {
 				t.Fatalf("unreferenced record deletion error = %v", err)
 			}
 			assertMyAssetDirectFileRetained(t, objects, "direct-image", false)
-			assertMyAssetPendingObjectDeletions(t, backend.(storage.JSONDocumentBackend), "owner", nil)
+			assertMyAssetPendingObjectDeletions(t, backend, "owner", nil)
 		})
 	}
 }
 
 func TestMyAssetDirectRecordDeletionRetainsModeAcrossInstancesAndRecovery(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendA.Close()
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendB.Close()
+	backendA, backendB := newSharedTestBackends(t)
 	objects := newMyAssetObjectStorageStub()
 	seedMyAssetDirectObject(objects, "direct-image", "owner")
 	objects.failDeletes("direct-image", 1)

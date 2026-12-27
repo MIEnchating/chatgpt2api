@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { ModelChangeHistory, ModelChangeTimeline } from "@/components/model-change-notice";
+import { Fragment, useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation } from "react-router-dom";
 import { ArrowUpIcon } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ClockCounterClockwise";
@@ -24,6 +25,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { RelayTokenRequiredDialog } from "@/components/relay-token-required-dialog";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuLabel, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { PageError, PageErrorRetry } from "@/components/page-error";
@@ -38,7 +40,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useReasoningChoice } from "@/lib/use-reasoning-choice";
 import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
-import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
+import type { ModelReasoningEfforts, ReasoningEffort } from "@/lib/reasoning-effort";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { TooltipButton, TooltipHint } from "@/components/ui/tooltip";
 import { fetchModelConfig, fetchImageGenerationPreferences } from "@/lib/api";
@@ -46,11 +48,11 @@ import { resolveConfiguredModel } from "@/lib/model-config-selection";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
 import { cn } from "@/lib/utils";
 import { deleteImageConversationHistoryItem, fetchImageConversationHistoryPage } from "@/services/api/image-conversations";
-import { motionPreviewText, projectMessages, projectFlow, type BoardTab, type ProjectSummary } from "./project";
+import { projectAssets, motionPreviewText, projectMessages, projectFlow, type BoardTab, type ProjectSummary } from "./project";
 import { FilmVersion, HistoricalFilm, Inspiration, Storyboard } from "./storyboard";
 import { inspiration } from "./inspiration";
-import { ImageAttachments } from "./image-attachments";
-import { useProjectImages } from "./use-project-images";
+import { ProjectAttachments } from "./project-attachments";
+import { useProjectAssets } from "./use-project-assets";
 import { useVideoProject } from "./use-video-project";
 
 function ProjectMessage({ text, assistant }: { text: string; assistant: boolean }) {
@@ -83,21 +85,21 @@ function ProjectProblem({ title, reason, cancelled, children }: {
   </div>;
 }
 
-function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, models, efforts, defaultModel, sidebar, openProjects, newProject }: {
+function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, models, efforts, preference, defaultModel, sidebar, toggleSidebar, openProjects, newProject }: {
   id: string; sessionKey: string; onSaved: (item: ProjectSummary) => void; initialPrompt: string; onStatus: (status: string) => void;
-  models: string[]; efforts: ModelReasoningEfforts; defaultModel: string; sidebar: boolean; openProjects: () => void; newProject: () => void;
+  models: string[]; efforts: ModelReasoningEfforts; preference?: ReasoningEffort; defaultModel: string; sidebar: boolean; toggleSidebar: () => void; openProjects: () => void; newProject: () => void;
 }) {
-  const { project, loading, issue, saving, running, events, planningText, renderSample, phase, workingShot, frames, progress, queued, stopping, send, stop, render, retry } = useVideoProject(id, sessionKey, onSaved);
+  const { project, modelDraft, modelChanges, setModelChanges, loading, issue, saving, running, events, planningText, renderSample, phase, workingShot, writingStep, frames, progress, queued, stopping, send, stop, render, retry } = useVideoProject(id, sessionKey, onSaved);
   const [prompt, setPrompt] = useState(initialPrompt);
   const [rendererChoice, setRendererChoice] = useState<MotionRenderer>();
   const renderer = rendererChoice ?? project?.renderer ?? "hyperframes";
   const examples = inspiration[renderer];
   const [modelChoice, setModelChoice] = useState("");
-  const reasoningChoice = useReasoningChoice(efforts);
+  const reasoningChoice = useReasoningChoice(efforts, preference);
   const [showKey, setShowKey] = useState(false);
   const [showBoard, setShowBoard] = useState(false);
   const [historySelection, setHistorySelection] = useState<{ task: string; version: number }>();
-  const flow = project && projectFlow(project, phase, project.artifact?.frames.length ?? frames.length, progress, queued, stopping, workingShot, planningText);
+  const flow = project && projectFlow(project, phase, project.artifact?.frames.length ?? frames.length, progress, queued, stopping, workingShot, planningText, writingStep);
   const [view, setView] = useState<{ task: string; tab: BoardTab; shot: number; anchor?: "shots" | "summary" }>();
   const selected = view?.task === project?.taskId ? view : undefined;
   const shot = selected?.shot ?? flow?.workingShot ?? 0;
@@ -128,7 +130,7 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
   const saved = project?.model === model ? project.reasoningEffort : undefined;
   const choice = reasoningChoice(model, saved);
   const { levels, value: effort } = choice;
-  const media = useProjectImages(project?.images, running || saving || !!issue);
+  const media = useProjectAssets(projectAssets(project), running || saving || !!issue);
   const busy = running || saving || !!issue || media.uploading;
   const stage = project?.stage;
   const compare = (stage === "complete" || project?.failedStage === "rendering") && project?.brief && renderer !== (project.renderer ?? "hyperframes");
@@ -160,7 +162,7 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
       void render(canReview, true, { model, tokenName, reasoningEffort: effort, renderer });
       return;
     }
-    void send(message, model, tokenName, effort, media.images, renderer, answers);
+    void send(message, model, tokenName, effort, media.assets, renderer, answers);
     setPrompt("");
     return true;
   }
@@ -194,7 +196,7 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
         "max-h-[25dvh] flex-none [@media(max-height:540px)]:min-h-14 [@media(max-height:540px)]:max-h-24",
         project ? "min-h-24" : "min-h-24 px-3 pt-3 md:text-base",
       )} maxLength={2000} value={prompt} onChange={e => setPrompt(e.target.value)}
-        aria-label="视频描述" placeholder={running ? "可以先写下修改意见，制作结束后发送…" : project ? "描述想调整的地方…" : examples.placeholder}
+        aria-label="视频描述" placeholder={running ? "可以先写下修改意见，制作结束后发送…" : media.assets.some(a => a.kind === "video") ? "例如，截取视频1的精彩片段，加上标题和字幕…" : media.assets.some(a => a.kind === "audio") ? "例如，用音频1做背景音乐，开头淡入，结尾淡出…" : project ? "描述想调整的地方…" : examples.placeholder}
         onKeyDown={e => {
           if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault();
@@ -212,9 +214,18 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
       </PromptInputFooter>
     </PromptInput>
   );
-  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-    <header className="flex h-13 shrink-0 items-center gap-1.5 border-b px-3 sm:gap-2 sm:px-4">
-      {!sidebar && <TooltipButton size="icon" tooltip="项目列表" onClick={openProjects}><SidebarSimpleIcon className="size-5" /></TooltipButton>}
+  const lastRecord = messages?.records.at(-1)?.id ?? "";
+  return <ModelChangeTimeline draft={modelDraft} changes={modelChanges} onRecord={change => {
+    setModelChanges(current => [...(current ?? []), { ...change, afterId: lastRecord }]);
+  }}>
+  <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+    <header className="flex min-h-12 shrink-0 items-center gap-1 border-b px-page py-1 sm:min-h-14 sm:gap-2">
+      <TooltipButton size="icon" className="hidden lg:inline-flex" tooltip={sidebar ? "收起项目侧栏" : "展开项目侧栏"}
+        aria-expanded={sidebar} aria-controls="motion-project-sidebar" onClick={toggleSidebar}>
+        <SidebarSimpleIcon className="size-5" />
+      </TooltipButton>
+      <TooltipButton size="icon" className="lg:hidden" tooltip="项目列表" onClick={openProjects}><ClockCounterClockwiseIcon /></TooltipButton>
+      <TooltipButton size="icon" className="lg:hidden" tooltip="新建项目" onClick={newProject}><PlusCircleIcon /></TooltipButton>
       <h1 data-tooltip={project?.title} className="min-w-0 flex-1 truncate text-sm font-semibold">{project?.title || "代码动画"}</h1>
       {project && !!messages?.history.length && <DropdownMenu>
         <DropdownMenuTrigger asChild>
@@ -246,9 +257,6 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
       }}>
         {boardOpen ? "返回对话" : "计划与成片"}
       </Button>}
-      {!sidebar && <Button variant="outline" className="max-sm:px-2" aria-label="新建项目" onClick={newProject}>
-        <PlusCircleIcon /><span className={project ? "hidden sm:inline" : undefined}>新建项目</span>
-      </Button>}
     </header>
     <RelayTokenRequiredDialog kind="text" open={showKey} onOpenChange={setShowKey} />
     {!project && !issue ? (
@@ -260,6 +268,7 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
               说说你的想法，先看制作计划。<br className="sm:hidden" />确认后，模型编写动画并审片，由你的浏览器导出 MP4。
             </p>
           </div>
+          <ModelChangeHistory />
           {composer}
         </section>
         <Inspiration examples={examples} choose={choose} />
@@ -268,9 +277,11 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
       <div className={cn("grid min-h-0 flex-1 grid-cols-1 grid-rows-1", hasBoard && "lg:grid-cols-[clamp(22rem,36%,30rem)_minmax(0,1fr)]")}>
         <section aria-label="视频对话" className={cn("min-h-0 min-w-0 flex-col lg:flex", hasBoard && "lg:border-r", boardOpen ? "hidden" : "flex")}>
           <Conversation aria-label="项目对话" contentClassName={cn("gap-5 p-4 sm:p-5", question && "mx-auto w-full max-w-2xl sm:py-8")}>
-            {project && messages?.records.map(turn => <Message key={turn.id} from={turn.role} role="group" aria-label={turn.role === "user" ? "用户" : "助手"}>
+            {lastRecord && <ModelChangeHistory />}
+            {project && messages?.records.map(turn => <Fragment key={turn.id}>
+            <Message from={turn.role} role="group" aria-label={turn.role === "user" ? "用户" : "助手"}>
               <MessageContent>
-                {!!turn.images?.length && <ImageAttachments images={turn.images} />}
+                {!!turn.images?.length && <ProjectAttachments assets={turn.images} />}
                 {turn.responses?.length ? turn.responses.map((response, i) => <AgentQuestionSummary key={i} {...response} />)
                   : turn.video && turn.version ? <Item size="sm" variant="muted" data-item-surface data-current={preview?.video === turn.video} className="p-0">
                   <Button data-item-action variant="ghost" className="h-auto w-full min-w-0 justify-start gap-3 p-3" aria-label={turn.content + " " + turn.video.title}
@@ -285,15 +296,17 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
                   <ProjectMessage text={turn.content} assistant={turn.role === "assistant"} />
                 </Bubble>}
               </MessageContent>
-            </Message>)}
+            </Message>
+            {turn.id !== lastRecord && <ModelChangeHistory afterId={turn.id} />}
+            </Fragment>)}
             {flow && !question && running && <Card size="sm">
               <CardContent>
                 <Plan steps={flow.steps} progressLabel={flow.progressLabel} running={running}
                   explanation="" summary={status} renderStep={(_step, i, line) => {
                     const target = flow.targets[i];
                     const current = i === flow.current;
-                    const activity = flow.workingShot !== undefined ? `第 ${flow.workingShot + 1} 镜`
-                      : flow.activePhase && (flow.draft || i >= 2) ? status : "";
+                    const activity = flow.workingShot !== undefined ? `${flow.workingShot + 1}/${project?.brief?.shots.length} 镜`
+                      : flow.activePhase && i >= 2 ? status : "";
                     if (!target) return <div className="flex min-h-8 items-center px-2">{line}</div>;
                     return <Item data-item-surface data-current={current} size="xs" className="flex-col items-stretch gap-0 p-0">
                       <Button variant="ghost" data-item-action className="w-full min-w-0 justify-between px-2"
@@ -327,10 +340,16 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
               </MessageContent>
             </Message>}
             {canReview && media.changed && <Button disabled={busy || !model} onClick={() => submit(prompt)}>按新素材更新计划</Button>}
-            {canReview && !media.changed && <Confirmation confirmation title={compare ? "切换引擎制作" : "分镜计划已就绪"} description={compare
-              ? "沿用分镜，重新调用模型。请先下载原工程。"
-              : "浏览器渲染期间请保持页面打开。"}
-              actions={<><Button variant="outline" size="sm" onClick={() => navigate("plan")}>查看分镜</Button><Button size="sm" disabled={busy || !model} onClick={() => submit(project.prompt, true)}>{compare ? "使用 " + rendererLabels[renderer] + " 重新制作" : "确认并制作"}</Button></>} />}
+            {canReview && !media.changed && <Confirmation confirmation busy={busy} icon={FilmSlateIcon}
+              title={compare ? "切换引擎制作" : "分镜计划已就绪"}
+              description={compare ? "沿用分镜，重新调用模型。请先下载原工程。" : "制作时请保持此页面打开。"}>
+              <div className="grid w-full min-w-0 grid-cols-[auto_minmax(0,1fr)] gap-2">
+                <Button variant="outline" onClick={() => navigate("plan")}>查看分镜</Button>
+                <Button disabled={busy || !model} onClick={() => submit(project.prompt, true)}>
+                  {compare ? "用 " + rendererLabels[renderer] + " 重做" : "确认并制作"}
+                </Button>
+              </div>
+            </Confirmation>}
             {project?.failedStage && !compare && <ProjectProblem key={project.taskId} cancelled={stage === "cancelled"}
               reason={project.error || (project.failedStage === "planning" ? "可重新规划" : project.artifact ? "审片结果已保留" : project.draftFiles ? "草稿已保存" : "分镜计划已保留")}
               title={stage === "cancelled" ? "已停止" : project.failedStage === "planning" ? "规划失败" : project.artifact ? "导出失败" : "制作失败"}>
@@ -342,6 +361,7 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
             {issue && <ProjectProblem key={issue} title="项目同步失败" reason={issue}>
               <Button size="sm" variant="outline" onClick={() => window.location.reload()}>重新加载</Button>
             </ProjectProblem>}
+            <ModelChangeHistory afterId={lastRecord} />
           </Conversation>
           {!question && <div className="grid shrink-0 grid-cols-1 gap-3 px-4 pb-4 sm:px-5 sm:pb-5">
             {(stage === "review" || stage === "complete") && !prompt && (
@@ -363,7 +383,8 @@ function ProjectEditor({ id, sessionKey, onSaved, onStatus, initialPrompt, model
         </section>}
       </div>
     )}
-  </div>;
+  </div>
+  </ModelChangeTimeline>;
 }
 
 export function Workspace({ sessionKey }: { sessionKey: string }) {
@@ -374,16 +395,17 @@ export function Workspace({ sessionKey }: { sessionKey: string }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const pageRequest = useRef<AbortController | null>(null);
   const [models, setModels] = useState<string[]>([]);
+  const [preference, setPreference] = useState<ReasoningEffort>();
   const [efforts, setEfforts] = useState<ModelReasoningEfforts>({});
   const [defaultModel, setDefaultModel] = useState("");
-  const [sidebar, setSidebar] = useState<boolean>();
+  const [sidebar, setSidebar] = useState(true);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   useEffect(() => {
-    const query = matchMedia("(min-width: 1280px)");
-    const resize = () => setSidebar(query.matches ? undefined : false);
-    query.addEventListener("change", resize);
-    return () => query.removeEventListener("change", resize);
+    const desktop = matchMedia("(min-width: 64rem)");
+    const closeProjects = () => setProjectsOpen(false);
+    desktop.addEventListener("change", closeProjects);
+    return () => desktop.removeEventListener("change", closeProjects);
   }, []);
-  const showProjects = sidebar ?? (projects.length > 0 && matchMedia("(min-width: 1280px)").matches);
   const [target, setTarget] = useState<ProjectSummary>();
   const [deleting, setDeleting] = useState(false);
   const [pending, setPending] = useState(true);
@@ -426,6 +448,7 @@ export function Workspace({ sessionKey }: { sessionKey: string }) {
         setCursor(list.next_cursor || "");
         setModels(config.text_models);
         setEfforts(config.text_reasoning_efforts);
+        setPreference(preferences.default_text_reasoning_effort);
         setDefaultModel(resolveConfiguredModel(config.text_models, preferences.default_text_model, config.default_text_model));
       }).catch(err => { if (!controller.signal.aborted) setError(err.message); })
       .finally(() => { if (!controller.signal.aborted) setPending(false); });
@@ -437,14 +460,11 @@ export function Workspace({ sessionKey }: { sessionKey: string }) {
   }, [sessionKey]);
 
   function open(id: string) {
-    if (id && active === id) {
-      if (!matchMedia("(min-width: 1280px)").matches) setSidebar(false);
-      return;
-    }
+    setProjectsOpen(false);
+    if (id && active === id) return;
     setStatus("");
     selectProject(id);
     setOpened(prev => ({ id, key: prev.key + 1, prompt: "" }));
-    if (!matchMedia("(min-width: 1280px)").matches) setSidebar(false);
   }
 
   async function more() {
@@ -493,43 +513,59 @@ export function Workspace({ sessionKey }: { sessionKey: string }) {
       </PageError>
     );
   }
-  return <div className="relative flex h-full min-h-0 min-w-0 flex-1 overflow-hidden">
-    {showProjects && <aside aria-label="视频项目" className="absolute inset-y-0 left-0 z-10 flex w-full shrink-0 flex-col border-r bg-background sm:w-62 xl:static">
-      <div className="flex h-13 shrink-0 items-center justify-between gap-2 border-b pr-3 pl-4">
-        <h2 className="flex items-center gap-2 text-sm font-semibold">
-          <FilmSlateIcon className="size-4" /><span>视频项目</span>
+  const projectList = <>
+    <Button variant="outline" className="mb-1 w-full justify-start" onClick={() => open("")}>
+      <NotePencilIcon />新建项目
+    </Button>
+    <ScrollArea className="flex-1" contentClassName="flex flex-col gap-1">
+      {!projects.length && <EmptyState compact title="还没有视频项目" description="发送第一条消息后会自动保存。" />}
+      {projects.map(item => {
+        const current = active === item.id;
+        return <Item key={item.id} size="xs" data-item-surface data-current={current} className="min-w-0 flex-nowrap gap-1 py-0 pr-1 pl-0">
+          <TooltipHint content={item.title} side="right" sideOffset={44}>
+            <Button type="button" variant="ghost" data-item-action aria-current={current || undefined}
+              className="h-9 min-w-0 flex-1 justify-start gap-1.5 px-2 text-left font-normal" onClick={() => open(item.id)}>
+              <span className="min-w-0 flex-1 truncate">{item.title}</span>
+              {current && status && (status === "制作中"
+                ? <Spinner aria-label="制作中" className="size-3.5 motion-reduce:animate-none" />
+                : <span className="shrink-0 text-xs text-muted-foreground">{status}</span>)}
+            </Button>
+          </TooltipHint>
+          <TooltipButton size="icon-xs" className="pointer-fine:opacity-0 pointer-fine:group-hover/item:opacity-100 pointer-fine:group-focus-within/item:opacity-100"
+            tooltip="删除项目" aria-label={`删除项目：${item.title}`} onClick={() => setTarget(item)}><TrashSimpleIcon /></TooltipButton>
+        </Item>;
+      })}
+      {cursor && <Button variant="ghost" size="sm" disabled={loadingMore} onClick={() => void more()}>
+        {loadingMore && <Spinner />}
+        {loadingMore ? "正在加载" : "加载更多"}
+      </Button>}
+    </ScrollArea>
+  </>;
+  return <div className={cn("relative grid h-full min-h-0 min-w-0 flex-1 grid-cols-1 overflow-hidden [--studio-sidebar-width:14.5rem] transition-[grid-template-columns] duration-200 ease-out motion-reduce:transition-none lg:grid-cols-[0px_minmax(0,1fr)] xl:[--studio-sidebar-width:15.5rem]",
+    sidebar && "lg:grid-cols-[var(--studio-sidebar-width)_minmax(0,1fr)]")}>
+    <aside id="motion-project-sidebar" aria-label="视频项目" aria-hidden={!sidebar} inert={!sidebar}
+      className="hidden h-full min-h-0 overflow-hidden lg:block">
+      <div className={cn("flex h-full w-(--studio-sidebar-width) flex-col gap-2 border-r px-3 pt-2 pb-3 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none",
+        !sidebar && "-translate-x-3 opacity-0")}>
+        <h2 className="flex min-h-10 shrink-0 items-center gap-2 px-1.5 text-base font-semibold">
+          <FilmSlateIcon className="size-5" />视频项目
           <Badge variant="secondary" className="tabular-nums">{projects.length}{cursor && "+"}</Badge>
         </h2>
-        <TooltipButton tooltip="收起项目列表" onClick={() => setSidebar(false)}><SidebarSimpleIcon /></TooltipButton>
+        {projectList}
       </div>
-      <Button variant="outline" className="m-3 justify-start" onClick={() => open("")}>
-        <NotePencilIcon />新建项目
-      </Button>
-      <ScrollArea className="flex-1" contentClassName="flex flex-col gap-1 pb-3 pl-3">
-        {!projects.length && <EmptyState compact title="还没有视频项目" description="发送第一条消息后会自动保存。" />}
-        {projects.map(item => {
-          const current = active === item.id;
-          return <Item key={item.id} size="xs" data-item-surface data-current={current} className="min-w-0 flex-nowrap gap-1 py-0 pr-1 pl-0">
-            <TooltipHint content={item.title} side="right" sideOffset={44}>
-              <Button type="button" variant="ghost" data-item-action aria-current={current || undefined}
-                className="h-9 min-w-0 flex-1 justify-start gap-1.5 px-2 text-left font-normal" onClick={() => open(item.id)}>
-                <span className="min-w-0 flex-1 truncate">{item.title}</span>
-                {current && status && (status === "制作中"
-                  ? <Spinner aria-label="制作中" className="size-3.5 motion-reduce:animate-none" />
-                  : <span className="shrink-0 text-xs text-muted-foreground">{status}</span>)}
-              </Button>
-            </TooltipHint>
-            <TooltipButton size="icon-xs" className="pointer-fine:opacity-0 pointer-fine:group-hover/item:opacity-100 pointer-fine:group-focus-within/item:opacity-100"
-              tooltip="删除项目" aria-label={`删除项目：${item.title}`} onClick={() => setTarget(item)}><TrashSimpleIcon /></TooltipButton>
-          </Item>;
-        })}
-        {cursor && <Button variant="ghost" size="sm" disabled={loadingMore} onClick={() => void more()}>
-          {loadingMore && <Spinner />}
-          {loadingMore ? "正在加载" : "加载更多"}
-        </Button>}
-      </ScrollArea>
-    </aside>}
-    <ProjectEditor key={opened.key} id={opened.id} sessionKey={sessionKey} onSaved={onSaved} onStatus={setStatus} models={models} efforts={efforts} defaultModel={defaultModel} initialPrompt={opened.prompt} sidebar={showProjects} openProjects={() => setSidebar(true)} newProject={() => open("")} />
+    </aside>
+    <Dialog open={projectsOpen} onOpenChange={setProjectsOpen}>
+      <DialogContent className="flex h-[min(82dvh,760px)] w-[92vw] max-w-[460px] flex-col overflow-hidden sm:max-w-[460px]">
+        <DialogHeader>
+          <DialogTitle>视频项目</DialogTitle>
+          <DialogDescription className="sr-only">选择和管理视频项目。</DialogDescription>
+        </DialogHeader>
+        <div className="flex min-h-0 flex-1 flex-col gap-2 px-4 pb-4 sm:px-6">
+          {projectList}
+        </div>
+      </DialogContent>
+    </Dialog>
+    <ProjectEditor key={opened.key} id={opened.id} sessionKey={sessionKey} onSaved={onSaved} onStatus={setStatus} models={models} efforts={efforts} preference={preference} defaultModel={defaultModel} initialPrompt={opened.prompt} sidebar={sidebar} toggleSidebar={() => setSidebar(open => !open)} openProjects={() => setProjectsOpen(true)} newProject={() => open("")} />
     <ConfirmDialog open={!!target} onOpenChange={value => { if (!value) setTarget(undefined); }} title="删除视频项目"
       description={target && `删除「${target.title}」的对话和计划？已保存到资产库的成片会保留。`}
       destructive confirmLabel="删除" busy={deleting} onConfirm={() => void remove()} />

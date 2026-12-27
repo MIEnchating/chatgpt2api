@@ -1,7 +1,6 @@
+import { sourceHandler } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { parseCanvasVideoClips, adjustCanvasClip, canvasVideoEditPrompt, nextCanvasClip, canvasVideoFrameTime, validateCanvasAudioTrim, validateCanvasVideoTrim, extractCanvasAudio } from "../src/app/canvas/canvas-media-editing.ts";
 import { canvasNodeTreeRows } from "../src/app/canvas/canvas-node-tree.ts";
 
@@ -71,15 +70,6 @@ test("the node tree keeps matching children under their groups and supports coll
   assert.equal(canvasNodeTreeRows([{ id: "orphan", group_id: "missing", type: "image" }], [{ id: "orphan" }], new Set())[0].depth, 0);
 });
 
-function pageHandler(name, dependencies) {
-  const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let declaration;
-  const visit = (node) => { if (ts.isFunctionDeclaration(node) && node.name?.text === name) declaration = node; ts.forEachChild(node, visit); };
-  visit(source);
-  const code = ts.transpileModule(`const handler = ${declaration.getText(source)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  return new Function(...Object.keys(dependencies), `${code}\nreturn handler;`)(...Object.values(dependencies));
-}
-
 function mediaHarness({ convert, upload } = {}) {
   const nodesRef = { current: [{ id: "video", type: "video", url: "/video.mp4", x: 0, y: 0, width: 100, height: 100 }] };
   const connectionsRef = { current: [] };
@@ -106,7 +96,7 @@ function mediaHarness({ convert, upload } = {}) {
     replaceNodes: (nodes) => { nodesRef.current = nodes; }, replaceConnections: (connections) => { connectionsRef.current = connections; },
     pushHistory: () => history++,
   };
-  return { run: (operation = "extract-audio", trim) => pageHandler("editCanvasMedia", dependencies)("video", operation, trim), nodesRef, connectionsRef, documentRef, canvasOperationEpochRef, mediaOperationsRef, session, errors, history: () => history, uploads: () => uploads };
+  return { run: (operation = "extract-audio", trim) => sourceHandler("../src/app/canvas/page.tsx", "editCanvasMedia", dependencies)("video", operation, trim), nodesRef, connectionsRef, documentRef, canvasOperationEpochRef, mediaOperationsRef, session, errors, history: () => history, uploads: () => uploads };
 }
 
 test("media editing persists its output and commits the child and edge together", async () => {

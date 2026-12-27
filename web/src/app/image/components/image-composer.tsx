@@ -1,8 +1,7 @@
 "use client";
-import { ReasoningEffortPicker, type ReasoningChoice } from "@/components/reasoning-effort-picker";
+import { useImageEstimate } from "@/lib/use-model-prices";
 import { LoadingState } from "@/components/ui/loading-state";
 
-import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
 import { PromptInput, PromptInputFooter, PromptInputSubmit } from "@/components/ai-elements/prompt-input";
@@ -17,8 +16,6 @@ import type { ImageOutputFormat } from "@/lib/api";
 import { ArrowUpIcon as ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { BooksIcon } from "@phosphor-icons/react/dist/csr/Books";
 import { PaperclipIcon } from "@phosphor-icons/react/dist/csr/Paperclip";
-import { BookOpenTextIcon as BookOpenText } from "@phosphor-icons/react/dist/csr/BookOpenText";
-import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 import { ImageSquareIcon as ImagePlus } from "@phosphor-icons/react/dist/csr/ImageSquare";
 import { LinkIcon as Link2 } from "@phosphor-icons/react/dist/csr/Link";
 import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircle";
@@ -50,7 +47,6 @@ import {
   ImageParameterLabel,
 } from "@/components/generation/image-parameter-ui";
 import { Button } from "@/components/ui/button";
-import { Switch } from "@/components/ui/switch";
 import { ReferenceFileUpload } from "@/components/generation/reference-file-upload";
 import { ReferenceMediaCard } from "@/components/generation/reference-media-card";
 
@@ -60,7 +56,6 @@ import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea , Inp
 import { TooltipButton, TooltipHint } from "@/components/ui/tooltip";
 import {
   imageWorkbenchAcceptsReferenceImages,
-  imageWorkbenchReferenceImageLimit,
   type ImageAspectRatio,
   type ImageResolution,
   type ImageSizeMode,
@@ -75,21 +70,15 @@ import { supportsVideoFrameReferences, videoWorkbenchMaterialSections, videoWork
 import { videoContractUIState, videoModelContract } from "@/lib/video-model-contracts";
 import { STUDIO_RESULT_DRAG_TYPE } from "../studio-task-results";
 import { CreationModelSelector } from "./creation-model-selector";
-import { usesNativeGeminiImageConversation } from "@/lib/gemini-image-conversation";
 
 type ImageComposerProps = {
+  agentModelPicker: ReactNode;
   composerMode: "chat" | "image" | "video";
   prompt: string;
-  contextSettingsReady: boolean;
-  smartContextEnabled: boolean;
-  contextTextModel: string;
-  agentReasoning: ReasoningChoice;
-  contextTextModels: string[];
-  onSmartContextEnabledChange: (enabled: boolean) => void;
-  onContextTextModelChange: (model: string) => void;
-  onConfigureContextKey: () => void;
   imageCount: string;
   imageModel: ImageModel;
+  imageModels: string[];
+  onImageModelsChange: (models: string[]) => void;
   imageModelOptions: ReadonlyArray<{ value: ImageModel; label: string }>;
   imageSizeMode: ImageSizeMode;
   imageAspectRatio: ImageAspectRatio;
@@ -279,13 +268,12 @@ function acceptsReferenceDrag(dataTransfer: DataTransfer, acceptsFiles: boolean)
 }
 
 export function ImageComposer({
+  agentModelPicker,
   composerMode,
   prompt,
-  contextSettingsReady, smartContextEnabled, agentReasoning, contextTextModel, contextTextModels,
-  onSmartContextEnabledChange, onContextTextModelChange, onConfigureContextKey,
   imageCount,
   imageModel,
-  imageModelOptions,
+  imageModelOptions, imageModels, onImageModelsChange,
   imageSizeMode,
   imageAspectRatio,
   imageResolution,
@@ -354,7 +342,6 @@ export function ImageComposer({
 }: ImageComposerProps) {
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [lightboxIndex, setLightboxIndex] = useState(0);
-  const [isContextSettingsOpen, setIsContextSettingsOpen] = useState(false);
   const [isImageSettingsOpen, setIsImageSettingsOpen] = useState(false);
   const [videoSettingsSection, setVideoSettingsSection] = useState<VideoSettingsSection>("parameters");
   const [linksOpen, setLinksOpen] = useState(false);
@@ -364,26 +351,30 @@ export function ImageComposer({
   const pendingReferenceImageSequenceRef = useRef(0);
   const pendingReferenceImageURLsRef = useRef(new Set<string>());
   const toolbarRef = useRef<HTMLDivElement>(null);
-  const previousModeRef = useRef(composerMode);
+  const smart = Boolean(agentModelPicker);
+  const previousModeRef = useRef({ composerMode, smart });
 
   useLayoutEffect(() => {
-    const previousMode = previousModeRef.current;
-    previousModeRef.current = composerMode;
-    if (previousMode === composerMode || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const previous = previousModeRef.current;
+    previousModeRef.current = { composerMode, smart };
+    const mediaChanged = previous.composerMode !== composerMode;
+    if (!mediaChanged && previous.smart === smart) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
 
     const textarea = textareaRef.current;
     const toolbar = toolbarRef.current;
     if (!toolbar || !textarea) return;
 
     // Keep the frame and any user-entered text still while the mode-specific controls change.
-    const targets = textarea.value ? [toolbar] : [toolbar, textarea];
-    const offset = composerMode === "video" ? -8 : 8;
+    const targets = mediaChanged && !textarea.value ? [toolbar, textarea] : [toolbar];
+    const movingRight = mediaChanged ? composerMode === "video" : smart;
+    const offset = movingRight ? -14 : 14;
     const animations = targets.map(target => target.animate([
       { opacity: 0.25, transform: `translateX(${offset}px)` },
       { opacity: 1, transform: "translateX(0)" },
-    ], { duration: 200, easing: "cubic-bezier(0, 0, 0.2, 1)" }));
+    ], { duration: 280, easing: "cubic-bezier(0.2, 0.7, 0.3, 1)" }));
     return () => animations.forEach(animation => animation.cancel());
-  }, [composerMode, textareaRef]);
+  }, [composerMode, smart, textareaRef]);
 
   const displayReferenceImages = useMemo<DisplayReferenceImage[]>(
     () => [
@@ -406,6 +397,10 @@ export function ImageComposer({
     () => displayReferenceImages.map((image) => ({ id: image.id, src: image.dataUrl })),
     [displayReferenceImages],
   );
+  const comparing = composerMode === "image" && imageModels.length > 1;
+  const perModel = Math.max(1, Number(imageCount) || 1);
+  const total = imageModels.length * perModel;
+  const estimate = useImageEstimate(comparing ? imageModels : [], perModel);
   const activeModel = composerMode === "video" ? videoModel : imageModel;
   const activeModelOptions = composerMode === "video" ? videoModelOptions : imageModelOptions;
   const activeModelAvailable = activeModelOptions.some((option) => option.value === activeModel);
@@ -447,7 +442,7 @@ export function ImageComposer({
   ];
   const referenceEditingSupported = composerMode === "video"
     ? true
-    : imageWorkbenchAcceptsReferenceImages(imageModel);
+    : imageModels.every(imageWorkbenchAcceptsReferenceImages);
   const hasReferenceImages = displayReferenceImages.length > 0;
   const hasVideoFrame = Boolean(videoFirstFrameURL.trim() || videoLastFrameURL.trim());
   const hasReferenceVideo = videoReferenceVideoURLs.some(Boolean);
@@ -718,16 +713,24 @@ export function ImageComposer({
           className="min-h-20 max-h-48 w-full flex-none [@media(max-height:540px)]:min-h-14 [@media(max-height:540px)]:max-h-24"
         />
 
+        {comparing ? <div className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 pb-1 text-xs text-muted-foreground" aria-live="polite">
+          <span className="min-w-0 max-w-full truncate" data-tooltip={imageModels.join("、")}>{imageModels.join(" · ")}</span>
+          <span className="tabular-nums">{imageModels.length} 个模型 × {perModel} 张，共 {total} 张</span>
+          {total > 15 ? <span className="text-destructive">每轮最多 15 张，请减少数量</span> :
+            <span>{estimate ? `预计图片费用 ${estimate}` : "图片费用按实际用量结算，暂无完整单价"}{smart ? " · 文本费用另计" : ""}</span>}
+        </div> : null}
         <PromptInputFooter
           ref={toolbarRef}
           onClick={(event) => event.stopPropagation()}
         >
-          <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5 @2xl/studio-composer:flex-nowrap">
-            {composerMode !== "video" ? <InputGroupButton size="icon-sm" onClick={handlePickReferenceImage} disabled={!referenceEditingSupported} aria-label="上传参考图"><PaperclipIcon /></InputGroupButton> : null}
-            {composerMode === "image" && referenceEditingSupported ? <TooltipButton size="icon" tooltip="从素材库选择参考图" disabled={displayReferenceImages.length >= imageWorkbenchReferenceImageLimit(imageModel)} onClick={() => pickMarketImage("reference")}><BooksIcon /></TooltipButton> : null}
-            <div className="ml-auto flex min-w-0 flex-1 items-center justify-end gap-2 @2xl/studio-composer:flex-initial">
-              {composerMode !== "chat" ? <InputGroupButton size="icon-sm" onClick={() => onOpenPromptMarket()} aria-label="打开提示词"><BookOpenText /></InputGroupButton> : null}
-              <CreationModelSelector kind={composerMode === "video" ? "video" : "image"} value={activeModel} options={activeModelOptions}
+          <div className={cn("flex w-full min-w-0 items-center gap-2 @max-xs/studio-composer:gap-1", agentModelPicker && "@max-xl/studio-composer:flex-wrap")}>
+            <div className={cn("flex items-center gap-2 @max-xs/studio-composer:gap-1", agentModelPicker && "min-w-0 flex-auto @max-xl/studio-composer:basis-full")}>
+              {composerMode !== "video" ? <InputGroupButton size="icon-sm" onClick={handlePickReferenceImage} disabled={!referenceEditingSupported} aria-label="上传参考图"><PaperclipIcon /></InputGroupButton> : null}
+              {composerMode !== "chat" ? <TooltipButton type="button" size="icon-sm" tooltip="打开素材库" onClick={() => onOpenPromptMarket()}><BooksIcon /></TooltipButton> : null}
+              {agentModelPicker}
+            </div>
+            <div className={cn("flex min-w-0 items-center justify-end gap-2", agentModelPicker ? "@max-xl/studio-composer:flex-1" : "ml-auto flex-1 @2xl/studio-composer:flex-initial")}>
+              <CreationModelSelector comparison={composerMode === "image" ? { models: imageModels, onChange: onImageModelsChange } : undefined} kind={composerMode === "video" ? "video" : "image"} value={activeModel} options={activeModelOptions}
                 isDisabled={(model) => composerMode !== "video" && hasReferenceImages && !imageWorkbenchAcceptsReferenceImages(model)}
                 onChange={(model) => { if (composerMode === "video") onVideoModelChange(model); else onImageModelChange(model as ImageModel); }}
                 onOpen={() => setIsImageSettingsOpen(false)} />
@@ -753,10 +756,11 @@ export function ImageComposer({
                     className="max-h-[min(80dvh,40rem,var(--radix-popover-content-available-height))] w-[min(calc(100vw-1rem),26rem)] overflow-hidden"
                   >
                     <PopoverHeader className="shrink-0 flex-row items-center justify-between px-1.5">
-                      <PopoverTitle>图片参数</PopoverTitle>
+                      <PopoverTitle>{comparing ? "图片参数 · 数量按每个模型计算" : "图片参数"}</PopoverTitle>
                       <Button variant="ghost" size="icon-sm" type="button" onClick={() => setIsImageSettingsOpen(false)} aria-label="关闭图像设置"><X /></Button>
                     </PopoverHeader>
                     <ScrollArea className="min-h-0 flex-1" contentClassName="px-1.5 py-1" onWheel={(event) => event.stopPropagation()}>
+                      {comparing ? <p className="mb-2 text-xs text-muted-foreground">以 {imageModel} 为准。其他模型按能力适配画幅和画质，专属参数仅用于支持的模型。</p> : null}
                       <ImageSettingsPanel model={imageModel} value={imageSettingsValue} onChange={updateImageSettings} />
                     </ScrollArea>
                   </PopoverContent>
@@ -845,38 +849,14 @@ export function ImageComposer({
                 </div>
               ) : null}
             </div>
-            <div className="flex min-w-0 basis-full items-center justify-end gap-2 @max-xs/studio-composer:gap-0 @2xl/studio-composer:basis-auto">
-              {usesNativeGeminiImageConversation(activeModel, composerMode) ? <Badge variant="secondary">多轮对话</Badge> : <div className="flex min-w-0 items-center gap-1.5 @max-xs/studio-composer:gap-1">
-                  <Label className="flex shrink-0 items-center gap-2 text-xs">
-                    <Switch checked={smartContextEnabled} disabled={!contextSettingsReady} onCheckedChange={onSmartContextEnabledChange} aria-label="智能生成" />
-                    <span className="@max-xs/studio-composer:sr-only">智能生成</span>
-                  </Label>
-                  {smartContextEnabled && <ReasoningEffortPicker label="Agent 文本模型" model={contextTextModel} choice={agentReasoning}
-                    selection={{ models: contextTextModels, onModelChange: onContextTextModelChange }} disabled={!contextSettingsReady} />}
-                  <Popover open={isContextSettingsOpen} onOpenChange={setIsContextSettingsOpen}>
-                    <PopoverTrigger asChild>
-                      <InputGroupButton type="button" variant="ghost" size="icon-sm" disabled={!contextSettingsReady} aria-label="设置智能生成"><GearSixIcon /></InputGroupButton>
-                    </PopoverTrigger>
-                    <PopoverContent align="start" side="top" className="w-[min(calc(100vw-1rem),22rem)]">
-                      <PopoverHeader><PopoverTitle>智能生成设置</PopoverTitle></PopoverHeader>
-                      <ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
-                        <p className="text-xs leading-5 text-muted-foreground">开启后，Agent 会额外调用文本模型来理解对话和参考图、整理提示词并调整参数。{composerMode === "video" ? "视频由所选视频模型和视频渠道生成。" : "图片由所选图片模型和图片渠道生成。"}关闭后直接使用本轮输入生成。此开关对所有对话生效。</p>
-                        <p className="text-xs text-muted-foreground">请使用支持工具调用和图片理解的文本模型。开启智能生成后，可在输入框中选择模型和思考强度。</p>
-                        {contextTextModels.length === 0 ? <p className="text-xs leading-5 text-muted-foreground">管理员尚未启用文本模型。可关闭智能生成继续生成。</p> : null}
-                        <Button type="button" variant="outline" size="sm" className="justify-self-start" onClick={onConfigureContextKey}>选择文本 Key</Button>
-                      </ScrollArea>
-                    </PopoverContent>
-                  </Popover>
-              </div>}
-              <TooltipHint content={submitDisabledReason}><PromptInputSubmit
-                type="button"
-                onClick={() => void onSubmit()}
-                disabled={(!prompt.trim() && !(imageOptions?.image_task === "upscale" && imageModel.trim().toLowerCase() === "gemini-nano-banana-3" && referenceImages.length > 0) && !(composerMode === "video" && activeVideoContract?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
-                aria-label={submitLabel}
-              >
-                <ArrowUp  />
-              </PromptInputSubmit></TooltipHint>
-            </div>
+            <TooltipHint content={submitDisabledReason}><PromptInputSubmit
+              type="button"
+              onClick={() => void onSubmit()}
+              disabled={(!prompt.trim() && !(imageOptions?.image_task === "upscale" && imageModel.trim().toLowerCase() === "gemini-nano-banana-3" && referenceImages.length > 0) && !(composerMode === "video" && activeVideoContract?.capability.prompt?.required === false)) || !activeModelAvailable || submitDisabled}
+              aria-label={submitLabel}
+            >
+              <ArrowUp  />
+            </PromptInputSubmit></TooltipHint>
           </div>
         </PromptInputFooter>
       </PromptInput>

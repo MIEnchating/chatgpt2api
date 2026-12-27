@@ -1,4 +1,5 @@
-import { createBlankNode } from "../src/app/canvas/canvas-node-specs.ts";
+import { sourceFile, sourceHandler } from "./source-fixtures.mjs";
+import { createBlankNode, isCanvasMergedVideo } from "../src/app/canvas/canvas-node-specs.ts";
 import { CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, mergeCanvasDocuments, mergeCanvasHistory } from "../src/app/canvas/canvas-document-merge.ts";
 import { canvasDocumentValuesEqual } from "../src/app/canvas/canvas-document-equality.ts";
 import { canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistorySummaries } from "../src/app/canvas/agent/canvas-agent-history.ts";
@@ -13,7 +14,6 @@ import { canvasScriptProductionNodes, canvasScriptShotPosition } from "../src/ap
 import { isCanvasAgentSession, parseCanvasAgentSessions, syncCanvasAgentSessions } from "../src/app/canvas/agent/canvas-agent-sessions.ts";
 import { mergeCanvasAgentMessageQueues } from "../src/app/canvas/agent/canvas-agent-message-queue.ts";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
 import ts from "typescript";
 import { canvasAgentAttachmentURLs } from "../src/app/canvas/agent/canvas-agent-reference.ts";
@@ -39,18 +39,7 @@ import * as script from "../src/app/canvas/canvas-script.ts";
 function pageHandler(file, name, dependencies) {
   dependencies = { disabledModules: [], canvasBatchShowsChild, canvasReferenceConnections, setCanvasBatchExpanded, setCanvasSaveError() {}, setConfirmReload() {}, setSavingCanvas() {}, session: {}, submitCanvasSave, ...dependencies };
   dependencies = { sameCanvasHistory, canvasDocumentValuesEqual, canvasGenerationRecoveryTaskID, createCanvasHistorySnapshot, agentHistoryConflictRef: {current: null}, isCanvasAgentSession, CanvasAgentSessionConflictError, forkCanvasAgentSessionConflicts, setAgentHistoryConflict() {}, setAgentSyncError() {}, parseCanvasAgentSessions, canvasScriptShotPosition, canvasGenerationNeedsRecovery, canvasAgentHistoryChanges, canvasAgentHistoryReceipt, canvasAgentHistorySummaries, setAgentSessionSummaries() {}, persistGenerationCheckpoint: async () => {}, imageGenerationPreferences: { node_regenerate_behavior: "new-node", workbench: { video_generate_audio: false } }, ...dependencies };
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let declaration;
-  function visit(node) {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) declaration = node;
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name && node.initializer && (ts.isArrowFunction(node.initializer) || ts.isFunctionExpression(node.initializer))) declaration = node.initializer;
-    if (ts.isJsxAttribute(node) && node.name.text === name && ts.isJsxExpression(node.initializer)) declaration = node.initializer.expression;
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(declaration, `Missing handler ${name}`);
-  const code = ts.transpileModule(`const handler = ${declaration.getText(source).replace(/^export\s+/, "")};`, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
-  return new Function(...Object.keys(dependencies), `${code}\nreturn handler;`)(...Object.values(dependencies));
+  return sourceHandler(`../src/app/canvas/${file}`, name, dependencies);
 }
 
 test("canvas prompt optimization uses each node's draft and only applies a valid, current result", async () => {
@@ -166,7 +155,7 @@ test("canvas reads forward cancellation without changing requested history scope
 });
 
 test("workspace effect cancels discarded reads and retains late-response and failure protection", async () => {
-  const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/page.tsx");
   let effect;
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText(source) === "useEffect" && node.arguments[0]?.getText(source).includes("const loadWorkspace =")) effect = node.arguments[0];
@@ -539,6 +528,8 @@ function scriptMediaGenerationHarness(type, separateImages = false) {
     validateCanvasAgentVideoSeconds: () => "", videoRequiresReferenceImage: () => true,
     supportsVideoMultimodalReferences: () => false, supportsVideoFrameReferences: () => true,
     canvasVideoParameters: (node) => ({ ...Object.fromEntries(Object.entries(node).filter(([key]) => key.startsWith("generation_video_"))), generation_video_model: node.generation_video_model || "", generation_video_size: node.generation_video_size || "16:9", generation_video_seconds: node.generation_video_seconds ?? 5, generation_video_reference_mode: node.generation_video_reference_mode || "first-frame", generation_video_reference_image_urls: node.generation_video_reference_image_urls || [] }),
+    imageGenerationPreferences: { workbench: {} },
+    defaultCanvasVideoParameters: (model) => dependencies.canvasVideoParameters({ generation_video_model: model }),
     defaultCanvasImageParameters: () => ({}),
     supportsImageEditing: () => true, imageReferenceImageLimit: () => 1,
     documentRef: { current: { id: "project" } }, canvasOperationEpochRef: { current: 1 }, mountedRef: { current: true },
@@ -1143,7 +1134,7 @@ function textGenerationHarness(prompt = "", overrides = {}) {
     nodesRef, documentRef, canvasOperationEpochRef, historyRef, mountedRef: { current: true },
     connectionsRef, activeGenerationsRef: { current: new Map() },
     canvasTextGenerationPlan, buildCanvasGenerationContext, appendCanvasHistorySnapshot,
-    textReasoning: () => ({ value: "auto" }), textModel: "gpt-5", textModels: ["gpt-5"], nextTokenNameForModel: () => "text-key",
+    textReasoning: () => ({ value: "minimal" }), textModel: "gpt-5", textModels: ["gpt-5"], nextTokenNameForModel: () => "text-key",
     randomID: () => "test-id", MAX_HISTORY: 50, cloneDocument: structuredClone,
     captureDocument: () => ({ ...documentRef.current, nodes: nodesRef.current }),
     CANVAS_NODE_DEFAULT_SIZE: { text: { width: 340, height: 240 } },
@@ -1185,14 +1176,14 @@ test("canvas starts with its sidebar closed and restores an explicit desktop pre
     for (const stored of [null, { open: true }, { open: false }]) {
       const result = pageHandler("page.tsx", "storedCanvasSidePanel", {
         DEFAULT_SIDE_PANEL: { open: false, width: 304, tab: "canvas" }, SIDE_PANEL_STORAGE_KEY: "panel",
-        window: { matchMedia: () => ({ matches: wide }), localStorage: { getItem: () => JSON.stringify(stored) } },
+        window: { matchMedia: () => ({ matches: wide }) }, readBrowserPreference: () => stored,
       })();
       assert.equal(result.open, wide && stored?.open === true);
       assert.equal(result.width, 304);
     }
     const result = pageHandler("page.tsx", "storedCanvasSidePanel", {
       DEFAULT_SIDE_PANEL: { open: false, width: 304, tab: "canvas" }, SIDE_PANEL_STORAGE_KEY: "panel",
-      window: { matchMedia: () => ({ matches: wide }), localStorage: { getItem: () => { throw new Error("Storage denied"); } } },
+      window: { matchMedia: () => ({ matches: wide }) }, readBrowserPreference: () => undefined,
     })();
     assert.equal(result.open, false);
   }
@@ -1853,8 +1844,7 @@ test("initial Agent requests remain durable until submission and assets remain a
 });
 
 test("typing a node title keeps the insertion caret after the initial selection", () => {
-  const file = "canvas-engine.tsx";
-  const source = ts.createSourceFile(file, readFileSync(new URL(`../src/app/canvas/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/canvas-engine.tsx");
   let effect;
   function visit(node) {
     if (ts.isCallExpression(node) && node.expression.getText(source) === "useEffect" && node.arguments[0]?.getText(source).includes("titleInputRef.current?.select()")) effect = node;
@@ -1993,7 +1983,7 @@ test("Agent generation respects manual mode and reports the actual submitted tas
             imageModel: "image-model", videoModel: "seedance2.0-A", audioModel: "audio-model",
             imageModels: ["image-model"], videoModels: ["seedance2.0-A"], audioModels: ["audio-model"],
             nextTokenNameForModel: () => autoGenerateMedia ? "key" : "",
-            resolvedAgentConfig: { autoGenerateMedia, videoSize: configuredSize }, canvasNodeSizeFromRatio, canvasVideoParameters: () => ({ generation_video_size: "16:9" }), imageGenerationPreferences: { canvas_default_image_count: 1 },
+            resolvedAgentConfig: { autoGenerateMedia, videoSize: configuredSize }, canvasNodeSizeFromRatio, defaultCanvasVideoParameters: () => ({ generation_video_size: configuredSize }), imageGenerationPreferences: { canvas_default_image_count: 1 },
             resolveCanvasAgentMediaSettings, canvasAgentAttachmentURLs, canvasAgentSourceNodeIDs: () => ["reference"], canvasAgentMediaLayoutSources: (_kind, _nodes, sources) => sources,
             canvasAgentNodePosition: (size) => ({ x: 100, y: 200 - size.height / 2 }), canvasCenterPosition: () => ({ x: 0, y: 0 }),
             canvasNodeFallbackTitle: (kind) => kind, randomID: () => "generated", createdAt: () => "now",
@@ -2307,7 +2297,8 @@ test("generation checkpoint rejects a failed save or a changed canvas", async ()
 test("blank video nodes use the effective model ratio before generation", () => {
   for (const [ratio, aspect] of [["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1], ["720x1280", 9 / 16]]) {
     const build = pageHandler("page.tsx", "buildVideoNode", {
-      canvasVideoParameters: (parent) => ({ generation_video_model: parent.generation_video_model, generation_video_size: ratio }),
+      imageGenerationPreferences: { workbench: {} },
+      defaultCanvasVideoParameters: (model) => ({ generation_video_model: model, generation_video_size: ratio }),
       canvasNodeSizeFromRatio, CANVAS_NODE_DEFAULT_SIZE: { video: { width: 420, height: 236 } },
       videoModel: "model", randomID: () => "video", createdAt: () => "now",
     });
@@ -2325,11 +2316,10 @@ test("chat task HTTP bodies preserve explicit streaming choices for both protoco
     creationTaskRequestAuth: () => ({}), httpRequest: async (path, request) => { requests.push({ path, ...request }); return { id: "task" }; },
   });
   for (const apiMode of ["chat", "responses"]) {
-    for (const reasoningEffort of ["auto", "high", "none"]) {
+    for (const reasoningEffort of [undefined, "high", "none"]) {
       await create({ clientTaskId: "task", prompt: "hello", apiMode, reasoningEffort });
       const { body } = requests.at(-1);
-      assert.equal(body.reasoning_effort, reasoningEffort === "auto" ? undefined : reasoningEffort);
-      assert.equal(Object.hasOwn(body, "reasoning_effort"), reasoningEffort !== "auto");
+      assert.equal(body.reasoning_effort, reasoningEffort);
     }
     for (const stream of [undefined, false, true]) {
       await create({ clientTaskId: "task", prompt: "hello", apiMode, stream });
@@ -2575,11 +2565,14 @@ test("batch shot creation reserves each new media rectangle before placing the n
 
 test("opening an internally merged movie preserves its original media attributes without supplier-generation defaults", () => {
   const movie = { id: "movie", type: "video", generation_model: "local-video-merge", generation_video_model: "local-video-merge", url: "/movie.mp4", media_metadata: { duration_ms: 60000, width: 768, height: 1376, has_audio: true } };
-  const normalize = pageHandler("page.tsx", "normalizeCanvasVideoNode", { canvasVideoParameters: () => assert.fail("A merged file has no supplier-generation parameters to normalize") });
+  const normalize = pageHandler("page.tsx", "normalizeCanvasVideoNode", { isCanvasMergedVideo, canvasVideoParameters: () => assert.fail("A merged file has no supplier-generation parameters to normalize") });
   assert.equal(normalize(movie), movie);
   const text = { id: "text", type: "text" };assert.equal(normalize(text), text);
   const video = { id: "video", type: "video", generation_video_model: "minimax-H3-super" };
-  const normalVideo = pageHandler("page.tsx", "normalizeCanvasVideoNode", { canvasVideoParameters: () => ({generation_video_model:"minimax-H3-super",generation_video_audio:true}) });
+  const pending = pageHandler("page.tsx", "normalizeCanvasVideoNode", { isCanvasMergedVideo, videoModelContract: () => undefined, canvasVideoParameters: () => ({generation_video_size:"",generation_video_audio:false}) });
+  const saved = { ...video, generation_video_size: "9:16", generation_video_resolution: "1080p", generation_video_audio: true };
+  assert.deepEqual(pending(saved), saved);
+  const normalVideo = pageHandler("page.tsx", "normalizeCanvasVideoNode", { isCanvasMergedVideo, videoModelContract: () => ({}), canvasVideoParameters: () => ({generation_video_model:"minimax-H3-super",generation_video_audio:true}) });
   assert.equal(normalVideo(video).generation_video_audio,true);
 });
 
@@ -2590,7 +2583,7 @@ function scriptTextSynthesisHarness() {
   let finish;
   const completed=new Promise(resolve=>{finish=resolve;});
   const dependencies={...script,nodesRef,connectionsRef,buildCanvasGenerationContext,
-    scriptNodeRunning:()=>false,textReasoning:()=>({value:'auto'}),textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
+    scriptNodeRunning:()=>false,textReasoning:()=>({value:undefined}),textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
     documentRef:{current:{id:'project'}},canvasOperationEpochRef:{current:1},mountedRef:{current:true},
     registerActiveGeneration:()=>({}),replaceNodes:nodes=>{nodesRef.current=nodes;},randomID:()=> 'request',
     canvasTextGenerationMessages:async instruction=>[{role:'user',content:instruction}],
@@ -2636,7 +2629,7 @@ test('smart synthesis maps only attached images to asset IDs and excludes old ou
  // Inspect the same image collection supplied to the actual text request.
  const original=pageHandler('page.tsx','runScriptTextGeneration',{
   ...script,nodesRef:h.nodesRef,connectionsRef:h.connectionsRef,buildCanvasGenerationContext,
-  scriptNodeRunning:()=>false,textReasoning:()=>({value:'auto'}),textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
+  scriptNodeRunning:()=>false,textReasoning:()=>({value:undefined}),textModel:'text-model',textModels:['text-model'],nextTokenNameForModel:()=> 'fixture-token',
   documentRef:{current:{id:'project'}},canvasOperationEpochRef:{current:1},mountedRef:{current:true},registerActiveGeneration:()=>({}),
   replaceNodes:nodes=>{h.nodesRef.current=nodes;},randomID:()=> 'request',
   canvasTextGenerationMessages:async(prompt,urls)=>{promptMessages.push({prompt,urls});return[];},
@@ -3265,17 +3258,8 @@ test("late canvas save failures cannot publish warnings into another document", 
 });
 
 test("browser unload protects pending edits and failed saves without blocking a clean canvas", () => {
-  const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let handler;
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === "protectUnsavedCanvas") handler = node.initializer;
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(handler, "workspace lifecycle needs a beforeunload handler for unsaved edits");
   const loadedRef = { current: false }, persistedChangeVersionRef = { current: 1 }, saveChangeVersionRef = { current: 2 };
-  const code = ts.transpileModule(`const handler = ${handler.getText(source)};`, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
-  const protect = new Function("loadedRef", "persistedChangeVersionRef", "saveChangeVersionRef", "canvasSaveRequired", `${code}\nreturn handler;`)(loadedRef, persistedChangeVersionRef, saveChangeVersionRef, canvasSaveRequired);
+  const protect = pageHandler("page.tsx", "protectUnsavedCanvas", { loadedRef, persistedChangeVersionRef, saveChangeVersionRef, canvasSaveRequired });
   const event = () => ({ prevented: false, returnValue: undefined, preventDefault() { this.prevented = true; } });
   let current = event(); protect(current); assert.equal(current.prevented, false);
   loadedRef.current = true;

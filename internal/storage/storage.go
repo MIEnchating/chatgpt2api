@@ -135,6 +135,8 @@ type DatabaseBackend struct {
 	dsn               string
 	db                *sql.DB
 	stateMu           sync.Mutex
+	documents         documentLocks
+	snapshotMu        sync.Mutex
 	rowSnapshots      map[string]map[string]string
 	documentSnapshots map[string]jsonDocumentSnapshot
 }
@@ -575,6 +577,14 @@ func (b *DatabaseBackend) SaveAuthState(keys []map[string]any, documents map[str
 		return err
 	}
 
+	// Acquire in canonical order before the multi-document transaction.
+	for _, name := range documentNames {
+		unlock, err := b.documents.lock(context.Background(), name, "")
+		if err != nil {
+			return err
+		}
+		defer unlock()
+	}
 	b.stateMu.Lock()
 	defer b.stateMu.Unlock()
 	known := b.rowSnapshots["auth_keys"]
@@ -612,6 +622,8 @@ func (b *DatabaseBackend) SaveAuthState(keys []map[string]any, documents map[str
 		return err
 	}
 	b.rowSnapshots["auth_keys"] = current
+	b.snapshotMu.Lock()
+	defer b.snapshotMu.Unlock()
 	for name, snapshot := range nextDocuments {
 		b.documentSnapshots[name] = snapshot
 	}
@@ -691,21 +703,25 @@ func (b *DatabaseBackend) LoadJSONDocumentContext(ctx context.Context, name stri
 	if err != nil {
 		return nil, err
 	}
-	b.stateMu.Lock()
-	defer b.stateMu.Unlock()
+	unlock, err := b.documents.lock(ctx, rel, "")
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	snapshot, err := b.readJSONDocumentSnapshot(ctx, rel)
 	if err != nil {
 		return nil, err
 	}
-	if !snapshot.Exists {
-		b.documentSnapshots[rel] = snapshot
-		return nil, nil
+	var value any
+	if snapshot.Exists {
+		value, err = decodeJSONString(snapshot.Data)
+		if err != nil {
+			return nil, err
+		}
 	}
-	value, err := decodeJSONString(snapshot.Data)
-	if err != nil {
-		return nil, err
-	}
+	b.snapshotMu.Lock()
 	b.documentSnapshots[rel] = snapshot
+	b.snapshotMu.Unlock()
 	return value, nil
 }
 
@@ -775,8 +791,11 @@ func (b *DatabaseBackend) saveJSONDocument(ctx context.Context, name string, val
 	if err != nil {
 		return err
 	}
-	b.stateMu.Lock()
-	defer b.stateMu.Unlock()
+	unlock, err := b.documents.lock(ctx, rel, prunePrefix)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	known, err := b.jsonDocumentSnapshotLockedContext(ctx, rel)
 	if err != nil {
 		return err
@@ -807,6 +826,8 @@ func (b *DatabaseBackend) saveJSONDocument(ctx context.Context, name string, val
 		}
 		return err
 	}
+	b.snapshotMu.Lock()
+	defer b.snapshotMu.Unlock()
 	b.documentSnapshots[rel] = jsonDocumentSnapshot{Data: text, UpdatedAt: updatedAt, Exists: true}
 	for _, name := range removed {
 		delete(b.documentSnapshots, name)
@@ -860,8 +881,11 @@ func (b *DatabaseBackend) DeleteJSONDocument(name string) error {
 	if err != nil {
 		return err
 	}
-	b.stateMu.Lock()
-	defer b.stateMu.Unlock()
+	unlock, err := b.documents.lock(context.Background(), rel, "")
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	known, err := b.jsonDocumentSnapshotLocked(rel)
 	if err != nil {
 		return err
@@ -895,6 +919,8 @@ func (b *DatabaseBackend) DeleteJSONDocument(name string) error {
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	b.snapshotMu.Lock()
+	defer b.snapshotMu.Unlock()
 	b.documentSnapshots[rel] = jsonDocumentSnapshot{}
 	return nil
 }
@@ -904,14 +930,19 @@ func (b *DatabaseBackend) jsonDocumentSnapshotLocked(name string) (jsonDocumentS
 }
 
 func (b *DatabaseBackend) jsonDocumentSnapshotLockedContext(ctx context.Context, name string) (jsonDocumentSnapshot, error) {
-	if snapshot, ok := b.documentSnapshots[name]; ok {
+	b.snapshotMu.Lock()
+	snapshot, ok := b.documentSnapshots[name]
+	b.snapshotMu.Unlock()
+	if ok {
 		return snapshot, nil
 	}
 	snapshot, err := b.readJSONDocumentSnapshot(ctx, name)
 	if err != nil {
 		return jsonDocumentSnapshot{}, err
 	}
+	b.snapshotMu.Lock()
 	b.documentSnapshots[name] = snapshot
+	b.snapshotMu.Unlock()
 	return snapshot, nil
 }
 

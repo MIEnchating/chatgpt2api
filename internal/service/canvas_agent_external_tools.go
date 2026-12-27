@@ -115,17 +115,16 @@ type CanvasAgentWorkflowReviewAnswer struct {
 
 // Answers come from the user's confirmation UI, never from model tool arguments.
 func (s *CanvasAgentService) AnswerWorkflowReview(identity Identity, project string, answer CanvasAgentWorkflowReviewAnswer) (CanvasDocument, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), project))()
 	owner := canvasAgentOwner(identity)
 	doc, err := s.canvas.Project(owner, project)
 	if err != nil {
 		return doc, err
 	}
-	if s.closed {
+	if s.ctx.Err() != nil {
 		return doc, errors.New("Agent 服务已停止")
 	}
-	if s.active[agentKey(owner, project)] != nil {
+	if s.projectActive(agentKey(owner, project)) {
 		return doc, ErrCanvasAgentBusy
 	}
 	if doc.AgentRun == nil || doc.AgentRun.Engine != "codex-tools" || doc.AgentRun.SessionID != answer.SessionID {

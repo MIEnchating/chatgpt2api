@@ -437,16 +437,61 @@ func TestMotionPosition(t *testing.T) {
 	}{
 		{code, "authoring", "authoring", 2},
 		{code + "// SHOT 1", "authoring", "authoring", 2},
-		{code + "// SHOT 12\n", "authoring", "authoring", 0},
-		{code + "// SHARED\n", "authoring", "authoring", 0},
-		{code + "```\n```score.js\n// SHOT 1\n", "authoring", "authoring", 0},
+		{code + "// SHOT 12\n", "authoring", "authoring", 2},
+		{code + "// SHARED\n", "authoring", "authoring", 2},
+		{code + "```\n```score.js\n// SHOT 1\n", "authoring", "authoring", 2},
+		{"```Film.jsx\n// SHOT 2\n// SHOT 1\n", "authoring", "authoring", 2},
 		{"CHECK 1\nCHECK 2\nPASS 完成", "reviewing", "reviewing", 2},
 		{"CHECK 3\nPASS 完成", "reviewing", "reviewing", 0},
 		{"CHECK 1\nCHANGE 调整\n" + code, "reviewing", "repairing", 2},
 		{"CHECK 1\nCHANGE 调整", "reviewing", "repairing", 0},
 	} {
-		if phase, shot := MotionPosition(tc.text, tc.phase, 2); phase != tc.want || shot != tc.shot {
+		var tracker MotionTracker
+		p := tracker.Advance(tc.text, tc.phase, 2)
+		if phase, shot := p.Phase, p.Shot; phase != tc.want || shot != tc.shot {
 			t.Errorf("%q = %s/%d, want %s/%d", tc.text, phase, shot, tc.want, tc.shot)
 		}
+	}
+}
+
+func TestMotionTrackerKeepsWritingFrontier(t *testing.T) {
+	var tracker MotionTracker
+	var text string
+	for _, tc := range []struct {
+		chunk      string
+		shot, step int
+		activity   string
+	}{
+		{"```Film.jsx\n// SHOT 7", 0, 0, "搭建画面与图层"},
+		{"\r\n// ACTION\n", 7, 1, "编排动作"},
+		{"// TRANSITION\n// SHARED\n", 7, 2, "编写共用绘制逻辑"},
+		{"// SHOT 1\n// END SHOT\n", 7, 2, "补写第 1 镜"},
+		{"// SHOT 7\n// END SHOT\n", 7, 3, "本镜编写完成"},
+		{"```\n```score.js\n// SHOT 1\n", 7, 3, "编排音轨"},
+	} {
+		text += tc.chunk
+		got := tracker.Advance(text, "authoring", 7)
+		if got.Shot != tc.shot || got.Step != tc.step || got.Activity != tc.activity {
+			t.Errorf("after %q got %+v", tc.chunk, got)
+		}
+	}
+	var review MotionTracker
+	if got := review.Advance("CHECK 7\n", "reviewing", 7); got.Shot != 7 {
+		t.Fatal(got)
+	}
+	if got := review.Advance("CHECK 7\nCHANGE 修正\n```patch:main.js\n// SHOT 1\n", "reviewing", 7); got.Phase != "repairing" || got.Shot != 1 {
+		t.Fatal(got)
+	}
+}
+
+func TestMotionRepairTracksReviewTarget(t *testing.T) {
+	var tracker MotionTracker
+	text := "CHECK 1\nCHECK 2\nCHANGE 第 1 镜字幕越界，向上移动"
+	if got := tracker.Advance(text, "reviewing", 2); got.Shot != 0 || got.Activity != "定位修改位置" {
+		t.Fatal(got)
+	}
+	text += "\n```patch:Film.jsx\n// SHOT 2\nold\n=======\nnew\n"
+	if got := tracker.Advance(text, "reviewing", 2); got.Shot != 1 || got.Activity != "局部修改 Film.jsx" {
+		t.Fatal(got)
 	}
 }

@@ -1,30 +1,10 @@
+import { sourceHandler } from "./source-fixtures.mjs";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import test from "node:test";
-import ts from "typescript";
 
 import { settleWorkflowReferenceUploads, workflowReferenceCleanupKeys } from "../src/app/workflows/workflow-reference-lifecycle.ts";
 
-const source = ts.createSourceFile("workspace.tsx", readFileSync(new URL("../src/app/workflows/creative-workflow-workspace.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-
-function workspaceFunction(name, context) {
-  let declaration;
-  function visit(node) {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) declaration = node.getText(source);
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(declaration, `Missing function: ${name}`);
-  const compiled = ts.transpile(declaration, { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${compiled}\nreturn ${name};`)(...Object.values(context));
-}
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
+const workspaceFunction = sourceHandler.bind(null, "../src/app/workflows/creative-workflow-workspace.tsx");
 
 function uploadContext() {
   let editing = { id: "workflow-a", scope: "private", template_references: [], series_config: {} };
@@ -68,7 +48,7 @@ const files = [{ name: "template.png", type: "image/png" }];
 for (const nextID of ["workflow-b", "workflow-a"]) {
   test(`template uploads cannot attach to a reopened editor (${nextID})`, async () => {
     const state = uploadContext();
-    const upload = deferred();
+    const upload = Promise.withResolvers();
     state.context.uploadImage = () => upload.promise;
     const pending = workspaceFunction("addReferences", state.context)(files, "template");
     state.replaceEditor(nextID);
@@ -82,7 +62,7 @@ for (const nextID of ["workflow-b", "workflow-a"]) {
 
 test("registered templates remain in the library when the editor changes during registration", async () => {
   const state = uploadContext();
-  const registration = deferred();
+  const registration = Promise.withResolvers();
   state.context.upsertAsset = () => registration.promise;
   const pending = workspaceFunction("addReferences", state.context)(files, "template");
   await Promise.resolve();
@@ -95,7 +75,7 @@ test("registered templates remain in the library when the editor changes during 
 
 test("failed template registration cannot delete files using a replacement session", async () => {
   const state = uploadContext();
-  const registration = deferred();
+  const registration = Promise.withResolvers();
   state.context.upsertAsset = () => registration.promise;
   const pending = workspaceFunction("addReferences", state.context)(files, "template");
   await Promise.resolve();

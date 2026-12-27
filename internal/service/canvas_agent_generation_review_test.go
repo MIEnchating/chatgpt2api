@@ -174,3 +174,17 @@ func TestCanvasAgentReviewTaskMetadataRetainsSubmissionTimeAndScopesErrors(t *te
 		})
 	}
 }
+
+func TestCanvasAgentAutomaticMediaSubmissionParameters(t *testing.T) {
+	w := memoryWorker(t, nil)
+	audio := false
+	video := CanvasNode{ID: "video", Type: "video", Title: "预告片", TaskID: "first", GenerationVideoModel: "video-a", GenerationVideoAudio: &audio, GenerationVideoSeconds: 10, Prompt: "private", GenerationVideoReferenceURLs: []string{"private"}}
+	w.recordMediaSubmission(video)
+	audio = true
+	video.TaskID, video.GenerationVideoModel = "second", "video-b"
+	w.recordMediaSubmission(video)
+	records := util.AsMapSlice(w.assistant()["mediaSubmissions"])
+	if len(records) != 2 || records[0]["generation_video_audio"] != false || records[0]["generation_video_model"] != "video-a" || records[0]["task_id"] != "first" || records[1]["generation_video_audio"] != true || records[0]["prompt"] != nil || records[0]["generation_video_reference_urls"] != nil {
+		t.Fatal(records)
+	}
+}

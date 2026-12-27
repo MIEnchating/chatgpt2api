@@ -13,7 +13,21 @@ self.onmessage = async ({ data, ports }) => {
     const canvas = new OffscreenCanvas(width, height);
     const IMAGES = await Promise.all(images.map(blob => createImageBitmap(blob)));
     const byFrame = renderer === "remotion";
-    const globals = { W: width, H: height, FPS: fps, D: seconds, canvas, IMAGES, THREE,
+    const pending = [], frames = [], mix = [];
+    let drawing = false;
+    function videoFrame(index, time) {
+      if (!drawing) throw new Error("请在绘制函数中 await videoFrame(index, time)");
+      return new Promise(resolve => {
+        // Only one request may be in flight while the host seeks a video.
+        pending.push({ resolve, videoFrame: { index, time } });
+        if (pending.length === 1) send({ videoFrame: pending[0].videoFrame });
+      });
+    }
+    function mixAudio(kind, index, options) {
+      if (filename !== "score.js" || mix.length >= 128) throw new Error("请在 compose 中安排音轨，最多 128 段");
+      mix.push({ ...options, kind, index });
+    }
+    const globals = { videoFrame, mixAudio, W: width, H: height, FPS: fps, D: seconds, canvas, IMAGES, THREE,
       ...(byFrame ? { interpolate, spring, random, Easing } : { gsap }) };
     function compile(names, entry) {
       const source = names.map(name => files[name]).join("\n;\n");
@@ -30,15 +44,27 @@ self.onmessage = async ({ data, ports }) => {
     const names = Object.keys(files).filter(name => name.startsWith("scene-")).sort();
     const draw = compile([...names, filename], byFrame ? "drawFrame" : "draw");
     port.onmessage = async ({ data: frame }) => {
+      if (frame.video) {
+        frames.push(frame.video);
+        pending.shift().resolve(frame.video);
+        if (pending.length) send({ videoFrame: pending[0].videoFrame });
+        return;
+      }
       try {
-        draw(byFrame ? frame : frame / fps);
+        drawing = true;
+        await draw(byFrame ? frame : frame / fps);
+        if (pending.length) throw new Error("请等待每次 videoFrame 调用完成");
         const bitmap = await createImageBitmap(canvas);
         send({ bitmap }, [bitmap]);
       } catch (error) {
         fail(error);
+      } finally {
+        drawing = false;
+        for (const image of frames) image.close();
+        frames.length = 0;
       }
     };
-    send({ ready: true, left, right }, audio ? [left.buffer, right.buffer] : []);
+    send({ ready: true, left, right, mix }, audio ? [left.buffer, right.buffer] : []);
   } catch (error) {
     fail(error);
   }

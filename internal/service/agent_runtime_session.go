@@ -25,6 +25,7 @@ type AgentSDKSession struct {
 	Phase               string            `json:"phase,omitempty"`
 	Question            map[string]any    `json:"question,omitempty"`
 	ApprovedCallID      string            `json:"approvedCallId,omitempty"`
+	LastClarification   string            `json:"lastClarification,omitempty"`
 	ApprovedAnswer      string            `json:"approvedAnswer,omitempty"`
 	ApprovedMediaChoice string            `json:"approvedMediaChoice,omitempty"`
 	RejectedCallIDs     []string          `json:"rejectedCallIds,omitempty"`
@@ -73,6 +74,21 @@ func (s *AgentSDKSession) retainCompactedContext(preferCheckpoint bool) error {
 
 // ApplyAgentSDKSession commits history transactions only after durable storage accepts them.
 func ApplyAgentSDKSession(current *AgentSDKSession, params map[string]any, save func(*AgentSDKSession) error) (any, error) {
+	if params["action"] == "get" {
+		items := current.Items
+		if limit := util.ToInt(params["limit"], 0); limit > 0 && limit < len(items) {
+			items = items[len(items)-limit:]
+		}
+		data, err := json.Marshal(items)
+		if err != nil {
+			return nil, err
+		}
+		var copyItems []map[string]any
+		if err = json.Unmarshal(data, &copyItems); err != nil {
+			return nil, err
+		}
+		return copyItems, nil
+	}
 	// Commit a copy so failed persistence cannot acknowledge an uncommitted mutation.
 	next := &AgentSDKSession{}
 	if err := json.Unmarshal([]byte(agentJSON(current)), next); err != nil {
@@ -80,12 +96,6 @@ func ApplyAgentSDKSession(current *AgentSDKSession, params map[string]any, save 
 	}
 	var result any = map[string]any{"ok": true}
 	switch params["action"] {
-	case "get":
-		items := next.Items
-		if limit := util.ToInt(params["limit"], 0); limit > 0 && limit < len(items) {
-			items = items[len(items)-limit:]
-		}
-		return items, nil
 	case "append":
 		next.Items = append(next.Items, util.AsMapSlice(params["items"])...)
 	case "pop":

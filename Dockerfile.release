@@ -3,7 +3,7 @@
 # Release-only runtime image. GoReleaser builds the chatgpt2api binary first,
 # then uses this Dockerfile to package the Docker Hub image.
 
-ARG RUNTIME_IMAGE=node:22-bookworm-slim@sha256:4b150b48b4116e2a22f2c39cc27025fbf4f153e2078fd3b14d159fdb5c7279da
+ARG RUNTIME_IMAGE=debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 
 FROM ${RUNTIME_IMAGE}
 
@@ -19,13 +19,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 COPY $TARGETPLATFORM/chatgpt2api /app/chatgpt2api
-COPY agent-runtime /app/agent-runtime
-RUN cd /app/agent-runtime && npm ci --omit=dev --ignore-scripts
 
 # /app must be writable: the service persists admin settings to /app/.env.
-RUN mkdir -p /app/data && chown node:node /app /app/data && chmod +x /app/chatgpt2api
+RUN mkdir -p /app/data && chown 1000:1000 /app /app/data && chmod +x /app/chatgpt2api
 
-USER node
+USER 1000:1000
 
 EXPOSE 8080
 

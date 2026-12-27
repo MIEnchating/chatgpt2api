@@ -24,6 +24,7 @@ export function Task({
   timing,
   timingLabel,
   actions,
+  summary,
   onExpand,
   children,
 }: {
@@ -31,7 +32,8 @@ export function Task({
   title?: string;
   defaultOpen?: boolean;
   timing?: ReactNode;
-  timingLabel?: string;
+  timingLabel?: ReactNode;
+  summary?: ReactNode;
   actions?: ReactNode;
   onExpand?: () => void;
   children: ReactNode;
@@ -71,11 +73,12 @@ export function Task({
           setExpanded(open);
         }}>
           {header}
+          {summary}
           <TraceCollapsibleContent data-agent-process-content>
             <Trace>{children}</Trace>
           </TraceCollapsibleContent>
         </TraceCollapsible>
-      ) : header}
+      ) : summary ? <div className="min-w-0">{header}{summary}</div> : header}
     </Trace>
   );
 }

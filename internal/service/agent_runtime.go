@@ -1,25 +1,22 @@
 package service
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"log/slog"
 	"net"
-	"os"
-	"os/exec"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
-	"chatgpt2api/internal/util"
+	"chatgpt2api/internal/service/harness"
 )
 
 var ErrAgentProgressPersistence = errors.New("Agent 进度保存失败")
 
-const agentModelRetryBudgetMS int64 = 30000
+const agentModelRetryBudgetMS int64 = harness.RetryBudgetMS
 
 // AgentModelStreamError marks a model response that failed while streaming.
 // The SDK may safely retry it because no business tool result is acknowledged
@@ -31,100 +28,125 @@ type AgentModelStreamError struct {
 func (e AgentModelStreamError) Error() string { return e.Err.Error() }
 func (e AgentModelStreamError) Unwrap() error { return e.Err }
 
-// RunSDK is the shared SDK process host. Domain callbacks own authenticated
-// business operations and persistence; only the SDK schedules model/tool turns.
-func (*AgentExecutionService) RunSDK(ctx context.Context, config map[string]any, handle func(string, map[string]any) (any, error)) error {
-	path := os.Getenv("AGENT_RUNTIME_PATH")
-	if path == "" {
-		path = "agent-runtime/worker.mjs"
-	}
-	binary := os.Getenv("AGENT_NODE_BINARY")
-	if binary == "" {
-		binary = "node"
-	}
-	command := exec.CommandContext(ctx, binary, path)
-	// Only runtime configuration is inherited; application secrets stay in Go.
-	command.Env = []string{"NODE_NO_WARNINGS=1", "ELECTRON_RUN_AS_NODE=1"}
-	for _, key := range []string{"PATH", "HOME", "SystemRoot", "TEMP", "TMP", "USERPROFILE"} {
-		if value, ok := os.LookupEnv(key); ok {
-			command.Env = append(command.Env, key+"="+value)
+// Only synchronous model calls can yield the harness goroutine's permit.
+// Parallel child requests must never release their parent's slot.
+type agentModelPermitKey struct{}
+
+func (w *AgentExecutionWorker) ModelContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, agentModelPermitKey{}, &w.permit)
+}
+
+// RunHarness shares admission and model budgets across all built-in agents.
+func (s *AgentExecutionService) RunHarness(ctx context.Context, identity Identity, config map[string]any, queued func() error, handle func(context.Context, string, map[string]any) (any, error)) error {
+	var permit agentPermit
+	modelCtx := context.WithValue(ctx, agentModelPermitKey{}, &permit)
+	return permit.run(s, ctx, identity, config, queued, func(method string, params map[string]any) (any, error) {
+		if method == "model" {
+			return handle(modelCtx, method, params)
 		}
+		return handle(ctx, method, params)
+	})
+}
+
+// NewModelRequestBudget shares a dispatch limit across the model turns of one production.
+func (s *AgentExecutionService) NewModelRequestBudget() func() error {
+	var dispatched atomic.Int64
+	return func() error {
+		if dispatched.Add(1) > int64(s.scheduler.modelRequests) {
+			return errors.New("本次执行已达到服务端模型请求上限，请稍后继续")
+		}
+		return nil
 	}
-	input, err := command.StdinPipe()
+}
+
+// AcquirePreparation bounds document fetching and asset decoding independently
+// of inference. Callers must release before entering the model queue.
+func (s *AgentExecutionService) AcquirePreparation(ctx context.Context, identity Identity) (func(), error) {
+	return s.preparation.acquire(ctx, s.ctx, canvasAgentOwner(identity), nil)
+}
+
+func (p *agentPermit) enter(ctx, shutdown context.Context, queued func() error) error {
+	slot := p.reserved
+	p.reserved = nil
+	release, err := slot.await(ctx, shutdown, queued, p.checkDispatch)
 	if err != nil {
 		return err
 	}
-	output, err := command.StdoutPipe()
-	if err != nil {
-		return err
-	}
-	command.Stderr = io.Discard
-	if err = command.Start(); err != nil {
-		return fmt.Errorf("启动 LangGraph 运行时失败，请安装 Node.js 22 和 agent-runtime 依赖: %w", err)
-	}
-	defer func() {
-		input.Close()
-		if command.ProcessState == nil {
-			_ = command.Process.Kill()
-			_ = command.Wait()
-		}
-	}()
-	encoder := json.NewEncoder(input)
-	if err = encoder.Encode(config); err != nil {
-		return err
-	}
-	scanner := bufio.NewScanner(output)
-	scanner.Buffer(make([]byte, 64<<10), 16<<20)
-	finished := false
-	for scanner.Scan() {
-		var request struct {
-			ID     int            `json:"id"`
-			Method string         `json:"method"`
-			Params map[string]any `json:"params"`
-		}
-		if err = json.Unmarshal(scanner.Bytes(), &request); err != nil {
-			return fmt.Errorf("无效 SDK worker 消息: %w", err)
-		}
-		if request.Method == "error" {
-			return errors.New(util.Clean(request.Params["message"]))
-		}
-		result, callErr := handle(request.Method, request.Params)
-		response := map[string]any{"id": request.ID, "result": result}
-		if callErr != nil {
-			response["error"] = callErr.Error()
-			response["retryable"] = request.Method == "model" && AgentModelRetryable(callErr)
-			if code := AgentFailureCode(callErr); code != "" {
-				response["failureCode"] = code
-			}
-			if response["retryable"] == true {
-				var retry interface{ RetryAfter() time.Duration }
-				if errors.As(callErr, &retry) {
-					if delay := retry.RetryAfter(); delay > 0 {
-						response["retryAfterMs"] = (delay - 1).Milliseconds() + 1
-					}
-				}
-			}
-		}
-		if err = encoder.Encode(response); err != nil {
-			return err
-		}
-		if callErr == nil && (request.Method == "finish" || request.Method == "pause" || request.Method == "compact_complete") {
-			finished = true
-		}
-	}
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err = scanner.Err(); err != nil {
-		return err
-	}
-	if err = command.Wait(); err != nil {
-		return fmt.Errorf("LangGraph worker 执行失败: %w", err)
-	}
-	if !finished {
-		return errors.New("LangGraph worker 未返回完成状态")
+	*p = agentPermit{checkDispatch: p.checkDispatch, document: p.document, ctx: ctx, shutdown: shutdown, scheduler: slot.scheduler, owner: slot.owner, release: release}
+	if slot.waiting {
+		p.queueTime = time.Since(slot.since)
 	}
 	return nil
+}
+
+// Transfers are bounded by the preparation queue's suspended and active
+// slots. An admitted document keeps its place even at zero queue capacity.
+func (p *agentPermit) enterInference(s *AgentExecutionService, ctx context.Context, queued func() error) error {
+	release := p.yieldSlot()
+	if release == nil {
+		release, p.release = p.release, nil
+	}
+	defer release()
+	slot, err := s.scheduler.reserve(p.owner, true)
+	if err != nil {
+		return err
+	}
+	p.reserved = slot
+	return p.enter(ctx, s.ctx, queued)
+}
+
+func (p *agentPermit) run(s *AgentExecutionService, ctx context.Context, identity Identity, config map[string]any, queued func() error, handle harness.Handler) error {
+	start := time.Now()
+	if p.scheduler == s.preparation && p.release != nil {
+		if err := p.enterInference(s, ctx, queued); err != nil {
+			return err
+		}
+	}
+	if p.release == nil {
+		if p.reserved == nil {
+			slot, err := s.scheduler.reserve(canvasAgentOwner(identity), false)
+			if err != nil {
+				return err
+			}
+			p.reserved = slot
+		}
+		if err := p.enter(ctx, s.ctx, queued); err != nil {
+			return err
+		}
+	}
+	p.ctx = ctx
+	var models, checkpoints, checkpointBytes int
+	var modelTime time.Duration
+	defer func() {
+		q := s.scheduler
+		q.mu.Lock()
+		active, queued, suspended := q.active, len(q.queue), q.suspended
+		q.mu.Unlock()
+		slog.Info("Agent execution metrics",
+			"active", active, "queued", queued, "suspended", suspended,
+			"duration_ms", time.Since(start).Milliseconds(), "model_ms", modelTime.Milliseconds(), "queue_ms", p.queueTime.Milliseconds(),
+			"creation_wait_ms", p.creationTime.Milliseconds(), "media_wait_ms", p.mediaTime.Milliseconds(), "retry_wait_ms", p.retryTime.Milliseconds(),
+			"model_attempts", models, "checkpoints", checkpoints, "checkpoint_bytes", checkpointBytes)
+	}()
+	defer p.close()
+	policy := harness.Policy{Document: p.document, ModelRequests: s.scheduler.modelRequests, Retryable: AgentModelRetryable, FailureCode: AgentFailureCode, RetryWait: func(wait func() error) error { return p.wait(&p.retryTime, wait) }}
+	return harness.Run(ctx, config, func(method string, params map[string]any) (any, error) {
+		if method == "model" {
+			models++
+			started := time.Now()
+			waiting := p.creationTime + p.queueTime
+			result, err := handle(method, params)
+			modelTime += time.Since(started) - (p.creationTime + p.queueTime - waiting)
+			return result, err
+		}
+		result, err := handle(method, params)
+		if method == "checkpoint" && err == nil {
+			checkpoints++
+			state, _ := params["state"].(string)
+			checkpointBytes += len(state)
+		}
+		return result, err
+	}, policy)
 }
 
 // AgentModelRetryable applies only to model requests, never business tool writes.

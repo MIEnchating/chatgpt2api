@@ -1,3 +1,4 @@
+import { compileModule } from "./source-fixtures.mjs";
 import { canvasAgentToolContent } from "../src/app/canvas/agent/canvas-agent-tool-content.ts";
 import { CANVAS_AGENT_CONVERSATION_PROMPT } from "../src/app/canvas/agent/canvas-agent-conversation.ts";
 import { executeCanvasAgentResumedAction } from "../src/app/canvas/agent/canvas-agent-execution.ts";
@@ -6,9 +7,7 @@ import { canvasAgentWaitingReason, resumeCanvasAgentMedia } from "../src/app/can
 import { canvasAgentPlan, canvasAgentQuestion, canvasAgentQuestionMediaChoice } from "../src/app/canvas/agent/canvas-agent-interaction.ts";
 import { describeCanvasAgentReference } from "../src/app/canvas/agent/canvas-agent-reference.ts";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import vm from "node:vm";
-import ts from "typescript";
 import { test } from "bun:test";
 import { CANVAS_AGENT_SKILL_FILE_TOOL, CANVAS_AGENT_TOOLS, isCanvasAgentMediaAction, normalizeCanvasAgentAction } from "../src/app/canvas/agent/canvas-agent-tools.ts";
 
@@ -17,11 +16,13 @@ const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 test("Codex stores real context usage for the active thread and requests public summaries", async () => {
   const f = fixture();
   try {
-    const agent = await f.connect(), controller = new AbortController(), usages = [];
-    const pending = agent.run({ ...f.runInput(controller), onContextUsage: usage => usages.push(usage) });
+    const agent = await f.connect(), controller = new AbortController(), usages = [], turns = [];
+    const pending = agent.run({ ...f.runInput(controller), onTurnStarted: (model, effort) => turns.push({ model, effort }), onContextUsage: usage => usages.push(usage) });
     const rejected = assert.rejects(pending, /已停止/);
     await flush(); f.threadReady[0]({ turn: { id: "turn" } }); await flush();
-    assert.equal(f.rpcCalls.find(call => call.method === "turn/start").params.summary, "auto");
+    const request = f.rpcCalls.find(call => call.method === "turn/start").params;
+    assert.equal(request.summary, "auto");
+    assert.deepEqual(turns, [{ model: request.model, effort: request.effort || "" }]);
     const event = params => f.event({ type: "rpc", message: { method: "thread/tokenUsage/updated", params } });
     const tokenUsage = { last: { totalTokens: 1000 }, total: { totalTokens: 999999 }, modelContextWindow: 128000 };
     event({ threadId: "other", tokenUsage });
@@ -64,7 +65,7 @@ function fixture(options = {}) {
       rpcCalls.push({ method, params });
       if (method === "account/read") return { account: {} };
       if (method === "model/list" && options.modelPage) return options.modelPage(params);
-      if (method === "model/list") return { data: [{ model: "codex-test", defaultReasoningEffort: "medium" }], nextCursor: null };
+      if (method === "model/list") return { data: [{ model: "codex-test", defaultReasoningEffort: "medium", supportedReasoningEfforts: [{ reasoningEffort: "medium" }] }], nextCursor: null };
       if (method.startsWith("thread/")) return { thread: { id: "thread" } };
       if (method === "turn/start") return new Promise((resolve) => threadReady.push(resolve));
       return {};
@@ -93,7 +94,7 @@ function fixture(options = {}) {
     "./canvas-agent-runtime": { canvasAgentWaitingReason, resumeCanvasAgentMedia, applyAgentState: (state, args) => ({ ...state, ...args }), applyTaskResult: (state) => state },
   };
   const module = { exports: {} };
-  const source = ts.transpileModule(readFileSync(new URL("../src/app/canvas/agent/canvas-codex-agent.ts", import.meta.url), "utf8"), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const source = compileModule("../src/app/canvas/agent/canvas-codex-agent.ts");
   vm.runInNewContext(source, { exports: module.exports, require: (name) => { assert.ok(name in dependencies, name); return dependencies[name]; }, window, crypto, TextEncoder, AbortController, AbortSignal, DOMException, Error });
   const input = { canvasId: "canvas", preference: options.preference, savedModel: options.savedModel, savedEffort: options.savedEffort, onSettingsChange: options.onSettingsChange || (() => {}), onDisconnect: options.onDisconnect || (() => {}), executeAction: async (action, onProgress) => { executions.push(action); return options.executeAction ? options.executeAction(action, onProgress) : { ok: true }; }, ask: options.ask || (async () => ({ accepted: true })) };
   let agent;

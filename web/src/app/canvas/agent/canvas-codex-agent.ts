@@ -32,11 +32,11 @@ function recordCodexQuestions(run: ActiveRun, requestId: string, questions: NonN
   }
 }
 
-function codexEffort(model: CanvasCodexModel | undefined, preference: string, saved?: string) {
-  return [saved, preference].find(value => value && model?.supportedReasoningEfforts.some(item => item.reasoningEffort === value)) || model?.defaultReasoningEffort || "";
+function codexEffort(model: CanvasCodexModel | undefined, preference: string | undefined, saved?: string) {
+  return [saved, preference].find(value => value && model?.supportedReasoningEfforts.some(item => item.reasoningEffort === value)) || model?.supportedReasoningEfforts[0]?.reasoningEffort || "";
 }
 
-export function useCanvasCodexAgent(input: { preference: string; canvasId: string; savedModel?: string; savedEffort?: string; onSettingsChange: (settings: { codexModel?: string; codexEffort?: string }) => void; onDisconnect: (reason?: "canvas-detached") => void; executeAction: (action: CanvasAgentAction, signal: AbortSignal) => Promise<CanvasAgentToolResult>; ask: (approval: CanvasCodexApproval, signal: AbortSignal) => Promise<CanvasCodexAnswer> }) {
+export function useCanvasCodexAgent(input: { preference: string | undefined; canvasId: string; savedModel?: string; savedEffort?: string; onSettingsChange: (settings: { codexModel?: string; codexEffort?: string }) => void; onDisconnect: (reason?: "canvas-detached") => void; executeAction: (action: CanvasAgentAction, signal: AbortSignal) => Promise<CanvasAgentToolResult>; ask: (approval: CanvasCodexApproval, signal: AbortSignal) => Promise<CanvasCodexAnswer> }) {
   const [connected, setConnected] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const [error, setError] = useState("");
@@ -396,7 +396,7 @@ export function useCanvasCodexAgent(input: { preference: string; canvasId: strin
     } catch (reason) { if (!controller.signal.aborted) { disconnect(); setError(reason instanceof Error ? reason.message : "Codex 连接失败"); } }
     finally { if (connectionRef.current === controller) setConnecting(false); }
   }
-  async function run(runInput: RunCanvasAgentInput & { codexThreadId?: string; codexServiceId?: string; onThread?: (threadId: string, serviceId: string) => void }): Promise<RunResult> {
+  async function run(runInput: RunCanvasAgentInput & { codexThreadId?: string; codexServiceId?: string; onTurnStarted?: (model: string, effort: string) => void; onThread?: (threadId: string, serviceId: string) => void }): Promise<RunResult> {
     const link = linkRef.current;
     if (!link || !connected || !model) throw new Error("请先连接本地 Codex 并选择模型");
     if (activeRef.current) throw new Error("Codex 已有进行中的任务");
@@ -442,6 +442,7 @@ export function useCanvasCodexAgent(input: { preference: string; canvasId: strin
       void link.rpc<{ turn: { id: string } }>("turn/start", { threadId: thread.id, input: turnInput, model, summary: "auto", ...(effort ? { effort } : {}) }).then(({ turn }) => {
         if (activeRef.current === active) {
           active.turnId = turn.id;
+          runInput.onTurnStarted?.(model, effort);
           const queued = active.pendingMessages; active.pendingMessages = [];
           const connection = connectionRef.current;
           if (connection) for (const message of queued) onEvent({ type: "rpc", message }, connection);

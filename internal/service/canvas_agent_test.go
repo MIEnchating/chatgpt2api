@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -15,16 +14,12 @@ import (
 	"time"
 
 	"chatgpt2api/internal/protocol"
+	"chatgpt2api/internal/storage"
 	"chatgpt2api/internal/util"
 )
 
 func agentFixture(t *testing.T, model AgentModel, media CanvasAgentMedia) (*CanvasAgentService, Identity, CanvasDocument, CanvasAgentRequest) {
 	t.Helper()
-	runtimePath, err := filepath.Abs("../../agent-runtime/worker.mjs")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("AGENT_RUNTIME_PATH", runtimePath)
 	backend := newTestStorageBackend(t)
 	canvas := NewCanvasDocumentService(backend)
 	identity := Identity{ID: "agent-owner"}
@@ -93,24 +88,29 @@ func agentWait(t *testing.T, svc *CanvasAgentService, identity Identity, project
 	if len(limits) > 0 {
 		wait = limits[0]
 	}
-	deadline := time.Now().Add(wait)
-	for time.Now().Before(deadline) {
-		doc, err := svc.Snapshot(identity, project)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if doc.AgentRun != nil && doc.AgentRun.Status != "running" {
-			svc.mu.Lock()
-			active := svc.active[agentKey(identity.ID, project)] != nil
-			svc.mu.Unlock()
-			if !active {
+	changed, unsubscribe := svc.WatchProgress(identity, project)
+	defer unsubscribe()
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	for {
+		svc.mu.Lock()
+		active := svc.active[agentKey(canvasAgentOwner(identity), project)] != nil
+		svc.mu.Unlock()
+		if !active {
+			doc, err := svc.Snapshot(identity, project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if doc.AgentRun != nil && doc.AgentRun.Status != "running" {
 				return doc
 			}
 		}
-		time.Sleep(time.Millisecond * 5)
+		select {
+		case <-changed:
+		case <-deadline.C:
+			t.Fatalf("agent did not finish within %s", wait)
+		}
 	}
-	t.Fatal("agent did not finish")
-	return CanvasDocument{}
 }
 func TestCanvasAgentPlanWithoutExplanationContinuesAndPersists(t *testing.T) {
 	var turns atomic.Int32
@@ -358,6 +358,23 @@ func TestCanvasAgentCancellationPreservesSubmittedMedia(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("media not submitted")
 	}
+	running, err := svc.Snapshot(identity, doc.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, session, err := agentSession(running, req.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range util.AsMapSlice(session["messages"]) {
+		if message["id"] != req.AssistantID {
+			continue
+		}
+		params := util.AsMapSlice(message["mediaSubmissions"])
+		if len(params) != 1 || params[0]["generation_model"] != "image-test" || params[0]["task_id"] != running.Nodes[0].TaskID {
+			t.Errorf("missing in-flight image parameters: %v", params)
+		}
+	}
 	if err := svc.Stop(identity, doc.ID, req.ID); err != nil {
 		t.Fatal(err)
 	}
@@ -402,31 +419,40 @@ func TestCanvasAgentPersistedQuestionSurvivesServiceRestart(t *testing.T) {
 	}
 }
 func TestCanvasAgentHistorySummaryPreservesLatestTurn(t *testing.T) {
-	var calls atomic.Int32
+	const old = "历史稿约束"
+	const latest = "本轮仍需保留品牌名称"
+	const summary = "已确认品牌与比例；旧节点已创建，不能重复。"
+	var summaries atomic.Int32
 	svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, r AgentModelRequest) (map[string]any, error) {
-		calls.Add(1)
-		if r.Metadata["max_output_tokens"] != nil {
-			return map[string]any{"text_response": "已确认品牌与比例；旧节点已创建，不能重复。"}, nil
+		input := agentJSON(r.Messages)
+		if r.Diagnostic["purpose"] == "summary" {
+			summaries.Add(1)
+			if !strings.Contains(input, old) || strings.Contains(input, latest) {
+				t.Error("summary should cover only the earlier history")
+			}
+			return map[string]any{"text_response": summary}, nil
+		}
+		if !strings.Contains(input, latest) || !strings.Contains(input, summary) || strings.Contains(input, old) {
+			t.Error("model input lost the current turn or did not apply the summary")
 		}
 		return agentTurn(), nil
 	}, nil)
-	// Exercise compaction with a deterministic budget, independent of model defaults.
 	doc.AgentConfig = json.RawMessage(`{"contextWindowTokens":64000}`)
 	sessions, session, _ := agentSession(doc, "session")
-	session["protocolMessages"] = []map[string]any{{"role": "user", "content": strings.Repeat("历史", 60000)}, {"role": "assistant", "content": "收到"}}
+	session["protocolMessages"] = []map[string]any{{"role": "user", "content": strings.Repeat(old, 5800)}, {"role": "assistant", "content": "收到"}}
 	doc.AgentSessions, _ = json.Marshal(sessions)
-	// Keep this fixture below the persisted session quota.
 	doc, err := svc.canvas.SaveAtRevision(identity.ID, doc)
 	if err != nil {
 		t.Fatal(err)
 	}
+	req.UserText = latest
 	if _, err = svc.Start(identity, doc.ID, req); err != nil {
 		t.Fatal(err)
 	}
 	done := agentWait(t, svc, identity, doc.ID)
 	_, session, _ = agentSession(done, "session")
-	if util.Clean(session["contextCheckpoint"]) == "" || calls.Load() < 2 {
-		t.Fatalf("summary missing: %+v", done.AgentRun)
+	if done.AgentRun.Status != "success" || util.Clean(session["contextCheckpoint"]) == "" || summaries.Load() != 1 {
+		t.Fatalf("missing completed compaction: run=%+v summaries=%d", done.AgentRun, summaries.Load())
 	}
 }
 
@@ -629,7 +655,22 @@ func TestCanvasAgentResumeReusesSavedMediaNodeAndTask(t *testing.T) {
 func TestCanvasAgentResumeReconcilesMediaFinishedWhileStopped(t *testing.T) {
 	for _, status := range []string{"success", "error", "deleted"} {
 		t.Run(status, func(t *testing.T) {
-			svc, identity, doc, req := agentFixture(t, func(context.Context, Identity, AgentModelRequest) (map[string]any, error) {
+			const blocker = "上游任务失败"
+			var turns int
+			svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
+				turns++
+				if status == "error" {
+					input := agentJSON(request.Messages)
+					if !strings.Contains(input, blocker) {
+						t.Error("resumed model did not receive the settled failure")
+					}
+					if turns > 1 {
+						if !strings.Contains(input, "task_incomplete") {
+							t.Error("failed generation should block successful delivery")
+						}
+						return agentTurn(agentCall("report", "finish_task", map[string]any{"text": blocker, "status": "error"})), nil
+					}
+				}
 				return agentTurn(), nil
 			}, func(context.Context, Identity, CanvasNode, map[string]any, func(int) error) (map[string]any, error) {
 				t.Error("an already settled task must not be submitted again")
@@ -640,7 +681,7 @@ func TestCanvasAgentResumeReconcilesMediaFinishedWhileStopped(t *testing.T) {
 				if status == "success" {
 					doc.Nodes[0].URL = "https://example.test/completed.png"
 				} else {
-					doc.Nodes[0].GenerationError = "上游任务失败"
+					doc.Nodes[0].GenerationError = blocker
 				}
 			}
 			sessions, session, _ := agentSession(doc, req.SessionID)
@@ -665,7 +706,10 @@ func TestCanvasAgentResumeReconcilesMediaFinishedWhileStopped(t *testing.T) {
 			state := agentMap(session["agentState"])
 			want := "success"
 			if status == "error" {
-				want = "waiting"
+				want = "error"
+				if turns != 2 || done.AgentRun.Error != blocker {
+					t.Fatalf("media failure did not prevent successful delivery: run=%+v turns=%d", done.AgentRun, turns)
+				}
 			}
 			if done.AgentRun.Status != want || len(agentStrings(state["pendingTaskIds"])) != 0 || (status == "success" && !slices.Contains(agentStrings(state["completedTaskIds"]), "saved-task")) || (status == "deleted" && len(done.Nodes) != 0) {
 				t.Fatalf("settled media still blocks recovery: run=%+v, state=%v, nodes=%d", done.AgentRun, state, len(done.Nodes))
@@ -1737,5 +1781,289 @@ func TestCanvasAgentQuestionBatchWaitsForAllUserAnswers(t *testing.T) {
 	question := agentMap(agentMap(session["agentState"])["pendingQuestion"])
 	if done.AgentRun.Status != "waiting" || len(util.AsMapSlice(question["questions"])) != 2 || calls.Load() != 1 {
 		t.Fatalf("question batch did not pause: %v", question)
+	}
+}
+
+func TestCanvasAgentAvoidsRepeatingAnsweredClarification(t *testing.T) {
+	var turns atomic.Int32
+	svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, r AgentModelRequest) (map[string]any, error) {
+		n := turns.Add(1)
+		if n <= 2 {
+			return agentTurn(agentCall(fmt.Sprintf("q%d", n), "ask_user_question", map[string]any{"question": "海报的画幅？", "options": []string{"竖版", "横版"}, "kind": "clarification", "reason": "确定构图"})), nil
+		}
+		if !strings.Contains(agentJSON(r.Messages), "already_answered") {
+			t.Error("missing correction")
+		}
+		return agentTurn(), nil
+	}, nil)
+	if _, err := svc.Start(identity, doc.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	if d := agentWait(t, svc, identity, doc.ID); d.AgentRun.Status != "waiting" {
+		t.Fatal(d.AgentRun)
+	}
+	req.ID, req.UserText = "answered", "竖版"
+	if _, err := svc.Start(identity, doc.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	if d := agentWait(t, svc, identity, doc.ID); d.AgentRun.Status != "success" || turns.Load() != 3 {
+		t.Fatalf("status=%s turns=%d", d.AgentRun.Status, turns.Load())
+	}
+}
+
+func TestCanvasAgentLearningAfterDelivery(t *testing.T) {
+	var turns atomic.Int32
+	svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, r AgentModelRequest) (map[string]any, error) {
+		n := turns.Add(1)
+		if n == 1 {
+			return agentTurn(agentCall("plan", "update_plan", map[string]any{"steps": []any{map[string]any{"id": "proof", "title": "核对产品文案", "status": "in_progress"}}})), nil
+		}
+		if n == 2 {
+			return agentTurn(agentCall("early", "finish_task", map[string]any{"text": "未验收", "learning": []any{map[string]any{"kind": "memory", "name": "无效", "content": "不可学习"}}})), nil
+		}
+		if n == 3 {
+			if !strings.Contains(agentJSON(r.Messages), "pendingStepIds") {
+				t.Error("missing actionable plan feedback")
+			}
+			return agentTurn(agentCall("proof", "update_plan", map[string]any{"steps": []any{map[string]any{"id": "proof", "title": "核对产品文案", "status": "completed"}}})), nil
+		}
+		return agentTurn(agentCall("finish", "finish_task", map[string]any{"text": "文案完成", "deliverableNodeIds": []string{"draft"}, "learning": []any{map[string]any{"kind": "memory", "name": "海报画幅", "content": "默认使用竖版"}, map[string]any{"kind": "skill", "name": "产品文案", "content": "先核对产品参数，再写标题。"}}})), nil
+	}, nil)
+	doc.Nodes = []CanvasNode{{ID: "draft", Type: "text", Title: "产品文案", Prompt: "轻巧易收纳", Width: 200, Height: 120, ScaleX: 1, ScaleY: 1}}
+	doc, err := svc.canvas.SaveAtRevision(identity.ID, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.Start(identity, doc.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	done := agentWait(t, svc, identity, doc.ID)
+	if done.AgentRun.Status != "success" || turns.Load() != 4 {
+		t.Fatalf("status %s %s turns %d", done.AgentRun.Status, done.AgentRun.Error, turns.Load())
+	}
+	entries, err := svc.skills.List(identity.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var memory, skill AgentSkill
+	count := 0
+	for _, item := range entries {
+		if item.Scope != "personal" {
+			continue
+		}
+		count++
+		if item.Enabled || !item.Candidate {
+			t.Fatal("candidate activated without review")
+		}
+		if item.Memory {
+			memory = item
+		} else {
+			skill = item
+		}
+	}
+	if count != 2 || memory.Name != "海报画幅" || skill.Name != "产品文案" {
+		t.Fatalf("incorrect candidates: %+v", entries)
+	}
+	if _, err = svc.skills.Save(identity.ID, memory.ID, false, AgentSkillInput{Name: memory.Name, Content: memory.Content, Enabled: true, Memory: true, Revision: memory.Revision}); err != nil {
+		t.Fatal(err)
+	}
+	other := &canvasAgentWorker{service: svc, identity: identity, doc: CanvasDocument{ID: "other"}, session: map[string]any{}, state: map[string]any{}, req: CanvasAgentRequest{SessionID: "new", UserText: "新项目"}}
+	other.session["messages"] = []map[string]any{{"id": "earlier", "role": "assistant", "text": "草稿", "feedback": map[string]any{"rating": "negative", "note": "标题太长"}}}
+	// Load preferences in a new project through the same service path used by the worker.
+	if err := other.loadCreativePreferences(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(agentJSON(other.canvasContext()), "默认使用竖版") {
+		t.Fatal("private preference persisted in the canvas snapshot")
+	}
+	snapshot := agentJSON(other.creativePreferences())
+	if !strings.Contains(snapshot, "默认使用竖版") || !strings.Contains(snapshot, "标题太长") || strings.Contains(snapshot, "先核对产品参数") {
+		t.Fatal(snapshot)
+	}
+	other.readOnly = true
+	if len(other.creativePreferences()) > 0 {
+		t.Fatal("read-only leaked preferences")
+	}
+}
+
+func TestCanvasAgentLearningBoundaries(t *testing.T) {
+	w := memoryWorker(t, nil)
+	personal, err := w.service.skills.Save(w.identity.ID, "", false, agentSkillTestInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.skills = []AgentSkill{personal}
+	w.batchCalls = []map[string]any{{"name": "finish_task", "arguments": map[string]any{"learning": []any{
+		map[string]any{"kind": "skill", "name": personal.Name, "content": "先检查包装，再核对标签"},
+		map[string]any{"kind": "memory", "name": "引用图", "content": "https://example.invalid/image"},
+	}}}}
+	w.saveLearningCandidates(false)
+	unchanged, err := w.service.skills.Get(w.identity.ID, personal.ID, false)
+	if err != nil || unchanged.Suggestion != "" {
+		t.Fatal(unchanged, err)
+	}
+	w.saveLearningCandidates(true)
+	w.saveLearningCandidates(true)
+	list, err := w.service.skills.List(w.identity.ID, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range list {
+		if entry.Scope == "personal" && (entry.ID != personal.ID || entry.Suggestion != "先检查包装，再核对标签" || entry.Content != personal.Content || entry.Revision != 2) {
+			t.Fatalf("unsafe or duplicate learning: %+v", entry)
+		}
+	}
+	memory, err := w.service.skills.Save(w.identity.ID, "", false, AgentSkillInput{Memory: true, Name: "海报", Content: "默认竖版", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w.req.ID = "invalid-memory-selection"
+	w.req.SkillIDs = []string{memory.ID}
+	if _, err = w.service.Start(w.identity, w.doc.ID, w.req); err == nil || !strings.Contains(err.Error(), "Skill 不可用") {
+		t.Fatalf("memory admitted as skill: %v", err)
+	}
+}
+
+func TestCanvasAgentFeedbackRevisesSelectedSkillWithoutOverwriting(t *testing.T) {
+	var turns atomic.Int32
+	var selected AgentSkill
+	svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, r AgentModelRequest) (map[string]any, error) {
+		input := agentJSON(r.Messages)
+		if !strings.Contains(input, "标题太长") || !strings.Contains(input, "保留顶部留白") || strings.Contains(input, "其他账号偏好") {
+			t.Error("feedback or account context did not reach the selected model correctly")
+		}
+		if turns.Add(1) == 1 {
+			return agentTurn(agentCall("read", "read_skill_file", map[string]any{"skillId": selected.ID})), nil
+		}
+		return agentTurn(agentCall("done", "finish_task", map[string]any{"text": "已核对标题", "deliverableNodeIds": []string{"title"}, "learning": []any{map[string]any{"kind": "skill", "name": selected.Name, "content": "标题不超过十二字，并保留产品型号。"}}})), nil
+	}, nil)
+	var err error
+	selected, err = svc.skills.Save(identity.ID, "", false, agentSkillTestInput())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for owner, pref := range map[string]string{identity.ID: "保留顶部留白", "other-account": "其他账号偏好"} {
+		if _, err = svc.skills.Save(owner, "", false, AgentSkillInput{Memory: true, Enabled: true, Name: "品牌海报", Content: pref}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req.SkillIDs = []string{selected.ID}
+	req.UserText = "请结合反馈复核这份海报标题，更新个人创作经验。"
+	sessions, session, _ := agentSession(doc, req.SessionID)
+	session["messages"] = append([]map[string]any{{"id": "previous", "role": "assistant", "status": "success", "text": "初版长标题"}}, util.AsMapSlice(session["messages"])...)
+	doc.AgentSessions, _ = json.Marshal(sessions)
+	doc.Nodes = []CanvasNode{{ID: "title", Type: "text", Title: "海报标题", Prompt: "轻装出发 X1", Width: 200, Height: 120, ScaleX: 1, ScaleY: 1}}
+	if doc, err = svc.canvas.SaveAtRevision(identity.ID, doc); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.SaveMessageFeedback(identity, doc.ID, CanvasAgentFeedbackRequest{SessionID: req.SessionID, MessageID: "previous", Feedback: &CanvasAgentFeedbackInput{Rating: "negative", Note: "标题太长"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = svc.Start(identity, doc.ID, req); err != nil {
+		t.Fatal(err)
+	}
+	done := agentWait(t, svc, identity, doc.ID)
+	updated, err := svc.skills.Get(identity.ID, selected.ID, false)
+	if err != nil || done.AgentRun.Status != "success" || turns.Load() != 2 || updated.Content != selected.Content || !strings.Contains(updated.Suggestion, "十二字") {
+		t.Fatalf("status=%s error=%s turns=%d updated=%v err=%v", done.AgentRun.Status, done.AgentRun.Error, turns.Load(), updated, err)
+	}
+}
+
+type delayedCanvasOwnerStore struct {
+	*storage.DatabaseBackend
+	entered, release chan struct{}
+}
+
+func (b *delayedCanvasOwnerStore) LoadJSONDocumentContext(ctx context.Context, name string) (any, error) {
+	if name == canvasWorkspaceName("slow-owner") {
+		select {
+		case b.entered <- struct{}{}:
+		default:
+		}
+		select {
+		case <-b.release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return b.DatabaseBackend.LoadJSONDocumentContext(ctx, name)
+}
+
+func TestCanvasAgentIndependentWorkspaceReads(t *testing.T) {
+	store := &delayedCanvasOwnerStore{DatabaseBackend: newTestStorageBackend(t), entered: make(chan struct{}, 1), release: make(chan struct{})}
+	s := NewCanvasAgentService(t.Context(), nil, NewCanvasDocumentService(store), nil, nil, nil)
+	defer s.Close()
+	slow, fast := make(chan error, 1), make(chan error, 1)
+	go func() { _, err := s.ProjectList(Identity{ID: "slow-owner"}); slow <- err }()
+	select {
+	case <-store.entered:
+	case <-time.After(3 * time.Second):
+		close(store.release)
+		t.Fatal("slow read never started")
+	}
+	go func() { _, err := s.ProjectList(Identity{ID: "other-owner"}); fast <- err }()
+	select {
+	case err := <-fast:
+		if err != nil {
+			t.Error(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Error("other workspace was blocked")
+	}
+	close(store.release)
+	if err := <-slow; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestCanvasAgentFullQueueKeepsProjectAndLeaseUnchanged(t *testing.T) {
+	t.Setenv("AGENT_MAX_CONCURRENT", "1")
+	t.Setenv("AGENT_QUEUE_SIZE", "0")
+	s, owner, doc, req := agentFixture(t, nil, nil)
+	release, err := s.execution.scheduler.acquire(t.Context(), s.ctx, "busy", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	if _, err := s.Start(owner, doc.ID, req); !errors.Is(err, ErrAgentQueueFull) {
+		t.Fatal(err)
+	}
+	saved, err := s.canvas.Project(owner.ID, doc.ID)
+	if err != nil || saved.Revision != doc.Revision || saved.AgentRun != nil {
+		t.Fatal("rejected run changed project", err)
+	}
+	if live, err := s.canvas.agentRunLeaseActive(owner.ID, doc.ID); err != nil || live {
+		t.Fatal(live, err)
+	}
+}
+
+func TestCanvasAgentModelChangesOnlyPublishForSubmittedRun(t *testing.T) {
+	for _, id := range []string{"run", "abandoned"} {
+		t.Run(id, func(t *testing.T) {
+			svc, identity, doc, req := agentFixture(t, func(_ context.Context, _ Identity, input AgentModelRequest) (map[string]any, error) {
+				if strings.Contains(input.Prompt+agentJSON(input.Messages), "切换为") {
+					t.Error("UI change leaked into model input")
+				}
+				return agentTurn(), nil
+			}, nil)
+			sessions, session, _ := agentSession(doc, req.SessionID)
+			session["modelChanges"] = []any{map[string]any{"afterId": "", "kind": "effort", "text": "之前的记录"}}
+			session["pendingModelChanges"] = map[string]any{"runId": id, "changes": []any{map[string]any{"afterId": "", "kind": "model", "text": "模型已从 A 切换为 B"}}}
+			doc.AgentSessions, _ = json.Marshal(sessions)
+			if _, err := svc.canvas.SaveAtRevision(identity.ID, doc); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := svc.Start(identity, doc.ID, req); err != nil {
+				t.Fatal(err)
+			}
+			done := agentWait(t, svc, identity, doc.ID)
+			_, session, _ = agentSession(done, req.SessionID)
+			changes := util.AsMapSlice(session["modelChanges"])
+			if session["pendingModelChanges"] != nil || len(changes) < 1 || changes[0]["kind"] != "effort" ||
+				id == req.ID && (len(changes) != 2 || changes[1]["text"] != "模型已从 A 切换为 B") ||
+				id != req.ID && len(changes) != 1 {
+				t.Fatalf("unexpected timeline: %v", session)
+			}
+		})
 	}
 }

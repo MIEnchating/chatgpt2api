@@ -129,3 +129,15 @@ test('output speed uses the latest completed turn output phase and reasoning rem
   assert.equal(canvasAgentTurnUsage([{modelAttempts:[{...turn,usage:{output_tokens:10,reasoning_tokens:30}}]}]).reasoning,undefined);
   assert.equal(canvasAgentTurnUsage([{modelAttempts:[{...turn,usage:{output_tokens:10,reasoning_tokens:0}}]}]).reasoning,0);
 });
+
+test('a buffered final reply keeps the full turn usage without reporting a burst as output speed', async () => {
+  const { canvasAgentTurnUsage } = await import('../src/app/canvas/agent/canvas-agent-diagnostics.ts');
+  const first = { runId: 'run', requestId: 'first', attempt: 1, purpose: 'turn', status: 'success', outputDurationMs: 30000, usage: { input_tokens: 500000, output_tokens: 1643, reasoning_tokens: 0, cache_read_tokens: 400000 } };
+  const final = { ...first, requestId: 'final', elapsedMs: 4500, outputDurationMs: 1, usage: { input_tokens: 52000, output_tokens: 39, reasoning_tokens: 0, cache_read_tokens: 47672 } };
+  const usage = canvasAgentTurnUsage([{ modelAttempts: [first, final] }]);
+  assert.equal(usage.outputTokensPerSecond, undefined);
+  assert.equal(usage.input, 552000);
+  assert.equal(usage.output, 1682);
+  assert.equal(usage.cacheRate.toFixed(1), '81.1');
+  assert.equal(canvasAgentTurnUsage([{ modelAttempts: [{ ...final, outputDurationMs: 250 }] }]).outputTokensPerSecond, 156);
+});

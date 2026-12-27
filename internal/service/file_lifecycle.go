@@ -260,7 +260,20 @@ func (s *FileLifecycleService) references(ctx context.Context) (map[string]bool,
 		prefix    string
 		workspace canvasWorkspace
 	}
+	// The inventory visits parents before their private input parts. Successful
+	// workflow drafts can no longer resume and only their result can own files.
+	var completedInput string
 	if err := s.inventory.VisitJSONDocuments(ctx, func(name string, value any) error {
+		if name == completedInput {
+			return nil
+		}
+		if strings.HasPrefix(name, "agent_executions/") && strings.HasSuffix(name, ".json") {
+			record, _ := value.(map[string]any)
+			if record["domain"] == "workflow" && record["status"] == "success" {
+				completedInput = name + "/input"
+				return visit(record["result"])
+			}
+		}
 		if name == fileLifecycleDocument || strings.HasPrefix(name, "canvas_agent_history/") {
 			return nil
 		}

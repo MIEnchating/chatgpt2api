@@ -39,16 +39,29 @@ test('标签和手动发布只构建发布，不重复执行 PR 校验或等待 
 });
 
 test('前后端、Agent runtime、桌面与数据库校验集中在 PR CI', () => {
-  for (const command of ['bun run lint', 'bun run test', 'bun run build', 'go test ./...', 'go vet ./...', 'go test -race', 'TestDatabaseBackendIntegration']) {
+  for (const command of ['bun run lint', 'bun run test', 'bun run build', 'go vet ./...', 'TestDatabaseBackendIntegration']) {
     assert.ok(ci.includes(command), command);
   }
-  for (const directory of ['agent-runtime', 'desktop']) {
-    assert.ok(ci.includes(`working-directory: ${directory}\n        run: npm test`), directory);
-  }
+  assert.match(ci, /working-directory: desktop\n        run: npm test/);
+  assert.ok(ci.includes('node --test agent-runtime/test/*.test.mjs'));
   const databaseJob = ci.split('  storage-integration:\n')[1];
   assert.ok(databaseJob.includes('TestAgentExecutionHistorySurvivesDatabaseReopen'));
   assert.ok(databaseJob.includes('TestCanvasAgentSDKSessionPersistsAcrossDatabaseReopen'));
-  assert.match(databaseJob, /working-directory: agent-runtime\n        run: npm ci --ignore-scripts/);
+  assert.ok(databaseJob.includes('TestCanvasAgentLeaseRenewalPreservesConcurrentHistory'));
+  assert.ok(databaseJob.includes('TestAgentSkillMemoryDatabaseReopen'));
+  assert.doesNotMatch(databaseJob, /working-directory: agent-runtime/);
+});
+
+test('PR 主任务一次运行全部 Go 包和竞态检测，两个任务只需一次格式检查', () => {
+  const job = ci.split('  test:\n')[1].split('  storage-integration:\n')[0];
+  const commands = job.match(/\bgo test [^\n]+/g) ?? [];
+  assert.equal(commands.length, 1);
+  assert.match(commands[0], / -race\b/);
+  assert.match(commands[0], / \.\/\.\.\.$/);
+  const raceMinutes = Number(commands[0].match(/-timeout=(\d+)m\b/)?.[1]);
+  const jobMinutes = Number(job.match(/timeout-minutes: (\d+)/)?.[1]);
+  assert.ok(raceMinutes > 10 && jobMinutes > raceMinutes);
+  assert.equal(ci.match(/\bgofmt -l\b/g)?.length, 1);
 });
 
 test('第三方 Action 固定为完整提交 SHA 并在行尾注释版本', () => {

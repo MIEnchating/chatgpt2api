@@ -1,3 +1,5 @@
+import { compileModule, sourceFile } from "./source-fixtures.mjs";
+import { supportsImageOutputCompression } from "../src/lib/api.ts";
 import { assetGroupRows } from "../src/lib/asset-group-tree.ts";
 import { formatAgentAnswers } from "../src/lib/agent-questions.ts";
 import * as callMethods from "../src/lib/model-call-methods.ts";
@@ -33,6 +35,7 @@ function hooks() {
   let effects = [];
   const react = {
     forwardRef: (render) => render,
+    useContext: context => context.current,
     useId: () => `test-${cursor++}`,
     useRef(initial) {
       const index = cursor++;
@@ -62,11 +65,7 @@ function hooks() {
 }
 
 function loadSource(path, imports = {}, globals = {}, extra = "") {
-  const source = readFileSync(new URL(path, import.meta.url), "utf8") + extra;
-  const output = ts.transpileModule(source, {
-    fileName: path,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
-  }).outputText;
+  const output = compileModule(path, extra);
   const exports = {};
   const jsx = (type, props, key) => ({ type, props, key });
   const placeholders = new Proxy({}, { get: (_, name) => String(name) });
@@ -89,6 +88,7 @@ function descendants(node) {
     ? node.props.children("test-field")
     : node.props?.children;
   if (node.type === "CanvasNodeInputContent") children = [node.props.header, children, node.props.feedback, node.props.toolbar];
+  if (node.type === "CanvasNodeInputToolbar") children = [node.props.upload, children, node.props.action];
   if (node.type === "CanvasNodeActionBar") children = [node.props.leading, children, node.props.trailing];
   return [node, ...[children].flat(Infinity).flatMap(descendants)];
 }
@@ -115,11 +115,20 @@ test("Agent recovery checks saved tasks silently and keeps live progress and ret
   snapshot = { ...snapshot, error: "", loading: true };
   assert.equal(AgentExecutionRecovery({ ...props, busy: true }), null);
   assert.ok(descendants(AgentExecutionRecovery({ ...props, busy: true, activeID: "submitted" })).some(node => node.type === "LoadingState"));
-  snapshot = { ...snapshot, loading: false, run: { id: "saved", status: "success", events: [] } };
+  const events = [{ stage: "generating", message: "正在处理任务" }];
+  snapshot = { ...snapshot, loading: false, run: { id: "saved", status: "running", events } };
+  const description = () => descendants(AgentExecutionRecovery(props)).find(node => node.type === "RunStatus").props.description;
+  assert.equal(description(), "正在处理任务");
+  snapshot.run.status = "success";
+  assert.equal(description(), undefined);
   const recovered = AgentExecutionRecovery(props);
   assert.equal(recovered.props["data-agent-execution-recovery"], true);
   descendants(recovered).find(node => node.type === "Button" && node.props.onClick).props.onClick();
   assert.equal(opened, 1);
+  snapshot.run.status = "interrupted";
+  assert.equal(description(), undefined);
+  snapshot.run.error = "执行超时";
+  assert.equal(description(), "执行超时");
 });
 
 test("text node opens a read-only full result and copies the exact content", () => {
@@ -185,26 +194,27 @@ test("node editor Escape keeps IME candidate cancellation inside the input", () 
   }
 });
 
+class PanelDragSurface extends EventTarget {
+  captured = new Set();
+  style = {};
+  offsetLeft = 100;
+  offsetTop = 100;
+  parentElement = null;
+  offsetParent = null;
+  closest() { return null; }
+  contains() { return true; }
+  getBoundingClientRect() { return { left: 100, top: 100, right: 400, bottom: 400, width: 300, height: 300 }; }
+  setPointerCapture(id) { this.captured.add(id); }
+  hasPointerCapture(id) { return this.captured.has(id); }
+  releasePointerCapture(id) { this.captured.delete(id); }
+}
+
 test("floating Agent panel drag ignores other pointers until its initiating pointer finishes", () => {
-  class Surface extends EventTarget {
-    captured = new Set();
-    style = {};
-    offsetLeft = 100;
-    offsetTop = 100;
-    parentElement = null;
-    offsetParent = null;
-    closest() { return null; }
-    contains() { return true; }
-    getBoundingClientRect() { return { left: 100, top: 100, right: 400, bottom: 400, width: 300, height: 300 }; }
-    setPointerCapture(id) { this.captured.add(id); }
-    hasPointerCapture(id) { return this.captured.has(id); }
-    releasePointerCapture(id) { this.captured.delete(id); }
-  }
   for (const other of ["pointerdown", "pointerup", "pointercancel", "lostpointercapture"]) {
-    const state = hooks(), surface = new Surface(), body = { style: {} };
+    const state = hooks(), surface = new PanelDragSurface(), body = { style: {} };
     const window = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800 });
     const { useCanvasAgentPanelDrag } = loadSource("../src/app/canvas/use-canvas-agent-panel-drag.ts", { react: state.react }, {
-      Element: Surface, HTMLElement: Surface, getComputedStyle: () => ({ position: "fixed" }),
+      Element: PanelDragSurface, HTMLElement: PanelDragSurface, getComputedStyle: () => ({ position: "fixed" }),
       window, document: { body }, AbortController,
       requestAnimationFrame: () => 1, cancelAnimationFrame() {},
     });
@@ -226,27 +236,13 @@ test("floating Agent panel drag ignores other pointers until its initiating poin
 });
 
 test("floating Agent panel commits release coordinates but keeps the last move on cancellation", () => {
-  class Surface extends EventTarget {
-    captured = new Set();
-    style = {};
-    offsetLeft = 100;
-    offsetTop = 100;
-    parentElement = null;
-    offsetParent = null;
-    closest() { return null; }
-    contains() { return true; }
-    getBoundingClientRect() { return { left: 100, top: 100, right: 400, bottom: 400, width: 300, height: 300 }; }
-    setPointerCapture(id) { this.captured.add(id); }
-    hasPointerCapture(id) { return this.captured.has(id); }
-    releasePointerCapture(id) { this.captured.delete(id); }
-  }
   for (const ending of ["pointerup", "pointercancel", "lostpointercapture", "blur"]) {
-    const state = hooks(), surface = new Surface(), body = { style: { cursor: "crosshair", userSelect: "text" } };
+    const state = hooks(), surface = new PanelDragSurface(), body = { style: { cursor: "crosshair", userSelect: "text" } };
     const window = Object.assign(new EventTarget(), { innerWidth: 1000, innerHeight: 800 });
     const frames = new Map();
     let frameID = 0;
     const { useCanvasAgentPanelDrag } = loadSource("../src/app/canvas/use-canvas-agent-panel-drag.ts", { react: state.react }, {
-      Element: Surface, HTMLElement: Surface, getComputedStyle: () => ({ position: "fixed" }),
+      Element: PanelDragSurface, HTMLElement: PanelDragSurface, getComputedStyle: () => ({ position: "fixed" }),
       window, document: { body }, AbortController,
       requestAnimationFrame: callback => { frames.set(++frameID, callback); return frameID; },
       cancelAnimationFrame: id => frames.delete(id),
@@ -691,13 +687,19 @@ test("studio process separates progress, assistant text and tool events without 
   tools = render().filter(node => node.type === "Tool");
   assert.equal(tools[1].props.state, "output-denied");
   assert.equal(tools[1].props.statusLabel, "已停止");
+  run.status = "interrupted";
+  assert.equal(render().find(node => node.type === "Task").props.title, "执行中断");
+  run.events.push({ stage: "tool", tool: "ask_user_question", status: "success" });
+  nodes = render();
+  assert.equal(nodes.find(node => node.type === "Task").props.title, "回答已保存，请继续任务");
+  assert.ok(nodes.some(node => node.type === "Button" && node.props.children === "继续任务"));
 });
 
 test("studio summarizes changed parameters and adjacent waits without hiding failures or changing the step count", () => {
   const state = hooks();
   const wait = { stage: "tool", tool: "get_generation_task", message: "等待媒体任务完成", status: "success" };
   const run = { status: "error", events: [
-    { stage: "tool", tool: "set_generation_parameters", status: "success", input: { size: "1536x640", n: 1 } },
+    { stage: "tool", tool: "set_generation_parameters", status: "success", input: { size: "1536x640", quality: "high", output_format: "png", n: 1 } },
     { stage: "tool", tool: "set_generation_parameters", status: "success", input: { size: "1088x640" }, output: { size: "1088x640", n: 1 } },
     wait, { stage: "generating" }, wait,
     { ...wait, status: "error", output: "查询失败" },
@@ -711,16 +713,26 @@ test("studio summarizes changed parameters and adjacent waits without hiding fai
   const nodes = descendants(state.render(StudioAgentProcess, { runId: "run", video: false }));
   assert.equal(nodes.find(node => node.type === "Task").props.timing, "6 步");
   const tools = nodes.filter(node => node.type === "Tool");
-  assert.deepEqual(tools.map(node => node.props.statusLabel), ["1536×640 · 1 张", "1088×640", "2 次", undefined, undefined]);
+  assert.deepEqual(tools.map(node => node.props.statusLabel), ["1536×640 · 高画质 · PNG · 1 张", "1088×640", "2 次", undefined, undefined]);
   assert.equal(tools[3].props.state, "output-error");
   assert.ok(nodes.some(node => node.type === "ToolDetails" && node.props.output === "查询失败"));
+  run.events[0].input = { size: "9:16", image_resolution: "2k" };
+  assert.equal(descendants(state.render(StudioAgentProcess, { runId: "run", video: false })).find(node => node.type === "Tool").props.statusLabel, "9:16 · 2K");
+  run.events[0].input = { seconds: 8, resolution: "1080p", generate_audio: false };
+  assert.equal(descendants(state.render(StudioAgentProcess, { runId: "run", video: true })).find(node => node.type === "Tool").props.statusLabel, "1080p · 8 秒 · 静音");
 });
 
-test("director workspace uses shared modal semantics and keeps the embedded session boundary", () => {
+test("director workspace uses shared modal semantics and keeps the embedded session boundary", async () => {
   const state = hooks();
-  const { CanvasDirector } = loadSource("../src/app/canvas/canvas-director.tsx", { react: state.react });
+  const { CanvasDirector } = loadSource("../src/app/canvas/canvas-director.tsx", {
+    react: state.react, "@/lib/director-cache": { prepareDirectorCache: async (project, node) => `canvas/${project}/${node}` },
+  });
   let closed = 0;
-  const root = state.render(CanvasDirector, { nodeId: "director", panoramas: [], onClose: () => closed++ });
+  const render = () => state.render(CanvasDirector, { projectId: "one", nodeId: "director", panoramas: [], onClose: () => closed++ });
+  assert.equal(descendants(render()).some(node => node.type === "iframe"), false);
+  state.effects[0]();
+  await flush();
+  const root = render();
   assert.equal(root.type, "Dialog");
   root.props.onOpenChange(true);
   assert.equal(closed, 0);
@@ -730,7 +742,7 @@ test("director workspace uses shared modal semantics and keeps the embedded sess
   const content = nodes.find(node => node.type === "DialogContent");
   assert.ok(descendants(content).some(node => node.type === "DialogTitle"));
   assert.ok(descendants(content).some(node => node.type === "DialogDescription"));
-  assert.equal(nodes.find(node => node.type === "iframe").props.src, "/director/index.html");
+  assert.equal(nodes.find(node => node.type === "iframe").props.src, "/director/index.html?instanceId=canvas%2Fone%2Fdirector");
 });
 
 test("command dialogs keep their accessible title and description inside the modal content", () => {
@@ -743,7 +755,9 @@ test("command dialogs keep their accessible title and description inside the mod
 
 function modelPickerFixture(props = {}) {
   const state = hooks();
+  const notices = [];
   const { ModelPicker } = loadSource("../src/components/model-picker.tsx", {
+    "@/components/model-change-context": { ModelDraftContext: { current: null }, ModelChangeContext: { current: notice => notices.push(notice.props.children) } },
     react: state.react,
     "@/lib/model-groups": { groupModelsByFamily: options => [{ name: "Models", options }] },
     "@/lib/model-call-methods": { configuredModelGroups: () => undefined },
@@ -752,7 +766,7 @@ function modelPickerFixture(props = {}) {
   });
   const changes = [], openings = [];
   const defaults = { label: "图片模型", value: "image-a", options: [" image-a ", "image-a", "", { value: "image-b", label: "模型 B" }], onValueChange: value => changes.push(value), onOpenChange: open => openings.push(open) };
-  return { state, changes, openings, render: (next = {}) => state.render(ModelPicker, { ...defaults, ...props, ...next }) };
+  return { state, changes, openings, notices, render: (next = {}) => state.render(ModelPicker, { ...defaults, ...props, ...next }) };
 }
 
 test("model categories keep draft order and additions isolated until the shared save", async () => {
@@ -818,6 +832,28 @@ test("shared AI model selection normalizes options without replacing unavailable
   assert.equal(missing.find(node => node.type === "ModelSelectorName").props.children, "选择模型");
   assert.equal(missing.some(node => node.type === "ModelSelectorItem" && node.props["data-checked"]), false);
   assert.deepEqual(fixture.changes, [], "rendering never silently changes the configured model");
+});
+
+test("choosing a model never publishes a notice before dispatch", () => {
+  const fixture = modelPickerFixture({ priceKind: "image" });
+  const select = value => {
+    fixture.render().props.onOpenChange(true);
+    descendants(fixture.render()).find(node => node.type === "ModelSelectorItem" && node.props.value === value).props.onSelect();
+  };
+  const commit = value => {
+    fixture.render({ value });
+    fixture.state.effects.forEach(effect => effect());
+  };
+  commit("image-a");
+  select("image-a");
+  commit("image-a");
+  select("image-b");
+  commit("image-a");
+  commit("image-b");
+  assert.deepEqual(fixture.notices, [], "loading, repeat picks, rejected changes and external updates are silent");
+  select("image-b");
+  commit("image-b");
+  assert.deepEqual(fixture.notices, []);
 });
 
 test("AI model selection closes after selection and preserves disabled and dismissal boundaries", () => {
@@ -1392,15 +1428,18 @@ test("canvas image parameter changes keep custom dimensions stable while typing"
   const { CanvasImageParameterPopover } = loadSource("../src/app/canvas/canvas-image-parameters.tsx", {
     "@/lib/image-options": imageOptions,
     "@/app/canvas/canvas-image-parameter-defaults": { defaultCanvasImageParameters: () => ({ generation_count: 1 }) },
-    "@/lib/api": { imageOutputCountLimit: () => 15 },
+    "@/lib/api": { imageOutputCountLimit: () => 15, supportsImageOutputCompression },
   });
-  const tree = CanvasImageParameterPopover({ node: { generation_size: "1000x800", generation_snap_to_multiple_16: true }, imageModel: "base", onChange: patch => changes.push(patch) });
+  const tree = CanvasImageParameterPopover({ node: { generation_output_format: "webp", generation_output_compression: 0, generation_size: "1000x800", generation_snap_to_multiple_16: true }, imageModel: "base", onChange: patch => changes.push(patch) });
   const settings = descendants(tree).find(node => node.type === "ImageSettingsPanel");
   settings.props.onChange({ mode: "custom", customWidth: "1001", customHeight: "801" });
   assert.equal(changes[0].generation_size, "1001x801");
   assert.equal(changes[0].generation_snap_to_multiple_16, true);
   settings.props.onChange({ mode: "auto" });
   assert.equal(changes[1].generation_size, "");
+  assert.equal(changes[0].generation_output_compression, 0);
+  settings.props.onChange({ outputFormat: "png" });
+  assert.equal(changes[2].generation_output_compression, undefined);
 });
 
 test("canvas toolbars preserve media actions, disabled state and video overflow focus ownership", () => {
@@ -1897,12 +1936,6 @@ test("select trigger respects disabled state, consumer cancellation, and modifie
   }
 });
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 test("applying library prompts navigates only after the handoff is saved", () => {
   for (const failure of [null, "SecurityError", "QuotaExceededError"]) {
     const state = hooks();
@@ -1935,7 +1968,7 @@ test("applying library prompts navigates only after the handoff is saved", () =>
     });
     const content = state.render(PromptLibraryPage);
     const market = state.render(content.type, content.props);
-    market.props.onApplyPrompt({ id: "prompt", title: "Prompt", prompt: "Draw a product" });
+    market.props.onApplyPrompt({ prompt: "Draw a product", referenceImageUrls: [] });
     assert.deepEqual(navigations, failure ? [] : ["/studio"], failure ?? "available storage");
     assert.equal(errors.length, failure ? 1 : 0);
     assert.equal(handoff.consumePromptForWorkbench(session.key)?.prompt, failure ? undefined : "Draw a product");
@@ -2078,7 +2111,7 @@ test("queue refreshes cannot delete histories after unmount or supersession", as
       react: state.react,
       "@/lib/image-conversation-source": { isWorkflowImageConversation: () => true },
       "@/store/image-conversations": {
-        loadImageConversationHistoryWindow() { const request = deferred(); requests.push(request); return request.promise; },
+        loadImageConversationHistoryWindow() { const request = Promise.withResolvers(); requests.push(request); return request.promise; },
         mergeImageConversationItems: (first, active) => [...first, ...active],
         deleteImageConversation: async (id) => { deletions.push(id); },
       },
@@ -2122,7 +2155,7 @@ test("announcement effect replay starts a fresh load and applies its response", 
     "@/lib/announcement-lifecycle": lifecycle,
     "@/lib/scoped-mutation-lifecycle": mutations,
     "@/lib/api": {
-      fetchAnnouncements() { const request = deferred(); requests.push(request); return request.promise; },
+      fetchAnnouncements() { const request = Promise.withResolvers(); requests.push(request); return request.promise; },
       fetchAnnouncementPreferences: async () => ({ preferences: { seen_versions: [], permanent_versions: [], snoozed_dates: {} } }),
     },
   }, { window: { addEventListener() {}, removeEventListener() {}, setInterval() { return 1; }, clearInterval() {} }, document: { addEventListener() {}, removeEventListener() {} } });
@@ -2196,14 +2229,25 @@ test("motion projects remain usable when tab storage cannot be read or written",
     editor.props.onSaved({ id: "next", title: "Test" });
     editor.props.newProject();
     assert.equal(render().props.id, "");
+    const panel = () => nodes().find(node => node.type === "aside");
+    const dialog = () => nodes().find(node => node.type === "Dialog");
+    assert.equal(panel().props.inert, false);
+    render().props.toggleSidebar();
+    assert.equal(panel().props.inert, true);
+    assert.equal(panel().props["aria-hidden"], true);
     render().props.openProjects();
-    nodes().find(node => node.props["data-item-action"]).props.onClick();
+    assert.equal(dialog().props.open, true);
+    descendants(dialog()).find(node => node.props["data-item-action"]).props.onClick();
+    assert.equal(dialog().props.open, false);
     assert.equal(render().props.id, "next");
     render().props.openProjects();
-    assert.ok(nodes().some(node => node.props["aria-current"] === true));
-    nodes().find(node => node.type === "Button" && node.props.children.includes("新建项目")).props.onClick();
+    assert.ok(descendants(dialog()).some(node => node.props["aria-current"] === true));
+    descendants(dialog()).find(node => node.type === "Button" && node.props.children.includes("新建项目")).props.onClick();
     assert.equal(render().props.id, "");
+    assert.equal(dialog().props.open, false);
     assert.equal(render().props.sidebar, false);
+    render().props.toggleSidebar();
+    assert.equal(panel().props.inert, false);
   }
 });
 
@@ -2316,6 +2360,8 @@ test("opening queued work still navigates when browser storage is unavailable", 
   const navigations = [];
   const events = [];
   const store = loadSource("../src/store/image-conversations.ts", {
+    "@/lib/session": { getCachedAuthSession: () => ({key: "account-a"}) },
+    "@/lib/browser-preferences": loadSource("../src/lib/browser-preferences.ts", {}, { window: { get localStorage() { throw new Error("blocked"); } } }),
     "@/store/image-conversation-session-scope": loadSource("../src/store/image-conversation-session-scope.ts"),
   }, {
     window: { addEventListener() {}, localStorage: { setItem() { throw new Error("storage denied"); } }, dispatchEvent: (e) => events.push(e) },
@@ -2844,10 +2890,12 @@ test("conversation rows keep pin and menu actions independent from opening a con
 test("studio sidebar persists pins by account and only marks newly finished conversations unread", () => {
   const state = hooks();
   const storage = new Map();
+  const browserStorage = { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value), removeItem: key => storage.delete(key) };
   const { useStudioSidebar, readStudioSidebarPreferences } = loadSource("../src/app/image/use-studio-sidebar.ts", {
+    "@/lib/browser-preferences": loadSource("../src/lib/browser-preferences.ts", {}, { window: { localStorage: browserStorage } }),
     react: state.react,
     "@/store/image-conversations": { getImageConversationStats: item => ({ running: item.running || 0, queued: item.queued || 0 }) },
-  }, { window: { localStorage: { getItem: key => storage.get(key) ?? null, setItem: (key, value) => storage.set(key, value) } } });
+  });
   let items = [{ id: "a", running: 1 }, { id: "b", queued: 1 }, { id: "old" }];
   const render = (selected = null, ready = true) => state.render(() => useStudioSidebar("account-a", items, selected, ready));
   const runEffects = () => state.effects.forEach(effect => effect());
@@ -2877,10 +2925,12 @@ test("studio sidebar persists pins by account and only marks newly finished conv
 
 test("studio sidebar tolerates malformed preferences and does not mark removed work completed", () => {
   const state = hooks();
+  const browserStorage = { getItem: () => "invalid", setItem() { throw new Error("blocked"); } };
   const { useStudioSidebar, readStudioSidebarPreferences } = loadSource("../src/app/image/use-studio-sidebar.ts", {
+    "@/lib/browser-preferences": loadSource("../src/lib/browser-preferences.ts", {}, { window: { localStorage: browserStorage } }),
     react: state.react,
     "@/store/image-conversations": { getImageConversationStats: item => ({ running: item.running || 0, queued: 0 }) },
-  }, { window: { localStorage: { getItem: () => "invalid", setItem() { throw new Error("blocked"); } } } });
+  });
   assert.deepEqual(Array.from(readStudioSidebarPreferences("a").pinnedIds), []);
   state.render(() => useStudioSidebar("a", [{ id: "deleted", running: 1 }], null, true));
   state.effects.forEach(effect => effect());
@@ -3638,6 +3688,33 @@ test("workflow history bounds mounted rows and keeps cleanup counts independent 
   assert.ok(description.props.children.includes(25));
 });
 
+test("series runner discloses automatic image generation before starting a batch", () => {
+  const state = hooks();
+  const { WorkflowRunner } = loadSource("../src/app/workflows/workflow-runner.tsx", {
+    react: state.react,
+    "@/lib/model-config-selection": { resolveConfiguredModel: () => "image" },
+    "@/app/workflows/workflow-runtime": { isWorkflowModelConfigured: () => true, resolveWorkflowTextModel: () => "text", workflowSeriesTargetCount: () => 3 },
+    "@/lib/api": { imageReferenceImageLimit: () => 5 },
+    "@/lib/image-options": { buildImageSize: () => "auto" },
+    "./workflow-image-parameters": { generationQualityLabel, workflowImageSettings: () => ({ count: 1 }) },
+  });
+  function render(review, loading = false) {
+    return descendants(state.render(WorkflowRunner, {
+      workflow: {
+        mode: "multi_image_series", config: {}, variables: [], template_references: [],
+        series_config: { review_required: review, target_count: "3" },
+      },
+      preferences: {}, references: [], drafts: [], draftLoading: loading,
+    }));
+  }
+  const status = nodes => nodes.find(node => node.props?.role === "status").props.children;
+  const submit = nodes => nodes.filter(node => node.type === "Button").at(-1).props.children.join("");
+  assert.match(submit(render(false)), /生成 3 张图片/);
+  assert.match(status(render(false, true)), /自动生成/);
+  assert.match(submit(render(true)), /生成提示词/);
+  assert.match(status(render(true, true)), /审核/);
+});
+
 test("workflow prompt copies follow image selection and draft edits", () => {
   const state = hooks();
   const changed = [];
@@ -3908,7 +3985,7 @@ test("user actions forward the original account and lock every action while pend
 });
 
 test("canvas closed overlays skip content work and retain reopen and action behavior", () => {
-  const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/canvas/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/page.tsx");
   const overlays = [];
   function visit(node) {
     if (ts.isJsxElement(node) && ["Dialog", "DropdownMenu", "Popover"].includes(node.openingElement.tagName.getText(source))) overlays.push(node);
@@ -4691,7 +4768,8 @@ test("disposing a panel resize cancels pending width writes and removes pointer 
 
 test("combined model and reasoning picker remembers each model and locks unavailable choices", () => {
   const state = hooks();
-  const { ReasoningEffortPicker } = loadSource("../src/components/reasoning-effort-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort });
+  const notices = [];
+  const { ReasoningEffortPicker } = loadSource("../src/components/reasoning-effort-picker.tsx", { react: state.react, "@/components/model-change-context": { ModelChangeContext: { current: notice => notices.push(notice.props.children) } }, "@/lib/reasoning-effort": reasoningEffort });
   const { CanvasAgentReasoningPicker } = loadSource("../src/app/canvas/canvas-agent-reasoning-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort, "./agent/canvas-agent-model-settings": agentModelSettings });
   let config = { modelSettings: { "gpt-6.1-sol": { reasoningEffort: "high" } } };
   const models = [{ value: "gpt-6.1-sol", label: "gpt-6.1-sol" }, { value: "custom-model", label: "custom-model" }];
@@ -4702,7 +4780,7 @@ test("combined model and reasoning picker remembers each model and locks unavail
   };
   let nodes = render();
   assert.equal(nodes.find(node => node.type === "Slider").props["aria-valuetext"], "高");
-  nodes.find(node => node.type === "Slider").props.onValueChange([1]);
+  nodes.find(node => node.type === "Slider").props.onValueChange([0]);
   assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "low");
   nodes.find(node => node.type === "ModelPicker").props.onValueChange("custom-model");
   assert.deepEqual(changes, ["custom-model"]);
@@ -4711,18 +4789,21 @@ test("combined model and reasoning picker remembers each model and locks unavail
   assert.equal(nodes.find(node => node.type === "InputGroupButton").props.disabled, false);
   assert.equal(config.modelSettings["custom-model"], undefined);
   nodes = render("gpt-6.1-sol", true);
-  nodes.find(node => node.type === "Slider").props.onValueChange([3]);
+  nodes.find(node => node.type === "Slider").props.onValueChange([2]);
   assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "low");
   nodes = render();
-  nodes.find(node => node.type === "Button" && node.props.children === "自动").props.onClick();
-  assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "auto");
-  assert.equal(render().find(node => node.type === "Slider").props["aria-valuetext"], "自动");
+  assert.equal(nodes.some(node => node.props?.children === "自动"), false);
+  nodes.find(node => node.type === "Button" && node.props.children === "中").props.onClick();
+  assert.equal(config.modelSettings["gpt-6.1-sol"].reasoningEffort, "medium");
+  assert.equal(render().find(node => node.type === "Slider").props["aria-valuetext"], "中");
+  assert.deepEqual(notices, ["推理强度已从 低 调整为 中"]);
   assert.equal(nodes.some(node => node.props?.["aria-label"] === "恢复自动思考"), false);
 });
 
 test("explicit reasoning choices keep server-provided levels and never add an automatic option", () => {
   const state = hooks();
-  const { ReasoningEffortPicker } = loadSource("../src/components/reasoning-effort-picker.tsx", { react: state.react, "@/lib/reasoning-effort": reasoningEffort });
+  const notices = [];
+  const { ReasoningEffortPicker } = loadSource("../src/components/reasoning-effort-picker.tsx", { react: state.react, "@/components/model-change-context": { ModelChangeContext: { current: notice => notices.push(notice.props.children) } }, "@/lib/reasoning-effort": reasoningEffort });
   const values = [];
   const choice = { options: ["minimal", "high", "xhigh"], value: "high", onChange: level => values.push(level) };
   const nodes = descendants(state.render(ReasoningEffortPicker, {
@@ -4736,6 +4817,7 @@ test("explicit reasoning choices keep server-provided levels and never add an au
   slider.props.onValueChange([0]);
   buttons.at(-1).props.onClick();
   assert.deepEqual(values, ["minimal", "xhigh"]);
+  assert.deepEqual(notices, ["推理强度已从 高 调整为 超高"]);
 });
 
 test("Agent context budget validates changes, saves presets and blocks edits during execution", () => {
@@ -5115,11 +5197,11 @@ test("production shows live activity once and keeps previous rounds in history",
   const brief = { size: "16:9", resolution: "1080p", seconds: 10, fps: 60, audio: false,
     shots: [{ start: 0, chapter: "第一幕" }, { start: 4, chapter: "第二幕" }] };
   const frames = [{ image: "a", time: 1 }, { image: "b", time: 3 }];
-  const events = [{ phase: "authoring", detail: "已接收 25 个字符" }];
+  const events = [{ phase: "authoring", detail: "编排动作" }];
   const jumps = [];
   const render = (stage = "rendering", queued = false, renderSample) => {
     const project = { stage, brief, events };
-    const flow = projectModule.projectFlow(project, events.at(-1).phase, frames.length, 0, queued, false, 2);
+    const flow = projectModule.projectFlow(project, events.at(-1).phase, frames.length, 0, queued, false, 2, "", 1);
     const nodes = descendants(state.render(Storyboard, {
       project, flow, events, frames, renderSample, tab: "process", shot: 0, navigate: (...args) => jumps.push(args),
     }));
@@ -5136,11 +5218,10 @@ test("production shows live activity once and keeps previous rounds in history",
   assert.equal(writing.history, false);
   assert.equal(writing.views.find(n => n.type === "ProductionVisual").props.shot, 2);
   const segment = writing.views.find(n => n.props["aria-label"] === "定位分镜，第一幕");
-  segment.props.onPointerEnter();
-  const hovered = render();
-  assert.ok(hovered.views.some(n => n.props.children === "第一幕 · 0 – 4 秒"));
-  assert.equal(hovered.views.find(n => n.type === "ProductionVisual").props.shot, 2);
-  segment.props.onPointerLeave();
+  assert.equal(segment.props.onPointerEnter, undefined);
+  assert.equal(segment.props.onFocus, undefined);
+  // The action marker is one third into shot 2, from 4s to 10s.
+  assert.ok(writing.views.some(n => n.props.animate?.left === "60%"));
   segment.props.onClick();
   assert.deepEqual(jumps.pop(), ["plan", 0, "shots"]);
   assert.equal(render("rendering", true).activity, undefined);
@@ -5164,14 +5245,22 @@ test("production shows live activity once and keeps previous rounds in history",
   assert.deepEqual(jumps.pop(), ["video", 1, "shots"]);
   render().views.find(n => n.props["aria-label"]?.startsWith("查看第 2 镜")).props.onClick();
   assert.deepEqual(jumps.pop(), ["video", 1, "shots"]);
-  events.push({ phase: "repairing", detail: "已接收 10 个字符" });
-  assert.equal(render().views.some(n => n.type === "img"), false);
+  events.push({ phase: "repairing", detail: "局部修改", result: "审片需修改", note: "第 2 镜字幕越界", shot: 2 });
+  const repair = render();
+  assert.deepEqual(previews(repair), ["d"]);
+  assert.ok(repair.views.some(n => n.props.children === "第 2 镜字幕越界"));
+  assert.deepEqual(previews(render("rendering", true)), []);
+  events.at(-1).result = "已修改";
   assert.deepEqual(render("failed").log, events.map(e => e.detail));
-  events.push({ phase: "checking" }, { phase: "reviewing" }, { phase: "rendering" });
+  events.push({ phase: "checking" }, { phase: "reviewing" });
+  assert.ok(render().views.some(n => n.props["aria-label"] === "第 2 镜已修改"));
+  events.at(-1).result = "审片通过";
+  events.push({ phase: "rendering", version: "第 2 版" });
   // Keep the contact sheet in place until the browser delivers its first encoded frame.
   assert.ok(tile(render()));
   const rendering = render("rendering", false, { frame: 280, image: "encoded" });
   assert.equal(tile(rendering), undefined);
+  assert.ok(!rendering.views.some(n => n.props.children === "审片通过" || n.props.children === "第 2 版"));
   assert.equal(rendering.views.find(n => n.props.alt === "渲染预览，第 280 帧")?.props.src, "encoded");
 });
 
@@ -5419,10 +5508,12 @@ test("motion browser reviews the repaired source before encoding, persists appro
   const frames = [{ time: 0.5, image: "early" }, { time: 2.5, image: "late" }];
   let closed = 0;
   let encodeError = true;
-  const subscriptions = [];
+  const subscriptions = [], liveStages = [];
   async function run(active) {
     const state = hooks();
     const { useVideoProject } = loadSource("../src/app/motion/use-video-project.ts", {
+      "@/lib/model-changes": await import("../src/lib/model-changes.ts"),
+      "@/lib/use-stable-callback": { useStableCallback: callback => callback },
       react: state.react, "./project": await import("../src/app/motion/project.ts"),
       "@/lib/session": { getCachedAuthSession: () => ({ key: "session" }) },
       "@/lib/motion": await import("../src/lib/motion.ts"),
@@ -5442,11 +5533,38 @@ test("motion browser reviews the repaired source before encoding, persists appro
           const input = requests.at(-1);
           assert.equal(timeoutMs, null);
           assert.equal(id, input.clientTaskId);
+          if (id === "make") {
+            for (const [motion_shot, motion_step] of [[7, 2], [7, 1], [1, 0], [0, 0]]) {
+              onProgress({ id, status: "running", upstream_status: "authoring", data: [{ motion_shot, motion_step }] });
+            }
+            assert.equal(render().workingShot, 7);
+            assert.equal(render().writingStep, 2);
+          }
+          if (input.production.inspection?.feedback) {
+            onProgress({ id, status: "running", upstream_status: "repairing" });
+            onProgress({ id, status: "running", upstream_status: "reviewing" });
+            liveStages.push(render().phase);
+            assert.equal(render().workingShot, undefined);
+            assert.equal(render().writingStep, 0);
+            assert.equal(render().events.at(-1).result, "检查未通过");
+            assert.match(render().events.at(-1).note, /missing draw/);
+          }
           if (active.taskId === "revisions") {
             const pass = subscriptions.length - 1;
             const inspection = input.production.inspection;
             const review = inspection?.final ? "终审通过" : "";
             onProgress({ id, status: "running", upstream_status: pass ? "reviewing" : "authoring" });
+            if (pass && !review) {
+              onProgress({ id, status: "running", upstream_status: "repairing", data: [{
+                motion_shot: 1, motion_note: "第 1 镜优化转场", motion_activity: "局部修改 main.js",
+              }] });
+              onProgress({ id, status: "running", upstream_status: "repairing" });
+              const repairing = render();
+              assert.equal(repairing.workingShot, 1);
+              assert.equal(repairing.events.at(-1).version, "第 " + pass + " 版");
+              assert.equal(repairing.events.at(-1).result, "审片需修改");
+              assert.equal(repairing.events.at(-1).note, "第 1 镜优化转场");
+            }
             const files = { "main.js": review ? input.production.files["main.js"] : "cut-" + pass };
             const revisions = pass && !review ? [{ state: "pending", files: ["main.js"], note: "优化转场" }] : [];
             return { id, status: "success", data: [{ motion_artifact: { files, review, revisions } }] };
@@ -5458,7 +5576,9 @@ test("motion browser reviews the repaired source before encoding, persists appro
       },
       "./browser-render": { prepareBrowser: async () => ({
         open: async source => ({ source, close: () => closed++ }),
-        inspect: async film => {
+        inspect: async (film, progress) => {
+          progress(1, []);
+          liveStages.push(render().phase);
           if (film.source.files["main.js"] === "broken") throw new Error("missing draw");
           const source = film.source.files["main.js"];
           if (source.startsWith("cut-")) return { frames: frames.map(f => ({ ...f, image: source })), cuts: "sheet" };
@@ -5494,6 +5614,7 @@ test("motion browser reviews the repaired source before encoding, persists appro
   await run(project);
   assert.deepEqual(requests.map(r => r.clientTaskId), ["make", "make-1", "make-2"]);
   assert.match(requests[1].production.inspection.feedback, /missing draw/);
+  assert.deepEqual(liveStages, ["authoring", "repairing", "repairing"]);
   assert.equal(requests[2].production.files["main.js"], "fixed");
   assert.equal(requests[2].production.inspection.frames, frames);
   assert.deepEqual(encoded, ["通过"]);
@@ -5522,6 +5643,8 @@ test("motion browser reviews the repaired source before encoding, persists appro
   const done = saves.at(-1);
   assert.equal(done.stage, "complete");
   assert.equal(done.artifact.passes, 5);
+  assert.equal(done.events.filter(e => e.result === "已修改" && e.detail === "main.js" && e.shot === 1).length, 4);
+  assert.equal(done.events.filter(e => e.result === "审片通过").length, 1);
   assert.equal(done.artifact.files["main.js"], "cut-4");
   assert.equal(done.artifact.frames[0].image, "cut-4");
   assert.deepEqual(Array.from(done.artifact.revisions, r => r.state), Array(4).fill("checked"));

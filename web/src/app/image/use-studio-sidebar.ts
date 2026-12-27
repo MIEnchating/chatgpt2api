@@ -1,3 +1,4 @@
+import { readBrowserPreference, writeBrowserPreference } from "@/lib/browser-preferences";
 import { useEffect, useRef, useState } from "react";
 
 import { getImageConversationStats, type ImageConversation } from "@/store/image-conversations";
@@ -5,17 +6,13 @@ import { getImageConversationStats, type ImageConversation } from "@/store/image
 type SidebarPreferences = { pinnedIds: string[]; unreadIds: string[] };
 
 export function readStudioSidebarPreferences(scope: string): SidebarPreferences {
-  try {
-    const value: unknown = JSON.parse(window.localStorage.getItem(`chatgpt2api:studio-sidebar:${scope}`) || "null");
-    if (value && typeof value === "object") {
-      const { pinnedIds, unreadIds } = value as Record<string, unknown>;
-      return {
-        pinnedIds: Array.isArray(pinnedIds) ? [...new Set(pinnedIds.filter((id): id is string => typeof id === "string"))] : [],
-        unreadIds: Array.isArray(unreadIds) ? [...new Set(unreadIds.filter((id): id is string => typeof id === "string"))] : [],
-      };
-    }
-  } catch {
-    // Sidebar preferences remain usable when browser storage is unavailable.
+  const value = readBrowserPreference(`studio-sidebar:${scope}`);
+  if (value && typeof value === "object") {
+    const { pinnedIds, unreadIds } = value as Record<string, unknown>;
+    return {
+      pinnedIds: Array.isArray(pinnedIds) ? [...new Set(pinnedIds.filter((id): id is string => typeof id === "string"))] : [],
+      unreadIds: Array.isArray(unreadIds) ? [...new Set(unreadIds.filter((id): id is string => typeof id === "string"))] : [],
+    };
   }
   return { pinnedIds: [], unreadIds: [] };
 }
@@ -25,11 +22,7 @@ export function useStudioSidebar(scope: string, conversations: ImageConversation
   const previousBusyIds = useRef(new Set<string>());
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(`chatgpt2api:studio-sidebar:${scope}`, JSON.stringify(preferences));
-    } catch {
-      // In-memory preferences still apply when browser storage is unavailable.
-    }
+    writeBrowserPreference(`studio-sidebar:${scope}`, preferences.pinnedIds.length || preferences.unreadIds.length ? preferences : null);
   }, [preferences, scope]);
 
   useEffect(() => {

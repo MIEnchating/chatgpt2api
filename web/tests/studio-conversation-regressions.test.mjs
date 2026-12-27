@@ -1,17 +1,20 @@
+import { evaluateExpression, sourceFile, sourceHandler } from "./source-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import ts from "typescript";
 import { recoverConversationHistory } from "../src/app/image/studio-history-recovery.ts";
 import { mergeImageConversationItems } from "../src/store/image-conversations.ts";
 import { imageConversationHasActiveTurn, mergeImageConversationSnapshot, nextImageConversationRevision } from "../src/lib/image-task-state.ts";
 import { isGPTImage2, googleImageCapabilities } from "../src/lib/image-model-capabilities.ts";
 import { usesNativeGeminiImageConversation } from "../src/lib/gemini-image-conversation.ts";
+import { resolveConfiguredModel } from "../src/lib/model-config-selection.ts";
+import { relayTokenRouteForModel } from "../src/lib/relay-token-selection.ts";
+import { videoTurnFieldsFromNormalizedRequest } from "../src/app/image/video-task-state.ts";
 import { videoWorkbenchDisplaySeconds } from "../src/lib/video-model-capabilities.ts";
 
-const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/image/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const store = ts.createSourceFile("store.ts", readFileSync(new URL("../src/store/image-conversations.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
-const writes = ts.createSourceFile("writes.ts", readFileSync(new URL("../src/app/image/studio-conversation-writes.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+const source = sourceFile("../src/app/image/page.tsx");
+const store = sourceFile("../src/store/image-conversations.ts");
+const writes = sourceFile("../src/app/image/studio-conversation-writes.ts");
 const isSummary = item => item?.historySummaryOnly === true;
 function findNode(file, predicate) {
   let found;
@@ -23,20 +26,11 @@ function findNode(file, predicate) {
   assert.ok(found, "Source callback must exist");
   return found;
 }
-function compile(expression, context) {
-  const code = ts.transpile(`const callback = ${expression};`, { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${code}\nreturn callback;`)(...Object.values(context));
-}
 function submit(context) {
   const node = findNode(source, node => ts.isVariableDeclaration(node) && node.name.getText(source) === "handleSubmit");
   const editing = findNode(source, node => ts.isVariableDeclaration(node) && node.name.getText(source) === "editingResult");
-  const editingResult = compile(editing.initializer.getText(source), context);
-  return compile(node.initializer.getText(source), { editingResult, videoWorkbenchDisplaySeconds, googleImageCapabilities, usesNativeGeminiImageConversation, ...context });
-}
-function deferred() {
-  let resolve, reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
+  const editingResult = evaluateExpression(editing.initializer.getText(source), context);
+  return evaluateExpression(node.initializer.getText(source), { editingResult, videoWorkbenchDisplaySeconds, googleImageCapabilities, usesNativeGeminiImageConversation, ...context });
 }
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -49,9 +43,9 @@ function conversationWriter(items, saveImageConversation) {
   };
   const declaration = findNode(writes, (node) => ts.isFunctionDeclaration(node) && node.name?.text === "writeStudioConversation");
   const compareDeclaration = findNode(store, (node) => ts.isFunctionDeclaration(node) && node.name?.text === "compareImageConversations");
-  const write = compile(declaration.getText(writes).replace(/^export\s+/, ""), {
+  const write = evaluateExpression(declaration.getText(writes).replace(/^export\s+/, ""), {
     nextImageConversationRevision, mergeImageConversationSnapshot,
-    compareImageConversations: compile(compareDeclaration.getText(store).replace(/^export\s+/, ""), {}),
+    compareImageConversations: evaluateExpression(compareDeclaration.getText(store).replace(/^export\s+/, ""), {}),
     saveImageConversation,
   });
   return { state, write };
@@ -102,7 +96,7 @@ test("history recovery persists task errors without changing the last send time"
 test("durable conversation writes serialize per conversation and discard queued writes after clearing", async () => {
   const a = { id: "a", title: "initial", revision: 1, updatedAt: "2026-01-01T00:00:00Z", turns: [] };
   const b = { ...a, id: "b" };
-  const receipt = deferred();
+  const receipt = Promise.withResolvers();
   const requests = [];
   const { state, write } = conversationWriter([b, a], async (item) => {
     requests.push(item);
@@ -129,7 +123,7 @@ function submissionFixture(conversation) {
   let cleared = 0, id = 0;
   const snapshot = { selectedConversationId: conversation?.id ?? null, imagePrompt: "next request" };
   const context = {
-    isGPTImage2,
+    isGPTImage2, additionalModels: [],
     selectedConversationId: snapshot.selectedConversationId, isLoadingHistory: false, historyError: "",
     conversationsRef: { current: conversation ? [conversation] : [] },
     imageConversationHasActiveTurn, isImageConversationHistorySummaryOnly: isSummary,
@@ -138,7 +132,7 @@ function submissionFixture(conversation) {
     videoReferenceUploadPendingCountRef: { current: 0 }, audioReferenceUploadPendingCountRef: { current: 0 },
     composerMode: "image", imagePrompt: snapshot.imagePrompt, imageModel: "new-model",
     imageOptions: {},
-    agentChoice: { value: "high" }, smartContextEnabled: false, contextTextModel: "vision-text", contextTextModels: ["vision-text"],
+    turnModelDrafts: { current: new Map() }, modelDraft: {}, currentWorkbench: { current: undefined }, agentChoice: { value: "high" }, smartContextEnabled: false, contextTextModel: "vision-text", contextTextModels: ["vision-text"],
     imageCreationModelOptions: [{ value: "new-model" }], defaultImageModel: "new-model", requireRelayToken: () => true,
     referenceImages: [], videoFirstFrameURL: "", videoLastFrameURL: "", videoReferenceImageURLs: [], videoReferenceVideoURLs: [], videoReferenceAudioURLs: [], videoSeconds: "4",
     absoluteReferenceURL: value => value, cleanReferenceURLs: value => value,
@@ -194,6 +188,42 @@ test("Google native conversation ignores the global smart switch without requiri
   assert.deepEqual(kinds, ["image"]);
   assert.equal(fixture.context.conversationsRef.current[0].turns.at(-1).studioAgent, undefined);
   assert.equal(fixture.queued.length, 1);
+});
+
+test("smart generation honors the chosen model and effort while using the configured text key", async () => {
+  const read = sourceHandler.bind(null, "../src/app/image/page.tsx");
+  for (const [supported, selectedContextModel, expectedModel] of [
+    [["site", "personal", "other"], "other", "other"],
+    [["site", "personal"], "", "personal"],
+    [["site", "other"], "unavailable", "site"],
+    [["other"], "", "other"],
+    [[], "", null],
+  ]) {
+    const fixture = submissionFixture(complete());
+    const context = fixture.context;
+    const models = { textKey: supported, imageKey: [context.imageModel] };
+    const routeForModel = (kind, model) => relayTokenRouteForModel([kind + "Key"], model, models, [], true);
+    Object.assign(context, {
+      configuredTextModels: ["unavailable", "site", "personal", "other"], selectedContextModel, defaultTextModel: "site", smartContextEnabled: true,
+      imageGenerationPreferences: { default_text_model: "personal" }, routeForModel, resolveConfiguredModel,
+      agentChoice: { value: selectedContextModel === "other" ? "low" : undefined },
+      refreshTokenModels() {}, setRelayTokenDialogKind: () => assert.fail("Unexpected key dialog"),
+      nextTokenNameForModel: (kind, model) => routeForModel(kind, model).tokenName,
+      toast: { error: value => fixture.errors.push(value), info() {} },
+    });
+    context.contextTextModels = read("contextTextModels", context)();
+    context.contextTextModel = read("contextTextModel", context);
+    context.requireRelayToken = read("requireRelayToken", context);
+    await submit(context)();
+    if (!expectedModel) {
+      assert.equal(fixture.queued.length, 0);
+      continue;
+    }
+    const agent = context.conversationsRef.current[0].turns.at(-1).studioAgent;
+    assert.equal(agent.model, expectedModel);
+    assert.equal(agent.tokenName, "textKey");
+    assert.equal(agent.reasoningEffort, selectedContextModel === "other" ? "low" : undefined);
+  }
 });
 
 test("smart generation saves its model and execution ID before queueing", async () => {
@@ -294,7 +324,7 @@ test("the serialized save rechecks busy state before appending", async () => {
 for (const change of ["new-draft", "edited-prompt"]) {
   test(`a pending save cannot clear the composer after ${change}`, async () => {
     const fixture = submissionFixture(complete());
-    const saved = deferred();
+    const saved = Promise.withResolvers();
     const save = fixture.context.updateConversation;
     fixture.context.updateConversation = async (...args) => { await saved.promise; return save(...args); };
     const pending = submit(fixture.context)();
@@ -323,7 +353,7 @@ function detailFixture() {
     setSelectedConversationId: value => selected.push(value), setConversations: value => { context.conversationsRef.current = value; },
     getImageConversation: id => {
       calls.push(id);
-      if (!requests.has(id)) requests.set(id, deferred());
+      if (!requests.has(id)) requests.set(id, Promise.withResolvers());
       return requests.get(id).promise;
     },
     mergeImageConversationItems: (current, incoming) => {
@@ -339,10 +369,10 @@ function detailFixture() {
   return {
     context, state, requests, calls, selected,
     render() {
-      const deps = compile(detailEffect.arguments[1].getText(source), context);
+      const deps = evaluateExpression(detailEffect.arguments[1].getText(source), context);
       if (!previous || deps.some((value, i) => !Object.is(value, previous[i]))) {
         cleanup?.();
-        cleanup = compile(detailEffect.arguments[0].getText(source), context)();
+        cleanup = evaluateExpression(detailEffect.arguments[0].getText(source), context)();
         previous = deps;
       }
     },
@@ -403,7 +433,7 @@ test("a missing detail chooses another conversation rather than the same summary
 for (const name of ["saveImageConversation", "saveImageConversationCoalesced"]) {
   test(`${name} rejects a summary before touching persistence`, async () => {
     const node = findNode(store, node => ts.isFunctionDeclaration(node) && node.name?.text === name);
-    const save = compile(node.getText(store).replace(/^export\s+/, ""), {
+    const save = evaluateExpression(node.getText(store).replace(/^export\s+/, ""), {
       isImageConversationHistorySummaryOnly: isSummary,
       getCurrentImageConversationScopeState: () => assert.fail("Summary must never reach persistence"),
     });
@@ -426,7 +456,7 @@ function renameFixture(conversation) {
     },
   };
   const node = findNode(source, node => ts.isFunctionDeclaration(node) && node.name?.text === "handleRenameConversation");
-  return { context, errors, writes, busy, run: () => compile(node.getText(source).replace("async function handleRenameConversation", "async function"), context)() };
+  return { context, errors, writes, busy, run: () => evaluateExpression(node.getText(source).replace("async function handleRenameConversation", "async function"), context)() };
 }
 
 test("renaming uses a durable save and preserves the latest conversation turns", async () => {
@@ -466,7 +496,7 @@ for (const failure of ["load", "newer-summary", "save", "session-changed"]) {
 }
 
 
-test("smart video generation can choose required material from conversation history", async () => {
+test("video always validates required materials and submits directly with only a video key", async () => {
   const fixture = submissionFixture(complete());
   Object.assign(fixture.context, {
     composerMode: "video", smartContextEnabled: true, videoModel: "image-to-video",
@@ -475,14 +505,49 @@ test("smart video generation can choose required material from conversation hist
     videoDraft: false, videoResolution: "720p", videoGenerateAudio: false, videoWatermark: false, videoParameters: { seed: 0 },
     videoRequiresReferenceImage: () => true, videoRequiresReferenceVideo: () => true, videoRequiresReferenceAudio: () => true,
     videoWorkbenchReferenceLimitError: () => "", videoReferenceImageLimit: () => 2,
-    videoReferenceCombinationError: () => { throw Error("Agent must select materials first"); },
-    normalizeVideoRequest: () => { throw Error("Agent must select materials first"); },
+    activeRelayTokenKind: "video", contextTextModels: [], videoModelRequiresHTTPSReferences: () => false,
+    requireRelayToken: kind => { assert.equal(kind, "video"); return true; },
+    videoReferenceCombinationError: () => "", videoTurnFieldsFromNormalizedRequest,
+    normalizeVideoRequest: input => ({ ...input, seconds: 6 }),
     getComposerConversationMode: () => "video",
   });
   await submit(fixture.context)();
+  assert.match(fixture.errors.pop(), /参考图/);
+  assert.equal(fixture.queued.length, 0);
+  fixture.context.videoRequiresReferenceImage = () => false;
+  await submit(fixture.context)();
+  assert.match(fixture.errors.pop(), /参考视频/);
+  fixture.context.videoRequiresReferenceVideo = () => false;
+  await submit(fixture.context)();
+  assert.match(fixture.errors.pop(), /参考音频/);
+  fixture.context.videoRequiresReferenceAudio = () => false;
+  await submit(fixture.context)();
   assert.deepEqual(fixture.errors, []);
   const turn = fixture.context.conversationsRef.current[0].turns.at(-1);
-  assert.equal(turn.mode, "video"); assert.equal(turn.studioAgent.model, "vision-text");
+  assert.equal(turn.mode, "video");
+  assert.equal(turn.studioAgent, undefined);
+  assert.equal(turn.videoSeconds, 6);
+  assert.equal(turn.tokenName, "key-image-to-video");
   assert.equal(turn.videoGenerateAudio, false); assert.deepEqual(turn.videoParameters, { seed: 0 });
   assert.equal(fixture.queued.length, 1);
+});
+
+test("one comparison turn interleaves selected models and charges only the requested count", async () => {
+  const { context, errors } = submissionFixture(complete());
+  context.additionalModels = ["second"];
+  context.imageCreationModelOptions.push({ value: "second" });
+  context.imageCount = "8";
+  context.smartContextEnabled = true;
+  context.comparisonImageTarget = (turn, model, tokenName) => ({ model, tokenName, size: turn.size });
+  await submit(context)();
+  assert.match(errors.pop(), /15/);
+  context.imageCount = "2";
+  await submit(context)();
+  assert.deepEqual(errors, []);
+  const turn = context.conversationsRef.current[0].turns.at(-1);
+  assert.equal(turn.studioAgent.model, "vision-text");
+  assert.equal(turn.count, 4);
+  assert.deepEqual(turn.imageTargets.map(target => target.tokenName), ["key-new-model", "key-second"]);
+  assert.deepEqual(turn.images.map(image => image.model), ["new-model", "second", "new-model", "second"]);
+  assert.equal(new Set(turn.images.map(image => image.taskId)).size, 4);
 });

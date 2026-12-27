@@ -490,15 +490,25 @@ func relayImageQualityCheck(data []byte, outputFormat string, payload map[string
 		"requested_output_format": requestedOutputFormat,
 		"actual_output_format":    actualOutputFormat,
 	}
-	if imagePayloadRoute(payload) == util.ImageModelRouteGoogleGemini {
-		config := googleGeminiImageConfig(util.Clean(payload["model"]), payload)
-		tier := util.Clean(config["image_size"])
-		if util.Clean(payload["image_task"]) == "upscale" && tier == "" {
-			tier = "2K"
-		}
-		ratio := util.Clean(config["aspect_ratio"])
-		if util.Clean(payload["image_task"]) == "upscale" {
-			ratio = ""
+	route := imagePayloadRoute(payload)
+	if route == util.ImageModelRouteGoogleGemini || route == util.ImageModelRouteXAI {
+		var tier, ratio string
+		if route == util.ImageModelRouteXAI {
+			// Compare the fields sent to xAI, not the pixel estimate used for other adapters.
+			request := util.CopyMap(payload)
+			sanitizeRelayImagePayload(request)
+			tier = strings.ToUpper(util.Clean(request["resolution"]))
+			ratio = util.Clean(request["aspect_ratio"])
+		} else {
+			config := googleGeminiImageConfig(util.Clean(payload["model"]), payload)
+			tier = util.Clean(config["image_size"])
+			ratio = util.Clean(config["aspect_ratio"])
+			if util.Clean(payload["image_task"]) == "upscale" {
+				if tier == "" {
+					tier = "2K"
+				}
+				ratio = ""
+			}
 		}
 		label := strings.TrimSpace(strings.Join([]string{tier, ratio}, " "))
 		if label == "" {

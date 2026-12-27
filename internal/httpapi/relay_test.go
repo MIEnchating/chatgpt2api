@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"net"
 	"net/http"
@@ -24,6 +26,13 @@ import (
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
 )
+
+func setTestRelayURL(t *testing.T, app *App, url string) {
+	t.Helper()
+	if _, err := app.config.Update(map[string]any{"relay_base_url": url}); err != nil {
+		t.Fatalf("update relay URL: %v", err)
+	}
+}
 
 func TestRelayCredentialsUseCurrentPayloadFieldsOnly(t *testing.T) {
 	payload := map[string]any{
@@ -1188,9 +1197,7 @@ func TestRelayGrokImageGenerationUsesNewAPIImageRouteAndAllowlist(t *testing.T) 
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayImageGenerations(context.Background(), map[string]any{
 		"api_key":         "sk-test",
 		"model":           "grok-imagine-image-2.0",
@@ -1253,9 +1260,7 @@ func TestRelayAgnesImageEditsUsesGenerationExtraBody(t *testing.T) {
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	payload := map[string]any{
 		"api_key":          "sk-test",
 		"model":            "agnes-image-2.1-flash",
@@ -1350,9 +1355,7 @@ func TestRelayJSONAtPreservesEncodedRequestBody(t *testing.T) {
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, err := app.relayJSONAt(context.Background(), app.relayBaseURL(), http.MethodPost, "/v1/test", "sk-test", map[string]any{"prompt": "draw"})
 	if err != nil {
 		t.Fatalf("relayJSONAt() error = %v", err)
@@ -1383,9 +1386,7 @@ func TestRelayImageStreamConvertsCompleteJSONResponseWithoutAnotherRequest(t *te
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayJSONMaybeStream(context.Background(), "/v1/images/generations", map[string]any{
 		"api_key": "sk-test",
 		"prompt":  "draw",
@@ -1430,9 +1431,7 @@ func TestRelayImageStreamSniffsSSEWhenProxyUsesJSONContentType(t *testing.T) {
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayJSONMaybeStream(context.Background(), "/v1/images/generations", map[string]any{
 		"api_key": "sk-test",
 		"prompt":  "draw",
@@ -1459,9 +1458,7 @@ func TestRelayImageNonStreamRejectsEmptyImageData(t *testing.T) {
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayImageGenerations(context.Background(), map[string]any{
 		"api_key": "sk-test",
 		"prompt":  "draw",
@@ -1483,9 +1480,7 @@ func TestRelayImageStreamReturnsEmbeddedJSONError(t *testing.T) {
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayJSONMaybeStream(context.Background(), "/v1/images/generations", map[string]any{
 		"api_key": "sk-test",
 		"prompt":  "draw",
@@ -1649,9 +1644,7 @@ func TestRelayGeminiResolutionReachesUpstream(t *testing.T) {
 				defer upstream.Close()
 				app := newTestApp(t)
 				defer app.Close()
-				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-					t.Fatal(err)
-				}
+				setTestRelayURL(t, app, upstream.URL)
 				var images []protocol.UploadedImage
 				if edit {
 					images = []protocol.UploadedImage{{Data: httpTestPNGBytes(t), ContentType: "image/png"}}
@@ -1846,9 +1839,7 @@ func TestRelayImageGenerationsUsesNativeAPIForGemini(t *testing.T) {
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayImageGenerations(context.Background(), map[string]any{
 		"api_key": "sk-test",
 		"model":   "gemini-3.1-flash-image",
@@ -1924,9 +1915,7 @@ func TestRelayImageCreationTaskUsesNativeAPIForGeminiPreview(t *testing.T) {
 			defer upstream.Close()
 			app := newTestApp(t)
 			defer app.Close()
-			if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-				t.Fatalf("update relay URL: %v", err)
-			}
+			setTestRelayURL(t, app, upstream.URL)
 			result, err := app.relayImageCreationTask(context.Background(), map[string]any{
 				"api_key": "sk-test", "model": model, "prompt": "draw", "n": 1,
 				"api_mode": normalizeImageTaskAPIMode("responses", model),
@@ -1969,9 +1958,7 @@ func TestRelayGoogleGeminiBatchFailurePreservesSuccessfulSiblingsBeforeReleasing
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	released := make(chan struct{})
 	result, stream, err := app.relayImageGenerations(context.Background(), map[string]any{
 		"api_key": "sk-test",
@@ -2040,9 +2027,7 @@ func TestRelayImageEditsSendsFourteenGeminiReferencesThroughNativeAPI(t *testing
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	images := make([]protocol.UploadedImage, 14)
 	for index := range images {
 		images[index] = protocol.UploadedImage{
@@ -2086,9 +2071,7 @@ func TestRelayGrokImageEditsUsesReferenceJSONContract(t *testing.T) {
 	defer upstream.Close()
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, stream, err := app.relayImageEdits(context.Background(), map[string]any{
 		"api_key": "sk-test", "model": "grok-imagine-image", "prompt": "edit", "size": "16:9", "image_resolution": "2k",
 	}, []protocol.UploadedImage{{Data: []byte("image"), ContentType: "image/png"}})
@@ -2150,9 +2133,7 @@ func TestRelayImageGenerationsReturnsNewAPIColonParseErrorWithoutRetry(t *testin
 
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay URL: %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	payload := map[string]any{
 		"api_key":        "sk-test",
 		"prompt":         "draw",
@@ -3114,5 +3095,24 @@ func TestVideoContentDownloadErrorsAreSafeAndActionable(t *testing.T) {
 				t.Fatalf("error = %v", err)
 			}
 		})
+	}
+}
+
+func TestGrokQualityUsesTransmittedRatioAndTier(t *testing.T) {
+	for _, tc := range []struct {
+		size, ratio, tier string
+		matched           any
+	}{
+		{"9:16", "", "", true}, {"720x1280", "9:16", "1k", true}, {"9:16", "1:1", "", false}, {"9:16", "", "2k", false}, {"auto", "", "", nil},
+	} {
+		data := append([]byte(nil), httpTestPNGBytes(t)...)
+		binary.BigEndian.PutUint32(data[16:20], 720)
+		binary.BigEndian.PutUint32(data[20:24], 1280)
+		binary.BigEndian.PutUint32(data[29:33], crc32.ChecksumIEEE(data[12:29]))
+		check := relayImageQualityCheck(data, "png", map[string]any{"model": "grok-imagine-image-2.0", "requested_size": "1024x1024", "size": tc.size, "aspect_ratio": tc.ratio, "image_resolution": tc.tier})
+		q := util.StringMap(check["quality_check"])
+		if q["size_matched"] != tc.matched || tc.matched == true && !strings.Contains(util.Clean(q["requested_size"]), "9:16") {
+			t.Errorf("%+v: %v", tc, q)
+		}
 	}
 }

@@ -177,3 +177,25 @@ func TestAgentSkillStorageFailuresReturnSanitizedErrors(t *testing.T) {
 		t.Fatalf("missing service = %d %s", res.Code, res.Body.String())
 	}
 }
+
+func TestAgentSkillsPersonalMemoryHistory(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	_, token := createPasswordUserSession(t, app, "pref-owner", "", "Owner")
+	const root = "/api/profile/agent-skills"
+	post := authenticatedProfileRequest(app, token, http.MethodPost, root, `{"memory":true,"name":"画幅","content":"竖版","enabled":true,"candidate":true,"suggestion":"forged","previous":{"content":"forged"}}`)
+	var result struct {
+		Item service.AgentSkill `json:"item"`
+	}
+	if post.Code != http.StatusOK || json.Unmarshal(post.Body.Bytes(), &result) != nil || !result.Item.Memory || result.Item.Candidate || result.Item.Previous != nil || result.Item.Suggestion != "" {
+		t.Fatal(post.Body.String())
+	}
+	path := root + "/" + result.Item.ID
+	update := authenticatedProfileRequest(app, token, http.MethodPut, path, `{"memory":true,"name":"画幅","content":"方形","enabled":true,"revision":1}`)
+	if update.Code != http.StatusOK || json.Unmarshal(update.Body.Bytes(), &result) != nil || result.Item.Previous == nil || result.Item.Previous.Content != "竖版" {
+		t.Fatal(update.Body.String())
+	}
+	if res := authenticatedProfileRequest(app, token, http.MethodPut, path, `{"name":"画幅","content":"横版","enabled":true,"revision":2}`); res.Code != http.StatusBadRequest {
+		t.Fatalf("type changed: %d", res.Code)
+	}
+}

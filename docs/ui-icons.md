@@ -15,6 +15,8 @@
 - 画布、工作流、创作台智能生成与子代理共用 `components/agent/agent-icon.ts` 导出的 `AgentIcon`（`Infinity`）。画布入口同时显示「Agent」文字。提示词优化使用 `Sparkle`。
 - 添加附件、上传或替换文件、从资产中选择内容的入口靠左。参考图和附件用 `Paperclip`，文件上传用 `UploadSimple`，同时提供多种添加方式的菜单用 `PlusCircle`。
 - 提示词库、创作技能、模型、参数、思考强度和发送组成右侧工具组，换行时每行靠右。提示词库用 `BookOpenText`，创作技能用 `PuzzlePiece`，参数用 `SlidersHorizontal`，设置用 `GearSix`。素材库和我的资产分别沿用导航的 `Books` 和 `Images`。
+- 无限画布 Agent 的图片和视频模型用 `SlidersHorizontal`，与创作技能一起放在对话顶栏右侧的设置组。输入栏的生成模式紧跟左侧的添加按钮，显示文字和下拉箭头，菜单用勾选标记指示当前模式，三个模式均不加前置图标。
+- 手动切换模型和推理强度时，共用 `Marker` 分隔提示，分别用 `Cube` 和 `Brain` 展示变更前后的值。无限画布、创作台和代码动画将每次变更记在当时的聊天回合之后，随消息滚动，不计入模型上下文。无聊天记录的表单保留即时提示。
 - 发送用 `ArrowUp`，加入消息队列用 `ListPlus`，取消发送用 `X`，暂停和继续用 `PauseCircle` 与 `PlayCircle`，停止生成用实心 `Square`。重试或刷新用 `ArrowClockwise`，重置用 `ArrowCounterClockwise`，复用提示词用 `Quotes`。
 - 画布引用、附件和结果复用 `canvas-node-icons.ts` 的 `nodeMeta`。普通音频用 `Waveform`，配乐用 `MusicNotes`，单张图片用 `ImageSquare`，视频用 `VideoCamera`。
 

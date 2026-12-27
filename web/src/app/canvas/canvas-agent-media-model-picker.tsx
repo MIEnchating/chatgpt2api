@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Label } from "@/components/ui/label";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { ImagesIcon as Box } from "@phosphor-icons/react/dist/csr/Images";
+import { SlidersHorizontalIcon } from "@phosphor-icons/react/dist/csr/SlidersHorizontal";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ModelPicker } from "@/components/model-picker";
@@ -17,7 +17,7 @@ export function CanvasAgentMediaModelPicker({ models, disabled }: { models: Canv
   const [open, setOpen] = useState(false);
   return <Popover open={open} onOpenChange={setOpen}>
     <TooltipHint content="图片 / 视频模型">
-      <span className="inline-flex shrink-0"><PopoverTrigger asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="图片和视频模型" className="shrink-0"><Box className="size-[18px]" /></Button></PopoverTrigger></span>
+      <span className="inline-flex shrink-0"><PopoverTrigger asChild><Button type="button" size="icon-sm" variant="ghost" aria-label="图片和视频模型" className="shrink-0"><SlidersHorizontalIcon className="size-[18px]" /></Button></PopoverTrigger></span>
     </TooltipHint>
     {open ? <PopoverContent side="top" align="center" aria-label="媒体模型设置" className="w-[min(320px,calc(100vw-2rem))]"><ScrollArea data-slot="popover-body" className="min-h-0 min-w-0 flex-1" contentClassName="grid gap-4 py-1">
       <div className="space-y-4">

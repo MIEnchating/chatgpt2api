@@ -20,9 +20,9 @@ export function AgentExecutionRecovery<TResult>({ domain, busy, activeID, onResu
     return busy ? <LoadingState label="正在连接任务进度" className="min-h-0 py-3" /> : null;
   }
   const active = action !== "idle";
-  const event = run.events.at(-1);
+  const progress = run.status === "running" ? run.events.at(-1)?.message : undefined;
   return <section data-agent-execution-recovery className="min-w-0 space-y-3" aria-label="后台任务">
-    <RunStatus status={run.status} stopping={action === "stopping"} title={run.status === "success" ? "已保存的 Agent 草稿" : undefined} description={error || run.error || (typeof event?.message === "string" ? event.message : undefined)}>
+    <RunStatus status={run.status} stopping={action === "stopping"} title={run.status === "success" ? "已保存的 Agent 草稿" : undefined} description={error || run.error || (typeof progress === "string" ? progress : undefined)}>
       {run.status === "running" ? <Button type="button" size="sm" variant="outline" disabled={action === "stopping"} onClick={stop}><Square weight="fill" />停止</Button> : null}
       {!busy ? <Button type="button" size="sm" disabled={active || loading} onClick={continueRun}>{active ? <Spinner /> : run.status === "success" || run.status === "running" ? <EyeIcon /> : <PlayCircleIcon />}{run.status === "success" ? "查看草稿" : run.status === "running" ? "查看进度" : "继续任务"}</Button> : null}
       {error ? <Button type="button" size="sm" variant="outline" disabled={active} onClick={refresh}>重新读取进度</Button> : null}

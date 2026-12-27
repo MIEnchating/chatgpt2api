@@ -107,6 +107,11 @@ async function fixture({ six = false, questions, library = false, running = fals
     if (pathname === "/api/canvas/agent-runs" && req.method() === "POST") {
       const run = req.postDataJSON(); requests.push({ kind: "run", body: run });
       if (runGate) await runGate.promise;
+      const active = doc.agent_sessions.find(item => item.id === run.sessionId);
+      if (active.pendingModelChanges?.runId === run.id) {
+        active.modelChanges = [...active.modelChanges ?? [], ...active.pendingModelChanges.changes];
+        delete active.pendingModelChanges;
+      }
       doc = { ...doc, revision: doc.revision + 1, agent_run: { id: run.id, sessionId: run.sessionId, assistantId: run.assistantId, engine: "langgraph", status: "success", updatedAt: stamp }, agent_sessions: doc.agent_sessions.map(item => ({ ...item, agentState: { ...item.agentState, pendingQuestion: undefined, ...(run.mediaGenerationChoice ? { mediaGenerationDeferred: run.mediaGenerationChoice === "defer" } : {}) }, messages: item.messages.map(message => ({ ...message, status: "success" })) })) };
       if (mobile) {
         const active = doc.agent_sessions[0], reply = active.messages.find(message => message.id === run.assistantId);
@@ -197,7 +202,7 @@ async function fixture({ six = false, questions, library = false, running = fals
     };
   }, { doc, reconnect });
   await page.goto(library ? `${baseURL}/canvas` : `${baseURL}/canvas/${doc.id.slice("canvas-".length)}`, { waitUntil: "domcontentloaded" });
-  await (library ? page.getByRole("button", { name: "Agent", exact: true }) : page.locator("[data-agent-send]")).waitFor().catch(async error => {
+  await (library ? page.getByRole("button", { name: "Agent", exact: true }) : page.locator(questions ? "[data-agent-answer-input]" : "[data-agent-send]")).waitFor().catch(async error => {
     console.error({ errors, consoleErrors, text: (await page.locator("body").innerText()).slice(-3500) });
     throw error;
   });
@@ -214,6 +219,12 @@ async function verifyQuestionBatch() {
   try {
     const form = page.locator("[data-agent-answer-input]");
     const answer = form.getByRole("textbox");
+    const composer = page.locator("[data-agent-input-area] > [data-agent-composer]");
+    assert.equal(await composer.isVisible(), false);
+    await page.getByRole("button", { name: "补充素材或直接回复" }).click();
+    await page.waitForFunction(() => document.activeElement?.getAttribute("contenteditable") === "true");
+    await page.getByRole("button", { name: "收起输入框" }).click();
+    assert.equal(await composer.isVisible(), false);
     await form.getByRole("radio").first().click();
     await page.keyboard.press("2");
     assert.equal(await answer.inputValue(), "社交媒体");
@@ -232,6 +243,7 @@ async function verifyQuestionBatch() {
     await form.getByRole("button", { name: "发送" }).click();
     await submitted;
     await form.waitFor({ state: "hidden" });
+    await composer.waitFor();
     const runs = requests.filter(item => item.kind === "run");
     assert.equal(runs.length, 1);
     assert.equal(runs[0].body.userText, "生成图片的使用场景\n社交媒体\n\n画面中需要出现的元素\n已跳过\n\n你更喜欢哪种视觉风格\n自然光摄影，保留一些留白");
@@ -357,7 +369,7 @@ async function verifyModelSettings() {
     if (!await page.getByRole("button", { name: "Agent 对话模型", exact: true }).isVisible()) await page.getByRole("button", { name: /^模型与思考强度：/ }).click();
     await page.getByRole("button", { name: "Agent 对话模型", exact: true }).click();
     const switchSaved = page.waitForResponse(response => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/canvas");
-    await page.getByRole("option", { name: "gpt-5", exact: true }).click();
+    await page.getByRole("option").filter({ has: page.getByText("gpt-5", { exact: true }) }).click();
     await switchSaved;
     await page.getByRole("button", { name: "查看上下文", exact: true }).click();
     assert.equal(await budget.inputValue(), "457000");
@@ -366,15 +378,15 @@ async function verifyModelSettings() {
     await page.getByRole("button", { name: "128k", exact: true }).click();
     await secondSaved;
     await page.keyboard.press("Escape");
-    assert.match(await page.getByRole("button", { name: /^模型与思考强度：/ }).innerText(), /自动/);
+    assert.match(await page.getByRole("button", { name: /^模型与思考强度：/ }).innerText(), /低/);
     await page.getByRole("button", { name: /^模型与思考强度：/ }).click();
     const effortSaved = page.waitForResponse(response => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/canvas");
-    await page.getByRole("button", { name: "低", exact: true }).click();
+    await page.getByRole("button", { name: "高", exact: true }).click();
     await effortSaved;
     if (!await page.getByRole("button", { name: "Agent 对话模型", exact: true }).isVisible()) await page.getByRole("button", { name: /^模型与思考强度：/ }).click();
     await page.getByRole("button", { name: "Agent 对话模型", exact: true }).click();
     const backSaved = page.waitForResponse(response => response.request().method() === "PUT" && new URL(response.url()).pathname === "/api/canvas");
-    await page.getByRole("option", { name: "gpt-6.1-sol", exact: true }).click();
+    await page.getByRole("option").filter({ has: page.getByText("gpt-6.1-sol", { exact: true }) }).click();
     await backSaved;
     await page.reload();
     await page.getByRole("button", { name: "查看上下文", exact: true }).click();
@@ -393,20 +405,24 @@ async function verifyModelSettings() {
     assert.equal(config.modelSettings["gpt-6.1-sol"].contextWindowTokens, 64000);
     assert.equal(config.modelSettings["gpt-6.1-sol"].autoCompact, false);
     assert.equal(config.modelSettings["gpt-5"].contextWindowTokens, 128000);
-    assert.equal(config.modelSettings["gpt-5"].reasoningEffort, "low");
+    const session = requests.filter(item => item.kind === "save").at(-1).body.agent_sessions.find(item => item.id === "session");
+    assert.deepEqual(session.reasoningEfforts, { "gpt-6.1-sol": "high", "gpt-5": "high" });
+    assert.notEqual(config.modelSettings["gpt-5"].reasoningEffort, "high");
     assert.equal(config.modelSettings["gpt-5"].autoCompact, true);
     assert.deepEqual(f.errors, []);
   } catch (error) { console.error(error); if (screenshotDir) await f.page.screenshot({ path: `${screenshotDir}/settings-error.png` }); throw error; } finally { await f.context.unrouteAll({ behavior: "ignoreErrors" }); await f.context.close(); }
   const unknown = await fixture({ idle: true, config: { textModel: "text-model", textReasoningEffort: "high", textReasoningEnabled: true } });
   try {
-    await unknown.page.getByRole("button", { name: /^模型与思考强度：/ }).click();
+    await unknown.page.getByRole("button", { name: "Agent 对话模型：text-model" }).click();
     assert.equal(await unknown.page.getByRole("slider", { name: "思考强度", exact: true }).count(), 0);
     await unknown.page.getByRole("button", { name: "Agent 对话模型", exact: true }).waitFor();
     await unknown.page.keyboard.press("Escape");
     await unknown.page.locator('[data-agent-composer-scroll] [contenteditable="true"][role="textbox"]').fill("分析画布");
     await unknown.page.locator("[data-agent-send]").click();
     await unknown.page.waitForFunction(() => document.querySelector('button[aria-label="新对话"]')?.disabled === false);
-    assert.equal(unknown.requests.filter(item => item.kind === "run").at(-1).body.reasoningEffort, "auto");
+    const body = unknown.requests.filter(item => item.kind === "run").at(-1).body;
+    assert.equal(Object.hasOwn(body, "reasoningEffort"), false);
+    assert.equal(Object.hasOwn(body, "reasoningEnabled"), false);
   } finally { await unknown.context.unrouteAll({ behavior: "ignoreErrors" }); await unknown.context.close(); }
   console.log("PASS: reasoning effort and context budgets persist; request values, unknown models and mobile scrolling verified");
 }
@@ -566,7 +582,58 @@ async function verifyCanvasSix() {
   } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
 }
 
+async function verifyLearning() {
+  const { context, page, errors, requests } = await fixture({ idle: true });
+  const button = name => page.getByRole("button", { name, exact: true });
+  const entry = { id: "pref", scope: "personal", memory: true, name: "海报比例", content: "竖版", description: "", revision: 1, candidate: true, enabled: false };
+  const writes = [];
+  try {
+    page.setDefaultTimeout(12000);
+    await page.route("**/api/profile/agent-skills**", route => {
+      const req = route.request();
+      if (req.method() === "PUT") {
+        const change = req.postDataJSON();
+        writes.push(change);
+        Object.assign(entry, change, { revision: entry.revision + 1, candidate: false, suggestion: "横版", previous: { name: "海报比例", description: "", enabled: true, content: "方形" } });
+        return route.fulfill({ json: { item: entry } });
+      }
+      return route.fulfill({ json: { items: [entry] } });
+    });
+    await button("创作技能").click();
+    await button("管理").click();
+    await page.getByText("待审核", { exact: true }).waitFor();
+    await button("编辑 海报比例").click();
+    const memory = page.getByRole("textbox", { name: "个人记忆" });
+    assert.equal(await memory.inputValue(), "竖版");
+    const enabled = page.getByRole("checkbox", { name: "启用" });
+    assert.equal(await enabled.isChecked(), false);
+    await enabled.click();
+    await button("保存").click();
+    await page.getByText("有修改建议", { exact: true }).waitFor();
+    assert.equal(writes[0].enabled, true);
+    assert.equal(writes[0].memory, true);
+    assert.equal(writes[0].revision, 1);
+    await button("编辑 海报比例").click();
+    await button("将建议填入正文").click();
+    assert.equal(await memory.inputValue(), "横版");
+    await button("恢复上一版到编辑框").click();
+    assert.equal(await memory.inputValue(), "方形");
+    assert.equal(writes.length, 1);
+    await button("保存").click();
+    await button("编辑 海报比例").waitFor();
+    assert.equal(writes[1].content, "方形");
+    assert.equal(writes[1].revision, 2);
+    await page.keyboard.press("Escape");
+    await button("创作技能").click();
+    await page.getByText("暂无可用 Skill", { exact: true }).waitFor();
+    assert.equal(requests.filter(item => item.kind === "run").length, 0);
+    assert.deepEqual(errors, []);
+    console.log("PASS personal memory candidate review, suggestion preview, rollback and picker isolation");
+  } finally { await context.close(); }
+}
+
 async function verifyCreativeReuse() {
+  await verifyLearning();
   const { context, page, errors, requests } = await fixture({ idle: true, viewport: { width: 1650, height: 940 } });
   const drafts = [], saves = [];
   const button = name => page.getByRole("button", { name, exact: true });
@@ -703,7 +770,60 @@ async function verifyCreativeReuse() {
   } finally { await context.unrouteAll({ behavior: "ignoreErrors" }); await context.close(); }
 }
 
+async function verifyExecutionParameters() {
+  const { page, context, errors } = await fixture({ running: true, panelWidth: 480, viewport: { width: 1280, height: 864 }, config: { textModel: "gpt-6.1-sol", autoGenerateMedia: true } });
+  try {
+    await page.waitForFunction(() => !!window.updateReviewReply);
+    const plan = { id: "plan", type: "operation", kind: "plan", label: "规划创作步骤", detail: "", status: "success", tool: { name: "update_plan", input: { steps: [
+      { id: "brief", title: "梳理产品卖点和视觉风格", status: "completed" },
+      { id: "image", title: "生成海报主视觉", status: "in_progress" },
+      { id: "video", title: "制作 10 秒宣传视频", status: "pending" },
+    ] } } };
+    const image = { id: "poster", title: "海报主视觉", type: "image", task_id: "image-job", generation_model: "GPT Image 2", generation_resolution: "2K", generation_size: "16:9", generation_quality: "high", generation_count: 4 };
+    const operation = { id: "image", type: "operation", kind: "generate", label: "正在生成图片", detail: "", nodeId: "poster", status: "running" };
+    const attempt = { runId: "run", requestId: "first", step: 1, attempt: 1, purpose: "turn", status: "success", model: "gpt-6.1-sol", reasoningEffort: "high" };
+    const update = (patch, status = "running") => page.evaluate(([patch, status]) => window.updateReviewReply(patch, status), [patch, status]);
+    await update({ text: "", trace: [plan, operation], modelAttempts: [attempt], mediaSubmissions: [image], elapsedMs: 18000 });
+    const panel = page.locator("[data-canvas-agent-panel]");
+    const process = panel.locator("[data-agent-task-process]");
+    const params = process.getByRole("button", { name: "本次执行参数", exact: true });
+    const toggle = process.locator("[data-agent-process-toggle]");
+    const capture = async name => {
+      await page.mouse.move(1, 1);
+      await page.waitForTimeout(450);
+      if (screenshotDir) await panel.screenshot({ path: screenshotDir + "/canvas-agent-" + name + ".png", animations: "disabled" });
+      assert.equal(await process.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
+    };
+    await params.click();
+    await process.getByText(/GPT Image 2/).waitFor();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await capture("run-settings");
+    await toggle.click();
+    await process.getByRole("progressbar", { name: "执行计划完成进度" }).waitFor();
+    assert.equal(await params.getAttribute("aria-expanded"), "true");
+    await params.click();
+    await update({ status: "success", text: "主视觉和视频已经生成。海报保留了四版构图，视频沿用了同一组海盐蓝和暖白色调。", elapsedMs: 96000, trace: [{ ...operation, status: "success" }],
+      mediaSubmissions: [image, { id: "trailer", title: "产品宣传片", type: "video", task_id: "video-job", generation_video_model: "Seedance 2.0", generation_video_size: "16:9", generation_video_seconds: 10, generation_video_resolution: "1080P", generation_video_audio: true }],
+      canvasChanges: [{ id: "poster", kind: "node", label: "海报主视觉", action: "updated" }, { id: "trailer", kind: "node", label: "产品宣传片", action: "added" }],
+      followUpActions: [{ title: "调整海报构图", prompt: "调整海报构图" }, { title: "创建竖屏版本", prompt: "创建竖屏版本" }],
+    }, "success");
+    await panel.getByText(/主视觉和视频已经生成/).waitFor();
+    await params.click();
+    await process.getByText(/Seedance 2.0/).waitFor();
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await capture("result-settings");
+    await params.click();
+    await panel.getByRole("button", { name: /画布改动/ }).click();
+    await panel.getByRole("button", { name: "定位到海报主视觉", exact: true }).waitFor();
+    await capture("result-changes");
+    await panel.getByRole("button", { name: "定位到海报主视觉", exact: true }).click();
+    assert.deepEqual(errors, []);
+  } finally { await context.close(); }
+}
+
 try {
+  if (process.argv.includes("--execution-parameters-only")) { await verifyExecutionParameters(); await browser.close(); process.exit(0); }
+  if (process.argv.includes("--learning-only")) { await verifyLearning(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--ranges")) { await verifyCanvasRanges(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--canvas-six")) { await verifyCanvasSix(); await browser.close(); process.exit(0); }
   if (process.argv.includes("--creative-reuse-only")) { await verifyCreativeReuse(); await browser.close(); process.exit(0); }
@@ -1319,7 +1439,10 @@ async function verifyComposerLayout() {
           return { left: outer.left + parseFloat(style.paddingLeft), right: outer.right - parseFloat(style.paddingRight), scroll: toolbar.scrollWidth, width: toolbar.clientWidth, items };
         });
         assert.ok(bounds.scroll <= bounds.width + 1, `no overflow at ${width}: ${JSON.stringify(bounds)}`);
-        assert.equal(bounds.items.length, 7);
+        assert.equal(bounds.items.length, 5);
+        const mode = page.getByRole('button', { name: 'Agent 模式：自动生成', exact: true });
+        assert.equal(await mode.innerText(), '自动生成', 'the mode label stays visible on narrow panels');
+        assert.equal(await mode.locator('svg').count(), 1, 'only the dropdown arrow remains');
         assert.equal(bounds.items[0].label, "添加 Agent 资产");
         assert.equal(bounds.items.at(-1).label, "发送");
         assert.ok(Math.abs(bounds.items[0].left - bounds.left) <= 1, 'add assets stays on the left');
@@ -1328,40 +1451,53 @@ async function verifyComposerLayout() {
         assert.ok(bounds.items.every(item => Math.abs(item.center - bounds.items[0].center) <= 1), 'all controls stay on one line');
         for (let i = 1; i < bounds.items.length; i++) {
           assert.ok(bounds.items[i].left >= bounds.items[i - 1].right - 1, `controls never overlap: ${width} ${JSON.stringify(bounds)}`);
-          if (i > 1) assert.ok(bounds.items[i].left - bounds.items[i - 1].right <= 7, 'all tools stay together beside send');
+          if (i !== 2) assert.ok(bounds.items[i].left - bounds.items[i - 1].right <= 7, 'mode stays beside add, model and context stay beside send');
         }
-        for (const button of [chooser, page.getByRole('button', { name: /^Agent 模式：/ })]) {
+        assert.equal(await mode.evaluate(el => el.offsetHeight), await chooser.evaluate(el => el.offsetHeight), 'selectors share the same height');
+        for (const button of [chooser, mode]) {
           assert.equal(await button.evaluate(el => { const style = getComputedStyle(el); return parseFloat(style.borderTopWidth) > 0 && style.borderTopColor !== 'rgba(0, 0, 0, 0)'; }), true, 'text selectors have a visible outline');
         }
         assert.equal(await page.getByRole('button', { name: '查看上下文', exact: true }).innerText(), '');
       };
-      if (screenshotDir) await page.locator('[data-agent-composer]').screenshot({ path: `${screenshotDir}/check-${width}.png` });
+      if (screenshotDir) await page.locator('[data-agent-input-area]').screenshot({ path: `${screenshotDir}/check-${width}.png` });
       await verify();
+      const notice = page.locator('[data-agent-message-scroll] [data-model-change]');
+      assert.equal(await notice.count(), 0, 'loading a session is silent');
       const initialBounds = await chooser.boundingBox();
       await chooser.click();
       assert.equal(await page.getByRole('button', { name: 'Agent 对话模型', exact: true }).evaluate(el => el.offsetHeight), await chooser.evaluate(el => el.offsetHeight), 'inner model selector matches the toolbar height');
       assert.equal(await page.getByRole('button', { name: '恢复自动思考', exact: true }).count(), 0);
-      for (const effort of ['低', '中', '高', '自动']) {
+      assert.equal(await page.getByRole('button', { name: '自动', exact: true }).count(), 0);
+      for (const effort of ['低', '中', '高', '低']) {
         await page.getByRole('button', { name: effort, exact: true }).click();
         await page.getByRole('button', { name: effort, exact: true, pressed: true }).waitFor();
+        if (effort === '高') {
+          await notice.getByText('推理强度已从 中 调整为 高', { exact: true }).waitFor({ timeout: 3000 });
+          await page.getByRole('button', { name: effort, exact: true }).click();
+          assert.equal(await notice.count(), 2, 'reselecting the same effort does not append a third record');
+        }
         const bounds = await chooser.boundingBox();
         assert.ok(Math.abs(bounds.width - initialBounds.width) <= 1, 'changing effort never resizes the model button');
         assert.ok(Math.abs(bounds.x - initialBounds.x) <= 1, 'changing effort never moves the model button');
       }
       await page.keyboard.press('Escape');
+      await page.locator('[data-canvas-agent-panel] [data-model-change]').getByText('推理强度已从 高 调整为 低', { exact: true }).waitFor({ timeout: 3000 });
       assert.match(await page.getByRole('button', { name: '查看上下文', exact: true }).getAttribute('data-tooltip'), /上下文用量：.+%/);
       if (screenshotDir) {
         await page.locator('[data-canvas-agent-panel]').screenshot({ path: `${screenshotDir}/composer-${width}.png` });
-        await page.locator('[data-agent-composer]').screenshot({ path: `${screenshotDir}/toolbar-${width}.png` });
+        await page.locator('[data-agent-input-area]').screenshot({ path: `${screenshotDir}/toolbar-${width}.png` });
       }
       const toolbar = page.locator('[data-canvas-agent-composer-toolbar]');
-      await toolbar.getByRole('button', { name: '图片和视频模型', exact: true }).click();
+      const settings = page.locator('[data-canvas-agent-toolbar]').getByRole('group', { name: 'Agent 设置' });
+      await settings.getByRole('button', { name: '图片和视频模型', exact: true }).click();
       for (const name of ['图片模型', '视频模型']) assert.equal(await page.getByRole('button', { name, exact: true }).evaluate(el => el.offsetHeight), await chooser.evaluate(el => el.offsetHeight), 'media model selectors match the toolbar height');
       if (screenshotDir && width === 420) await page.locator('[aria-label="媒体模型设置"]').screenshot({ path: `${screenshotDir}/media-models.png` });
       await page.getByRole('button', { name: '图片模型', exact: true }).click();
       await page.getByRole('combobox', { name: '搜索模型', exact: true }).waitFor();
-      await page.keyboard.press('Escape'); await page.keyboard.press('Escape');
-      await toolbar.getByRole('button', { name: '创作技能', exact: true }).click();
+      await page.getByRole('option').filter({ has: page.getByText('image-b', { exact: true }) }).click();
+      assert.equal(await page.locator('[data-model-change=model]').count(), 0);
+      await page.keyboard.press('Escape');
+      await settings.getByRole('button', { name: '创作技能', exact: true }).click();
       await page.getByRole('button', { name: '管理', exact: true }).waitFor();
       await page.keyboard.press('Escape');
       await toolbar.getByRole('button', { name: '添加 Agent 资产', exact: true }).click();
@@ -1374,6 +1510,7 @@ async function verifyComposerLayout() {
         await page.getByRole('slider', { name: '思考强度', exact: true }).focus();
         await page.keyboard.press('End');
         await page.getByRole('button', { name: '高', exact: true, pressed: true }).waitFor();
+        await notice.getByText('推理强度已从 低 调整为 高', { exact: true }).waitFor({ timeout: 3000 });
         await page.mouse.move(20, 80);
         if (screenshotDir) {
           await page.screenshot({ path: `${screenshotDir}/model-reasoning.png` });
@@ -1383,6 +1520,41 @@ async function verifyComposerLayout() {
         await page.setViewportSize({ width: 390, height: 844 });
         await verify();
         if (screenshotDir) await page.screenshot({ path: `${screenshotDir}/composer-mobile.png` });
+        assert.equal(await page.locator('[data-agent-input-area] [data-model-change]').count(), 0);
+        const changes = await notice.allTextContents();
+        assert.equal(changes.length, 4);
+        await page.locator('[data-agent-composer-scroll] [contenteditable=true][role=textbox]').fill('下一轮继续检查海报');
+        const releaseSave = f.pauseSaves();
+        const saving = page.waitForRequest(req => req.method() === "PUT" && new URL(req.url()).pathname === "/api/canvas");
+        await page.locator('[data-agent-send]').click();
+        await saving;
+        assert.equal(await page.locator('[data-model-change=model]').count(), 0, "saving a message is not a dispatch");
+        const releaseRun = f.pauseRuns();
+        const dispatched = page.waitForRequest(req => req.method() === "POST" && req.url().includes("/api/canvas/agent-runs"));
+        releaseSave();
+        await dispatched;
+        changes.push('图片模型已从 image-a 切换为 image-b');
+        await notice.getByText(changes.at(-1), { exact: true }).waitFor({ timeout: 4000 });
+        assert.deepEqual(await notice.allTextContents(), changes);
+        releaseRun();
+        const next = page.locator('[data-agent-message]').filter({ hasText: '下一轮继续检查海报' });
+        await next.waitFor();
+        assert.ok((await notice.last().boundingBox()).y < (await next.boundingBox()).y);
+        await page.waitForFunction(() => document.querySelector('button[aria-label="新对话"]')?.disabled === false);
+        assert.ok(!JSON.stringify(f.requests.find(item => item.kind === 'run').body).includes('推理强度已从'));
+        await page.reload();
+        await next.waitFor();
+        assert.deepEqual(await notice.allTextContents(), changes, 'changes stay in their original turn after reload');
+        await page.getByRole('button', { name: '新对话', exact: true }).click();
+        const starter = page.getByRole('button', { name: /拆解视频分镜/ });
+        await starter.waitFor();
+        const submitted = f.requests.filter(item => item.kind === "run").length;
+        await starter.click();
+        const draft = page.locator('[data-agent-composer-scroll] [contenteditable=true][role=textbox]');
+        await page.waitForFunction(() => document.activeElement?.getAttribute("contenteditable") === "true");
+        assert.match(await draft.innerText(), /15 秒短片/);
+        assert.equal(f.requests.filter(item => item.kind === "run").length, submitted, "a starter only fills the draft");
+        assert.equal(await notice.count(), 0);
       }
       assert.deepEqual(f.errors, []);
     } finally { await f.context.unrouteAll({ behavior: 'ignoreErrors' }); await f.context.close(); }
@@ -1423,6 +1595,7 @@ async function verifyModeMenu() {
       const selected = menu.getByRole('menuitemradio', { checked: true });
       const unselected = menu.getByRole('menuitemradio', { checked: false }).first();
       await selected.waitFor();
+      assert.equal(await menu.getByRole('menuitemradio').locator('svg').count(), 1, 'only the selection checkmark remains');
       const selectedStyle = await selected.evaluate(el => ({ color: getComputedStyle(el).color, background: getComputedStyle(el).backgroundColor, shadow: getComputedStyle(el).boxShadow }));
       assert.equal(selectedStyle.color, await unselected.evaluate(el => getComputedStyle(el).color), 'selection retains normal text colors');
       assert.equal(selectedStyle.shadow, 'none', 'checked menu items use the check indicator without an extra outline');

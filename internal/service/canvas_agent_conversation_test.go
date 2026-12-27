@@ -18,7 +18,7 @@ func TestCanvasAgentConversationIsOneSmallStreamingTurnWithoutMediaRecovery(t *t
 	release := make(chan struct{})
 	svc, identity, doc, req := agentFixture(t, func(ctx context.Context, _ Identity, r AgentModelRequest) (map[string]any, error) {
 		calls.Add(1)
-		if r.Metadata["tools"] != nil || r.Metadata["stream"] != true || r.Metadata["reasoning_enabled"] != false {
+		if r.Metadata["tools"] != nil || r.Metadata["stream"] != true || r.Metadata["reasoning_enabled"] != nil || r.Metadata["reasoning_effort"] != nil {
 			t.Errorf("heavy conversation metadata: %v", r.Metadata)
 		}
 		if len(agentJSON(r.Messages)) > 12000 || strings.Contains(agentJSON(r.Messages), "OLD_TOOL_SECRET") {
@@ -175,7 +175,9 @@ func TestCanvasAgentReadOnlyUsesOnlyAdmittedToolsAndRejectsMutation(t *testing.T
 			name := util.Clean(util.StringMap(tool["function"])["name"])
 			names = append(names, name)
 		}
-		want := slices.Clone(canvasAgentReadOnlyTools)
+		want := slices.DeleteFunc(slices.Clone(canvasAgentReadOnlyTools), func(name string) bool {
+			return name == "search_assets" || name == "search_prompts"
+		})
 		slices.Sort(names)
 		slices.Sort(want)
 		if !slices.Equal(names, want) {

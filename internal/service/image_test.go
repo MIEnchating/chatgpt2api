@@ -341,13 +341,9 @@ func TestImageServiceUsesSameOriginPathsWhenBaseURLIsEmpty(t *testing.T) {
 func TestImageServiceRollsBackWhenContextIsCanceledAfterMetadataSave(t *testing.T) {
 	config := testImageConfig{root: t.TempDir()}
 	backend := newTestStorageBackend(t)
-	documents, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatal("test backend does not support JSON documents")
-	}
 	ctx, cancel := context.WithCancel(context.Background())
 	service := NewImageService(config, &cancelAfterImageMetadataSaveBackend{
-		Backend: backend, JSONDocumentBackend: documents, cancel: cancel,
+		Backend: backend, JSONDocumentBackend: backend, cancel: cancel,
 	})
 
 	if _, err := service.SaveImageBytes(ctx, testPNGBytes(t, 8, 8), "", "owner", "Owner"); !errors.Is(err, context.Canceled) {
@@ -360,11 +356,7 @@ func TestImageServiceRollsBackWhenContextIsCanceledAfterMetadataSave(t *testing.
 	if len(entries) != 0 {
 		t.Fatalf("canceled image save left image data: %#v", entries)
 	}
-	prefixes, ok := backend.(storage.JSONDocumentPrefixBackend)
-	if !ok {
-		t.Fatal("test backend does not support JSON document prefixes")
-	}
-	metadata, err := prefixes.ListJSONDocuments("image_metadata/")
+	metadata, err := backend.ListJSONDocuments("image_metadata/")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,9 +365,9 @@ func TestImageServiceRollsBackWhenContextIsCanceledAfterMetadataSave(t *testing.
 	}
 }
 
-func TestImageServiceListImagesReturnsDimensionsWithoutGeneratingThumbnails(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
+func newSampleImageConfig(t *testing.T) testImageConfig {
+	t.Helper()
+	config := testImageConfig{root: t.TempDir()}
 	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
 	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
 		t.Fatalf("MkdirAll() error = %v", err)
@@ -383,6 +375,11 @@ func TestImageServiceListImagesReturnsDimensionsWithoutGeneratingThumbnails(t *t
 	if err := writeTestPNG(imagePath); err != nil {
 		t.Fatalf("writeTestPNG() error = %v", err)
 	}
+	return config
+}
+
+func TestImageServiceListImagesReturnsDimensionsWithoutGeneratingThumbnails(t *testing.T) {
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	result := requireImageList(t, service, "http://127.0.0.1:8000", "", "", allImages)
@@ -417,15 +414,7 @@ func TestImageServiceListImagesReturnsDimensionsWithoutGeneratingThumbnails(t *t
 }
 
 func TestImageServiceEnsureThumbnailCreatesJPEGThumbnails(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	service.EnsureThumbnails([]string{"2026/04/29/sample.png"})
@@ -504,15 +493,7 @@ func TestImageServiceEnsureThumbnailsKeepsLargeImageThumbnailSmall(t *testing.T)
 }
 
 func TestImageServiceEnsureThumbnailsCreatesCachedThumbnailFromImageURL(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	service.EnsureThumbnails([]string{"http://127.0.0.1:8000/images/2026/04/29/sample.png"})
@@ -536,15 +517,7 @@ func TestImageServiceEnsureThumbnailsCreatesCachedThumbnailFromImageURL(t *testi
 }
 
 func TestImageServiceEnsureThumbnailsReusesFreshThumbnail(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	service.EnsureThumbnails([]string{"2026/04/29/sample.png"})
@@ -565,15 +538,7 @@ func TestImageServiceEnsureThumbnailsReusesFreshThumbnail(t *testing.T) {
 }
 
 func TestImageServiceEnsureThumbnailsRegeneratesStaleThumbnail(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	service.EnsureThumbnails([]string{"2026/04/29/sample.png"})
@@ -594,15 +559,7 @@ func TestImageServiceEnsureThumbnailsRegeneratesStaleThumbnail(t *testing.T) {
 }
 
 func TestImageServiceEnsureThumbnailsRefreshesInvalidMetadata(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	service.EnsureThumbnails([]string{"2026/04/29/sample.png"})
@@ -626,15 +583,7 @@ func TestImageServiceEnsureThumbnailsRefreshesInvalidMetadata(t *testing.T) {
 }
 
 func TestImageServiceEnsureThumbnailsHandlesConcurrentSameImage(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	var wg sync.WaitGroup
@@ -659,15 +608,7 @@ func TestImageServiceEnsureThumbnailsHandlesConcurrentSameImage(t *testing.T) {
 }
 
 func TestImageServiceDeleteImagesRemovesOriginalAndThumbnail(t *testing.T) {
-	root := t.TempDir()
-	config := testImageConfig{root: root}
-	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
-	if err := os.MkdirAll(filepath.Dir(imagePath), 0o755); err != nil {
-		t.Fatalf("MkdirAll() error = %v", err)
-	}
-	if err := writeTestPNG(imagePath); err != nil {
-		t.Fatalf("writeTestPNG() error = %v", err)
-	}
+	config := newSampleImageConfig(t)
 
 	service := NewImageService(config)
 	service.EnsureThumbnails([]string{"2026/04/29/sample.png"})
@@ -683,6 +624,7 @@ func TestImageServiceDeleteImagesRemovesOriginalAndThumbnail(t *testing.T) {
 	if result["deleted"] != 1 || result["missing"] != 0 {
 		t.Fatalf("DeleteImages() = %#v", result)
 	}
+	imagePath := filepath.Join(config.ImagesDir(), "2026", "04", "29", "sample.png")
 	if _, err := os.Stat(imagePath); !os.IsNotExist(err) {
 		t.Fatalf("original still exists, stat error = %v", err)
 	}
@@ -869,17 +811,7 @@ func TestImageServicePublicVisibility(t *testing.T) {
 func TestImageServiceMergesConcurrentMetadataUpdates(t *testing.T) {
 	root := t.TempDir()
 	config := testImageConfig{root: filepath.Join(root, "files")}
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(root, "shared-image-metadata.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	seed := NewImageService(config, backendA)
 	imageURL, err := seed.SaveImageBytes(context.Background(), testPNGBytes(t, 32, 24), "https://image.example.test", "owner", "Owner")
@@ -926,17 +858,7 @@ func TestImageServiceMergesConcurrentMetadataUpdates(t *testing.T) {
 func TestImageServiceCleanupRechecksVisibilityAfterMetadataConflict(t *testing.T) {
 	root := t.TempDir()
 	config := testImageConfig{root: filepath.Join(root, "files")}
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(root, "shared-cleanup.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	seed := NewImageService(config, backendA)
 	imageURL, err := seed.SaveImageBytes(context.Background(), testPNGBytes(t, 24, 24), "https://image.example.test", "owner", "Owner")
@@ -1040,13 +962,9 @@ func TestImageServiceRecordGeneratedImageMetadataReturnsStorageError(t *testing.
 	}
 
 	backend := newTestStorageBackend(t)
-	documents, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatal("test backend does not support JSON documents")
-	}
 	wantErr := errors.New("metadata storage unavailable")
 	service := NewImageService(config, &failingImageMetadataBackend{
-		Backend: backend, documents: documents, err: wantErr,
+		Backend: backend, documents: backend, err: wantErr,
 	})
 
 	err := service.RecordGeneratedImageMetadata([]string{rel}, "linuxdo:123", "alice", ImageVisibilityPrivate)
@@ -1245,7 +1163,6 @@ func TestImageServiceReferenceReplacementRollsBackWhenMetadataSaveFails(t *testi
 func TestImageServiceReferenceReplacementPreservesCommittedFilesAfterSaveError(t *testing.T) {
 	config := testImageConfig{root: t.TempDir()}
 	backend := newTestStorageBackend(t)
-	documents := backend.(storage.JSONDocumentBackend)
 	service := NewImageService(config, backend)
 	imageURL, err := service.SaveImageBytes(context.Background(), testPNGBytes(t, 32, 24), "", "owner", "Owner")
 	if err != nil {
@@ -1259,7 +1176,7 @@ func TestImageServiceReferenceReplacementPreservesCommittedFilesAfterSaveError(t
 	}
 	wantErr := errors.New("commit response was lost")
 	service.store = &myAssetCommitThenFailDocumentSaveBackend{
-		Backend: backend, JSONDocumentBackend: documents,
+		Backend: backend, JSONDocumentBackend: backend,
 		documentName: imageOwnerDocumentName(ref.rel), failNext: 1, err: wantErr,
 	}
 	newData := testPNGBytes(t, 10, 10)

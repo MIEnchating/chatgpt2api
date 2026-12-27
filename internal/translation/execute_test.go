@@ -400,7 +400,9 @@ func TestTransformBoundsResponsesDownloadsAndRuleOutput(t *testing.T) {
 	t.Run("rule output and source size", func(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, `{"a":1}`) }))
 		defer server.Close()
-		e := newEngine(t, server, `{models:{custom:{POST:{url:"/x"},result:()=>"x".repeat(33<<20)}}}`, nil)
+		// Reuse a short string so the serialized result exceeds 32 MiB without
+		// spending the expression timeout building one huge string in the VM.
+		e := newEngine(t, server, `{models:{custom:{POST:{url:"/x"},result:()=>Array(1024).fill("x".repeat(32<<10))}}}`, nil)
 		if _, err := e.Execute(context.Background(), "image", nil); err == nil || !strings.Contains(err.Error(), "转换结果超过") {
 			t.Fatalf("oversized rule output accepted: %v", err)
 		}

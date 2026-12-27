@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { readFileSync } from "node:fs";
+import { sourceFile, sourceHandler } from "./source-fixtures.mjs";
 import ts from "typescript";
 
 import { formatCanvasVideoTime } from "../src/app/canvas/canvas-video-time.ts";
@@ -13,7 +13,7 @@ test("canvas video preview formats time like the reference player", () => {
 });
 
 test("node playback and preview controls keep their clicks outside node dragging", () => {
-  const source = ts.createSourceFile("canvas-video-player.tsx", readFileSync(new URL("../src/app/canvas/canvas-video-player.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/canvas-video-player.tsx");
   const component = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "CanvasVideoNodePlayer");
   const playback = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "toggleVideoPlayback");
   const code = ts.transpileModule(playback.getText(source) + "\n" + component.getText(source).replace(/^export\s+/, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.React } }).outputText;
@@ -38,11 +38,10 @@ test("node playback and preview controls keep their clicks outside node dragging
 });
 
 test("video play cancellation is quiet while actual playback failures remain visible", async () => {
-  const source = ts.createSourceFile("canvas-video-player.tsx", readFileSync(new URL("../src/app/canvas/canvas-video-player.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  const helper = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "toggleVideoPlayback");
-  const code = ts.transpileModule(helper.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const messages = [];
-  const toggle = new Function("toast", `${code}; return toggleVideoPlayback;`)({ error: (message) => messages.push(message) });
+  const toggle = sourceHandler("../src/app/canvas/canvas-video-player.tsx", "toggleVideoPlayback", {
+    toast: { error: (message) => messages.push(message) },
+  });
   await toggle(null);
   await toggle({ paused: true, play: async () => { throw new DOMException("Interrupted by pause", "AbortError"); } });
   assert.deepEqual(messages, []);

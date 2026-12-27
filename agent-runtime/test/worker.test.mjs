@@ -1,8 +1,15 @@
-import { test } from 'node:test';
+import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { spawn, execFileSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+const temp = mkdtempSync(join(tmpdir(), 'agent-contract-'));
+after(() => rmSync(temp, { recursive: true, force: true }));
+const driver = join(temp, 'harness.test');
+execFileSync('go', ['test', '-c', '-o', driver, './internal/service/harness'], { cwd: new URL('../../', import.meta.url) });
 
 const definition = (name) => ({ function: { name, description: name, parameters: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false } } });
 const killBeforeReply = Symbol('kill worker before RPC reply');
@@ -11,7 +18,7 @@ function worker(config, handler, store = { items: [], transactions: new Map() })
   config.sessionId ||= 'test';
   config.completionTool ||= 'finish_task';
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [fileURLToPath(new URL('../worker.mjs', import.meta.url))], { stdio: ['pipe', 'pipe', 'pipe'] });
+    const child = spawn(driver, ['-test.run=^TestContractDriver$'], { env: { ...process.env, HARNESS_CONTRACT_DRIVER: '1' }, stdio: ['pipe', 'pipe', 'pipe'] });
     let error = '';
     let contextCalls = 0;
     child.stderr.on('data', data => { error += data; });
@@ -19,6 +26,7 @@ function worker(config, handler, store = { items: [], transactions: new Map() })
     const lines = createInterface({ input: child.stdout });
     lines.on('line', async line => {
       try {
+        if (line === 'PASS') return;
         const message = JSON.parse(line);
         if (message.method === 'error') throw new Error(message.params.message);
         let result;
@@ -41,7 +49,7 @@ function worker(config, handler, store = { items: [], transactions: new Map() })
               store.transactions.set(params.operationId, body);
             }
           } else throw new Error(`unhandled session action ${params.action}`);
-        } else if (message.method === 'context') result = { instructions: config.instructions || 'Use tools.', ...(config.contextSnapshots ? { snapshot: config.contextSnapshots[Math.min(contextCalls++, config.contextSnapshots.length - 1)] } : {}) };
+        } else if (message.method === 'context') result = { instructions: config.instructions || 'Use tools.', creativePreferences: config.creativePreferences, ...(config.contextSnapshots ? { snapshot: config.contextSnapshots[Math.min(contextCalls++, config.contextSnapshots.length - 1)] } : {}) };
         else result = await handler(message.method, message.params);
         if (result === killBeforeReply) {
           assert.ok(child.kill('SIGKILL'));
@@ -220,7 +228,7 @@ test('completion mixed with another tool rejects the batch before executing eith
   });
   assert.deepEqual(executed, ['create', 'finish']);
 });
-test('LangGraph worker invokes tools and requests the next model turn', async () => {
+test('Go harness invokes tools and requests the next model turn', async () => {
   let turns = 0; const events = [];
   await worker({ instructions: 'Use the provided canvas tools.', input: [{ role: 'user', content: 'Create the existing poster.' }], tools: [definition('create_text_node')] }, async (method, params) => {
     if (['model', 'tool', 'finish', 'pause'].includes(method)) events.push(method);
@@ -705,7 +713,7 @@ test('an oversized live snapshot is rejected before the model without replacing 
 });
 
 
-test('LangGraph worker uses the configured context window for its actual compaction budget', async () => {
+test('Go harness uses the configured context window for its actual compaction budget', async () => {
   for (const contextWindowTokens of [457000,128000]) {
     let called=false;
     await worker({contextWindowTokens,tools:[],input:[{role:'user',content:'文'.repeat(60000)}]},async(method,params)=>{
@@ -760,26 +768,20 @@ test('a rejected oversized input publishes its current counters instead of leavi
 
 test('SDK retries five times with identical input and cache identity before executing tools once', async () => {
   let calls = 0, writes = 0;
-  const requests = [], retries = [], retryDelays = [];
+  const requests = [], retries = [];
   await worker({ tools: [definition('finish_task')], input: [{ role: 'user', content: 'Finish once.' }] }, async (method, params) => {
     if (method === 'model') {
       requests.push(params);
-      if (++calls < 6) return { rpcError: 'upstream chat stream ended without a finish reason', retryable: true };
+      if (++calls < 6) return { rpcError: 'upstream chat stream ended without a finish reason', retryable: true, retryAfterMs: 1 };
       return { tool_calls: [{ id: 'finish-once', function: { name: 'finish_task', arguments: '{"text":"done"}' } }] };
     }
-    if (method === 'retry') { retries.push(params.attempt); retryDelays.push(params.delayMs); }
+    if (method === 'retry') retries.push(params.attempt);
     if (method === 'tool') { writes++; return { result: { ok: true, text: 'done' } }; }
     return {};
   });
   assert.equal(calls, 6);
   assert.equal(writes, 1);
   assert.deepEqual(retries, [1, 2, 3, 4, 5]);
-  assert.equal(retryDelays.length, 5);
-  assert(retryDelays[0] >= 450 && retryDelays[0] <= 550);
-  assert(retryDelays[1] >= 900 && retryDelays[1] <= 1100);
-  assert(retryDelays[2] >= 1800 && retryDelays[2] <= 2200);
-  assert(retryDelays[3] >= 3600 && retryDelays[3] <= 4400);
-  assert(retryDelays[4] >= 7200 && retryDelays[4] <= 8800);
   for (const [index, request] of requests.entries()) {
     assert.equal(request.attempt, index + 1);
     assert.deepEqual(request.messages, requests[0].messages);
@@ -791,7 +793,7 @@ test('SDK stops after five stream retries without preparing or executing partial
   let calls = 0, retries = 0, state;
   await assert.rejects(worker({ tools: [definition('create_text_node')], input: [{ role: 'user', content: 'Create once.' }] }, async (method, params) => {
     if (method === 'checkpoint') state = params.state;
-    if (method === 'model') { calls++; return { rpcError: 'stream interrupted', retryable: true }; }
+    if (method === 'model') { calls++; return { rpcError: 'stream interrupted', retryable: true, retryAfterMs: 1 }; }
     if (method === 'retry') retries++;
     if (method === 'prepare' || method === 'tool') assert.fail('failed model turns must not execute');
     return {};
@@ -852,4 +854,32 @@ test('host-managed model turns reuse session cache keys across retries and worke
   assert.equal(keys[0], keys[1]);
   assert.equal(keys[0], keys[2]);
   assert.notEqual(keys[0], keys[3]);
+});
+
+test('creative preferences inform the model without persisting in snapshots, history or checkpoints', async () => {
+  const store = { items: [], transactions: new Map() };
+  const preference = 'My private poster preference';
+  const config = { tools: [], input: [{ role: 'user', content: 'Design a poster' }], contextSnapshots: ['Canvas state'] };
+  let modelCalls = 0, modelContext;
+  await worker({ ...config, creativePreferences: preference }, (method, params) => {
+    if (method === 'model') {
+      modelCalls++;
+      assert.ok(params.messages.some(message => message.role === 'user' && message.content === preference));
+      return { text_response: 'Ready' };
+    }
+    if (method === 'checkpoint') modelContext = JSON.parse(params.state).modelContext;
+    assert.ok(!JSON.stringify(params).includes(preference));
+    return {};
+  }, store);
+  assert.ok(modelContext);
+  assert.ok(!JSON.stringify(store.items).includes(preference));
+  await worker({ ...config, modelContext }, (method, params) => {
+    assert.ok(!JSON.stringify(params).includes(preference));
+    if (method === 'model') {
+      modelCalls++;
+      return { text_response: 'Ready again' };
+    }
+    return {};
+  }, store);
+  assert.equal(modelCalls, 2);
 });

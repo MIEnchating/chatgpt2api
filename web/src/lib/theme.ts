@@ -1,6 +1,7 @@
+import { readBrowserPreference, writeBrowserPreference } from "./browser-preferences";
+
 export type ColorTheme = "light" | "dark";
 
-const COLOR_THEME_STORAGE_KEY = "chatgpt2api:color-theme";
 export const COLOR_THEME_CHANGE_EVENT = "chatgpt2api:color-theme-change";
 
 type ThemeTransitionOptions = {
@@ -23,14 +24,8 @@ export function getPreferredColorTheme(): ColorTheme {
     return "light";
   }
 
-  try {
-    const storedTheme = window.localStorage.getItem(COLOR_THEME_STORAGE_KEY);
-    if (storedTheme === "light" || storedTheme === "dark") {
-      return storedTheme;
-    }
-  } catch {
-    return "light";
-  }
+  const storedTheme = readBrowserPreference("colorTheme");
+  if (storedTheme === "light" || storedTheme === "dark") return storedTheme;
 
   return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
@@ -90,9 +85,5 @@ export function applyColorTheme(theme: ColorTheme, options: ThemeTransitionOptio
 }
 
 export function saveColorTheme(theme: ColorTheme) {
-  try {
-    window.localStorage.setItem(COLOR_THEME_STORAGE_KEY, theme);
-  } catch {
-    // The theme still applies for the current page even when storage is unavailable.
-  }
+  writeBrowserPreference("colorTheme", theme);
 }

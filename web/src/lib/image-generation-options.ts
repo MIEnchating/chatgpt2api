@@ -30,6 +30,17 @@ export function normalizeImageGenerationOptions(value: unknown): ImageGeneration
   };
 }
 
+export function reusableImageOptions(value: ImageGenerationOptions | undefined, format?: string) {
+  const options = normalizeImageGenerationOptions(value);
+  delete options.markup;
+  delete options.image_task;
+  if (format !== "gif") {
+    delete options.frame_count;
+    delete options.frame_duration_ms;
+  }
+  return options;
+}
+
 export function imageGenerationRequestOptions(model: string, format: string | undefined, options: ImageGenerationOptions | undefined, edit: boolean) {
   const google = googleImageCapabilities(model);
   if (google.enabled) {

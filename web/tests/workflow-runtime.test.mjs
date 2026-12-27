@@ -16,6 +16,7 @@ import {
   resolveWorkflowRuntime,
   resolveWorkflowTextModel,
   workflowGenerationDefaultsFromPreferences,
+  workflowSeriesTargetCount,
 } from "../src/app/workflows/workflow-runtime.ts";
 import {
   mergeWorkflowTaskProgress,
@@ -94,6 +95,8 @@ test("workflow defaults come from account workbench preferences", () => {
     model: "gpt-image-1.5",
     quality: "high",
     size: "2048x1152",
+    image_resolution: "2k",
+    output_format: "png",
     count: "3",
   });
 });
@@ -143,6 +146,8 @@ test("new workflow inherits image settings but keeps the personal API mode", () 
     api_mode: "responses",
     quality: "high",
     size: "2048x1152",
+    image_resolution: "2k",
+    output_format: "png",
     count: "3",
   });
   assert.equal(workflow.config.image_model, "gemini-3-pro-image-preview");
@@ -162,6 +167,14 @@ test("multi-image workflow contains reference planning parameters", () => {
   assert.equal(workflow.series_config.review_required, true);
   assert.equal(workflow.series_config.concurrency, "3");
   assert.match(workflow.series_config.prompt_instruction, /封面图/);
+});
+
+test("series action and prompt planning use the same bounded image count", () => {
+  const workflow = createBlankWorkflow(models, preferences, "multi_image_series");
+  for (const [input, expected] of [["3", 3], ["31", 20], ["-1", 1], ["2.8", 3]]) {
+    workflow.series_config.target_count = input;
+    assert.equal(workflowSeriesTargetCount(workflow), expected);
+  }
 });
 
 test("product detail workflow is ready for template-driven generation", () => {
@@ -661,4 +674,19 @@ test("workflow normalization and execution retain image quality, format and fram
   assert.equal(runtime.quality, "max");
   assert.equal(runtime.output_format, "gif");
   assert.deepEqual(runtime.image_options, workflow.config.image_options);
+});
+
+test("workflow keeps model-specific image controls through save and execution", () => {
+  const settings = { ...preferences.workbench, image_output_format: "webp", image_output_compression: "0",
+    image_options: { background: "opaque", markup: "data:image/png;base64,abc", image_task: "upscale" } };
+  const prefs = { ...preferences, image_model_settings: { [preferences.default_image_model]: settings } };
+  const workflow = createBlankWorkflow(models, prefs, "single_image", workflowGenerationDefaultsFromPreferences(prefs));
+  const saved = normalizeWorkflow(JSON.parse(JSON.stringify(workflow)), models, prefs);
+  const runtime = resolveWorkflowRuntime(saved, models, prefs);
+  assert.equal(runtime.output_compression, 0);
+  assert.equal(runtime.output_format, "webp");
+  assert.equal(runtime.image_resolution, "2k");
+  assert.deepEqual(runtime.image_options, { background: "opaque" });
+  saved.config.output_format = "png";
+  assert.equal(normalizeWorkflow(saved, models, prefs).config.output_compression, undefined);
 });

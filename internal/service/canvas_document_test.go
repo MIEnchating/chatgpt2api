@@ -767,7 +767,7 @@ func exerciseCanvasAgentHistoryStorage(t *testing.T, backend storage.Backend, da
 		t.Fatal(err)
 	}
 	const transcriptTail = "Detail stored in the transcript blocks."
-	transcript := strings.Repeat("Long history retained. ", 5000) + transcriptTail
+	transcript := strings.Repeat("Long history retained. ", 3100) + transcriptTail
 	var sessions []map[string]any
 	for i := 0; i < 30; i++ {
 		sessions = append(sessions, map[string]any{"id": fmt.Sprintf("session-%d", i), "messages": []map[string]any{{"id": "reply", "role": "assistant", "text": transcript}}})
@@ -775,6 +775,9 @@ func exerciseCanvasAgentHistoryStorage(t *testing.T, backend storage.Backend, da
 	doc.AgentSessions, err = json.Marshal(sessions)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(doc.AgentSessions) <= canvasDocumentMaxBytes {
+		t.Fatal("history fixture must exceed the inline document limit")
 	}
 	doc.ActiveAgentSessionID = "session-29"
 	saved, err := svc.SaveAtRevision("history-owner", doc)
@@ -890,8 +893,18 @@ func exerciseCanvasAgentHistoryStorage(t *testing.T, backend storage.Backend, da
 			t.Fatal("stale cursor accepted", err)
 		}
 	})
+	// Keep the active and edited sessions multi-chunk. The other 28 only
+	// need distinct bodies to verify retention, deletion and receipt filtering.
+	editSource := saved
+	for i := 1; i < len(sessions)-1; i++ {
+		sessions[i]["messages"] = []map[string]any{{"id": "reply", "role": "assistant", "text": fmt.Sprintf("Archived reply %d", i)}}
+	}
+	editSource.AgentSessions, err = json.Marshal(sessions)
+	if err != nil {
+		t.Fatal(err)
+	}
 	t.Run("partial_save_preserves_unloaded_sessions_and_requires_explicit_deletion", func(t *testing.T) {
-		workspace, err := svc.Import("partial-history-owner", saved)
+		workspace, err := svc.Import("partial-history-owner", editSource)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -971,7 +984,7 @@ func exerciseCanvasAgentHistoryStorage(t *testing.T, backend storage.Backend, da
 	})
 	t.Run("save_receipts_omit_unchanged_bodies_and_return_reconciled_history", func(t *testing.T) {
 		const owner = "history-receipt-owner"
-		workspace, err := svc.Import(owner, saved)
+		workspace, err := svc.Import(owner, editSource)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -990,7 +1003,7 @@ func exerciseCanvasAgentHistoryStorage(t *testing.T, backend storage.Backend, da
 			t.Fatalf("unchanged history was retransmitted: bodies=%d summaries=%d active=%s error=%v", len(bodies), len(receipt.AgentSessionSummaries), receipt.ActiveAgentSessionID, err)
 		}
 		full, err := svc.Project(owner, receipt.ID)
-		if err != nil || string(full.AgentSessions) != string(saved.AgentSessions) {
+		if err != nil || string(full.AgentSessions) != string(editSource.AgentSessions) {
 			t.Fatal("omitting receipt bodies changed stored history", err)
 		}
 		var sessions []map[string]any
@@ -1882,11 +1895,7 @@ func (b *blockingCanvasDocumentBackend) DeleteJSONDocument(name string) error {
 func newCountingCanvasDocumentBackend(t *testing.T) *countingCanvasDocumentBackend {
 	t.Helper()
 	backend := newTestStorageBackend(t)
-	documents, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatal("test backend does not support JSON documents")
-	}
-	return &countingCanvasDocumentBackend{Backend: backend, documents: documents, saves: make(map[string]int)}
+	return &countingCanvasDocumentBackend{Backend: backend, documents: backend, saves: make(map[string]int)}
 }
 
 func (b *countingCanvasDocumentBackend) LoadJSONDocument(name string) (any, error) {
@@ -2076,17 +2085,7 @@ func TestCanvasDocumentServiceFindsStorageObjectReferences(t *testing.T) {
 }
 
 func TestCanvasStorageReferenceSaveAndDeletionFenceAreAtomicAcrossInstances(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-canvas-deletion.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	seed := NewCanvasDocumentService(backendA)
 	initial, err := seed.Workspace("owner")
@@ -2181,17 +2180,7 @@ func TestCanvasDeletionFenceAndMissingObjectValidatorRejectReferences(t *testing
 }
 
 func TestCanvasWorkspaceGenerationPreventsDeletionFenceABA(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "canvas-deletion-aba.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	seed := NewCanvasDocumentService(backendA)
 	workspace, err := seed.Workspace("owner")
@@ -2238,9 +2227,9 @@ func TestCanvasWorkspaceGenerationPreventsDeletionFenceABA(t *testing.T) {
 		t.Fatalf("stale SaveAtRevision() error = %v, want ErrInvalidCanvasDocument", saveErr)
 	}
 
-	deletionService.mu.Lock()
+	unlock := deletionService.lockWorkspace("owner")
 	finalWorkspace, err := deletionService.loadWorkspaceLocked("owner")
-	deletionService.mu.Unlock()
+	unlock()
 	if err != nil {
 		t.Fatalf("loadWorkspaceLocked() error = %v", err)
 	}
@@ -2335,17 +2324,7 @@ func TestCanvasDocumentServiceRenameAdvancesRevision(t *testing.T) {
 }
 
 func TestCanvasDocumentServiceMergesConcurrentSavesToDifferentProjects(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-canvas.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	seed := NewCanvasDocumentService(backendA)
 	first, err := seed.Workspace("owner")
@@ -2738,62 +2717,39 @@ func TestCanvasDocumentServiceValidatesAudioProviderParameters(t *testing.T) {
 	}
 }
 
-func TestCanvasDocumentServiceAllowsVideoWithoutIndependentResolution(t *testing.T) {
-	service := NewCanvasDocumentService(newTestStorageBackend(t))
-	_, err := saveCanvas(service, "owner", CanvasDocument{Nodes: []CanvasNode{{
-		ID: "video-1", Type: "video", Width: 420, Height: 236, ScaleX: 1, ScaleY: 1,
-		GenerationVideoModel: "sora-2", GenerationVideoSize: "1280x720",
-		GenerationVideoSeconds: 4,
-	}}})
-	if err != nil {
-		t.Fatalf("Save(Sora video without resolution) error = %v", err)
+func TestCanvasDocumentServiceStoresVideoSettings(t *testing.T) {
+	cases := []struct {
+		name, model, size, resolution string
+		seconds                       int
+	}{
+		{name: "Sora without resolution", model: "sora-2", size: "1280x720", seconds: 4},
+		{name: "Hailuo without size", model: "MiniMax-Hailuo-2.3", seconds: 6},
+		{name: "Kling three seconds", model: "kling-v3", size: "16:9", resolution: "1080p", seconds: 3},
 	}
-}
-
-func TestCanvasDocumentServiceAllowsHailuoVideoWithoutSize(t *testing.T) {
-	service := NewCanvasDocumentService(newTestStorageBackend(t))
-	_, err := saveCanvas(service, "owner", CanvasDocument{Nodes: []CanvasNode{{
-		ID: "video-1", Type: "video", Width: 420, Height: 236, ScaleX: 1, ScaleY: 1,
-		GenerationVideoModel: "MiniMax-Hailuo-2.3", GenerationVideoSeconds: 6,
-	}}})
-	if err != nil {
-		t.Fatalf("Save(Hailuo video without size) error = %v", err)
-	}
-}
-
-func TestCanvasDocumentServiceAllowsKlingV3ThreeSecondDuration(t *testing.T) {
-	service := NewCanvasDocumentService(newTestStorageBackend(t))
-	_, err := saveCanvas(service, "owner", CanvasDocument{Nodes: []CanvasNode{{
-		ID: "video-1", Type: "video", Width: 420, Height: 236, ScaleX: 1, ScaleY: 1,
-		GenerationVideoModel: "kling-v3", GenerationVideoSize: "16:9",
-		GenerationVideoSeconds: 3, GenerationVideoResolution: "1080p",
-	}}})
-	if err != nil {
-		t.Fatalf("Save(Kling V3 three-second video) error = %v", err)
-	}
-}
-
-func TestCanvasDocumentServiceStoresCustomVideoDuration(t *testing.T) {
-	service := NewCanvasDocumentService(newTestStorageBackend(t))
-	document, err := saveCanvas(service, "owner", CanvasDocument{Nodes: []CanvasNode{{
-		ID: "video-1", Type: "video", Width: 420, Height: 236, ScaleX: 1, ScaleY: 1,
-		GenerationVideoModel: "future-video-model", GenerationVideoSize: "16:9",
-		GenerationVideoSeconds: 7,
-	}}})
-	if err != nil || document.Nodes[0].GenerationVideoSeconds != 7 {
-		t.Fatalf("Save(custom video duration) = %#v, error = %v", document.Nodes, err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			service := NewCanvasDocumentService(newTestStorageBackend(t))
+			document, err := saveCanvas(service, "owner", CanvasDocument{Nodes: []CanvasNode{{
+				ID: "video-1", Type: "video", Width: 420, Height: 236, ScaleX: 1, ScaleY: 1,
+				GenerationVideoModel: tc.model, GenerationVideoSize: tc.size,
+				GenerationVideoSeconds: tc.seconds, GenerationVideoResolution: tc.resolution,
+			}}})
+			if err != nil || len(document.Nodes) != 1 || document.Nodes[0].GenerationVideoSeconds != tc.seconds {
+				t.Fatalf("Save(%s) = %#v, error = %v", tc.model, document.Nodes, err)
+			}
+		})
 	}
 }
 
 func TestCanvasDocumentServiceStoresReferenceVideoSizes(t *testing.T) {
-	for _, size := range []string{"3:2", "2:3", "800x600", "auto", "adaptive"} {
+	for _, size := range []string{"16:9", "3:2", "2:3", "800x600", "auto", "adaptive"} {
 		t.Run(size, func(t *testing.T) {
 			service := NewCanvasDocumentService(newTestStorageBackend(t))
 			document, err := saveCanvas(service, "owner", CanvasDocument{Nodes: []CanvasNode{{
 				ID: "video-1", Type: "video", Width: 420, Height: 236, ScaleX: 1, ScaleY: 1,
 				GenerationVideoModel: "future-video-model", GenerationVideoSize: size, GenerationVideoSeconds: 7,
 			}}})
-			if err != nil || document.Nodes[0].GenerationVideoSize != size {
+			if err != nil || len(document.Nodes) != 1 || document.Nodes[0].GenerationVideoSize != size || document.Nodes[0].GenerationVideoSeconds != 7 {
 				t.Fatalf("Save(video size %q) = %#v, error = %v", size, document.Nodes, err)
 			}
 		})
@@ -2895,6 +2851,19 @@ func TestCanvasDocumentServiceRejectsConnectionsBetweenConfigurationNodes(t *tes
 	}
 }
 
+func TestCanvasDocumentPartialImageCountDistinguishesZeroFromUnset(t *testing.T) {
+	for _, input := range []string{`{"generation_partial_images":0}`, `{}`} {
+		var node CanvasNode
+		if err := json.Unmarshal([]byte(input), &node); err != nil {
+			t.Fatal(err)
+		}
+		encoded, err := json.Marshal(node)
+		if err != nil || strings.Contains(string(encoded), `"generation_partial_images":0`) != (input != "{}") {
+			t.Fatalf("preview count lost: %s -> %s", input, encoded)
+		}
+	}
+}
+
 func TestCanvasDocumentServiceStoresNodeGenerationParameters(t *testing.T) {
 	service := NewCanvasDocumentService(newTestStorageBackend(t))
 	compression := 82
@@ -2909,7 +2878,7 @@ func TestCanvasDocumentServiceStoresNodeGenerationParameters(t *testing.T) {
 		GenerationModel: " gemini-3.1-flash-image ",
 		GenerationSize:  "2048x2048", GenerationResolution: "2k", GenerationQuality: "high",
 		GenerationCount: 15, GenerationOutputFormat: "webp", GenerationOutputCompression: &compression,
-		GenerationStream: &stream, GenerationPartialImages: 2, GenerationSnapToMultiple16: &snapToMultiple16, GenerationStatus: "error",
+		GenerationStream: &stream, GenerationPartialImages: new(2), GenerationSnapToMultiple16: &snapToMultiple16, GenerationStatus: "error",
 		GenerationError: "request failed", GenerationType: "edit", GenerationReferenceURLs: []string{"/images/reference.png"},
 		BatchChildIDs: []string{"image-child"}, BatchPrimaryID: "image-child", BatchExpanded: &expanded,
 	}, {
@@ -3044,9 +3013,22 @@ func TestCanvasDocumentServiceManagesProjects(t *testing.T) {
 		t.Fatalf("renamed workspace = %#v", renamed)
 	}
 
+	shared := CanvasNode{ID: "shared", Type: "director", Width: 320, Height: 240, ScaleX: 1, ScaleY: 1}
+	unique := shared
+	unique.ID = "unique"
+	initial.Document.Nodes = []CanvasNode{shared}
+	renamed.Document.Nodes = []CanvasNode{shared, unique}
+	for _, doc := range []CanvasDocument{initial.Document, renamed.Document} {
+		if _, err := saveCanvas(service, "owner", doc); err != nil {
+			t.Fatal(err)
+		}
+	}
 	deleted, err := service.UpdateProject("owner", "delete", secondID, "")
 	if err != nil {
 		t.Fatalf("Delete project error = %v", err)
+	}
+	if len(deleted.DeletedDirectorIDs) != 1 || deleted.DeletedDirectorIDs[0] != "unique" {
+		t.Fatalf("deleted directors: %v", deleted.DeletedDirectorIDs)
 	}
 	if len(deleted.Projects) != 1 || deleted.Document.ID == secondID {
 		t.Fatalf("deleted workspace = %#v", deleted)

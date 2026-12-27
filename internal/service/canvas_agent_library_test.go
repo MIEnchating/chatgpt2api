@@ -2,20 +2,14 @@ package service
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"testing"
 
-	"chatgpt2api/internal/storage"
 	"chatgpt2api/internal/util"
 )
 
 func TestCanvasAgentLibraryPermissionsAndSave(t *testing.T) {
-	db, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db := newTestStorageBackend(t)
 	objects := newMyAssetObjectStorageStub()
 	library := NewMyAssetService(db, objects)
 	svc := &CanvasAgentService{}
@@ -40,7 +34,7 @@ func TestCanvasAgentLibraryPermissionsAndSave(t *testing.T) {
 		for _, visibility := range []string{MyAssetPublic, MyAssetPrivate} {
 			id := owner + "-" + visibility
 			objects.seedObject(id, owner, "image/png")
-			_, err = library.Upsert(w.ctx, owner, false, MyAsset{ID: visibility, Title: "角色", Kind: "image", URL: "/api/files/" + id + "/content", StorageKey: "server:" + id, Visibility: visibility, Tags: []string{"人物"}})
+			_, err := library.Upsert(w.ctx, owner, false, MyAsset{ID: visibility, Title: "角色", Kind: "image", URL: "/api/files/" + id + "/content", StorageKey: "server:" + id, Visibility: visibility, Tags: []string{"人物"}})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -66,7 +60,7 @@ func TestCanvasAgentLibraryPermissionsAndSave(t *testing.T) {
 	if foreign["ok"] != true || w.doc.Nodes[0].StorageKey != "server:other-public" {
 		t.Fatal(foreign)
 	}
-	if _, err = library.Delete(w.ctx, "other", false, MyAssetPublic); err != nil {
+	if _, err := library.Delete(w.ctx, "other", false, MyAssetPublic); err != nil {
 		t.Fatal(err)
 	}
 	if call("create_asset_node", map[string]any{"assetKey": shared})["ok"] == true || len(w.doc.Nodes) != 1 {

@@ -9,7 +9,35 @@ const webRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const srcRoot = path.join(webRoot, "src");
 const frontendLayers = ["lib", "services", "store", "components", "app"];
 
-test("all application icons use Phosphor, with custom SVG reserved for data graphics", { timeout: 30000 }, async () => {
+// Keep only the source and findings, so each syntax tree can be collected immediately.
+let frontendScan;
+const scanOptions = { timeout: 30000 };
+
+function frontendFiles() {
+  return frontendScan ??= scanFrontend();
+}
+
+async function scanFrontend() {
+  const files = [];
+  for (const filename of await sourceFiles(srcRoot)) {
+    const source = await readFile(filename, "utf8");
+    const relative = path.relative(srcRoot, filename).split(path.sep).join("/");
+    const ast = parseSource(source, filename);
+    const jsx = filename.endsWith(".tsx");
+    const shared = /^components\/(ui|ai-elements|videojs)\//.test(relative);
+    files.push({
+      filename, relative, source, ...importedModules(ast),
+      modelSelectors: jsx && relative.startsWith("app/") ? independentModelSelectors(ast) : [],
+      promptInputs: jsx && !/(^|\/)components\/ui\//.test(relative) ? independentPromptInputs(ast) : [],
+      controls: jsx && !shared ? sharedControlViolations(ast) : [],
+      tooltips: jsx ? tooltipStateConflicts(ast) : [],
+      shared,
+    });
+  }
+  return files;
+}
+
+test("all application icons use Phosphor, with custom SVG reserved for data graphics", scanOptions, async () => {
   const manifest = JSON.parse(await readFile(path.join(webRoot, "package.json"), "utf8"));
   assert.deepEqual(Object.keys(manifest.dependencies).filter(name => /icons|lucide/.test(name)), ["@phosphor-icons/react"]);
   assert.equal(JSON.parse(await readFile(path.join(webRoot, "components.json"), "utf8")).iconLibrary, "phosphor");
@@ -19,10 +47,8 @@ test("all application icons use Phosphor, with custom SVG reserved for data grap
     "app/canvas/canvas-audio-player.tsx", "app/canvas/canvas-engine.tsx", "app/canvas/canvas-connection-flow.tsx", "components/ai-elements/context.tsx",
   ]);
   const violations = [];
-  for (const filename of await sourceFiles(srcRoot)) {
-    const source = await readFile(filename, "utf8");
-    const relative = path.relative(srcRoot, filename).split(path.sep).join("/");
-    for (const moduleName of importedModules(source, filename)) {
+  for (const { source, relative, modules } of await frontendFiles()) {
+    for (const moduleName of modules) {
       if (/lucide|heroicons|tabler\/icons|react-icons|iconify|@videojs\/react\/icons/.test(moduleName)) violations.push({ relative, moduleName });
     }
     if (/<svg(?:\s|>)/.test(source) && !dataGraphics.has(relative)) violations.push({ relative, issue: "custom UI icon" });
@@ -41,28 +67,25 @@ async function sourceFiles(root) {
   return nested.flat();
 }
 
-function importedModules(source, filename, runtimeOnly = false) {
-  const sourceFile = ts.createSourceFile(
-    filename,
-    source,
-    ts.ScriptTarget.Latest,
-    true,
-    filename.endsWith(".tsx") ? ts.ScriptKind.TSX : ts.ScriptKind.TS,
-  );
+function parseSource(source, filename) {
+  return ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
+}
+
+function importedModules(sourceFile) {
   const modules = [];
+  const runtimeModules = [];
   const visit = (node) => {
     if ((ts.isImportDeclaration(node) || ts.isExportDeclaration(node))
       && node.moduleSpecifier && ts.isStringLiteral(node.moduleSpecifier)) {
-      if (runtimeOnly) {
-        if (ts.isExportDeclaration(node) && node.isTypeOnly) return;
-        if (ts.isImportDeclaration(node) && node.importClause) {
-          if (node.importClause.isTypeOnly) return;
-          const bindings = node.importClause.namedBindings;
-          if (!node.importClause.name && bindings && ts.isNamedImports(bindings)
-            && bindings.elements.length > 0 && bindings.elements.every((binding) => binding.isTypeOnly)) return;
-        }
-      }
       modules.push(node.moduleSpecifier.text);
+      if (ts.isExportDeclaration(node) && node.isTypeOnly) return;
+      if (ts.isImportDeclaration(node) && node.importClause) {
+        if (node.importClause.isTypeOnly) return;
+        const bindings = node.importClause.namedBindings;
+        if (!node.importClause.name && bindings && ts.isNamedImports(bindings)
+          && bindings.elements.length > 0 && bindings.elements.every((binding) => binding.isTypeOnly)) return;
+      }
+      runtimeModules.push(node.moduleSpecifier.text);
     } else if (ts.isCallExpression(node) && node.arguments.length >= 1
       && ts.isStringLiteralLike(node.arguments[0])) {
       const dynamicImport = node.expression.kind === ts.SyntaxKind.ImportKeyword;
@@ -70,12 +93,13 @@ function importedModules(source, filename, runtimeOnly = false) {
         && ts.isIdentifier(node.expression) && node.expression.text === "require";
       if (dynamicImport || requireCall) {
         modules.push(node.arguments[0].text);
+        runtimeModules.push(node.arguments[0].text);
       }
     }
     ts.forEachChild(node, visit);
   };
   visit(sourceFile);
-  return modules;
+  return { modules, runtimeModules };
 }
 
 function resolveFrontendModule(filename, moduleName) {
@@ -99,8 +123,7 @@ function resolvesIntoApp(filename, moduleName) {
   return frontendLayer(resolveFrontendModule(filename, moduleName) || "")?.layer === "app";
 }
 
-function independentModelSelectors(source, filename) {
-  const ast = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function independentModelSelectors(ast) {
   const names = new Map();
   const namespaces = new Set();
   for (const statement of ast.statements) {
@@ -150,35 +173,31 @@ test("model selector scanner distinguishes model choices from capability fields"
     <Choice value={node.generation_model || defaultModel} /><Choice value={preferences["default_text_model"]} />
     <ModelRadio value={enabled ? agent.model : ""} /><Menu.DropdownMenuRadioGroup value={config.video_model ?? ""} />
     <Choice value={capabilities?.[model] || kind} /><Choice value={ratio} /><ModelPicker value={model} /></>`;
-  assert.equal(independentModelSelectors(source, "fixture.tsx").length, 7);
+  assert.equal(independentModelSelectors(parseSource(source, "fixture.tsx")).length, 7);
 });
 
-test("model choices use the shared AI Elements selector across all application surfaces", async () => {
+test("model choices use the shared AI Elements selector across all application surfaces", scanOptions, async () => {
   const violations = [];
-  for (const filename of await sourceFiles(path.join(srcRoot, "app"))) {
-    if (!filename.endsWith(".tsx")) continue;
-    const source = await readFile(filename, "utf8");
-    for (const line of independentModelSelectors(source, filename)) violations.push({ file: path.relative(srcRoot, filename), line });
+  for (const { relative, modelSelectors } of await frontendFiles()) {
+    for (const line of modelSelectors) violations.push({ file: relative, line });
   }
   assert.deepEqual(violations, [], "Reuse ModelPicker and its AI Elements Model Selector instead of independent model menus");
 });
 
-test("AI replies share one Markdown renderer across application surfaces", async () => {
+test("AI replies share one Markdown renderer across application surfaces", scanOptions, async () => {
   const allowed = new Set([
     "components/ai-elements/message.tsx",
     "lib/markdown-translations.ts",
   ]);
   const violations = [];
-  for (const filename of await sourceFiles(srcRoot)) {
-    const source = await readFile(filename, "utf8");
-    const relative = path.relative(srcRoot, filename).split(path.sep).join("/");
-    if (importedModules(source, filename, true).includes("streamdown") && !allowed.has(relative)) violations.push(relative);
+  for (const { relative, runtimeModules } of await frontendFiles()) {
+    if (runtimeModules.includes("streamdown") && !allowed.has(relative)) violations.push(relative);
   }
   assert.deepEqual(violations, [], "Use the shared AI Elements MessageResponse for AI replies");
 });
 
-function independentPromptInputs(source, filename) {
-  const ast = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function independentPromptInputs(ast) {
+  const filename = ast.fileName;
   const controls = new Set();
   const namespaces = new Set();
   for (const statement of ast.statements) {
@@ -235,21 +254,18 @@ test("prompt input scanner follows imported aliases and values without treating 
     <Text readOnly value={prompt} /><Text readOnly={true} value={prompt} />
     <Text value={draft.content} /><Text value={config.description} /><Text value={previewInput} />
     <PromptInput><InputGroupTextarea value={prompt} /></PromptInput></>`;
-  assert.equal(independentPromptInputs(source, filename).length, 6);
+  assert.equal(independentPromptInputs(parseSource(source, filename)).length, 6);
 });
 
-test("editable AI instruction fields use the shared prompt input across application surfaces", async () => {
+test("editable AI instruction fields use the shared prompt input across application surfaces", scanOptions, async () => {
   const violations = [];
-  for (const filename of await sourceFiles(srcRoot)) {
-    if (!filename.endsWith(".tsx") || filename.includes(`${path.sep}components${path.sep}ui${path.sep}`)) continue;
-    const source = await readFile(filename, "utf8");
-    for (const line of independentPromptInputs(source, filename)) violations.push({ file: path.relative(srcRoot, filename), line });
+  for (const { relative, promptInputs } of await frontendFiles()) {
+    for (const line of promptInputs) violations.push({ file: relative, line });
   }
   assert.deepEqual(violations, [], "Reuse AI Elements PromptInput and InputGroupTextarea for editable AI instructions");
 });
 
-function sharedControlViolations(source, filename) {
-  const sourceFile = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function sharedControlViolations(sourceFile) {
   const loadingIcons = new Set();
   const iconNamespaces = new Set();
   for (const statement of sourceFile.statements) {
@@ -296,21 +312,17 @@ test("shared control scanner follows loading icon aliases and keeps native file 
     document.createElement("button");
     document.createElement("span");
   `;
-  assert.deepEqual(sharedControlViolations(source, "example.tsx").map(item => item.tag), [
+  assert.deepEqual(sharedControlViolations(parseSource(source, "example.tsx")).map(item => item.tag), [
     "BusyIcon", "Icons.SpinnerGapIcon", "label", "textarea", "select", "input", "progress", "fieldset", "legend", "article", "div", "button",
   ]);
 });
 
-test("application surfaces reuse shared controls, loading indicators and AI message composition", async () => {
+test("application surfaces reuse shared controls, loading indicators and AI message composition", scanOptions, async () => {
   const violations = [];
-  for (const filename of await sourceFiles(srcRoot)) {
-    const relative = path.relative(srcRoot, filename).split(path.sep).join("/");
-    if (relative.startsWith("components/ui/") || relative.startsWith("components/ai-elements/") || relative.startsWith("components/videojs/")) continue;
-    const source = await readFile(filename, "utf8");
-    if (filename.endsWith(".tsx")) {
-      violations.push(...sharedControlViolations(source, filename).map(item => ({ file: relative, ...item })));
-    }
-    for (const moduleName of importedModules(source, filename, true)) {
+  for (const { filename, relative, controls, runtimeModules, shared } of await frontendFiles()) {
+    if (shared) continue;
+    violations.push(...controls.map(item => ({ file: relative, ...item })));
+    for (const moduleName of runtimeModules) {
       if (resolveFrontendModule(filename, moduleName) === path.join(srcRoot, "components/ui/message")) {
         violations.push({ file: relative, moduleName });
       }
@@ -319,8 +331,8 @@ test("application surfaces reuse shared controls, loading indicators and AI mess
   assert.deepEqual(violations, [], "Reuse shared shadcn controls and AI Elements message composition; file input and canvas coordinate interactions stay native");
 });
 
-function tooltipStateConflicts(source, filename) {
-  const sourceFile = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+function tooltipStateConflicts(sourceFile) {
+  const filename = path.relative(srcRoot, sourceFile.fileName);
   const names = new Map();
   for (const statement of sourceFile.statements) {
     if (!ts.isImportDeclaration(statement) || !statement.importClause?.namedBindings
@@ -378,28 +390,25 @@ test("tooltip state scanner follows aliases, fragments, and conditional anchors"
     <TooltipTrigger asChild>{ready ? <PopoverTrigger asChild><button /></PopoverTrigger> : <span />}</TooltipTrigger>;
     <TooltipHint content="Select"><><Toggle pressed /></></TooltipHint>;
   `;
-  assert.deepEqual(tooltipStateConflicts(direct, "example.tsx").map((item) => item.component), [
+  assert.deepEqual(tooltipStateConflicts(parseSource(direct, "example.tsx")).map((item) => item.component), [
     "Switch", "PopoverTrigger", "Toggle",
   ]);
   const isolated = `
     <TooltipHint content="Enable"><span><Switch checked /></span></TooltipHint>;
     <TooltipTrigger asChild><span><PopoverTrigger asChild><button /></PopoverTrigger></span></TooltipTrigger>;
   `;
-  assert.deepEqual(tooltipStateConflicts(isolated, "example.tsx"), []);
+  assert.deepEqual(tooltipStateConflicts(parseSource(isolated, "example.tsx")), []);
 });
 
 test("tooltip checks distinguish browser hints from semantic titles", () => {
   const source = `<><span title="Name" /><Button title="Save" /><iframe title="Preview" />
     <ConfirmDialog title="Delete" /><Button data-tooltip="Save" /></>`;
-  assert.deepEqual(tooltipStateConflicts(source, "example.tsx").map(item => item.component), ["span", "Button"]);
+  assert.deepEqual(tooltipStateConflicts(parseSource(source, "example.tsx")).map(item => item.component), ["span", "Button"]);
 });
 
-test("application tooltips use shared hints and preserve control and popup state", async () => {
+test("application tooltips use shared hints and preserve control and popup state", scanOptions, async () => {
   const conflicts = [];
-  for (const filename of await sourceFiles(srcRoot)) {
-    if (!filename.endsWith(".tsx")) continue;
-    conflicts.push(...tooltipStateConflicts(await readFile(filename, "utf8"), path.relative(srcRoot, filename)));
-  }
+  for (const { tooltips } of await frontendFiles()) conflicts.push(...tooltips);
   assert.deepEqual(conflicts, [], "Use shared tooltips without replacing checked, pressed, or popup state");
 });
 
@@ -413,7 +422,7 @@ test("frontend boundary scanner covers static, dynamic, and relative imports", (
     const attributedDynamicValue = import("../app/data.json", { with: { type: "json" } });
     const requiredValue = require("../app/required");
   `;
-  const modules = importedModules(source, filename);
+  const { modules, runtimeModules } = importedModules(parseSource(source, filename));
   assert.deepEqual(modules, [
     "@/app/side-effect",
     "@/app/re-export",
@@ -422,28 +431,26 @@ test("frontend boundary scanner covers static, dynamic, and relative imports", (
     "../app/data.json",
     "../app/required",
   ]);
+  assert.deepEqual(runtimeModules, modules);
   assert.equal(modules.every((moduleName) => resolvesIntoApp(filename, moduleName)), true);
   assert.equal(resolvesIntoApp(filename, "@/components/button"), false);
-  assert.deepEqual(importedModules(`
+  const mixed = importedModules(parseSource(`
     import type { Components } from "streamdown";
     import { type StreamdownProps } from "streamdown";
     import { Streamdown } from "streamdown";
-  `, filename, true), ["streamdown"]);
+  `, filename));
+  assert.deepEqual(mixed.modules, ["streamdown", "streamdown", "streamdown"]);
+  assert.deepEqual(mixed.runtimeModules, ["streamdown"]);
 });
 
-test("frontend layers only import their own or lower layers", async () => {
+test("frontend layers only import their own or lower layers", scanOptions, async () => {
   const violations = [];
-  for (const layer of frontendLayers.slice(0, -1)) {
-    const root = path.join(srcRoot, layer);
-    for (const filename of await sourceFiles(root)) {
-      const source = await readFile(filename, "utf8");
-      const importer = frontendLayer(filename);
-      for (const moduleName of importedModules(source, filename)) {
-        const dependency = frontendLayer(resolveFrontendModule(filename, moduleName) || "");
-        if (importer && dependency && dependency.rank > importer.rank) {
-          violations.push(`${path.relative(webRoot, filename).split(path.sep).join("/")} -> ${moduleName}`);
-        }
-      }
+  for (const { filename, relative, modules } of await frontendFiles()) {
+    const importer = frontendLayer(filename);
+    if (!importer || importer.layer === "app") continue;
+    for (const moduleName of modules) {
+      const dependency = frontendLayer(resolveFrontendModule(filename, moduleName) || "");
+      if (dependency && dependency.rank > importer.rank) violations.push(`src/${relative} -> ${moduleName}`);
     }
   }
   assert.deepEqual(violations, []);
@@ -480,7 +487,7 @@ test("dialogs compose their scrolling body explicitly", async () => {
   assert.doesNotMatch(source, /flattenDialogChildren|scrollable/);
 });
 
-test("global overlays keep focus out of editable controls while dialogs receive focus", async () => {
+test("global overlays keep focus out of editable controls while dialogs receive focus", scanOptions, async () => {
   const dialog = await readFile(path.join(webRoot, "src/components/ui/dialog.tsx"), "utf8");
   const popover = await readFile(path.join(webRoot, "src/components/ui/popover.tsx"), "utf8");
   const imageLightbox = await readFile(path.join(webRoot, "src/components/image-lightbox.tsx"), "utf8");
@@ -503,9 +510,8 @@ test("global overlays keep focus out of editable controls while dialogs receive 
     "src/components/ui/dialog.tsx",
     "src/components/ui/popover.tsx",
   ]);
-  for (const filename of await sourceFiles(path.join(webRoot, "src"))) {
-    const source = await readFile(filename, "utf8");
-    const relative = path.relative(webRoot, filename).split(path.sep).join("/");
+  for (const { source, relative: file } of await frontendFiles()) {
+    const relative = `src/${file}`;
     if (/\bautoFocus\b/.test(source)) autoFocusViolations.push(relative);
     if (/onOpenAutoFocus/.test(source) && !allowedOpenAutoFocus.has(relative)) openAutoFocusViolations.push(relative);
   }

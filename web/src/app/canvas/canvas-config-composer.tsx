@@ -251,7 +251,7 @@ function createReferenceChip(input: CanvasConfigInput) {
   chip.contentEditable = "false";
   chip.dataset.referenceNodeId = input.nodeID;
   if (input.type === "text" && input.text) chip.dataset.tooltip = input.text;
-  chip.className = "mx-px inline-flex max-w-40 items-center align-middle";
+  chip.className = "canvas-inline-attachment mx-px max-w-40";
   return chip;
 }
 

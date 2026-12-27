@@ -46,10 +46,9 @@ func (s *CanvasAgentService) SaveMessageFeedback(identity Identity, projectID st
 			return CanvasDocument{}, invalidCanvasDocument("无效的反馈分类")
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), projectID))()
 	owner := canvasAgentOwner(identity)
-	if s.active[agentKey(owner, projectID)] != nil {
+	if s.projectActive(agentKey(owner, projectID)) {
 		return CanvasDocument{}, ErrCanvasAgentBusy
 	}
 	for attempt := 0; ; attempt++ {

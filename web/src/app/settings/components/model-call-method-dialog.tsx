@@ -11,7 +11,9 @@ import { Input } from "@/components/ui/input";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { ErrorAlert } from "@/components/error-alert";
 import { AlertDescription } from "@/components/ui/alert";
-import { allCallMethods, builtinCallMethods, exportCallMethods, importCallMethods, modelImageCallBinding, modelTextCallBinding, textCallMethod, type CallMethodKind, type ModelCallMethod } from "@/lib/model-call-methods";
+import { ModelPicker } from "@/components/model-picker";
+import { reasoningEffortLabels, type ReasoningEffort } from "@/lib/reasoning-effort";
+import { reasoningProfile, reasoningProfiles, allCallMethods, builtinCallMethods, exportCallMethods, importCallMethods, modelImageCallBinding, modelTextCallBinding, textCallMethod, type CallMethodKind, type ModelCallMethod } from "@/lib/model-call-methods";
 import { imageAdapterDefaults } from "@/lib/image-model-definitions";
 import { defaultImageModelRoute, imageModelDefaults } from "@/lib/image-model-capabilities";
 import { activeVideoModelContracts, videoModelContract, type VideoModelContract } from "@/lib/video-model-contracts";
@@ -53,8 +55,9 @@ export function ModelCallMethodDialog({ kind, model, group, sessionKey, onClose 
     id: `video:${index}`, name: contract.name, kind: "video", protocol: contract.driver, path: contract.transport.create_path,
     source: videoItems.some(item => item.contract.name === contract.name) ? "custom" : "builtin",
     capabilities: [contract.driver, ...contract.generation.modes.map(mode => mode.label)],
-  })) : allCallMethods(methods).filter(item => item.kind === kind).map(item => ({ ...item, source: item.id.startsWith("custom:") ? "custom" : "builtin", capabilities: kind === "text" ? ["文本", "工具调用", "流式响应"] : kind === "image" ? ["文生图", "参考图", ...(item.image?.mask ? ["遮罩编辑"] : [])] : ["文字转语音"] }));
+  })) : allCallMethods(methods).filter(item => item.kind === kind).map(item => ({ ...item, source: item.id.startsWith("custom:") ? "custom" : "builtin", capabilities: kind === "text" ? ["文本", "工具调用", "流式响应", ...reasoningProfile(item, group ? "" : model).map(level => reasoningEffortLabels[level as ReasoningEffort])] : kind === "image" ? ["文生图", "参考图", ...(item.image?.mask ? ["遮罩编辑"] : [])] : ["文字转语音"] }));
   const selected = kind === "text" ? textCallMethod(model, group ? methods.text_groups?.[group] || "text-responses" : undefined, methods, config.model_groups)?.id : kind === "image" ? entries.find(item => item.image && JSON.stringify(item.image) === JSON.stringify(definition))?.id || entries.find(item => item.protocol === route && item.source === "builtin")?.id : kind === "video" ? entries.find(item => item.name === currentVideo?.name)?.id : "audio-speech";
+  const profile = editing && reasoningProfile(editing, "");
   function saveMethod() {
     if (!editing || !editing.name.trim() || !/^\/v1(?:beta)?\//.test(editing.path) || /[?#\\%\s]|\.\.|\/\//.test(editing.path)) { setError("请输入名称和有效的相对端点路径"); return; }
     setMethods({ ...methods, definitions: [...methods.definitions.filter(item => item.id !== editing.id), { ...editing, name: editing.name.trim() }] });
@@ -109,12 +112,18 @@ export function ModelCallMethodDialog({ kind, model, group, sessionKey, onClose 
   </>;
   return <>
     <ModelCallMethodSelector open={!editing && !videoEditor && !videoManager && !pendingImport && !modelImageEdit} onOpenChange={open => { if (!open) onClose(); }} model={group ? `分组 ${group}` : model} selected={selected} entries={entries} onSelect={select} actions={transferActions}
-      description={group ? `配置「${group}」组的${kind === "text" ? "文本" : "图片"}调用方式，当前及以后加入的同类型模型自动继承。模型单独配置优先。` : kind === "video" ? `为 ${model} 选择视频契约，审核并发布后生效。` : kind === "text" && textBinding?.source === "group" || kind === "image" && imageBinding.source === "group" ? `当前继承「${modelGroup}」分组。选择其他方式会为此模型设置独立配置。` : undefined}
-      onCopy={kind === "audio" ? undefined : entry => { if (kind === "video") {openVideo(entry, true);return;} setError(""); setEditing({ kind: entry.kind, protocol: entry.protocol, path: entry.path, id: `custom:${nanoid()}`, name: `${entry.name} 副本`, ...(kind === "image" ? { image: entry.image || imageModelDefaults(group ? "" : model, entry.protocol as "openai-image" | "google-gemini-image" | "xai-image") } : {}) }); }}
+      description={group ? `配置「${group}」组的${kind === "text" ? "文本" : "图片"}调用方式，当前及以后加入的同类型模型自动继承。模型单独配置优先。${kind === "text" ? "可另存协议，为别名指定思考等级模板。" : ""}` : kind === "video" ? `为 ${model} 选择视频契约，审核并发布后生效。` : kind === "text" && textBinding?.source === "group" || kind === "image" && imageBinding.source === "group" ? `当前继承「${modelGroup}」分组。选择其他方式会为此模型设置独立配置。` : undefined}
+      onCopy={kind === "audio" ? undefined : entry => { if (kind === "video") {openVideo(entry, true);return;} setError(""); setEditing({ kind: entry.kind, protocol: entry.protocol, path: entry.path, reasoning_model: entry.reasoning_model, id: `custom:${nanoid()}`, name: `${entry.name} 副本`, ...(kind === "image" ? { image: entry.image || imageModelDefaults(group ? "" : model, entry.protocol as "openai-image" | "google-gemini-image" | "xai-image") } : {}) }); }}
       onEdit={entry => { setError(""); if (kind === "video") { const item = videoItems.find(item => item.contract.name === entry.name); if (item) setVideoEditor({ item }); else openVideo(entry, true); } else setEditing(methods.definitions.find(item => item.id === entry.id) || null); }} />
     {editing ? <Dialog open onOpenChange={open => { if (!open) {setEditing(null);setError("");} }}><DialogContent><DialogHeader><DialogTitle>自定义调用方式</DialogTitle><DialogDescription>基于 {editing.protocol} 配置；保存时由服务端校验。认证沿用渠道设置。</DialogDescription></DialogHeader>
       <Field><FieldLabel htmlFor="call-method-name">名称</FieldLabel><Input id="call-method-name" value={editing.name} onChange={event => setEditing({ ...editing, name: event.target.value })} /></Field>
       <Field><FieldLabel htmlFor="call-method-path">接口路径</FieldLabel><Input id="call-method-path" value={editing.path} disabled={editing.kind === "image"} onChange={event => setEditing({ ...editing, path: event.target.value })} /></Field>
+      {editing.kind === "text" ? <Field>
+        <FieldLabel htmlFor="reasoning-profile">别名模型的思考等级</FieldLabel>
+        <ModelPicker id="reasoning-profile" label="思考等级模板" options={reasoningProfiles(editing.protocol)} value={editing.reasoning_model || ""} placeholder="仅按模型名称识别" onValueChange={value => setEditing({ ...editing, reasoning_model: value })} />
+        <p className="text-xs text-muted-foreground">仅对未识别的模型名称生效，组内已知模型沿用各自的等级。{profile && profile.map(level => reasoningEffortLabels[level as ReasoningEffort]).join("、")}</p>
+        {editing.reasoning_model && <Button size="sm" variant="outline" onClick={() => setEditing({ ...editing, reasoning_model: undefined })}>清除模板</Button>}
+      </Field> : null}
       {editing.kind === "image" ? <Button variant="outline" onClick={() => setImageEdit(true)}>编辑图片能力</Button> : null}
       {error ? <ErrorAlert><AlertDescription>{error}</AlertDescription></ErrorAlert> : null}
       <DialogFooter><Button variant="outline" onClick={() => {setEditing(null);setError("");}}>取消</Button><Button onClick={saveMethod}>保存配置</Button></DialogFooter>

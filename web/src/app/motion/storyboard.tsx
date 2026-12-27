@@ -17,6 +17,7 @@ import { ClockCounterClockwiseIcon } from "@phosphor-icons/react/dist/csr/ClockC
 import { Badge } from "@/components/ui/badge";
 import { Spinner } from "@/components/ui/spinner";
 import { Button } from "@/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -29,7 +30,7 @@ import { downloadMyAsset } from "@/app/assets/asset-media";
 import { resolveMediaURL } from "@/services/file-storage";
 import { rendererLabels, motionDimensions, styles, transitions, fonts, musicStyles, shapes, type MotionPlan, type MotionBrief, type MotionSnapshot } from "@/lib/motion";
 import type { MotionInspiration } from "./inspiration";
-import { motionPreviewText, productionPhases, shotName, storyboardFrames, type Project, type ProductionEvent, type ProjectFlow, type BoardTab } from "./project";
+import { projectAssets, productionPhases, shotName, shotPreviewText, storyboardFrames, type Project, type ProductionEvent, type ProjectFlow, type BoardTab } from "./project";
 
 import type { RenderSample } from "./browser-render";
 import { PlanOverview, PlanningActivity, ProductionActivity, ProductionElapsed } from "./production-activity";
@@ -215,6 +216,8 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
   const latest = live ? events.at(-1) : undefined;
   const activity = latest?.phase === flow.activePhase ? latest?.detail : undefined;
   const history = latest ? events.slice(0, -1) : events;
+  const recheck = flow.visualPhase === "checking" || flow.visualPhase === "reviewing"
+    ? history.findLast(item => item.phase === "repairing" && item.result === "已修改") : undefined;
   const working = flow.workingShot;
   const detail = working !== undefined
     ? `第 ${working + 1} / ${names.length} 镜 · ${names[working]}`
@@ -227,17 +230,18 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
   </div>;
   const process = tab === "process";
   const showingActivity = process && live;
+  const confirming = stage === "review" && !flow.hasProcess && !flow.hasVideo;
   const storyboard = tab !== "video" && !showingActivity && (!process || flow.hasFrames) && <section aria-label={process ? "分镜预览" : "分镜脚本"} className="@container min-w-0">
-    <div className="grid grid-cols-1 gap-3 @min-[33rem]:grid-cols-2">
+    <div className={cn("grid grid-cols-1", confirming ? "gap-0 @min-[34rem]:gap-1" : live ? "gap-1.5 @min-[19rem]:grid-cols-2" : "gap-3 @min-[33rem]:grid-cols-2")}>
       {names.map((name, i) => {
-        const selected = active === i;
+        const selected = active === i && (!confirming || expanded === i);
         const open = !process && expanded === i;
         const description = descriptions[i];
-        return <Item key={i} data-item-surface data-current={selected} variant="muted" size="sm"
-          ref={selected ? selectedShot : undefined} className={cn("min-w-0 items-stretch self-start overflow-hidden p-0", process && "motion-still")}
+        return <Item key={i} data-item-surface data-current={selected} variant={confirming ? "default" : "muted"} size="sm"
+          ref={selected ? selectedShot : undefined} className={cn("min-w-0 items-stretch self-start overflow-hidden p-0", process && "motion-still", live && open && "col-span-full")}
           style={process ? { animationDelay: i * 30 + "ms" } : undefined}>
           <button type="button" data-item-action aria-expanded={process ? undefined : open}
-            aria-describedby={process ? undefined : "motion-description-" + i}
+            aria-describedby={process || (live && !open) ? undefined : "motion-description-" + i}
             aria-label={`第 ${i+1} 镜，${name}，从 ${cuts[i].toFixed(1)} 秒开始，持续 ${(cuts[i+1]-cuts[i]).toFixed(1)} 秒`}
             className="flex w-full min-w-0 flex-col text-left"
             onClick={() => {
@@ -245,45 +249,102 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
               setExpanded(open ? undefined : i);
               navigate(tab, i, "shots");
             }}>
+            {confirming && <div className="grid w-full grid-cols-[auto_minmax(0,1fr)_auto_auto] items-center gap-x-2 gap-y-1 px-2 py-1.5 @min-[34rem]:gap-x-3 @min-[34rem]:py-2.5 @min-[34rem]:grid-cols-[auto_minmax(6rem,1fr)_minmax(0,2fr)_5.75rem_auto]">
+              <span className="text-xs text-muted-foreground tabular-nums">{String(i + 1).padStart(2, "0")}</span>
+              <span className="truncate text-sm font-medium" data-tooltip={name}>{name}</span>
+              <span className="col-start-3 row-start-1 text-right text-xs text-muted-foreground tabular-nums @min-[34rem]:col-start-4">
+                {cuts[i]} – {cuts[i+1]}s
+              </span>
+              <CaretDownIcon className={cn("col-start-4 row-start-1 size-3.5 @min-[34rem]:col-start-5", open && "rotate-180")} />
+              <p id={"motion-description-" + i} className={cn("col-span-full col-start-2 text-sm leading-6 text-muted-foreground",
+                open ? "whitespace-pre-wrap wrap-anywhere" : "truncate @min-[34rem]:col-span-1 @min-[34rem]:col-start-3 @min-[34rem]:row-start-1")}>
+                {open ? description : shotPreviewText(description, cuts[i], cuts[i+1])}
+              </p>
+            </div>}
             {process && <div className="grid w-full grid-cols-2 gap-px">
               {snapshots.slice(i*2, i*2+2).map(frame =>
                 <img key={frame.time} alt={`${name} · ${frame.time.toFixed(2)} 秒`} src={frame.image} className="max-h-60 w-full object-contain" />)}
             </div>}
-            <div className="grid w-full min-w-0 grid-cols-1 gap-1.5 p-3 @min-[40rem]:px-4">
+            {!confirming && <div className={cn("grid w-full min-w-0 grid-cols-1 gap-1.5", live ? "px-3 py-2" : "p-3 @min-[40rem]:px-4")}>
               <div className="flex min-w-0 items-center gap-2">
                 {working === i ? <Spinner aria-label={flow.title} /> : <Badge variant={selected ? "secondary" : "outline"}>{String(i+1).padStart(2,"0")}</Badge>}
                 <span className="min-w-0 flex-1 truncate text-sm font-medium" data-tooltip={name}>{name}</span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                <span className={cn("shrink-0 text-xs text-muted-foreground tabular-nums", live && !open && "@max-[32rem]:hidden")}>
                   {open ? `时长 ${(cuts[i+1]-cuts[i]).toFixed(1)}s` : `${cuts[i].toFixed(1)} – ${cuts[i+1].toFixed(1)}s`}
                 </span>
                 {!process && <CaretDownIcon className={cn("size-3.5 shrink-0", open && "rotate-180")} />}
               </div>
-              {!process && <p id={"motion-description-" + i} className={cn("text-sm leading-relaxed text-muted-foreground",
-                open ? "whitespace-pre-wrap wrap-anywhere" : "truncate")}>{open ? description : motionPreviewText(description, 21)}</p>}
-            </div>
+              {!process && (!live || open) && <p id={"motion-description-" + i} className={cn("text-sm leading-relaxed text-muted-foreground",
+                open ? "whitespace-pre-wrap wrap-anywhere" : "truncate")}>{open ? description : shotPreviewText(description, cuts[i], cuts[i+1])}</p>}
+            </div>}
           </button>
         </Item>;
       })}
     </div>
   </section>;
   const review = artifact && <Item variant="muted" size="sm"><ItemContent className="min-w-0">
-    <ItemTitle>{rendererLabels[artifact.renderer ?? "hyperframes"]} · 视觉审片 · 检查 {artifact.passes} 版</ItemTitle>
+    <ItemTitle>{rendererLabels[artifact.renderer ?? "hyperframes"]} · 第 {artifact.passes} 版审片通过</ItemTitle>
     <ItemDescription className="line-clamp-none wrap-anywhere">{artifact.review}</ItemDescription>
   </ItemContent></Item>;
+  const records = <>
+    {review}
+    <Trace aria-label="制作记录">
+      {history.map(({ phase, detail, version, result, note }, i) => <div key={i} className="min-w-0 flex-col gap-1">
+        {version && history[i-1]?.version !== version && <h4 className="pt-2 text-sm font-medium">{version}</h4>}
+        <TraceLine className="flex-wrap" status={result?.includes("未通过") ? "error" : undefined}>
+          <TraceIcon><ClockCounterClockwiseIcon /></TraceIcon>
+          <TraceTitle>{result && result !== "抽帧完成" ? result : productionPhases[phase]?.replace(/^正在/, "")}</TraceTitle>
+          {detail && <TraceDescription className="max-w-full shrink text-xs whitespace-normal wrap-anywhere">{detail}</TraceDescription>}
+        </TraceLine>
+        {note && <p className="pl-6 text-sm leading-5 wrap-anywhere">{note}</p>}
+      </div>)}
+    </Trace>
+  </>;
+  const revisions = changes.length > 0 && <Card size="sm" aria-label="审片修改">
+    <CardContent className="grid min-w-0 gap-2">
+      <ItemTitle>审片修改 · {changes.length} 次</ItemTitle>
+      {changes.slice().reverse().map(({ note, files, state }, i) => <Collapsible key={changes.length-i}>
+        <CollapsibleTrigger asChild>
+          <Button variant="ghost" size="sm" className="group/change h-auto w-full justify-start gap-2 px-0">
+            <CaretDownIcon className="-rotate-90 group-aria-expanded/change:rotate-0" />
+            第 {changes.length-i} 次修改 <Badge variant="secondary">{reviewStates[state]}</Badge>
+          </Button>
+        </CollapsibleTrigger>
+        <CollapsibleContent className="grid gap-1 pb-3 pl-7 text-sm wrap-anywhere">
+          <p className="leading-6">{note || "模型未提供文字说明。"}</p>
+          <p className="text-xs text-muted-foreground">{files.length ? "改动文件 · " + files.join("、") : "工程文件没有变化"}</p>
+        </CollapsibleContent>
+      </Collapsible>)}
+    </CardContent>
+  </Card>;
+  const hasRecords = history.length > 0 || !!artifact;
   return <Tabs value={tab} onValueChange={value => navigate(value as BoardTab)} className="@container/board min-h-0 min-w-0 flex-1 gap-0">
-    <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 @min-[36rem]/board:px-6">
-      <TabsList aria-label="视频制作">
+    <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-4 [@media(max-height:600px)]:py-2 @min-[36rem]/board:px-6">
+      {confirming ? <h2 className="flex items-center gap-2 font-medium"><FilmSlateIcon className="size-5" />分镜计划</h2> : <TabsList aria-label="视频制作">
         <TabsTrigger value="plan" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">分镜计划</TabsTrigger>
         {flow.hasProcess && <TabsTrigger value="process" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">制作过程</TabsTrigger>}
         {(flow.hasVideo || live) && <TabsTrigger disabled={!flow.hasVideo} value="video" className="px-1.5 @min-[22rem]/board:px-2 @min-[36rem]/board:px-4">{film ? "成片" : brief ? "关键帧" : "静态分镜"}</TabsTrigger>}
-      </TabsList>
+      </TabsList>}
       <div className="ml-auto flex items-center gap-2">
+        {showingActivity && (hasRecords || changes.length > 0) && <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="outline" aria-label="制作记录" data-tooltip="制作记录" className="@max-[32rem]/board:w-8 @max-[32rem]/board:px-0">
+              <ClockCounterClockwiseIcon /><span className="@max-[32rem]/board:hidden">制作记录</span>
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent align="end" className="w-[min(24rem,90vw)]">
+            <ScrollArea className="max-h-[60dvh]" contentClassName="grid gap-3 p-1">
+              {records}
+              {revisions}
+            </ScrollArea>
+          </PopoverContent>
+        </Popover>}
         {!live && tab === "plan" && <Button variant="outline" aria-label="调整分镜" data-tooltip="调整分镜" className="@max-[32rem]/board:w-8 @max-[32rem]/board:px-0" disabled={disabled} onClick={() => brief ? setDraft(brief) : setEdit(plan)}>
           <PencilSimpleIcon /><span className="@max-[32rem]/board:hidden">调整分镜</span>
         </Button>}
         {artifact && brief && tab !== "plan" && <Button variant="outline" aria-label="下载工程" data-tooltip="下载工程"
           className="min-w-8 @max-[32rem]/board:w-8 @max-[32rem]/board:px-0"
-          onClick={() => void import("./export-project").then(module => module.exportProject(brief, artifact, project.images)).catch(() => toast.error("工程导出组件加载失败"))}>
+          onClick={() => void import("./export-project").then(module => module.exportProject(brief, artifact, projectAssets(project))).catch(() => toast.error("工程导出组件加载失败"))}>
           <FileZipIcon /><span className="@max-[32rem]/board:hidden">下载工程</span>
         </Button>}
         {film && tab === "video" && <Button aria-label="导出视频" data-tooltip="导出视频" className="min-w-8 @max-[32rem]/board:w-8 @max-[32rem]/board:px-0"
@@ -302,8 +363,16 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
       </div>
       {flow.rendering && <Progress value={progress} aria-label="成片制作进度" />}
     </div>}
-    {tab !== "video" && <TabsContent key={tab} value={tab} className="flex min-h-0 min-w-0 flex-col">
-      <ScrollArea className="flex-1" contentClassName="mx-auto grid w-full max-w-6xl grid-cols-1 gap-5 px-4 pt-1 pb-6 @min-[36rem]/board:px-6">
+    {showingActivity ? <TabsContent value="process" className="flex min-h-0 min-w-0 flex-col">
+      <ScrollArea className="flex-1 [container-type:size]" contentClassName="mx-auto flex min-h-[100cqh] w-full max-w-6xl flex-col px-4 pt-1 pb-4 [@media(max-height:600px)]:pb-2 @min-[36rem]/board:px-6">
+        <section ref={summary} className="flex flex-auto flex-col">
+          <ProductionActivity project={project} flow={flow} detail={activity} event={latest} recheck={recheck}
+            frames={flow.hasFrames ? snapshots : frames} names={names} cuts={cuts} sample={renderSample}
+            select={i => navigate(flow.hasFrames ? "video" : "plan", i, "shots")} />
+        </section>
+      </ScrollArea>
+    </TabsContent> : tab !== "video" && <TabsContent key={tab} value={tab} className="flex min-h-0 min-w-0 flex-col">
+      <ScrollArea className="flex-1" contentClassName={cn("mx-auto grid w-full max-w-6xl grid-cols-1 px-4 pt-1 @min-[36rem]/board:px-6", live || confirming ? "gap-3 pb-3" : "gap-5 pb-6")}>
         <section ref={summary} className="grid min-w-0 grid-cols-1 gap-3 empty:hidden">
           {!process && <Collapsible className="group/plan grid min-w-0 grid-cols-1 gap-3">
             <PlanOverview title={brief?.title ?? project.title} summary={synopsis} />
@@ -323,52 +392,30 @@ export function Storyboard({ project, disabled, progress, flow, events, frames, 
               </div>}
             </CollapsibleContent>
           </Collapsible>}
-          {showingActivity && <ProductionActivity project={project} flow={flow} detail={activity}
-            frames={flow.hasFrames ? snapshots : frames} names={names} cuts={cuts} sample={renderSample}
-            select={i => navigate(flow.hasFrames ? "video" : "plan", i, "shots")} />}
           {process && project.failedStage && <p role="status" className={cn("text-sm", flow.hasFrames && "lg:hidden")}>
             {flow.steps[flow.current]?.title} · {flow.title}
           </p>}
-          {process && (history.length > 0 || artifact) && <Collapsible>
+          {process && hasRecords && <Collapsible>
             <CollapsibleTrigger asChild>
               <Button variant="ghost" size="sm" className="group/log"><ClockCounterClockwiseIcon />制作记录<CaretDownIcon className="group-aria-expanded/log:rotate-180" /></Button>
             </CollapsibleTrigger>
             <CollapsibleContent className="grid gap-3 px-2 pt-3">
-              {review}
-              <Trace aria-label="制作记录">
-                {history.map(({ phase, detail }, i) => <TraceLine key={i} className="flex-wrap">
-                  <TraceIcon><ClockCounterClockwiseIcon /></TraceIcon>
-                  <TraceTitle>{productionPhases[phase]?.replace(/^正在/, "")}</TraceTitle>
-                  {detail && <TraceDescription className="max-w-full shrink text-xs wrap-anywhere">{detail}</TraceDescription>}
-                </TraceLine>)}
-              </Trace>
+              {records}
             </CollapsibleContent>
           </Collapsible>}
         </section>
-        {process && changes.length > 0 && <Card size="sm" aria-label="审片修改">
-          <CardContent className="grid min-w-0 gap-2">
-            <ItemTitle>审片修改 · {changes.length} 次</ItemTitle>
-            {changes.slice().reverse().map(({ note, files, state }, i) => <Collapsible key={changes.length-i}>
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm" className="group/change h-auto w-full justify-start gap-2 px-0">
-                  <CaretDownIcon className="-rotate-90 group-aria-expanded/change:rotate-0" />
-                  第 {changes.length-i} 次修改 <Badge variant="secondary">{reviewStates[state]}</Badge>
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent className="grid gap-1 pb-3 pl-7 text-sm wrap-anywhere">
-                <p className="leading-6">{note || "模型未提供文字说明。"}</p>
-                <p className="text-xs text-muted-foreground">{files.length ? "改动文件 · " + files.join("、") : "工程文件没有变化"}</p>
-              </CollapsibleContent>
-            </Collapsible>)}
-          </CardContent>
-        </Card>}
+        {process && revisions}
+        {confirming && <div aria-label="镜头时长分布" className="flex h-1.5 gap-0.5">
+          {names.map((name, i) => <span key={i} className="rounded-xs" data-tooltip={`${name} · ${cuts[i]} – ${cuts[i+1]} 秒`}
+            style={{ flex: cuts[i+1] - cuts[i], background: `hsl(${259 - 85 * cuts[i] / seconds} 68% 66%)` }} />)}
+        </div>}
         {storyboard}
       </ScrollArea>
     </TabsContent>}
     {tab === "video" && <TabsContent value="video" className="flex min-h-0 min-w-0 flex-col">
-      <ScrollArea className="flex-1" contentClassName="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 px-4 pt-1 pb-6 @min-[36rem]/board:px-6">
+      <ScrollArea className="flex-1 [container-type:size]" contentClassName="mx-auto grid w-full max-w-6xl grid-cols-1 gap-4 px-4 pt-1 pb-6 @min-[36rem]/board:px-6">
         <div ref={summary} className="grid min-w-0 grid-cols-1 gap-3">
-          {film ? <div className="mx-auto w-full" style={{ maxWidth: `calc(64dvh * ${width / height})` }}>
+          {film ? <div className="mx-auto w-full" style={{ maxWidth: `calc(max(12rem, 100cqh - 12rem) * ${width / height})` }}>
             <MediaVideoPlayer videoRef={setPlayer} src={film.url} onPositionChange={syncShot}
               title={project.title} aspectRatio={width + " / " + height} />
           </div> : <>

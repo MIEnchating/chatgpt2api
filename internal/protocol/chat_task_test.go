@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	models "chatgpt2api/internal/model"
 	"chatgpt2api/internal/util"
 )
 
@@ -26,7 +27,7 @@ func TestChatTaskResponsesPreservesToolRoundAndImages(t *testing.T) {
 		"tools":       []map[string]any{{"type": "function", "function": map[string]any{"name": "get_node", "parameters": map[string]any{"type": "object"}}}},
 		"tool_choice": map[string]any{"type": "function", "function": map[string]any{"name": "get_node"}},
 	}
-	path, body, err := ChatTaskRequest(payload)
+	path, body, err := ChatTaskRequest(models.ModelCallMethod{}, payload)
 	if err != nil || path != "/v1/responses" {
 		t.Fatalf("request = %s, %v", path, err)
 	}
@@ -49,7 +50,7 @@ func TestChatTaskResponsesPreservesToolRoundAndImages(t *testing.T) {
 	}
 	payload["api_mode"] = "chat"
 	payload["reasoning_enabled"] = false
-	path, body, err = ChatTaskRequest(payload)
+	path, body, err = ChatTaskRequest(models.ModelCallMethod{}, payload)
 	if err != nil || path != "/v1/chat/completions" || body["reasoning_effort"] != "none" || body["max_completion_tokens"] != 4000 || body["max_output_tokens"] != nil {
 		t.Fatalf("Chat options = %#v, %v", body, err)
 	}
@@ -78,7 +79,7 @@ func TestChatTaskResponsesTruncationAndRefusal(t *testing.T) {
 func TestChatTaskExplicitReasoningEffort(t *testing.T) {
 	for _, mode := range []string{"chat", "responses"} {
 		for _, effort := range []string{"low", "medium", "high"} {
-			_, body, err := ChatTaskRequest(map[string]any{"api_mode": mode, "model": "gpt-6.1-sol", "reasoning_enabled": false, "reasoning_effort": effort})
+			_, body, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"api_mode": mode, "model": "gpt-6.1-sol", "reasoning_enabled": false, "reasoning_effort": effort})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -91,11 +92,11 @@ func TestChatTaskExplicitReasoningEffort(t *testing.T) {
 		}
 	}
 	for _, effort := range []any{true, "", "auto", "invalid", "ultra"} {
-		if _, _, err := ChatTaskRequest(map[string]any{"model": "gpt-6.1-sol", "reasoning_effort": effort}); err == nil {
+		if _, _, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"model": "gpt-6.1-sol", "reasoning_effort": effort}); err == nil {
 			t.Fatalf("accepted invalid effort %v", effort)
 		}
 	}
-	if _, _, err := ChatTaskRequest(map[string]any{"model": "unknown-custom-model", "reasoning_effort": "high"}); err == nil {
+	if _, _, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"model": "unknown-custom-model", "reasoning_effort": "high"}); err == nil {
 		t.Fatal("unknown model capability was assumed")
 	}
 }
@@ -105,7 +106,7 @@ func TestChatTaskReasoningEffortMatchesModelSupport(t *testing.T) {
 		for _, model := range []string{"gpt-6-astra", "gpt-6.1-sol", "gpt-6.1-terra", "test-model"} {
 			for _, enabled := range []bool{false, true} {
 				t.Run(mode+"/"+model+"/"+map[bool]string{false: "quick", true: "deep"}[enabled], func(t *testing.T) {
-					_, body, err := ChatTaskRequest(map[string]any{"api_mode": mode, "model": model, "reasoning_enabled": enabled})
+					_, body, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"api_mode": mode, "model": model, "reasoning_enabled": enabled})
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -124,7 +125,7 @@ func TestChatTaskReasoningEffortMatchesModelSupport(t *testing.T) {
 					}
 				})
 			}
-			_, body, err := ChatTaskRequest(map[string]any{"api_mode": mode, "model": model})
+			_, body, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"api_mode": mode, "model": model})
 			if err != nil || body["reasoning"] != nil || body["reasoning_effort"] != nil {
 				t.Fatalf("unspecified reasoning was changed: %v, %v", body, err)
 			}
@@ -138,9 +139,13 @@ func TestChatTaskEffortByModelAndProtocol(t *testing.T) {
 		path                []string
 		want                string
 	}{
-		{"gpt-6.3-astra", "chat", "max", []string{"reasoning_effort"}, "max"},
+		{"gpt-6.3-astra", "chat", "xhigh", []string{"reasoning_effort"}, "xhigh"},
 		{"gpt-6.1-terra", "responses", "none", []string{"reasoning", "effort"}, "none"},
 		{"gpt-5", "chat", "minimal", []string{"reasoning_effort"}, "minimal"},
+		{"qwen4-max", "chat", "xhigh", []string{"reasoning_effort"}, "xhigh"},
+		{"MiniMax-M4", "chat", "max", []string{"reasoning_effort"}, "max"},
+		{"kimi-k3.1-pro", "chat", "low", []string{"reasoning_effort"}, "low"},
+		{"glm-5.2", "chat", "high", []string{"reasoning_effort"}, "high"},
 		{"gpt-5.4-pro", "responses", "xhigh", []string{"reasoning", "effort"}, "xhigh"},
 		{"claude-sonnet-4-6", "messages", "max", []string{"output_config", "effort"}, "max"},
 		{"claude-opus-4-7", "messages", "xhigh", []string{"thinking", "type"}, "adaptive"},
@@ -150,7 +155,7 @@ func TestChatTaskEffortByModelAndProtocol(t *testing.T) {
 		{"deepseek-flash", "responses", "max", []string{"reasoning", "effort"}, "max"},
 	} {
 		t.Run(tc.model+"/"+tc.mode, func(t *testing.T) {
-			_, body, err := ChatTaskRequest(map[string]any{"model": tc.model, "api_mode": tc.mode, "reasoning_effort": tc.effort, "prompt": "hello"})
+			_, body, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"model": tc.model, "api_mode": tc.mode, "reasoning_effort": tc.effort, "prompt": "hello"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -164,11 +169,12 @@ func TestChatTaskEffortByModelAndProtocol(t *testing.T) {
 		})
 	}
 	for _, tc := range [][3]string{
-		{"gpt-6.3-astra", "chat", "none"}, {"gpt-6.1-sol", "responses", "minimal"}, {"gpt-5.5", "chat", "max"},
+		{"gpt-6.3-astra", "chat", "max"}, {"gpt-6.3-astra", "chat", "none"}, {"gpt-6.1-sol", "responses", "minimal"}, {"gpt-5.5", "chat", "max"},
+		{"qwen4-max", "chat", "medium"}, {"glm-5.2", "chat", "low"}, {"grok-4.3", "responses", "high"},
 		{"gemini-3-pro-preview", "gemini", "medium"}, {"claude-opus-4-6", "messages", "xhigh"},
 		{"claude-opus-4-7", "chat", "high"}, {"deepseek-flash", "chat", "medium"}, {"gpt-5.4-pro", "chat", "high"},
 	} {
-		if _, _, err := ChatTaskRequest(map[string]any{"model": tc[0], "api_mode": tc[1], "reasoning_effort": tc[2]}); err == nil {
+		if _, _, err := ChatTaskRequest(models.ModelCallMethod{}, map[string]any{"model": tc[0], "api_mode": tc[1], "reasoning_effort": tc[2]}); err == nil {
 			t.Errorf("accepted %v", tc)
 		}
 	}

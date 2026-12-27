@@ -105,13 +105,19 @@ func TestVideoModelContractServiceInitializeReturnsStorageFailure(t *testing.T) 
 	}
 }
 
-func TestVideoModelContractServicePersistsAndRefreshesRuntime(t *testing.T) {
+func newContractTestBackend(t *testing.T) *storage.DatabaseBackend {
+	t.Helper()
 	databasePath := filepath.Join(t.TempDir(), "contracts.db")
 	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
 	if err != nil {
 		t.Fatalf("NewDatabaseBackend() error = %v", err)
 	}
-	defer backend.Close()
+	t.Cleanup(func() { _ = backend.Close() })
+	return backend
+}
+
+func TestVideoModelContractServicePersistsAndRefreshesRuntime(t *testing.T) {
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	service := NewVideoModelContractService(backend)
@@ -150,12 +156,7 @@ func TestVideoModelContractServicePersistsAndRefreshesRuntime(t *testing.T) {
 }
 
 func TestVideoModelContractServiceMigratesLegacyGatewayDriver(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	contract := protocol.DefaultVideoContracts()[0]
@@ -186,12 +187,7 @@ func TestVideoModelContractServiceMigratesLegacyGatewayDriver(t *testing.T) {
 }
 
 func TestVideoModelContractServiceMigratesLegacyKlingDriver(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	contract := protocol.DefaultVideoContracts()[0]
@@ -486,12 +482,7 @@ func TestMigrateV6VideoContractCapsMaterialMinimumOverflow(t *testing.T) {
 }
 
 func TestVideoModelContractServiceMigratesDefaultMiniMaxH3RulesOnce(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	contract := protocol.DefaultVideoContracts()[0]
@@ -532,12 +523,7 @@ func TestVideoModelContractServiceMigratesDefaultMiniMaxH3RulesOnce(t *testing.T
 }
 
 func TestVideoModelContractServiceRejectsConflicts(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	service := NewVideoModelContractService(backend)
 	if err := service.Initialize(); err != nil {
 		t.Fatalf("Initialize() error = %v", err)
@@ -551,12 +537,7 @@ func TestVideoModelContractServiceRejectsConflicts(t *testing.T) {
 }
 
 func TestDefaultVideoModelContractCanBeEditedAndDeleted(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	service := NewVideoModelContractService(backend)
@@ -587,12 +568,7 @@ func TestDefaultVideoModelContractCanBeEditedAndDeleted(t *testing.T) {
 }
 
 func TestVideoModelContractServiceImportsBundleAtomically(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	service := NewVideoModelContractService(backend)
@@ -651,11 +627,7 @@ func TestVideoModelContractServiceImportsBundleAtomically(t *testing.T) {
 }
 
 func TestVideoModelContractImportMergesExactUpstreamModelSet(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "contracts.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 	service := NewVideoModelContractService(backend)
 	if err := service.Initialize(); err != nil {
@@ -725,12 +697,7 @@ func TestVideoModelContractImportMergesExactUpstreamModelSet(t *testing.T) {
 }
 
 func TestVideoModelContractDraftPublishAndRollbackLifecycle(t *testing.T) {
-	databasePath := filepath.Join(t.TempDir(), "contracts.db")
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(databasePath))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newContractTestBackend(t)
 	t.Cleanup(func() { _ = protocol.ReplaceVideoContracts(protocol.DefaultVideoContracts()) })
 
 	service := NewVideoModelContractService(backend)

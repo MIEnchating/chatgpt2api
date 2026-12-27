@@ -373,7 +373,7 @@ test("studio video cards keep per-result metadata, references and actions separa
   assert.match(header, /预览参考音频 1/);
   assert.doesNotMatch(header, /移除参考|已生成|查看生成详情|>下载</);
   if (images.length === 1) assert.doesNotMatch(header, /data-result-header|耗时/);
-  else assert.match(header, /最长耗时 01:16[\s\S]*下载全部/);
+  else { assert.match(header, /下载全部/); assert.doesNotMatch(header, /最长耗时|本轮总耗时/); }
   assert.match(cards[0], /1280 × 720[\s\S]*耗时 00:31/);
   if (cards[1]) assert.match(cards[1], /1920 × 1080[\s\S]*耗时 01:16/);
   for (const card of cards) {
@@ -433,11 +433,11 @@ test("studio times individual media tasks during generation and retains their re
  assert.doesNotMatch(header, /data-result-header|5440 × 3060|耗时/);
  assert.match(card, /5440 × 3060[\s\S]*耗时 00:31[\s\S]*查看生成详情/);
  assert.doesNotMatch(completed, /role="timer"/);
- const batch = renderStudioImage({ status: "success", count: 3, images: [
+ const batch = renderStudioImage({ status: "success", completedAt: "2026-11-10T00:01:45Z", count: 3, images: [
   result, { ...result, id: "second", generationDurationMs: 66000 }, { ...result, id: "third", generationDurationMs: undefined },
  ] });
  const [summary, first, second, third] = batch.split("data-image-result-card");
- assert.match(summary, /最长耗时 01:06/);
+ assert.match(summary, /本轮总耗时 01:45/);
  assert.match(first, /耗时 00:31/);
  assert.match(second, /耗时 01:06/);
  assert.doesNotMatch(third, /耗时/);
@@ -469,4 +469,16 @@ test("large Agent batches resolve completed images without rescanning slots", ()
   });
   assert.equal(html.split("data-image-result-card").length - 1, tasks.length);
   assert.ok(reads < tasks.length * 12, `read task IDs ${reads} times`);
+});
+
+test("comparison cards show each model and split task time from the complete turn", () => {
+ const images = ["first-model", "second-model"].map(model => ({
+   model, id: model, status: "success", url: "/" + model + ".png", generationDurationMs: 45000,
+   taskCreatedAt: "2026-11-10T00:00:05Z", taskStartedAt: "2026-11-10T00:00:15Z", taskUpdatedAt: "2026-11-10T00:00:50Z",
+ }));
+ const html = renderStudioImage({ status: "success", count: 2, images, imageTargets: images.map(({ model }) => ({ model })), completedAt: "2026-11-10T00:01:30Z" });
+ const [header, first, second] = html.split("data-image-result-card");
+ assert.match(header, /本轮总耗时 01:30/);
+ assert.match(first, /first-model[\s\S]*任务耗时 00:45/);
+ assert.match(second, /second-model[\s\S]*任务耗时 00:45[\s\S]*用此模型再生成一张/);
 });

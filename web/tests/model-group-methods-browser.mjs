@@ -41,7 +41,7 @@ try {
     const page = await context.newPage(), errors = [];
     page.setDefaultTimeout(20000);
     page.on("pageerror", error => { errors.push(error.message); console.error(error.stack); });
-    await page.addInitScript(() => localStorage.setItem("chatgpt2api:color-theme", "dark"));
+    await page.addInitScript(() => localStorage.setItem("chatgpt2api:ui", JSON.stringify({ colorTheme: "dark" })));
     await page.goto(`${baseURL}/settings#model-config`);
     const panel = page.locator("[data-settings-panel]");
     async function selectGroup(name) {
@@ -110,6 +110,15 @@ try {
     assert.equal(await selector.getByRole("img", { name: "Google Gemini", exact: true }).count(), 1);
     await selector.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
     if (output) await page.screenshot({ path: `${output}/protocol-manufacturers-dark.png` });
+    await selector.locator('[data-tooltip="另存 Chat Completions"]').click();
+    const custom = page.getByRole("dialog", { name: "自定义调用方式" });
+    await custom.getByRole("button", { name: "思考等级模板" }).click();
+    const profile = page.getByRole("dialog", { name: "思考等级模板" });
+    assert.equal(await profile.getByRole("option", { name: "claude-opus-4-6" }).count(), 0);
+    await profile.getByRole("option", { name: "grok-4.3" }).click();
+    await custom.getByText(/关闭、低、中/).waitFor();
+    await custom.getByRole("button", { name: "保存配置" }).click();
+    await selector.getByRole("button", { name: /Chat Completions 副本/ }).waitFor();
     await selector.getByRole("button", { name: /Messages · Anthropic 原生/ }).click();
     await panel.getByRole("button", { name: "图片调用方式：OpenAI Images", exact: true }).click();
     await selector.getByRole("button", { name: /Grok Images/ }).click();
@@ -144,7 +153,7 @@ try {
     await panel.getByRole("link", { name: "模型服务", exact: true }).click();
     await panel.getByRole("button", { name: "配置 gpt-6.1-sol 的协议与能力", exact: true }).click();
     await selector.getByText(/当前继承「Production」分组/).waitFor();
-    await selector.getByRole("button", { name: /Chat Completions/ }).click();
+    await selector.getByRole("button", { name: /Chat Completions 文本协议 · 内置/ }).click();
     await panel.getByRole("button", { name: "配置 gpt-6.1-sol 的协议与能力", exact: true }).click();
     await selector.getByRole("button", { name: "恢复分组继承", exact: true }).click();
     await panel.getByRole("link", { name: "模型分组", exact: true }).click();
@@ -154,6 +163,7 @@ try {
     await panel.getByRole("button", { name: "保存分组配置", exact: true }).click();
     assert.equal((await saveResponse).ok(), true);
     assert.equal(saves.length, 1);
+    assert.equal(saved.model_call_methods.definitions[0].reasoning_model, "grok-4.3");
     assert.equal(saved.model_call_methods.text_groups.Production, "text-messages");
     assert.equal(saved.model_call_methods.text_groups.GPT, undefined);
     assert.equal(saved.model_call_methods.image_groups.Production.protocol, "xai-image");

@@ -14,11 +14,7 @@ import (
 )
 
 func TestMyAssetGroupsPersistMembershipWithoutDeletingAssets(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "groups.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	assets := NewMyAssetService(backend, nil)
 	asset := MyAsset{ID: "image-1", Kind: "image", Title: "图片", URL: "/images/one.png", Tags: []string{}}
 	if _, err := assets.Upsert(context.Background(), "owner-a", false, asset); err != nil {
@@ -69,8 +65,7 @@ func TestMyAssetGroupBatchReplacementNormalizesRemovalKeys(t *testing.T) {
 
 func TestMyAssetLegacyTagsBecomeExistingGroupMemberships(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	store := backend.(storage.JSONDocumentBackend)
-	if err := store.SaveJSONDocument(myAssetDocumentName("owner"), map[string]any{
+	if err := backend.SaveJSONDocument(myAssetDocumentName("owner"), map[string]any{
 		"items":  []map[string]any{{"id": "image", "kind": "image", "title": "image", "url": "/image.png", "tags": []string{"existing", "old-tag"}}},
 		"groups": []MyAssetGroup{{ID: "group", Name: "existing", AssetKeys: []string{"owner:other", "shared:image"}}},
 	}); err != nil {
@@ -85,7 +80,7 @@ func TestMyAssetLegacyTagsBecomeExistingGroupMemberships(t *testing.T) {
 	if err != nil || len(groups) != 2 || groups[0].ID != "group" || !slices.Equal(groups[0].AssetKeys, []string{"self:other", "shared:image", "self:image"}) {
 		t.Fatalf("migrated groups = %#v, %v", groups, err)
 	}
-	raw, err := store.LoadJSONDocument(myAssetDocumentName("owner"))
+	raw, err := backend.LoadJSONDocument(myAssetDocumentName("owner"))
 	if err != nil || len(decodeMyAssets(raw)[0].Tags) != 0 {
 		t.Fatalf("legacy tags remain duplicated in storage: %#v, %v", raw, err)
 	}

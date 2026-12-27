@@ -13,7 +13,6 @@ import (
 	"net/url"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"chatgpt2api/internal/storage"
@@ -116,7 +115,7 @@ type CanvasNode struct {
 	GenerationOutputFormat               string                       `json:"generation_output_format,omitempty"`
 	GenerationOutputCompression          *int                         `json:"generation_output_compression,omitempty"`
 	GenerationStream                     *bool                        `json:"generation_stream,omitempty"`
-	GenerationPartialImages              int                          `json:"generation_partial_images,omitempty"`
+	GenerationPartialImages              *int                         `json:"generation_partial_images,omitempty"`
 	GenerationSnapToMultiple16           *bool                        `json:"generation_snap_to_multiple_16,omitempty"`
 	GenerationResponseFormatB64JSON      bool                         `json:"generation_response_format_b64_json,omitempty"`
 	GenerationCodexCLICompatibility      bool                         `json:"generation_codex_cli_compatibility,omitempty"`
@@ -263,16 +262,18 @@ func canvasProjectAgentStatus(run *CanvasAgentRun) *CanvasProjectAgentStatus {
 }
 
 type CanvasWorkspaceResult struct {
-	Document        CanvasDocument         `json:"document"`
-	Projects        []CanvasProjectSummary `json:"projects"`
-	ActiveProjectID string                 `json:"active_project_id"`
-	historyDeferred bool
-	agentRunActive  bool
+	DeletedDirectorIDs []string               `json:"deleted_director_ids,omitempty"`
+	Document           CanvasDocument         `json:"document"`
+	Projects           []CanvasProjectSummary `json:"projects"`
+	ActiveProjectID    string                 `json:"active_project_id"`
+	historyDeferred    bool
+	agentRunActive     bool
 }
 
 type CanvasProjectList struct {
-	Projects        []CanvasProjectSummary `json:"projects"`
-	ActiveProjectID string                 `json:"active_project_id"`
+	DeletedDirectorIDs []string               `json:"deleted_director_ids,omitempty"`
+	Projects           []CanvasProjectSummary `json:"projects"`
+	ActiveProjectID    string                 `json:"active_project_id"`
 }
 
 type canvasWorkspace struct {
@@ -297,14 +298,21 @@ type canvasActiveProject struct {
 type CanvasDocumentService struct {
 	moduleRestrictions     func(string) ([]string, error)
 	fileReferences         FileReferenceProtector
-	mu                     sync.Mutex
+	workspaceLocks         keyedMutex
 	store                  storage.JSONDocumentBackend
+	runtimeStore           storage.VersionedDocumentBackend
 	storageObjectValidator func(ownerID, objectID string) error
 	agentSearchIndex       canvasAgentSearchIndex
 }
 
+// A workspace manifest and its history revisions share one owner lock.
+func (s *CanvasDocumentService) lockWorkspace(owner string) func() {
+	return s.workspaceLocks.lock(strings.TrimSpace(owner))
+}
+
 func NewCanvasDocumentService(backend storage.Backend, validators ...func(ownerID, objectID string) error) *CanvasDocumentService {
 	service := &CanvasDocumentService{store: jsonDocumentStoreFromBackend(backend)}
+	service.runtimeStore, _ = backend.(storage.VersionedDocumentBackend)
 	if len(validators) > 0 {
 		service.storageObjectValidator = validators[0]
 	}
@@ -341,8 +349,7 @@ func (s *CanvasDocumentService) ProjectList(ownerID string) (CanvasProjectList, 
 	if s.store == nil {
 		return CanvasProjectList{}, fmt.Errorf("storage document backend is required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	raw, err := loadStoredJSONBounded(s.store, canvasWorkspaceName(ownerID))
 	if err != nil {
 		return CanvasProjectList{}, err
@@ -405,8 +412,7 @@ func (s *CanvasDocumentService) Workspace(ownerID string) (CanvasWorkspaceResult
 	if s.store == nil {
 		return CanvasWorkspaceResult{}, fmt.Errorf("storage document backend is required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	workspace, err := s.loadWorkspaceLocked(ownerID)
 	if err != nil {
 		return CanvasWorkspaceResult{}, err
@@ -428,8 +434,7 @@ func (s *CanvasDocumentService) Project(ownerID, projectID string) (CanvasDocume
 	if s.store == nil {
 		return CanvasDocument{}, fmt.Errorf("storage document backend is required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	workspace, err := s.loadWorkspaceLocked(ownerID)
 	if err != nil {
 		return CanvasDocument{}, err
@@ -452,8 +457,7 @@ func (s *CanvasDocumentService) ReferencesStorageObject(ownerID, storageKey stri
 	if s.store == nil {
 		return false, fmt.Errorf("storage document backend is required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	workspace, found, err := s.readWorkspaceLocked(ownerID)
 	if err != nil || !found {
 		return false, err
@@ -480,8 +484,7 @@ func (s *CanvasDocumentService) ReserveStorageObjectDeletion(ownerID, objectID s
 		return fmt.Errorf("storage document backend is required")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	for attempt := 0; attempt < canvasWorkspaceSaveAttempts; attempt++ {
 		workspace, err := s.loadWorkspaceLocked(ownerID)
 		if err != nil {
@@ -521,8 +524,7 @@ func (s *CanvasDocumentService) CompleteStorageObjectDeletion(ownerID, objectID 
 		return fmt.Errorf("storage document backend is required")
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	for attempt := 0; attempt < canvasWorkspaceSaveAttempts; attempt++ {
 		workspace, err := s.loadWorkspaceLocked(ownerID)
 		if err != nil {
@@ -698,8 +700,7 @@ func (s *CanvasDocumentService) saveWithAgent(ownerID string, input CanvasDocume
 		return CanvasDocument{}, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	for attempt := 0; attempt < canvasWorkspaceSaveAttempts; attempt++ {
 		workspace, err := s.loadWorkspaceLocked(ownerID)
 		if err != nil {
@@ -900,8 +901,7 @@ func (s *CanvasDocumentService) Import(ownerID string, input CanvasDocument) (Ca
 		return CanvasWorkspaceResult{}, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	if err := s.checkModuleChanges(ownerID, CanvasDocument{}, normalized); err != nil {
 		return CanvasWorkspaceResult{}, err
 	}
@@ -984,8 +984,7 @@ func (s *CanvasDocumentService) clear(ownerID, projectID string, expectedRevisio
 	if s.store == nil {
 		return CanvasDocument{}, fmt.Errorf("storage document backend is required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	for attempt := 0; attempt < canvasWorkspaceSaveAttempts; attempt++ {
 		workspace, err := s.loadWorkspaceLocked(ownerID)
 		if err != nil {
@@ -1045,8 +1044,7 @@ func (s *CanvasDocumentService) updateProject(ownerID, action, projectID, title 
 	if strings.EqualFold(strings.TrimSpace(action), "activate") {
 		return s.ActivateProjectWorkspace(ownerID, projectID, false)
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	action = strings.ToLower(strings.TrimSpace(action))
 	if action != "create" && action != "rename" && action != "delete" {
 		return CanvasWorkspaceResult{}, invalidCanvasDocument("canvas project action is invalid")
@@ -1057,6 +1055,7 @@ func (s *CanvasDocumentService) updateProject(ownerID, action, projectID, title 
 		if err != nil {
 			return CanvasWorkspaceResult{}, err
 		}
+		var deletedDirectorIDs []string
 		switch action {
 		case "create":
 			if canvasProjectIndex(workspace, project.ID) >= 0 {
@@ -1102,7 +1101,22 @@ func (s *CanvasDocumentService) updateProject(ownerID, action, projectID, title 
 			if expectedRevision != nil && workspace.Projects[index].Revision != *expectedRevision {
 				return CanvasWorkspaceResult{}, CanvasRevisionConflictError{Expected: *expectedRevision, Actual: workspace.Projects[index].Revision}
 			}
+			deletedNodes := workspace.Projects[index].Nodes
 			workspace.Projects = append(workspace.Projects[:index], workspace.Projects[index+1:]...)
+			// Older director caches only identified the node, which can be shared by copies.
+			retained := make(map[string]bool)
+			for _, project := range workspace.Projects {
+				for _, node := range project.Nodes {
+					if node.Type == "director" {
+						retained[node.ID] = true
+					}
+				}
+			}
+			for _, node := range deletedNodes {
+				if node.Type == "director" && !retained[node.ID] {
+					deletedDirectorIDs = append(deletedDirectorIDs, node.ID)
+				}
+			}
 			if workspace.ActiveProjectID == projectID {
 				if len(workspace.Projects) > 0 {
 					workspace.ActiveProjectID = workspace.Projects[0].ID
@@ -1120,7 +1134,9 @@ func (s *CanvasDocumentService) updateProject(ownerID, action, projectID, title 
 			}
 			return CanvasWorkspaceResult{}, err
 		}
-		return canvasWorkspaceResult(workspace), nil
+		result := canvasWorkspaceResult(workspace)
+		result.DeletedDirectorIDs = deletedDirectorIDs
+		return result, nil
 	}
 	return CanvasWorkspaceResult{}, fmt.Errorf("failed to update canvas workspace")
 }
@@ -1957,7 +1973,7 @@ func normalizeCanvasNode(node CanvasNode) (CanvasNode, error) {
 	if node.GenerationOutputFormat != "" && node.GenerationOutputFormat != "png" && node.GenerationOutputFormat != "jpeg" && node.GenerationOutputFormat != "webp" && node.GenerationOutputFormat != "gif" && node.GenerationOutputFormat != "svg" {
 		return CanvasNode{}, invalidCanvasDocument("node generation output format is invalid")
 	}
-	if (node.GenerationOutputCompression != nil && (*node.GenerationOutputCompression < 0 || *node.GenerationOutputCompression > 100)) || node.GenerationPartialImages < 0 || node.GenerationPartialImages > 3 {
+	if (node.GenerationOutputCompression != nil && (*node.GenerationOutputCompression < 0 || *node.GenerationOutputCompression > 100)) || node.GenerationPartialImages != nil && (*node.GenerationPartialImages < 0 || *node.GenerationPartialImages > 3) {
 		return CanvasNode{}, invalidCanvasDocument("node generation output settings are invalid")
 	}
 	if node.GenerationStatus != "" && node.GenerationStatus != "idle" && node.GenerationStatus != "loading" && node.GenerationStatus != "success" && node.GenerationStatus != "error" {

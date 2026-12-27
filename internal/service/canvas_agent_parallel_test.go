@@ -32,6 +32,10 @@ func TestCanvasAgentParallelReviewsUseCurrentNodeRevisions(t *testing.T) {
 				other = "first"
 			}
 			input := agentJSON(request.Messages)
+			role := map[string]string{"first": "导演", "second": "美术"}[id]
+			if !strings.Contains(input, "你的分工是"+role) {
+				t.Errorf("missing role %s", role)
+			}
 			if request.Metadata["tools"] != nil || !strings.Contains(input, "body-"+id) || strings.Contains(input, "body-"+other) {
 				t.Error("review received tools or another node's content")
 			}
@@ -50,7 +54,7 @@ func TestCanvasAgentParallelReviewsUseCurrentNodeRevisions(t *testing.T) {
 			}
 			return map[string]any{"text_response": "已汇总审阅"}, nil
 		}
-		return agentTurn(agentCall("review", "review_canvas_nodes", map[string]any{"nodeIds": []string{"first", "second"}, "question": "检查表述"})), nil
+		return agentTurn(agentCall("review", "review_canvas_nodes", map[string]any{"nodeIds": []string{"first", "second"}, "question": "检查表述", "roles": []string{"导演", "美术"}})), nil
 	}, nil)
 	for _, id := range []string{"first", "second"} {
 		doc.Nodes = append(doc.Nodes, CanvasNode{ID: id, Type: "text", Title: "草稿 " + id, Prompt: "body-" + id, Width: 320, Height: 120, ScaleX: 1, ScaleY: 1})
@@ -105,6 +109,9 @@ func TestCanvasAgentReviewAdmissionAndInterruption(t *testing.T) {
 		if err := request.BeforeDispatch(); err != nil {
 			return nil, err
 		}
+		if !strings.Contains(agentJSON(request.Messages), "你的分工是质量审核") {
+			t.Error("expected a quality review")
+		}
 		started <- struct{}{}
 		<-ctx.Done()
 		stopped <- struct{}{}
@@ -115,6 +122,11 @@ func TestCanvasAgentReviewAdmissionAndInterruption(t *testing.T) {
 		t.Fatal(err)
 	}
 	call := map[string]any{"id": "review", "name": "review_canvas_nodes", "arguments": map[string]any{"nodeIds": []string{"draft"}, "question": "检查草稿"}}
+	agentMap(call["arguments"])["roles"] = []string{"编剧", "导演"}
+	if result, err := w.reviewCanvasNodes(call, nil); err != nil || result["code"] != "invalid_review" || w.modelRequests != 0 {
+		t.Fatalf("invalid role count admitted: %v %v", result, err)
+	}
+	delete(agentMap(call["arguments"]), "roles")
 	w.req.ModelRequestLimit = 1
 	if result, err := w.reviewCanvasNodes(call, nil); err != nil || result["code"] != "review_request_limit" || w.modelRequests != 0 {
 		t.Fatalf("insufficient limit admitted review: %v, %v", result, err)
@@ -250,6 +262,9 @@ func TestCanvasAgentDraftsAndAppliesTextEdits(t *testing.T) {
 		}
 		if request.Diagnostic["purpose"] == "review" {
 			drafts.Add(1)
+			if !strings.Contains(agentJSON(request.Messages), "你的分工是编剧") {
+				t.Error("expected script editor")
+			}
 			id := util.Clean(request.Diagnostic["nodeId"])
 			return map[string]any{"text_response": agentJSON(map[string]any{"content": "edited-" + id, "notes": "已起草"})}, nil
 		}

@@ -1,4 +1,5 @@
-import { reusedImageSettings, reusedVideoSettings } from "../src/app/image/studio-reuse.ts";
+import { sourceFile, sourceHandler } from "./source-fixtures.mjs";
+import { comparisonRetryTurn, reusedImageSettings, reusedVideoSettings } from "../src/app/image/studio-reuse.ts";
 import { ReusedWorkbenchSettings } from "../src/lib/workbench-preferences.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -8,22 +9,10 @@ import { canDispatchImageTurn, imageConversationHasActiveTurn } from "../src/lib
 import { imageSelectionKey, isStoredVideo, storedImageVisibilityPath } from "../src/app/image/studio-task-results.ts";
 import { studioRetryRoute } from "../src/app/image/video-task-state.ts";
 
-const source = ts.createSourceFile("page.tsx", readFileSync(new URL("../src/app/image/page.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+const source = sourceFile("../src/app/image/page.tsx");
 
 // Execute the real callback body with controlled state and API boundaries.
-function callback(name, context) {
-  let expression;
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) {
-      expression = node.initializer.arguments[0].getText(source);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(source);
-  assert.ok(expression, `Missing callback: ${name}`);
-  const compiled = ts.transpile(`const handler = ${expression};`, { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${compiled}\nreturn handler;`)(...Object.values(context));
-}
+const callback = sourceHandler.bind(null, "../src/app/image/page.tsx");
 
 test("reusing the original prompt replaces the draft references without submitting a turn", () => {
   const references = [{ name: "one", source: "upload" }, { name: "two", source: "conversation" }];
@@ -255,7 +244,7 @@ for (const stage of ["inspection", "upload"]) {
 }
 
 test("IME confirmation does not submit a generation request", () => {
-  const composer = ts.createSourceFile("composer.tsx", readFileSync(new URL("../src/app/image/components/image-composer.tsx", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const composer = sourceFile("../src/app/image/components/image-composer.tsx");
   let expression;
   function visit(node) {
     if (ts.isJsxSelfClosingElement(node) && node.tagName.getText(composer) === "InputGroupTextarea") {
@@ -309,9 +298,8 @@ test("top media tabs change the composer in place and retain reference upload gu
     { mode: "video", pending: 1, references: [], accepts: true, blocked: true },
     { mode: "image", pending: 0, references: [{}], accepts: false, blocked: true },
   ]) {
-    const changes = [], errors = [], saved = [];
+    const changes = [], errors = [];
     const handler = callback("handleComposerModeChange", {
-      selectedConversationId: "conversation-a", updateConversation: async (id, updater) => saved.push([id, updater({ id, turns: [] }).composerMode]),
       referenceUploadPendingCountRef: { current: scenario.pending }, referenceImagesRef: { current: scenario.references },
       imageModel: "image-model", imageWorkbenchAcceptsReferenceImages: () => scenario.accepts,
       setComposerMode: mode => changes.push(mode), toast: { error: message => errors.push(message) },
@@ -319,7 +307,6 @@ test("top media tabs change the composer in place and retain reference upload gu
     const onChange = new Function("handleComposerModeChange", `${compiled}\nreturn change;`)(handler);
     onChange(scenario.mode);
     assert.deepEqual(changes, scenario.blocked ? [] : [scenario.mode]);
-    assert.deepEqual(saved, scenario.blocked ? [] : [["conversation-a", scenario.mode]]);
     assert.equal(errors.length, scenario.blocked ? 1 : 0);
     onChange("unknown");
     assert.equal(changes.length, scenario.blocked ? 0 : 1);
@@ -329,8 +316,8 @@ test("top media tabs change the composer in place and retain reference upload gu
 function syncConversationComposerMode(context) {
   let expression;
   function visit(node) {
-    if (ts.isCallExpression(node) && node.expression.getText(source) === "useEffect"
-      && node.arguments[0]?.getText(source).includes("setComposerMode(selectedConversationComposerMode)")) {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === "useLayoutEffect"
+      && node.arguments[0]?.getText(source).includes("setWorkbenchOwner(selectedConversationId)")) {
       expression = node.arguments[0].getText(source);
     }
     ts.forEachChild(node, visit);
@@ -338,13 +325,23 @@ function syncConversationComposerMode(context) {
   visit(source);
   assert.ok(expression, "Missing conversation composer mode restoration");
   const compiled = ts.transpile(`const sync = ${expression};`, { target: ts.ScriptTarget.ES2022 });
-  new Function(...Object.keys(context), `${compiled}\nsync();`)(...Object.values(context));
+  const scope = {
+    ...context, workbenchOwner: context.owner, setWorkbenchOwner: id => { context.owner = id; },
+    selectedConversation: context.selectedConversationId ? { turns: [], composerMode: context.selectedConversationComposerMode } : null,
+    conversationComposerMode: item => item.composerMode,
+    imageGenerationPreferences: { workbench: { composer_mode: "image" } },
+    imageCreationModelOptions: [], videoModelOptions: [], defaultImageModel: "", resolveConfiguredModel() {}, resolveConfiguredVideoModel() {},
+    reusedImageRef: {}, reusedVideoRef: {}, imageModelSettingsRef: {}, videoModelSettingsRef: {}, workbenchBaselinePendingRef: {},
+    setImageModel() {}, setAdditionalModels() {}, setVideoModel() {}, imageWorkbenchSettings() {}, videoWorkbenchSettings() {}, applyImageWorkbenchSettings() {},
+    applyVideoWorkbenchSettings() {}, setVideoDraft() {}, setSmartContextEnabled() {}, setSelectedContextModel() {}, setReasoning() {}, setModelChanges() {},
+  };
+  new Function(...Object.keys(scope), `${compiled}\nsync();`)(...Object.values(scope));
 }
 
 test("queued conversation saves cannot revert the latest media tab selection", () => {
   let mode = "image";
   const context = {
-    restoredComposerConversationRef: { current: null },
+    owner: null,
     workbenchPreferencesReady: true,
     selectedConversationId: "conversation-a",
     selectedConversationNeedsDetail: false,
@@ -374,7 +371,7 @@ test("queued conversation saves cannot revert the latest media tab selection", (
 test("conversation media mode restores after preferences and detail are ready", () => {
   let mode = "image";
   const context = {
-    restoredComposerConversationRef: { current: null },
+    owner: null,
     workbenchPreferencesReady: false,
     selectedConversationId: "conversation-a",
     selectedConversationNeedsDetail: true,
@@ -432,4 +429,21 @@ test("generation reports never copy raw errors, prompts, credentials, request op
   const video = generationErrorReport({node:{type:"video",task_id:"job-2",generation_video_seconds:5,generation_video_model:"video",generation_video_resolution:"720p",generation_video_parameters:{token:"secret"},generation_error:"timeout secret"}});
   assert.equal(video,"任务 ID job-2\n模型 video\n分辨率 720p\n时长 5 秒\n错误摘要 任务超时");
   assert.equal(generationErrorReport({agentID:"https://example.invalid?secret",model:"sk-secret",error:"data:image/png;base64,secret"}), "错误摘要 执行失败，未识别到具体原因");
+});
+
+test("retrying one comparison preserves the original and resolves the Agent's selected references", () => {
+  const original = { id: "source", referenceImages: [], images: [{ id: "prior", status: "success", url: "/images/prior.png" }] };
+  const target = { model: "second", outputFormat: "jpeg", outputCompression: 0, stream: false, size: "9:16" };
+  const slot = { id: "two", referenceIds: ["source-result-1"], generationPrompt: "actual prompt", model: target.model, status: "error" };
+  const turn = { id: "batch", model: "first", prompt: "requested", count: 2, imageTargets: [{ model: "first" }, target], images: [{ id: "one" }, slot], referenceImages: [] };
+  const next = comparisonRetryTurn({ turns: [original, turn] }, turn, slot, target, "next", "second-key");
+  assert.equal(next.count, 1);
+  assert.equal(next.model, "second");
+  assert.equal(next.tokenName, "second-key");
+  assert.equal(next.outputCompression, 0);
+  assert.equal(next.stream, false);
+  assert.equal(next.prompt, "actual prompt");
+  assert.equal(next.referenceImages[0].dataUrl, "/images/prior.png");
+  assert.equal(turn.images.length, 2);
+  assert.throws(() => comparisonRetryTurn({ turns: [turn] }, turn, slot, target, "next", "key"), /参考图/);
 });

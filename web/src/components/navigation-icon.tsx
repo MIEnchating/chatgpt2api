@@ -1,5 +1,5 @@
-import { SquaresFourIcon } from "@phosphor-icons/react/dist/csr/SquaresFour";
 import { BooksIcon } from "@phosphor-icons/react/dist/csr/Books";
+import { BoundingBoxIcon } from "@phosphor-icons/react/dist/csr/BoundingBox";
 import { GearSixIcon } from "@phosphor-icons/react/dist/csr/GearSix";
 import { HouseLineIcon } from "@phosphor-icons/react/dist/csr/HouseLine";
 import { FilmSlateIcon } from "@phosphor-icons/react/dist/csr/FilmSlate";
@@ -12,7 +12,7 @@ import { UsersIcon } from "@phosphor-icons/react/dist/csr/Users";
 const navigationIcons = {
   home: HouseLineIcon,
   motion: FilmSlateIcon,
-  canvas: SquaresFourIcon,
+  canvas: BoundingBoxIcon,
   workflow: FlowArrowIcon,
   material: BooksIcon,
   asset: ImagesIcon,

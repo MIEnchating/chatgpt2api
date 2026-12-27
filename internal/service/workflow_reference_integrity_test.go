@@ -13,7 +13,7 @@ func TestWorkflowServiceChecksBothTemplateReferenceObjects(t *testing.T) {
 		for _, targetID := range []string{"key-object", "url-object"} {
 			for _, state := range []string{"pending", "missing"} {
 				t.Run(operation+"/"+targetID+"/"+state, func(t *testing.T) {
-					backendA, backendB := newWorkflowDeletionBackends(t)
+					backendA, backendB := newSharedTestBackends(t)
 					for _, objectID := range []string{"key-object", "url-object"} {
 						if state != "missing" || objectID != targetID {
 							if err := backendA.SaveStorageObject(model.StorageObject{ID: objectID, ObjectKey: objectID, CreatedBy: "alice", MIMEType: "image/png"}); err != nil {
@@ -50,7 +50,7 @@ func TestWorkflowServiceChecksBothTemplateReferenceObjects(t *testing.T) {
 }
 
 func TestWorkflowServiceDeletionReservationProtectsBothTemplateReferenceObjects(t *testing.T) {
-	backendA, backendB := newWorkflowDeletionBackends(t)
+	backendA, backendB := newSharedTestBackends(t)
 	for _, objectID := range []string{"key-object", "url-object"} {
 		if err := backendA.SaveStorageObject(model.StorageObject{ID: objectID, ObjectKey: objectID, CreatedBy: "alice", MIMEType: "image/png"}); err != nil {
 			t.Fatalf("SaveStorageObject() error = %v", err)
@@ -73,7 +73,7 @@ func TestWorkflowServiceSharedTemplatePendingDeletionBlocksCreation(t *testing.T
 	for _, operation := range []string{"save", "initialize"} {
 		for _, timing := range []string{"before", "during"} {
 			t.Run(operation+"/"+timing, func(t *testing.T) {
-				backendA, backendB := newWorkflowDeletionBackends(t)
+				backendA, backendB := newSharedTestBackends(t)
 				saveWorkflowTestStorageObject(t, backendA, "shared-object", "bob")
 				serviceB := NewWorkflowService(backendB)
 				reserve := func() {
@@ -113,7 +113,7 @@ func TestWorkflowServiceSharedTemplatePendingDeletionBlocksCreation(t *testing.T
 func TestWorkflowServiceDeletionReservationProtectsSharedTemplateReferences(t *testing.T) {
 	for _, timing := range []string{"before", "during"} {
 		t.Run(timing, func(t *testing.T) {
-			backendA, backendB := newWorkflowDeletionBackends(t)
+			backendA, backendB := newSharedTestBackends(t)
 			saveWorkflowTestStorageObject(t, backendA, "shared-object", "bob")
 			serviceB := NewWorkflowService(backendB)
 			var created CreativeWorkflow

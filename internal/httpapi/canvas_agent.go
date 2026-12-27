@@ -137,6 +137,10 @@ func (a *App) handleCanvasAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
+		if errors.Is(err, service.ErrAgentQueueFull) {
+			a.writeCreationTaskSubmitError(w, err)
+			return
+		}
 		if errors.Is(err, service.ErrCanvasAgentBusy) {
 			util.WriteError(w, 409, err.Error())
 		} else {
@@ -264,10 +268,6 @@ func (a *App) runAgentModel(ctx context.Context, identity service.Identity, req 
 	if ctx.Err() != nil {
 		return nil, ctx.Err()
 	}
-	messages, err := a.canvasAgentModelImages(ctx, identity, req.Messages)
-	if err != nil {
-		return nil, err
-	}
 	body := maps.Clone(req.Metadata)
 	if body == nil {
 		body = map[string]any{}
@@ -286,6 +286,11 @@ func (a *App) runAgentModel(ctx context.Context, identity service.Identity, req 
 		return nil, err
 	}
 	defer release()
+	// Resolve files under the current access policy after any creation wait.
+	messages, err := a.canvasAgentModelImages(ctx, identity, req.Messages)
+	if err != nil {
+		return nil, err
+	}
 	body["messages"] = messages
 	modelCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -360,11 +365,28 @@ func (a *App) runCanvasAgentMedia(ctx context.Context, identity service.Identity
 		body["quality"] = n.GenerationQuality
 		body["n"] = n.GenerationCount
 		body["image_resolution"] = n.GenerationResolution
+		body["output_format"] = n.GenerationOutputFormat
+		if n.GenerationOutputCompression != nil {
+			body["output_compression"] = *n.GenerationOutputCompression
+		}
+		options := service.ImageToolOptions{Options: n.GenerationImageOptions}
+		if n.GenerationStream != nil && *n.GenerationStream && n.GenerationOutputFormat != "gif" && n.GenerationOutputFormat != "svg" {
+			options.Stream = true
+			if n.GenerationPartialImages != nil {
+				options.PartialImages = *n.GenerationPartialImages
+				options.PartialImagesSet = true
+			}
+		}
+		output := imageOutputOptionsFromBody(body)
 		body["api_mode"] = normalizeImageTaskAPIMode("", n.GenerationModel)
 		if allowedPersonalModel(n.GenerationModel, a.config.ImageModels()) == "" {
 			return nil, fmt.Errorf("图片模型不可用")
 		}
 		a.attachImageModelDefinition(body)
+		if n.GenerationResponseFormatB64JSON && !(util.IsGPTImage2(n.GenerationModel) && imagePayloadRoute(body) == util.ImageModelRouteOpenAI) {
+			options.ResponseFormat = "b64_json"
+		}
+		options.ApplyTo(body)
 		images := []protocol.UploadedImage{}
 		for _, url := range n.GenerationReferenceURLs {
 			image, loadErr := a.canvasAgentImage(ctx, identity, url)
@@ -389,9 +411,9 @@ func (a *App) runCanvasAgentMedia(ctx context.Context, identity service.Identity
 			}
 		}
 		if len(images) > 0 {
-			_, err = a.tasks.SubmitEditWithOptions(ctx, identity, n.TaskID, n.Prompt, n.GenerationModel, n.GenerationSize, n.GenerationQuality, a.relayBaseURL(), images, n.GenerationCount, imageTaskRequestMetadata(body), service.ImageOutputOptions{Format: n.GenerationOutputFormat, Compression: n.GenerationOutputCompression}, service.ImageToolOptions{Options: n.GenerationImageOptions})
+			_, err = a.tasks.SubmitEditWithOptions(ctx, identity, n.TaskID, n.Prompt, n.GenerationModel, util.Clean(body["size"]), n.GenerationQuality, a.relayBaseURL(), images, n.GenerationCount, imageTaskRequestMetadata(body), output, options)
 		} else {
-			_, err = a.tasks.SubmitGenerationWithOptions(ctx, identity, n.TaskID, n.Prompt, n.GenerationModel, n.GenerationSize, n.GenerationQuality, a.relayBaseURL(), n.GenerationCount, imageTaskRequestMetadata(body), service.ImageOutputOptions{Format: n.GenerationOutputFormat, Compression: n.GenerationOutputCompression}, service.ImageToolOptions{Options: n.GenerationImageOptions})
+			_, err = a.tasks.SubmitGenerationWithOptions(ctx, identity, n.TaskID, n.Prompt, n.GenerationModel, util.Clean(body["size"]), n.GenerationQuality, a.relayBaseURL(), n.GenerationCount, imageTaskRequestMetadata(body), output, options)
 		}
 	case "video":
 		model := n.GenerationVideoModel
@@ -412,6 +434,13 @@ func (a *App) runCanvasAgentMedia(ctx context.Context, identity service.Identity
 		body["size"] = n.GenerationVideoSize
 		body["seconds"] = n.GenerationVideoSeconds
 		body["resolution"] = n.GenerationVideoResolution
+		if n.GenerationVideoDraft {
+			body["draft"] = true
+		}
+		if n.GenerationVideoDraftSourceTaskID != "" {
+			body["draft_source_task_id"] = n.GenerationVideoDraftSourceTaskID
+		}
+
 		body["generate_audio"] = n.GenerationVideoAudio != nil && *n.GenerationVideoAudio
 		body["watermark"] = n.GenerationVideoWatermark != nil && *n.GenerationVideoWatermark
 		body["parameters"] = n.GenerationVideoParameters
@@ -437,6 +466,9 @@ func (a *App) runCanvasAgentMedia(ctx context.Context, identity service.Identity
 			}
 			body[field] = refs
 		}
+		if err = a.resolveVideoDraft(identity, body, contract); err != nil {
+			return nil, err
+		}
 		if err = normalizeVideoContractInput(body, contract); err != nil {
 			return nil, err
 		}
@@ -447,6 +479,9 @@ func (a *App) runCanvasAgentMedia(ctx context.Context, identity service.Identity
 			if err := service.PreflightMediaEndpoint(ctx, frozen.credential.BaseURL); err != nil {
 				return nil, fmt.Errorf("生成前路由预检失败，未提交上游任务: %w", err)
 			}
+		}
+		if expected := util.Clean(body["draft_source_base_url"]); expected != "" && strings.TrimRight(a.relayBaseURLFromPayload(body), "/") != strings.TrimRight(expected, "/") {
+			return nil, fmt.Errorf("样片渠道地址已改变，未提交正片")
 		}
 		ref, e := a.videoContracts.ReferenceForContract(contract, model)
 		if e != nil {

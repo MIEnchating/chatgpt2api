@@ -48,27 +48,44 @@ try {
     const { contracts } = JSON.parse(await readFile(new URL('../../internal/protocol/video_model_contracts.json', import.meta.url), 'utf8'));
     const video = contracts.find(item => item.models.includes('seedance2.0-A'));
     await page.route(url => url.origin !== new URL(baseURL).origin, route => route.abort());
+    const comparisons = [];
     const history = { items: [conversation], has_more: false, next_cursor: null, generation: '1' };
     await studioContext.route(url => url.origin === new URL(baseURL).origin, async route => {
       const pathname = new URL(route.request().url()).pathname;
       if (!/^\/(api|auth)\//.test(pathname)) { const response = await route.fetch({ maxRetries: 2 }); return route.fulfill({ response }); }
       let json = { items: [], config: {}, preferences: {}, data: [] };
       if (pathname === '/auth/session') json = { credential_id: 'parameter-fixture', role: 'admin', subject_id: 'parameter-fixture', name: '参数验证', menus: [] };
-      if (pathname === '/api/model-config') json = { config: { image_models: ['gpt-image-2.6-sunburst'], text_models: ['gpt-6.1-sol'], video_models: ['seedance2.0-A'], video_model_contracts: [video], audio_models: [], image_model_definitions: {} } };
+      if (pathname === '/api/model-config') json = { config: { image_models: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gemini-nano-banana-3'], text_models: ['gpt-6.1-sol', 'test-text-model', 'unavailable-text'], agent_reasoning_efforts: { 'gpt-6.1-sol': ['low', 'high'], 'test-text-model': ['medium', 'max'] }, video_models: ['seedance2.0-A'], video_model_contracts: [video], audio_models: [], image_model_definitions: {} } };
       if (pathname === '/api/prompt-sources') json = { sources: [{ id: 'fixture', label: '分镜图库', url: baseURL + '/api/test-covers', format: 'generic-json', enabled: true }] };
-      if (pathname === '/api/test-covers') json = { items: [{ title: '空案例', prompt: '没有图片' }, { title: '海报', prompt: '案例原文', coverUrl: baseURL + '/presets/stellar-poster.webp' },
+      if (pathname === '/api/test-covers') json = { items: [{ title: '空案例', prompt: '没有图片', tags: ['插画'] }, { title: '海报', prompt: '案例原文', tags: ['摄影'], coverUrl: baseURL + '/presets/stellar-poster.webp' },
+        { title: '原图案例', prompt: '自带原图', coverUrl: baseURL + '/presets/stellar-poster.webp', referenceImageUrls: [baseURL + '/presets/qinghua-museum-infographic.webp?original'] },
+        { title: '失效案例', prompt: '不可覆盖', coverUrl: baseURL + '/presets/stellar-poster.webp', referenceImageUrls: [baseURL + '/api/missing-reference'] },
         ...Array.from({ length: 75 }, (_, i) => ({ id: 'sample-' + i, title: '样本' + i, prompt: '案例' + i, coverUrl: baseURL + '/presets/stellar-poster.webp' }))] };
+      if (pathname === '/api/missing-reference') return route.fulfill({ status: 404 });
       if (pathname === '/api/creation-tasks/video-image-reference-uploads') json = { url: baseURL + '/presets/stellar-poster.webp', content_type: 'image/webp', name: '海报.webp' };
       if (pathname === '/api/profile/image-conversations/window') json = { first_page: history, active_page: { ...history, items: [] } };
       if (pathname === '/api/profile/image-conversations') {
         json = history;
         if (route.request().method() === 'POST') {
-          const [{ id, revision }] = route.request().postDataJSON().items;
+          const [saved] = route.request().postDataJSON().items;
+          const { id, revision } = saved;
+          if (id === conversation.id) Object.assign(conversation, { revision, workbench: saved.workbench, composerMode: saved.composerMode });
           json = { id, revision, accepted: true, generation: '1' };
         }
       }
       if (pathname === '/api/profile/image-conversations/parameter-history') json = { item: conversation, generation: '1' };
-      if (pathname === '/api/profile/image-generation-preferences') json = { preferences: { image_model: 'gpt-image-2.6-sunburst' } };
+      if (pathname === '/api/profile/image-generation-preferences') json = { preferences: { image_model: 'gpt-image-2.6-sunburst', default_text_relay_token_names: ['text-fixture'], default_image_relay_token_names: ['image-fixture'], default_text_reasoning_effort: 'low' } };
+      if (pathname === '/api/profile/upstream-models') json = { data: [{ id: 'gpt-6.1-sol' }, { id: 'test-text-model' },
+        ...['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare'].map(id => ({ id, pricing: { currency: 'USD', mode: 'per_request', rates: [{ label: 'base', unit: 'request', amount: 0.04 }] } }))] };
+      if (pathname === '/api/creation-tasks/image-generations') {
+        const body = route.request().postDataJSON();
+        comparisons.push(body);
+        const finished = Date.now() + 3500;
+        json = { id: body.client_task_id, status: 'success', mode: 'generate', model: body.model, count: 1,
+          created_at: new Date(finished - 3500).toISOString(), started_at: new Date(finished - 2800).toISOString(),
+          completed_at: new Date(finished).toISOString(), updated_at: new Date(finished).toISOString(),
+          data: [{ url: baseURL + '/presets/stellar-poster.webp', width: 1024, height: 1024 }] };
+      }
       if (pathname === '/api/profile/image-conversation-assets') json = { items: [{ name: 'result.webp', type: 'image/webp', url: '/presets/qinghua-museum-infographic.webp' }] };
       if (route.request().method() !== 'GET') writes.push(pathname);
       await route.fulfill({ json });
@@ -84,6 +101,44 @@ try {
     const user = page.locator('[data-message-role=user]');
     const composer = page.locator('[data-creation-composer]');
     const textarea = composer.getByRole('textbox', { name: '图片提示词' });
+    if (process.argv.includes('--model-changes-only')) {
+      const notices = page.locator('[data-model-change=model]');
+      const select = async model => {
+        await composer.getByRole('button', { name: /^选择模型，当前/ }).click();
+        await page.getByRole('option').filter({ has: page.getByText(model, { exact: true }) }).click();
+        await composer.getByRole('button', { name: '选择模型，当前 ' + model }).waitFor();
+        assert.equal(await notices.count(), 0);
+      };
+      const original = 'gpt-image-2.6-sunburst', chosen = 'gpt-image-2.6-flare';
+      await select(chosen);
+      await select(original);
+      await select(chosen);
+      assert.equal(conversation.workbench?.modelChanges?.length ?? 0, 0);
+      assert.equal(comparisons.length, 0);
+      const gate = Promise.withResolvers();
+      await page.route('**/api/creation-tasks/image-generations', async route => {
+        await gate.promise;
+        await route.fallback();
+      });
+      const dispatch = page.waitForRequest('**/api/creation-tasks/image-generations');
+      await textarea.fill('设计一张新海报');
+      await textarea.press('Enter');
+      assert.equal((await dispatch).postDataJSON().model, chosen);
+      await notices.waitFor({ timeout: 5000 });
+      assert.deepEqual(await notices.allTextContents(), [`图片模型已从 ${original} 切换为 ${chosen}`]);
+      assert.ok((await notices.boundingBox()).y < (await user.last().boundingBox()).y);
+      if (screenshotDir) await page.screenshot({ path: screenshotDir + '/studio-model-sent.png' });
+      gate.resolve();
+      await page.locator('[data-image-result-card]').nth(1).waitFor();
+      assert.equal(await notices.count(), 1);
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await notices.waitFor({ timeout: 5000 });
+      assert.equal(await notices.count(), 1);
+      assert.deepEqual(errors, []);
+      console.log('PASS studio model switch only on dispatch, once across results and reload');
+      await browser.close();
+      process.exit(0);
+    }
     const reuse = user.getByRole('button', { name: '复用提示词' });
     const result = page.locator('[data-image-result-card] [data-slot=attachment-trigger]');
     assert.doesNotMatch(await user.innerText(), /第 1 轮|图生图|文生图|12\/04/);
@@ -92,6 +147,112 @@ try {
     assert.equal(await textarea.inputValue(), prompt);
     assert.equal(await textarea.evaluate(el => document.activeElement === el), true);
     await composer.getByRole('button', { name: '移除参考图 source.webp' }).waitFor();
+    const header = page.locator('header[aria-label="当前会话"]');
+    const generation = header.getByRole('tablist', { name: '生成方式' });
+    const switchWithSlide = async (list, tab) => {
+      await list.evaluate(el => {
+        el.dataset.slid = "false";
+        el.addEventListener("transitionend", function onSlide(event) {
+          if (!["transform", "translate"].includes(event.propertyName)) return;
+          const selected = el.querySelector('[aria-selected="true"]').getBoundingClientRect();
+          const indicator = event.target.getBoundingClientRect();
+          el.dataset.slid = String(Math.abs(selected.left - indicator.left) < 1 && Math.abs(selected.width - indicator.width) < 1);
+          el.removeEventListener("transitionend", onSlide);
+        });
+      });
+      await tab.click();
+      await list.and(page.locator('[data-slid="true"]')).waitFor({ timeout: 2500 });
+    };
+    const direct = generation.getByRole('tab', { name: '直接生成' });
+    const smart = generation.getByRole('tab', { name: '智能生成' });
+    assert.equal(await direct.getAttribute('aria-selected'), 'true');
+    const toolbar = composer.locator('[data-agent-composer-toolbar]');
+    const agentPicker = toolbar.getByRole('button', { name: /^模型与思考强度/ });
+    assert.equal(await agentPicker.count(), 0);
+    await switchWithSlide(generation, smart);
+    assert.equal(await smart.getAttribute('aria-selected'), 'true');
+    assert.equal(await header.getByRole('button', { name: /^模型与思考强度/ }).count(), 0);
+    assert.equal(await composer.getByRole('switch', { name: '智能生成' }).count(), 0);
+    assert.equal(await composer.getByRole('button', { name: /智能生成|选择文本 Key/ }).count(), 0);
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    assert.equal(await textarea.inputValue(), prompt);
+    await composer.getByRole('button', { name: '移除参考图 source.webp' }).waitFor();
+    const settings = page.getByRole('dialog', { name: '模型与思考强度设置' });
+    const chooseAgentModel = async model => {
+      await settings.getByRole('button', { name: '智能生成文本模型' }).click();
+      const models = page.getByRole('dialog', { name: '智能生成文本模型' });
+      await models.getByRole('option', { name: model }).waitFor();
+      assert.equal(await models.getByText('unavailable-text').count(), 0);
+      await models.getByRole('option', { name: model }).click();
+      await settings.waitFor({ state: 'hidden' });
+    };
+    await toolbar.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，低' }).click();
+    await settings.getByRole('button', { name: '高', exact: true }).click();
+    const changes = page.locator('[data-creation-results] [data-model-change]');
+    await changes.getByText('推理强度已从 低 调整为 高', { exact: true }).waitFor({ timeout: 3000 });
+    await chooseAgentModel('test-text-model');
+    assert.equal(await page.locator('[data-model-change=model]').count(), 0);
+    await toolbar.getByRole('button', { name: '模型与思考强度：test-text-model，中' }).click();
+    assert.equal(await settings.getByRole('button', { name: '自动', exact: true }).count(), 0);
+    assert.equal(await settings.getByRole('button', { name: '高', exact: true }).count(), 0);
+    await settings.getByRole('button', { name: '中', exact: true, pressed: true }).waitFor();
+    await settings.getByRole('button', { name: '最高', exact: true }).click();
+    await chooseAgentModel('gpt-6.1-sol');
+    await toolbar.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，高' }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: screenshotDir + '/studio-smart-footer.png' });
+    await page.setViewportSize({ width: 375, height: 812 });
+    assert.ok(await header.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok(await composer.evaluate(el => el.scrollWidth <= el.clientWidth));
+    assert.ok(await toolbar.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await toolbar.locator('[data-agent-send]').waitFor();
+    if (screenshotDir) await page.screenshot({ path: screenshotDir + '/studio-smart-mobile.png' });
+    await agentPicker.click();
+    await settings.getByRole('button', { name: '高', exact: true, pressed: true }).waitFor();
+    if (screenshotDir) await page.screenshot({ path: screenshotDir + '/studio-smart-settings.png' });
+    await page.keyboard.press('Escape');
+    await settings.waitFor({ state: 'hidden' });
+    await smart.press('ArrowLeft');
+    await generation.getByRole('tab', { name: '直接生成', selected: true }).waitFor();
+    assert.equal(await direct.getAttribute('aria-selected'), 'true');
+    assert.equal(await agentPicker.count(), 0);
+    await page.setViewportSize({ width: 1280, height: 960 });
+    await smart.click();
+    await toolbar.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，高' }).waitFor();
+    const picker = composer.getByRole('button', { name: /^选择模型，当前/ });
+    const multi = page.getByRole('switch', { name: '多模型对比' });
+    const confirmModels = page.getByRole('button', { name: '确定', exact: true });
+    await picker.click();
+    await multi.click();
+    await page.getByRole('option', { name: /gpt-image-2.6-flare/ }).click();
+    await confirmModels.click();
+    await composer.getByText('2 个图片模型').waitFor();
+    await composer.getByText('2 个模型 × 3 张，共 6 张').waitFor();
+    await page.setViewportSize({ width: 375, height: 812 });
+    assert.ok(await composer.evaluate(el => el.scrollWidth <= el.clientWidth));
+    await page.setViewportSize({ width: 1280, height: 960 });
+    await page.getByRole('button', { name: '新建对话', exact: true }).click();
+    assert.equal(await composer.getByText('2 个图片模型').count(), 0);
+    await smart.click();
+    await toolbar.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，低' }).waitFor();
+    assert.equal(await changes.count(), 0);
+    await page.locator('[data-conversation-id="parameter-history"] [data-item-action]').click();
+    await toolbar.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，高' }).waitFor();
+    assert.equal(await smart.getAttribute('aria-selected'), 'true');
+    await composer.getByText('2 个图片模型').waitFor();
+    await picker.click();
+    await page.getByRole('option', { name: /gemini-nano-banana-3/ }).click();
+    await confirmModels.click();
+    await header.getByText('含原生多轮模型 · 直接生成').waitFor();
+    assert.equal(await agentPicker.count(), 0);
+    await picker.click();
+    await multi.click();
+    await page.getByRole('option', { name: /gpt-image-2.6-sunburst/ }).click();
+    await direct.click();
+    console.log('PASS comparison estimates, session selection and native model isolation');
+    await reuse.click();
+    assert.equal(await changes.count(), 2);
+    assert.equal(await page.locator('[data-model-change=model]').count(), 0);
+    console.log('PASS generation tabs preserve drafts, scope reasoning to a conversation and inherit preferences in new drafts');
     assert.equal(writes.includes('/api/profile/image-conversation-assets'), false);
     await textarea.fill('保留当前输入');
     await result.dragTo(textarea);
@@ -105,26 +266,39 @@ try {
     assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 1);
     const market = page.getByRole('dialog');
     const marketViewport = market.locator('[data-slot="scroll-area-viewport"]').filter({ has: page.locator('[data-prompt-library-grid]') });
-    const chooseImage = composer.getByRole('button', { name: '从素材库选择参考图' });
-    const chooseText = composer.getByRole('button', { name: '打开提示词' });
+    const openMarket = composer.getByRole('button', { name: '打开素材库', exact: true });
     const closeLibrary = async () => {
       await page.keyboard.press('Escape');
       await market.waitFor({ state: 'hidden' });
     };
-    await chooseImage.click();
+    await openMarket.click();
     await marketViewport.waitFor();
-    assert.equal(await market.getByRole('button', { name: /查看提示词：空案例/ }).count(), 0);
+    await market.getByText('当前对话 · 参数验证', { exact: true }).waitFor();
+    const tags = market.getByRole('group', { name: '标签（可多选）' });
+    const tag = name => tags.getByRole('button', { name, exact: true });
+    await tag('插画').click();
+    await tag('摄影').press('Space');
+    assert.equal(await tags.getByRole('button', { pressed: true }).count(), 2);
+    assert.equal(await market.locator('[data-prompt-key]').count(), 2);
+    await tags.getByRole('button', { name: /展开/ }).click();
+    assert.ok(await tags.getByText('已选 2').isVisible());
+    await tag('插画').click();
+    assert.equal(await tag('摄影').getAttribute('aria-pressed'), 'true');
+    assert.equal(await market.locator('[data-prompt-key]').count(), 1);
+    await tag('全部').click();
+    assert.equal(await tag('全部').getAttribute('aria-pressed'), 'true');
+    assert.equal(await tags.getByRole('button', { pressed: true }).count(), 1);
+    await tags.getByRole('button', { name: /收起/ }).click();
+    const textOnly = market.locator('[data-prompt-key]').filter({ hasText: '空案例' });
+    await textOnly.getByRole('button', { name: '只用提示词' }).waitFor();
+    assert.equal(await textOnly.getByRole('button', { name: '使用', exact: true }).count(), 0);
     await page.waitForFunction(() => document.querySelector('[data-prompt-library-grid]')?.children.length >= 3);
     const firstVisible = el => [...el.querySelectorAll('[data-prompt-key]')].find(card => card.getBoundingClientRect().bottom > el.getBoundingClientRect().top)?.dataset.promptKey;
     await marketViewport.evaluate(el => { el.scrollTop = 1250; });
     const anchor = await marketViewport.evaluate(firstVisible);
     await closeLibrary();
-    await chooseText.click();
-    assert.equal(await marketViewport.evaluate(el => el.scrollTop), 0);
-    await marketViewport.evaluate(el => { el.scrollTop = 500; });
-    await closeLibrary();
     await page.setViewportSize({ width: 960, height: 900 });
-    await chooseImage.click();
+    await openMarket.click();
     await page.waitForFunction(key => {
       const grid = document.querySelector('[data-prompt-library-grid]');
       const card = grid?.querySelector('[data-prompt-key="' + key + '"]');
@@ -135,17 +309,44 @@ try {
     if (screenshotDir) await market.screenshot({ path: screenshotDir + '/restored-library.png' });
     await page.setViewportSize({ width: 1280, height: 960 });
     await market.getByPlaceholder('搜索提示词').fill('海报');
-    const applyRef = market.getByRole('button', { name: '用作参考图' });
-    await applyRef.waitFor();
+    const useMaterial = market.getByRole('button', { name: '使用', exact: true });
+    await useMaterial.waitFor();
     assert.equal(await marketViewport.evaluate(el => el.scrollTop), 0);
-    await applyRef.click();
+    await useMaterial.click();
+    await page.getByRole('menu').getByText('使用预览图作为参考图').waitFor();
+    if (screenshotDir) await page.screenshot({ path: screenshotDir + '/studio-library-actions.png' });
+    await page.getByRole('menuitem', { name: '只用参考图' }).click();
     await composer.getByRole('button', { name: '移除参考图 result.webp' }).waitFor();
     assert.equal(await textarea.inputValue(), prompt);
     assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 2);
     assert.equal(writes.filter(path => path === '/api/profile/image-conversation-assets').length, 2);
     if (screenshotDir) await composer.screenshot({ path: screenshotDir + '/image-reference.png' });
     await composer.getByRole('button', { name: '移除参考图 result.webp' }).click();
-    console.log('PASS image references append without replacing text, independent library positions and filter reset');
+    await openMarket.click();
+    await useMaterial.click();
+    await page.getByRole('menuitem', { name: '只用提示词' }).click();
+    assert.equal(await textarea.inputValue(), '案例原文');
+    await composer.getByRole('button', { name: '移除参考图 source.webp' }).waitFor();
+    await textarea.fill('我的草稿');
+    await openMarket.click();
+    await market.getByPlaceholder('搜索提示词').fill('失效案例');
+    await useMaterial.click();
+    await page.getByRole('menuitem', { name: '提示词和参考图' }).click();
+    await page.getByText('读取图片失败 (404)').waitFor();
+    await market.getByRole('button', { name: '关闭', exact: true }).click();
+    await market.waitFor({ state: 'hidden' });
+    assert.equal(await textarea.inputValue(), '我的草稿');
+    assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 1);
+    await openMarket.click();
+    await market.getByPlaceholder('搜索提示词').fill('海报');
+    await market.getByRole('button', { name: '查看提示词：海报' }).click();
+    await page.getByRole('dialog', { name: '海报' }).getByRole('button', { name: '使用', exact: true }).click();
+    await page.getByRole('menuitem', { name: '提示词和参考图' }).click();
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).waitFor();
+    assert.equal(await textarea.inputValue(), '案例原文');
+    assert.equal(await composer.getByRole('button', { name: /移除参考图/ }).count(), 2);
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).click();
+    console.log('PASS studio material selection preserves unselected content, settings and scroll position');
     const card = page.locator('[data-image-result-card]');
     const resultHeader = await page.locator('[data-result-header]').innerText();
     assert.match(resultHeader, /尺寸不一致/);
@@ -203,7 +404,10 @@ try {
     const videoMode = modes.getByRole('tab', { name: '视频' });
     const draft = await textarea.inputValue();
     const promptElement = await textarea.elementHandle();
-    await videoMode.click();
+    await smart.click();
+    await switchWithSlide(modes, videoMode);
+    assert.equal(await generation.count(), 0);
+    assert.equal(await agentPicker.count(), 0);
     const videoPrompt = composer.getByRole('textbox', { name: '视频提示词' });
     await videoPrompt.waitFor();
     assert.equal(await videoPrompt.evaluate((el, previous) => el === previous, promptElement), true);
@@ -212,11 +416,15 @@ try {
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await videoMode.press('ArrowLeft');
     await textarea.waitFor();
+    assert.equal(await smart.getAttribute('aria-selected'), 'true');
+    await toolbar.getByRole('button', { name: '模型与思考强度：gpt-6.1-sol，高' }).waitFor();
     assert.equal(await textarea.inputValue(), draft);
     assert.equal(await composer.locator('[data-studio-composer]').evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.effect.getTiming().duration > 1)), false);
     assert.equal(await imageMode.getAttribute('aria-selected'), 'true');
     assert.equal(await imageMode.evaluate(el => document.activeElement === el), true);
     assert.equal(await modes.evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.effect.getTiming().duration > 1)), false);
+    await direct.click();
+    assert.equal(await generation.evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.effect.getTiming().duration > 1)), false);
     assert.deepEqual(errors, []);
     assert.equal(writes.some(path => path.startsWith('/api/creation-tasks')), false);
     await composer.getByRole('button', { name: /移除参考图/ }).click();
@@ -330,6 +538,8 @@ try {
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: /下载已选/ }).click();
     assert.match((await download).suggestedFilename(), /-02\.mp4$/);
+    assert.equal(await generation.count(), 0);
+    assert.equal(await agentPicker.count(), 0);
     await reuse.click();
     for (const name of ['移除参考图 1', '移除参考视频 1', '移除参考音频 1']) {
       await composer.getByRole('button', { name, exact: true }).waitFor();
@@ -342,6 +552,54 @@ try {
     assert.equal(writes.filter(path => path.endsWith('/video-reference-uploads')).length, 1);
     assert.deepEqual(errors, []);
     console.log('PASS studio video metadata, selected download, prompt reuse and dragging a clip into the draft');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.route('**/api/profile/image-conversations/window', async route => {
+      await new Promise(resolve => setTimeout(resolve, 400));
+      await route.fallback();
+    });
+    await page.goto(baseURL + '/prompt-library', { waitUntil: 'domcontentloaded' });
+    await page.getByPlaceholder('搜索提示词').fill('原图案例');
+    await page.waitForFunction(() => document.querySelector('[data-prompt-key] img')?.naturalWidth > 0);
+    await page.getByRole('button', { name: '使用', exact: true }).click();
+    const menu = page.getByRole('menu');
+    await menu.getByText('新建图片对话').waitFor();
+    await menu.getByText('案例自带 1 张参考图').waitFor();
+    if (screenshotDir) await page.screenshot({ path: screenshotDir + '/library-mobile-actions.png' });
+    const original = page.waitForRequest(request => request.url().endsWith('webp?original'));
+    const writesBefore = writes.length;
+    await page.getByRole('menuitem', { name: '提示词和参考图' }).click();
+    await original;
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).waitFor();
+    await page.locator('[data-studio-suggestions]').waitFor();
+    assert.equal(await textarea.inputValue(), '自带原图');
+    assert.equal(await user.count(), 0);
+    assert.equal(writes.slice(writesBefore).some(path => path === '/api/profile/image-conversations' || path.startsWith('/api/creation-tasks')), false);
+    assert.deepEqual(errors, []);
+    console.log('PASS library selection starts a new image draft despite an active video conversation');
+    await composer.getByRole('button', { name: '移除参考图 result.webp' }).click();
+    await direct.click();
+    await picker.click();
+    await multi.click();
+    await page.getByRole('option', { name: /gpt-image-2.6-flare/ }).click();
+    await confirmModels.click();
+    await composer.getByText(/预计图片费用 .*0.08/).waitFor({ timeout: 5000 });
+    await textarea.fill('对比海报');
+    await textarea.press('Enter');
+    await page.locator('[data-image-result-card]').nth(1).waitFor({ timeout: 10000 });
+    assert.deepEqual(comparisons.map(body => body.model).sort(), ['gpt-image-2.6-flare', 'gpt-image-2.6-sunburst']);
+    assert.ok(comparisons.every(body => body.prompt === '对比海报'));
+    const cards = page.locator('[data-image-result-card]');
+    assert.match(await cards.first().innerText(), /gpt-image-2.6-sunburst/);
+    assert.match(await cards.nth(1).innerText(), /gpt-image-2.6-flare/);
+    await page.getByText(/本轮总耗时/).waitFor();
+    await page.getByRole('button', { name: '生成过程' }).click();
+    await page.getByText(/生成与保存/).first().waitFor();
+    await cards.nth(1).getByRole('button', { name: '用此模型再生成一张' }).click();
+    await cards.nth(2).waitFor({ timeout: 10000 });
+    assert.equal(comparisons.length, 3);
+    assert.equal(comparisons[2].model, 'gpt-image-2.6-flare');
+    assert.deepEqual(errors, []);
+    console.log('PASS direct comparison, per-request estimate, stage timings and single-model retry');
   } finally { await studioContext.unrouteAll({ behavior: 'ignoreErrors' }); await studioContext.close(); }
   }
   if (!process.argv.includes('--studio-only')) for (const surface of (process.argv.includes('--configured-only') ? ['configured'] : ['studio', 'canvas', 'workflow', 'workflow-readonly', 'configured'])) {
@@ -353,7 +611,7 @@ try {
       const response = await route.fetch({ maxRetries: 2 });
       await route.fulfill({ response });
     });
-    await context.route('**/api/model-config', route => route.fulfill({ json: { config: { image_models: ['gpt-image-2.6-sunburst'], text_models: [], video_models: [], audio_models: [] } } }));
+    await context.route('**/api/model-config', route => route.fulfill({ json: { config: { image_models: ['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'gemini-nano-banana-3'], text_models: [], video_models: [], audio_models: [] } } }));
     try {
       await page.goto(`${baseURL}/__image-parameters?surface=${surface}`, { waitUntil: 'domcontentloaded' });
       await page.evaluate(() => document.documentElement.classList.add('dark'));

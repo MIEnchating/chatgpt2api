@@ -24,19 +24,32 @@ var (
 	ErrAgentSkillConflict = errors.New("agent skill revision conflict")
 )
 
+type AgentSkillVersion struct {
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	Content     string `json:"content"`
+	Enabled     bool   `json:"enabled"`
+}
+
 type AgentSkill struct {
-	ID          string            `json:"id"`
-	Name        string            `json:"name"`
-	Description string            `json:"description"`
-	Content     string            `json:"content"`
-	Files       map[string]string `json:"files,omitempty"`
-	Scope       string            `json:"scope"`
-	Enabled     bool              `json:"enabled"`
-	Revision    int64             `json:"revision"`
-	UpdatedAt   string            `json:"updated_at"`
+	Memory      bool               `json:"memory,omitempty"`
+	Candidate   bool               `json:"candidate,omitempty"`
+	Suggestion  string             `json:"suggestion,omitempty"`
+	Previous    *AgentSkillVersion `json:"previous,omitempty"`
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Description string             `json:"description"`
+	Content     string             `json:"content"`
+	Files       map[string]string  `json:"files,omitempty"`
+	Scope       string             `json:"scope"`
+	Enabled     bool               `json:"enabled"`
+	Revision    int64              `json:"revision"`
+	UpdatedAt   string             `json:"updated_at"`
 }
 
 type AgentSkillInput struct {
+	Memory      bool `json:"memory"`
+	candidate   bool
 	Name        string            `json:"name"`
 	Description string            `json:"description"`
 	Content     string            `json:"content"`
@@ -72,6 +85,22 @@ func (s *AgentSkillService) List(ownerID string, systemOnly bool) ([]AgentSkill,
 		return nil, err
 	}
 	return append(visible, personal...), nil
+}
+
+func (s *AgentSkillService) activeMemories(ownerID string) ([]AgentSkill, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	items, err := s.load(ownerID, false)
+	if err != nil {
+		return nil, err
+	}
+	var memories []AgentSkill
+	for _, item := range items {
+		if item.Memory && item.Enabled && !item.Candidate {
+			memories = append(memories, item)
+		}
+	}
+	return memories, nil
 }
 
 func (s *AgentSkillService) Get(ownerID, id string, systemOnly bool) (AgentSkill, error) {
@@ -116,11 +145,36 @@ func (s *AgentSkillService) Save(ownerID, id string, system bool, input AgentSki
 		if err != nil {
 			return AgentSkill{}, err
 		}
-		item := AgentSkill{Name: strings.TrimSpace(input.Name), Description: strings.TrimSpace(input.Description), Content: input.Content, Files: maps.Clone(input.Files), Enabled: input.Enabled, Revision: 1, UpdatedAt: util.NowISO(), Scope: "personal"}
+		item := AgentSkill{Memory: input.Memory, Candidate: input.candidate, Name: strings.TrimSpace(input.Name), Description: strings.TrimSpace(input.Description), Content: input.Content, Files: maps.Clone(input.Files), Enabled: input.Enabled, Revision: 1, UpdatedAt: util.NowISO(), Scope: "personal"}
 		if system {
 			item.Scope = "system"
 		}
+		if item.Memory && item.Enabled {
+			active := 0
+			for _, other := range items {
+				if other.ID != id && other.Memory && other.Enabled {
+					active++
+				}
+			}
+			if active >= 10 {
+				return AgentSkill{}, fmt.Errorf("%w: 最多启用 10 条个人记忆", ErrInvalidAgentSkill)
+			}
+		}
 		if id == "" {
+			if item.Candidate {
+				count := 0
+				for _, existing := range items {
+					if existing.Memory == item.Memory && (existing.Name == item.Name || existing.Content == item.Content) {
+						return existing, nil
+					}
+					if existing.Candidate {
+						count++
+					}
+				}
+				if count >= 10 || len(items) >= 90 {
+					return AgentSkill{}, fmt.Errorf("%w: 请先整理候选或个人技能", ErrInvalidAgentSkill)
+				}
+			}
 			if len(items) >= 100 {
 				return AgentSkill{}, fmt.Errorf("%w: 最多保存 100 个 Skill", ErrInvalidAgentSkill)
 			}
@@ -133,6 +187,23 @@ func (s *AgentSkillService) Save(ownerID, id string, system bool, input AgentSki
 			}
 			if items[index].Revision != input.Revision {
 				return AgentSkill{}, ErrAgentSkillConflict
+			}
+			old := items[index]
+			if old.Memory != item.Memory {
+				return AgentSkill{}, fmt.Errorf("%w: 不可更改条目类型", ErrInvalidAgentSkill)
+			}
+			if input.candidate {
+				if !old.Enabled || old.Suggestion != "" || old.Content == input.Content {
+					return old, nil
+				}
+				item = old
+				item.Suggestion = input.Content
+				item.UpdatedAt = util.NowISO()
+			} else if !system {
+				item.Previous = old.Previous
+				if old.Name != item.Name || old.Content != item.Content || old.Description != item.Description || old.Enabled != item.Enabled {
+					item.Previous = &AgentSkillVersion{Name: old.Name, Description: old.Description, Content: old.Content, Enabled: old.Enabled}
+				}
 			}
 			item.ID, item.Revision = id, input.Revision+1
 			items[index] = item
@@ -221,6 +292,12 @@ func agentSkillDocumentName(ownerID string, system bool) string {
 
 func validateAgentSkillInput(input AgentSkillInput, system bool) error {
 	invalid := func(message string) error { return fmt.Errorf("%w: %s", ErrInvalidAgentSkill, message) }
+	if input.Memory && (system || utf8.RuneCountInString(input.Content) > 320) {
+		return invalid("个人记忆限 320 字，仅适用于个人账号")
+	}
+	if input.candidate && (system || input.Enabled) {
+		return invalid("候选只能作为未启用的个人条目")
+	}
 	if strings.TrimSpace(input.Name) == "" || utf8.RuneCountInString(input.Name) > 80 || !utf8.ValidString(input.Name) {
 		return invalid("名称不能为空且最多 80 字")
 	}

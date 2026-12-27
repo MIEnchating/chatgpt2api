@@ -165,7 +165,11 @@ func (a *App) canvasAgentImage(ctx context.Context, identity service.Identity, r
 		if len(parts) != 2 || parts[1] != "content" {
 			return protocol.UploadedImage{}, fmt.Errorf("无效资产地址")
 		}
-		object, e := a.storageFiles.DownloadForIdentity(ctx, identityScope(identity), false, parts[0], "")
+		file, e := a.myAssets.ReadStorageObjectForIdentity(identityScope(identity), false, parts[0])
+		if e != nil {
+			return protocol.UploadedImage{}, e
+		}
+		object, e := a.storageFiles.DownloadForIdentity(ctx, file.CreatedBy, false, file.ID, "")
 		if e != nil {
 			return protocol.UploadedImage{}, e
 		}

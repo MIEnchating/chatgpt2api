@@ -112,6 +112,10 @@ func agentSkillResponse(item service.AgentSkill, includeFiles bool) map[string]a
 	}
 	slices.Sort(paths)
 	result := map[string]any{"id": item.ID, "name": item.Name, "description": item.Description, "content": item.Content, "scope": item.Scope, "enabled": item.Enabled, "revision": item.Revision, "updated_at": item.UpdatedAt, "file_paths": paths}
+	if item.Scope == "personal" {
+		result["memory"], result["candidate"] = item.Memory, item.Candidate
+		result["suggestion"], result["previous"] = item.Suggestion, item.Previous
+	}
 	if includeFiles {
 		result["files"] = item.Files
 	}

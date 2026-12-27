@@ -44,7 +44,7 @@ type ImageGenerationPreferences struct {
 	VideoSystemPrompt          string                            `json:"video_system_prompt"`
 	AudioInstructions          string                            `json:"audio_instructions"`
 	DefaultTextModel           string                            `json:"default_text_model"`
-	DefaultTextReasoningEffort string                            `json:"default_text_reasoning_effort"`
+	DefaultTextReasoningEffort string                            `json:"default_text_reasoning_effort,omitempty"`
 	DefaultImageModel          string                            `json:"default_image_model"`
 	DefaultVideoModel          string                            `json:"default_video_model"`
 	DefaultAudioModel          string                            `json:"default_audio_model"`
@@ -148,7 +148,7 @@ func NewImageGenerationPreferenceService(backend storage.Backend) *ImageGenerati
 }
 
 func defaultImageGenerationPreferences() ImageGenerationPreferences {
-	return ImageGenerationPreferences{CanvasImageDisplay: "original", NodeRegenerateBehavior: "new-node", APIMode: "images", PartialImages: 1, CanvasDefaultImageCount: 1, DefaultAudioSpeed: 1, DefaultTextReasoningEffort: "auto", Workbench: defaultCreationWorkbenchPreferences()}
+	return ImageGenerationPreferences{CanvasImageDisplay: "original", NodeRegenerateBehavior: "new-node", APIMode: "images", PartialImages: 1, CanvasDefaultImageCount: 1, DefaultAudioSpeed: 1, Workbench: defaultCreationWorkbenchPreferences()}
 }
 
 func defaultCreationWorkbenchPreferences() CreationWorkbenchPreferences {
@@ -268,7 +268,7 @@ func normalizeImageGenerationPreferences(input ImageGenerationPreferences) (Imag
 	if input.CanvasDefaultImageCount < 1 || input.CanvasDefaultImageCount > 15 {
 		return ImageGenerationPreferences{}, fmt.Errorf("canvas_default_image_count must be an integer between 1 and 15")
 	}
-	if input.DefaultTextReasoningEffort != "" && input.DefaultTextReasoningEffort != "auto" && !validReasoningEffort(input.DefaultTextReasoningEffort) {
+	if input.DefaultTextReasoningEffort != "" && !validReasoningEffort(input.DefaultTextReasoningEffort) {
 		return ImageGenerationPreferences{}, fmt.Errorf("default_text_reasoning_effort is not supported")
 	}
 	if !validPreferenceAudioFormat(input.DefaultAudioFormat) {
@@ -428,7 +428,7 @@ func (s *ImageGenerationPreferenceService) loadLocked(ownerID string) (ImageGene
 	preferences.DefaultTextModel = strings.TrimSpace(util.Clean(value["default_text_model"]))
 	preferences.DefaultTextReasoningEffort = util.Clean(value["default_text_reasoning_effort"])
 	if !validReasoningEffort(preferences.DefaultTextReasoningEffort) {
-		preferences.DefaultTextReasoningEffort = "auto"
+		preferences.DefaultTextReasoningEffort = ""
 	}
 	preferences.DefaultImageModel = strings.TrimSpace(util.Clean(value["default_image_model"]))
 	preferences.DefaultVideoModel = strings.TrimSpace(util.Clean(value["default_video_model"]))

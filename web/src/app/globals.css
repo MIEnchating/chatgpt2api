@@ -440,6 +440,15 @@ input[type="number"]::-webkit-outer-spin-button {
 }
 
 @layer components {
+  .canvas-inline-attachment {
+    @apply inline-flex items-center align-baseline;
+
+    /* A centered zero-width character supplies the editor's text baseline without changing its content. */
+    &::before {
+      content: "\200B";
+    }
+  }
+
   .canvas-prompt-scroll-frame {
     max-height: max(5rem, min(40vh, calc(100dvh - 26rem)));
     resize: vertical;
@@ -526,8 +535,18 @@ input[type="number"]::-webkit-outer-spin-button {
     }
   }
 
+  /* Contrast the sliding surface against the muted track in both themes. */
+  [data-slot="tabs-list"] > [data-slot="tabs-indicator"] {
+    background-color: color-mix(in oklch, var(--primary) 16%, var(--muted));
+  }
+
+  [data-slot="tabs-list"]:has(> [role="tab"]:last-child[aria-selected="true"]) > [data-slot="tabs-indicator"] {
+    transform: translateX(100%);
+  }
+
   /* The moving indicator supplies the selected surface. */
   [data-slot="tabs-indicator"] ~ [data-slot="tabs-trigger"][aria-selected="true"] {
+    font-weight: var(--font-weight-semibold);
     background-color: transparent;
     border-color: transparent;
     box-shadow: none;

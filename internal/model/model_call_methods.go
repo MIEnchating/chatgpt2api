@@ -10,12 +10,13 @@ import (
 )
 
 type ModelCallMethod struct {
-	ID       string                `json:"id"`
-	Name     string                `json:"name"`
-	Kind     string                `json:"kind"`
-	Protocol string                `json:"protocol"`
-	Path     string                `json:"path"`
-	Image    *ImageModelDefinition `json:"image,omitempty"`
+	ID             string                `json:"id"`
+	Name           string                `json:"name"`
+	Kind           string                `json:"kind"`
+	Protocol       string                `json:"protocol"`
+	Path           string                `json:"path"`
+	ReasoningModel string                `json:"reasoning_model,omitempty"`
+	Image          *ImageModelDefinition `json:"image,omitempty"`
 }
 type ModelCallMethods struct {
 	Definitions []ModelCallMethod               `json:"definitions"`
@@ -63,7 +64,18 @@ func ValidCallMethodID(id string) bool {
 	return false
 }
 
+// ReasoningTarget maps relay aliases to the configured capability profile without changing the upstream model ID.
+func (d ModelCallMethod) ReasoningTarget(name string) string {
+	if d.ReasoningModel != "" && chatModelReasoningEfforts[strings.TrimPrefix(name, "models/")] == nil {
+		return d.ReasoningModel
+	}
+	return name
+}
+
 func ValidateModelCallMethod(d ModelCallMethod) error {
+	if d.ReasoningModel != "" && (d.Kind != "text" || len(ChatReasoningEfforts(d.ReasoningModel, d.Protocol)) == 0) {
+		return fmt.Errorf("思考等级模板与调用协议不匹配")
+	}
 	if !callMethodIDPattern.MatchString(d.ID) || strings.TrimSpace(d.Name) == "" || len(d.Name) > 120 {
 		return fmt.Errorf("调用方式 ID 或名称无效")
 	}

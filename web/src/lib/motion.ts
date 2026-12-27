@@ -1,3 +1,12 @@
+export type MotionMedia = {
+  id: string;
+  durationMs: number;
+  hasAudio: boolean;
+} & (
+  | { kind: "video"; width: number; height: number; previewId: string }
+  | { kind: "audio" }
+);
+
 export type MotionBrief = {
   title: string;
   concept: string;

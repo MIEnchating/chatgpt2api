@@ -598,6 +598,10 @@ func testAdminVideoModelContractImportStreamsUnsavedDraftProgress(t *testing.T, 
 	invalidContract.Request.DurationField = ""
 	invalidContractJSON, _ := json.Marshal(invalidContract)
 	invalidContractBundleJSON := []byte(`{"contracts":[` + string(invalidContractJSON) + `]}`)
+	document := "# PRIVATE_DOC_MARKER\nmodel: document/video-v1"
+	if includeProvider {
+		document += "\n" + strings.Repeat("接口参数说明一行。", 3200)
+	}
 	requestCount := 0
 	var lastRequest time.Time
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -609,8 +613,8 @@ func testAdminVideoModelContractImportStreamsUnsavedDraftProgress(t *testing.T, 
 		if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 			t.Errorf("decode upstream request: %v", err)
 		}
-		if !strings.Contains(util.Clean(util.AsMapSlice(payload["messages"])[1]["content"]), "PRIVATE_DOC_MARKER") {
-			t.Errorf("document content missing from analysis payload: %#v", payload["messages"])
+		if strings.Count(util.Clean(util.AsMapSlice(payload["messages"])[1]["content"]), document) != 1 {
+			t.Error("expected the complete document once in each model request")
 		}
 		if !strings.HasPrefix(util.Clean(util.AsMapSlice(payload["messages"])[0]["content"]), videoContractAgentSystemPrompt(includeProvider)) {
 			t.Error("agent prompt missing schema or workflow")
@@ -726,7 +730,7 @@ func testAdminVideoModelContractImportStreamsUnsavedDraftProgress(t *testing.T, 
 	if err != nil {
 		t.Fatalf("create multipart file: %v", err)
 	}
-	_, _ = file.Write([]byte("# PRIVATE_DOC_MARKER\nmodel: document/video-v1"))
+	_, _ = file.Write([]byte(document))
 	if err := writer.Close(); err != nil {
 		t.Fatalf("close multipart: %v", err)
 	}

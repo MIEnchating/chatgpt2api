@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -135,6 +136,9 @@ func (w *canvasAgentWorker) updateNodeGeneration(node *CanvasNode, patch map[str
 	if model, ok := patch["model"].(string); ok && (model == "" || model != util.Clean(w.req.Generation[node.Type+"Model"])) {
 		return fmt.Errorf("只能使用当前配置的%s模型，请先核对 get_generation_config", node.Type)
 	}
+	if model, ok := patch["model"].(string); ok && node.Type == "video" && node.GenerationVideoModel != model {
+		node.GenerationVideoParameters = nil
+	}
 	for key, value := range patch {
 		switch node.Type + "." + key {
 		case "image.model":
@@ -166,7 +170,9 @@ func (w *canvasAgentWorker) updateNodeGeneration(node *CanvasNode, patch map[str
 				return fmt.Errorf("videoParameters 必须是对象")
 			}
 			caps := agentMap(agentMap(w.req.Generation["capabilities"])["video"])
-			normalized, err := normalizeCanvasAgentVideoParameters(caps, parameters)
+			merged := util.CopyMap(node.GenerationVideoParameters)
+			maps.Copy(merged, parameters)
+			normalized, err := normalizeCanvasAgentVideoParameters(caps, merged)
 			if err != nil {
 				return err
 			}

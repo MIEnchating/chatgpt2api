@@ -456,7 +456,7 @@ export type ImageGenerationPreferences = {
   video_system_prompt: string;
   audio_instructions: string;
   default_text_model: string;
-  default_text_reasoning_effort: import("./reasoning-effort").ReasoningEffort;
+  default_text_reasoning_effort?: import("./reasoning-effort").ReasoningEffort;
   default_image_model: string;
   default_video_model: string;
   default_audio_model: string;
@@ -650,6 +650,8 @@ export type CreationTaskData = {
   motion_artifact?: import("./motion").MotionSource;
   motion_activity?: string;
   motion_shot?: number;
+  motion_step?: number;
+  motion_note?: string;
   motion_plan?: import("./motion").MotionPlan;
   gemini_context?: import("./gemini-image-conversation").GeminiImageContext;
   b64_json?: string;
@@ -701,6 +703,8 @@ export type CreationTask = {
   moderation?: string;
   created_at: string;
   updated_at: string;
+  started_at?: string;
+  completed_at?: string;
   data?: CreationTaskData[];
   output_statuses?: GenerationOutputStatus[];
   error?: string;
@@ -710,6 +714,7 @@ export type CreationTask = {
 };
 
 export type CreationTaskRequestOptions = {
+  onDispatch?: () => void;
   redirectOnUnauthorized?: boolean;
   signal?: AbortSignal;
 };
@@ -1086,7 +1091,7 @@ export async function createImageGenerationTask(
     toolOptions?.systemPrompt,
     toolOptions?.codexCLICompatibility,
   );
-  return httpRequest<CreationTask>("/api/creation-tasks/image-generations", {
+  const submission = httpRequest<CreationTask>("/api/creation-tasks/image-generations", {
     ...creationTaskRequestAuth(requestOptions),
     method: "POST",
     timeout: 30_000,
@@ -1133,6 +1138,8 @@ export async function createImageGenerationTask(
       n: count,
     },
   });
+  if (!requestOptions?.signal?.aborted) requestOptions?.onDispatch?.();
+  return submission;
 }
 
 export type CreateVideoGenerationTaskInput = VideoGenerationTaskRequestInput & {
@@ -1142,12 +1149,14 @@ export type CreateVideoGenerationTaskInput = VideoGenerationTaskRequestInput & {
 export async function createVideoGenerationTask(
   input: CreateVideoGenerationTaskInput,
 ) {
-  return httpRequest<CreationTask>("/api/creation-tasks/video-generations", {
+  const submission = httpRequest<CreationTask>("/api/creation-tasks/video-generations", {
     ...creationTaskRequestAuth(input.requestOptions),
     method: "POST",
     timeout: 30_000,
     body: videoGenerationTaskRequestBody(input),
   });
+  if (!input.requestOptions?.signal?.aborted) input.requestOptions?.onDispatch?.();
+  return submission;
 }
 
 export type CreateAudioGenerationTaskInput = {
@@ -1229,7 +1238,7 @@ export async function createChatGenerationTask(
       ...(input.toolChoice !== undefined ? { tool_choice: input.toolChoice } : {}),
       ...(input.apiMode !== undefined ? { api_mode: input.apiMode } : {}),
       ...(input.stream !== undefined ? { stream: input.stream } : {}),
-      ...(input.reasoningEffort && input.reasoningEffort !== "auto" ? { reasoning_effort: input.reasoningEffort } : {}),
+      ...(input.reasoningEffort ? { reasoning_effort: input.reasoningEffort } : {}),
       ...(input.reasoningEnabled !== undefined ? { reasoning_enabled: input.reasoningEnabled } : {}),
       ...(input.maxOutputTokens !== undefined ? { max_output_tokens: input.maxOutputTokens } : {}),
       ...(input.model ? { model: input.model } : {}),
@@ -1410,12 +1419,14 @@ export async function createImageEditTask(
   formData.append("visibility", visibility);
   formData.append("n", String(count));
 
-  return httpRequest<CreationTask>("/api/creation-tasks/image-edits", {
+  const submission = httpRequest<CreationTask>("/api/creation-tasks/image-edits", {
     ...creationTaskRequestAuth(requestOptions),
     method: "POST",
     body: formData,
     timeout: 60_000,
   });
+  if (!requestOptions?.signal?.aborted) requestOptions?.onDispatch?.();
+  return submission;
 }
 
 export async function fetchCreationTasks(
@@ -1623,7 +1634,7 @@ export async function importVideoModelContract(input: {
 }) {
   const formData = new FormData();
   formData.append("source_type", input.sourceType);
-  if (input.reasoningEffort && input.reasoningEffort !== "auto") formData.append("reasoning_effort", input.reasoningEffort);
+  if (input.reasoningEffort) formData.append("reasoning_effort", input.reasoningEffort);
   formData.append("generate_plugin", String(input.generatePlugin));
   if (input.file) formData.append("file", input.file);
   for (const url of input.urls || []) {

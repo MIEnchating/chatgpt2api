@@ -1154,6 +1154,10 @@ func imageOutputCompressionFromBody(value any) (int, bool) {
 }
 
 func (a *App) writeCreationTaskSubmitError(w http.ResponseWriter, err error) {
+	if errors.Is(err, service.ErrAgentQueueFull) {
+		util.WriteError(w, http.StatusTooManyRequests, err.Error())
+		return
+	}
 	var httpErr protocol.HTTPError
 	if errors.As(err, &httpErr) {
 		status := httpErr.Status

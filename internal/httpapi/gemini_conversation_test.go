@@ -172,3 +172,30 @@ func TestGeminiConversationCreationTasksRetainHistoryWithoutTextAgent(t *testing
 		t.Fatalf("foreign conversation or forged native content accepted: %v %#v", err, foreign)
 	}
 }
+
+func TestGeminiComparisonUsesOnlySelectedModelHistory(t *testing.T) {
+	app := newTestApp(t)
+	defer app.Close()
+	owner := *app.auth.Authenticate(adminSessionToken(t, app))
+	const native = "gemini-nano-banana-3"
+	const primary = "gpt-image-2.6-sunburst"
+	targets := []map[string]any{{"model": primary}, {"model": native}}
+	turns := []map[string]any{
+		{"id": "batch", "model": primary, "imageTargets": targets, "mode": "generate", "images": []map[string]any{
+			{"id": "other", "status": "success", "model": primary},
+			{"id": "only-native", "status": "message", "model": native, "geminiContext": map[string]any{"prompt": "test", "content": map[string]any{"role": "model", "parts": []map[string]any{{"text": "native"}}}}},
+		}},
+		{"id": "next", "model": primary, "imageTargets": targets, "mode": "generate"},
+	}
+	if _, _, err := app.history.MergeWithAcknowledgementsMinimal(context.Background(), identityScope(owner), []map[string]any{{"id": "comparison", "createdAt": util.NowISO(), "updatedAt": util.NowISO(), "turns": turns}}); err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"model": native, "frontend_conversation_id": "comparison", "frontend_turn_id": "next"}
+	if err := app.prepareGeminiImageConversation(context.Background(), owner, body); err != nil {
+		t.Fatal(err)
+	}
+	history, ok := body[geminiConversationContextKey].(geminiImageConversation)
+	if !ok || len(history.Contents) != 2 || !strings.Contains(agentJSONValue(history.Contents), "native") {
+		t.Fatalf("unexpected history %v", history)
+	}
+}

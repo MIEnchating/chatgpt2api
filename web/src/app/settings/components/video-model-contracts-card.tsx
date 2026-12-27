@@ -1,6 +1,6 @@
 "use client";
 import { useReasoningChoice } from "@/lib/use-reasoning-choice";
-import type { ModelReasoningEfforts } from "@/lib/reasoning-effort";
+import type { ModelReasoningEfforts, ReasoningEffort } from "@/lib/reasoning-effort";
 import { VideoContractImportDialog } from "./video-contract-import-dialog";
 import { TestResults } from "@/components/ai-elements/test-results";
 import { ModelPicker } from "@/components/model-picker";
@@ -870,7 +870,8 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
   const importURLs = useMemo(() => [...new Set(importURL.split(/\r?\n/).map((value) => value.trim()).filter(Boolean))], [importURL]);
   const [importModel, setImportModel] = useState("");
   const [agentEfforts, setAgentEfforts] = useState<ModelReasoningEfforts>({});
-  const importChoice = useReasoningChoice(agentEfforts)(importModel);
+  const [preference, setPreference] = useState<ReasoningEffort>();
+  const importChoice = useReasoningChoice(agentEfforts, preference)(importModel);
   const [importTokenName, setImportTokenName] = useState("");
   const [importGeneratePlugin, setImportGeneratePlugin] = useState(false);
   const [importError, setImportError] = useState("");
@@ -1094,6 +1095,7 @@ function VideoModelContractsWorkspace({ sessionKey, editor }: { sessionKey: stri
         if (!isCurrentSession(sessionKey)) return;
         const models = config.text_models || [];
         setAgentEfforts(config.agent_reasoning_efforts);
+        setPreference(preferences.default_text_reasoning_effort);
         const preferred = resolveConfiguredModel(models, preferences.default_text_model, config.default_text_model);
         setTextModels(models);
         setImportModel(preferred);

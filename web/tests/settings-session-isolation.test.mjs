@@ -8,16 +8,6 @@ const settingsPageSource = await readFile(
   "utf8",
 );
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-}
-
 function config(title) {
   return {
     proxy: "",
@@ -170,8 +160,8 @@ describe("settings store session isolation", () => {
   });
 
   test("an A response completing after B cannot overwrite B or emit feedback", async () => {
-    const aRequest = deferred();
-    const bRequest = deferred();
+    const aRequest = Promise.withResolvers();
+    const bRequest = Promise.withResolvers();
     const requests = [aRequest, bRequest];
     const errors = [];
     const store = createSettingsStore({
@@ -202,8 +192,8 @@ describe("settings store session isolation", () => {
   });
 
   test("unmount invalidates delayed work even when the same session key mounts again", async () => {
-    const firstRequest = deferred();
-    const remountRequest = deferred();
+    const firstRequest = Promise.withResolvers();
+    const remountRequest = Promise.withResolvers();
     const requests = [firstRequest, remountRequest];
     const errors = [];
     const store = createSettingsStore({
@@ -233,7 +223,7 @@ describe("settings store session isolation", () => {
   });
 
   test("configuration failure is retryable and parallel retry clicks share one load", async () => {
-    const retry = deferred();
+    const retry = Promise.withResolvers();
     let requests = 0;
     const store = createSettingsStore({
       fetchSettingsConfig: async () => {
@@ -256,7 +246,7 @@ describe("settings store session isolation", () => {
   });
 
   test("a stale save has no UI, app metadata, cache, or follow-up request side effects", async () => {
-    const updateRequest = deferred();
+    const updateRequest = Promise.withResolvers();
     const successes = [];
     const errors = [];
     const appMetaUpdates = [];
@@ -297,7 +287,7 @@ describe("settings store session isolation", () => {
   });
 
   test("a cleanup finishing after a session switch cannot publish its result", async () => {
-    const cleanupRequest = deferred();
+    const cleanupRequest = Promise.withResolvers();
     const successes = [];
     const errors = [];
     const store = createSettingsStore({
@@ -339,7 +329,7 @@ describe("settings store session isolation", () => {
   test("configuration reads and saves leave governance loading to the relevant panel", async () => {
     let logReads = 0;
     let mediaReads = 0;
-    const media = deferred();
+    const media = Promise.withResolvers();
     const store = createSettingsStore({
       fetchSettingsConfig: async () => ({ config: config("Settings") }),
       updateSettingsConfig: async () => ({ config: config("Saved") }),

@@ -78,7 +78,7 @@ export function CanvasMaskDialog({ sourceURL, open, busy, model, models, onModel
     drawingRef.current = null;
     paintedBounds.current = null;
     for (const canvas of [maskRef.current, previewRef.current, borderRef.current]) {
-      if (canvas) canvas.getContext("2d", { willReadFrequently: canvas !== borderRef.current })?.clearRect(0, 0, canvas.width, canvas.height);
+      if (canvas) canvas.getContext("2d", { willReadFrequently: canvas === previewRef.current })?.clearRect(0, 0, canvas.width, canvas.height);
     }
     setError("");
   }
@@ -296,7 +296,7 @@ export function CanvasMaskDialog({ sourceURL, open, busy, model, models, onModel
 }
 
 function maskStroke(canvas: HTMLCanvasElement, from: MaskPoint, to: MaskPoint, size: number, mode: "paint" | "erase", source = canvas) {
-  const context = canvas.getContext("2d", { willReadFrequently: true });
+  const context = canvas.getContext("2d", { willReadFrequently: canvas !== source });
   if (!context) return;
   context.save();
   context.scale(canvas.width / source.width, canvas.height / source.height);

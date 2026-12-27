@@ -51,6 +51,8 @@ export function buildCanvasInputIndex(
   const seen = new Map<string, Set<string>>();
   function addInput(source: CanvasNode, targetID: string, groupID?: string) {
     if (source.id === targetID || seen.get(targetID)?.has(source.id)) return;
+    // A script's own shots use the individual shot prompt, not the entire screenplay.
+    if (source.script_project?.shots.some(shot => shot.image_node_id === targetID || shot.video_node_id === targetID)) return;
     let input: CanvasConfigInput | null = null;
     if (source?.type === "image" && String(source.url || "").trim()) {
       input = { nodeID: source.id, type: "image", title: source.title || "图片", url: String(source.url).trim() };

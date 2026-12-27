@@ -47,7 +47,7 @@ func preserveCanvasAgentMessageMetadata(session, previous map[string]json.RawMes
 	for _, message := range messages {
 		var id string
 		_ = json.Unmarshal(message["id"], &id)
-		for _, field := range []string{"canvasChanges", "canvasChangeSummary", "readOnly", "modelAttempts", "workflowRuns", "feedback", "historyReference", "goalMediaRestricted"} {
+		for _, field := range []string{"canvasChanges", "canvasChangeSummary", "readOnly", "modelAttempts", "mediaSubmissions", "workflowRuns", "feedback", "historyReference", "goalMediaRestricted"} {
 			if data := metadata[id][field]; len(data) > 0 {
 				message[field] = data
 				dirty = true

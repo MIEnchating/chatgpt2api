@@ -113,9 +113,7 @@ func TestChatTaskSelectedAPIReachesUpstream(t *testing.T) {
 					}
 				}))
 				defer upstream.Close()
-				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-					t.Fatal(err)
-				}
+				setTestRelayURL(t, app, upstream.URL)
 				identity := service.Identity{ID: "owner", Role: service.AuthRoleAdmin}
 				capture := auditRequestCapture{args: map[string]any{"agent_run_id": "test-run", "agent_model_attempt": map[string]any{"requestId": "test-request", "attempt": 1}}}
 				result, err := app.runLoggedChatTaskCaptured(context.Background(), identity, map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "stream": stream, "prompt_cache_key": "stable-agent-session", "model": "test-model", "reasoning_enabled": true, "max_output_tokens": 4000, "messages": []map[string]any{{"role": "user", "content": "read canvas"}}, service.ReasoningSummaryCallbackPayloadKey: func(string, string, bool) {}}, "/api/agent-model", "Agent 测试调用", capture)
@@ -143,6 +141,9 @@ func TestChatTaskSelectedAPIReachesUpstream(t *testing.T) {
 				detail := util.StringMap(logs.Items[0]["detail"])
 				counters := util.StringMap(detail["model_usage"])
 				request := util.StringMap(detail["request_args"])
+				if util.ToInt(detail["agent_model_inflight"], 0) != 1 || app.agentModelInflight.Load() != 0 || detail["agent_model_actual_cost"] != nil {
+					t.Fatal("unexpected agent dispatch metrics", detail)
+				}
 				if util.ToInt(counters["input_tokens"], -1) != 100 || util.ToInt(counters["cache_read_tokens"], -1) != 80 ||
 					util.ToInt(counters["cache_write_tokens"], -1) != 20 || request["agent_run_id"] != "test-run" ||
 					util.StringMap(request["agent_model_attempt"])["requestId"] != "test-request" || request["messages"] != nil {
@@ -166,9 +167,7 @@ func TestChatTaskResponsesStreamRequiresTerminalEvent(t *testing.T) {
 				}
 			}))
 			defer upstream.Close()
-			if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-				t.Fatal(err)
-			}
+			setTestRelayURL(t, app, upstream.URL)
 			var progress []string
 			result, err := app.executeChatTaskRequest(context.Background(), map[string]any{"api_key": "test-key", "api_mode": "responses", "stream": true, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "hello"}}, service.TextOutputCallbackPayloadKey: func(text string) { progress = append(progress, text) }})
 			if !reflect.DeepEqual(progress, []string{"你", "你好"}) {
@@ -304,9 +303,7 @@ func TestChatTaskFailedResponsesStreamCanRetry(t *testing.T) {
 		fmt.Fprint(w, "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\",\"error\":{\"message\":\"generation interrupted\"}}}\n\n")
 	}))
 	defer upstream.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatal(err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, err := app.executeChatTaskRequest(context.Background(), map[string]any{"api_key": "test-key", "api_mode": "responses", "stream": true, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "hello"}}})
 	if result != nil || err == nil || !strings.Contains(err.Error(), "generation interrupted") || !service.AgentModelRetryable(err) {
 		t.Fatalf("result=%#v, err=%v", result, err)
@@ -315,25 +312,27 @@ func TestChatTaskFailedResponsesStreamCanRetry(t *testing.T) {
 
 func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
 	for _, mode := range []string{"chat", "responses"} {
-		for _, effort := range []string{"auto", "inherit", "low", "medium", "high"} {
+		for _, effort := range []string{"first", "inherit", "low", "medium", "high"} {
 			t.Run(mode+"/"+effort, func(t *testing.T) {
 				app := newTestApp(t)
 				defer app.Close()
 				owner := service.Identity{ID: "owner", Role: service.AuthRoleAdmin}
 				want := effort
-				if effort != "auto" {
-					prefs, err := app.imagePreferences.Preferences(identityScope(owner))
-					if err != nil {
-						t.Fatal(err)
-					}
-					prefs.DefaultTextReasoningEffort = "xhigh"
-					if _, err := app.imagePreferences.UpdateProfile(identityScope(owner), prefs, nil, nil); err != nil {
-						t.Fatal(err)
-					}
-					if effort == "inherit" {
-						want = "xhigh"
-					}
+				prefs, err := app.imagePreferences.Preferences(identityScope(owner))
+				if err != nil {
+					t.Fatal(err)
 				}
+				prefs.DefaultTextReasoningEffort = "xhigh"
+				if _, err := app.imagePreferences.UpdateProfile(identityScope(owner), prefs, nil, nil); err != nil {
+					t.Fatal(err)
+				}
+				if effort == "first" {
+					owner.ID = "fresh"
+					want = "low"
+				} else if effort == "inherit" {
+					want = "xhigh"
+				}
+
 				upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 					var body map[string]any
 					if err := util.DecodeJSON(r.Body, &body); err != nil {
@@ -343,7 +342,7 @@ func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
 					if mode == "responses" {
 						actual = util.StringMap(body["reasoning"])["effort"]
 					}
-					if effort == "auto" && actual != nil || effort != "auto" && actual != want {
+					if actual != want {
 						t.Errorf("effort = %v, want %s", actual, want)
 					}
 					if body["reasoning_enabled"] != nil || mode == "responses" && body["reasoning_effort"] != nil {
@@ -356,11 +355,9 @@ func TestChatTaskExplicitReasoningReachesUpstream(t *testing.T) {
 					}
 				}))
 				defer upstream.Close()
-				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-					t.Fatal(err)
-				}
+				setTestRelayURL(t, app, upstream.URL)
 				payload := map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "model": "gpt-6.1-sol", "messages": []map[string]any{{"role": "user", "content": "read canvas"}}}
-				if effort != "auto" && effort != "inherit" {
+				if effort != "inherit" && effort != "first" {
 					payload["reasoning_effort"] = effort
 				}
 				if _, err := app.runLoggedChatTaskCaptured(context.Background(), owner, payload, "/api/agent-model", "Agent 档位测试", auditRequestCapture{}); err != nil {
@@ -444,6 +441,12 @@ func TestAgentStreamOutputTimingSurvivesTaskNormalization(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			app := newTestApp(t)
 			defer app.Close()
+			first := make(chan struct{})
+			onText := func(text string) {
+				if text == "a" {
+					close(first)
+				}
+			}
 			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/event-stream")
 				if mode == "responses" {
@@ -452,7 +455,17 @@ func TestAgentStreamOutputTimingSurvivesTaskNormalization(t *testing.T) {
 					fmt.Fprint(w, "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n")
 				}
 				w.(http.Flusher).Flush()
-				time.Sleep(20 * time.Millisecond)
+				// Start the interval after the consumer has timestamped the
+				// first delta. A server flush alone can leave both deltas buffered.
+				select {
+				case <-first:
+					time.Sleep(2 * time.Millisecond)
+				case <-r.Context().Done():
+					return
+				case <-time.After(5 * time.Second):
+					t.Error("first delta was not delivered")
+					return
+				}
 				if mode == "responses" {
 					fmt.Fprint(w, "data: {\"type\":\"response.output_text.delta\",\"delta\":\"b\"}\n\ndata: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"ab\"}]}],\"usage\":{\"output_tokens\":20,\"output_tokens_details\":{\"reasoning_tokens\":5}}}}\n\n")
 				} else {
@@ -460,10 +473,8 @@ func TestAgentStreamOutputTimingSurvivesTaskNormalization(t *testing.T) {
 				}
 			}))
 			defer upstream.Close()
-			if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-				t.Fatal(err)
-			}
-			result, err := app.runLoggedChatTaskCaptured(context.Background(), service.Identity{ID: "owner", Role: service.AuthRoleAdmin}, map[string]any{relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "stream": true, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "hello"}}}, "/api/agent-model", "timing test", auditRequestCapture{})
+			setTestRelayURL(t, app, upstream.URL)
+			result, err := app.runLoggedChatTaskCaptured(context.Background(), service.Identity{ID: "owner", Role: service.AuthRoleAdmin}, map[string]any{service.TextOutputCallbackPayloadKey: onText, relayTaskCredentialKey: frozenTaskCredential{relayCredential{APIKey: "test-key"}}, "api_mode": mode, "stream": true, "model": "test-model", "messages": []map[string]any{{"role": "user", "content": "hello"}}}, "/api/agent-model", "timing test", auditRequestCapture{})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -475,5 +486,22 @@ func TestAgentStreamOutputTimingSurvivesTaskNormalization(t *testing.T) {
 				t.Fatalf("reasoning lost: %v", data)
 			}
 		})
+	}
+}
+
+func TestAgentModelMetricsOnlyRecordExplicitCharges(t *testing.T) {
+	for _, value := range []any{nil, "0.1", -1.0} {
+		var metrics agentModelMetrics
+		metrics.record(map[string]any{"actual_cost": value}, false)
+		if metrics.actualCost != nil {
+			t.Fatal("unexpected charge", value)
+		}
+	}
+	for value, want := range map[any]float64{0.0: 0, json.Number("0.0123"): 0.0123} {
+		var metrics agentModelMetrics
+		metrics.record(map[string]any{"actual_cost": value}, false)
+		if metrics.actualCost == nil || *metrics.actualCost != want {
+			t.Fatal("missing charge", value)
+		}
 	}
 }

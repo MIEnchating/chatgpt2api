@@ -1,3 +1,5 @@
+import { modelEffortLevels, selectedReasoningEffort } from "../src/lib/reasoning-effort.ts";
+import { compileModule, sourceFile } from "./source-fixtures.mjs";
 import { canvasAgentModelSettings } from "../src/app/canvas/agent/canvas-agent-model-settings.ts";
 import { canvasAgentGenerationSources } from "../src/app/canvas/agent/canvas-agent-generation-review.ts";
 import assert from "node:assert/strict";
@@ -22,7 +24,8 @@ import { canvasAgentAutoTitle, parseCanvasAgentSessions } from "../src/app/canva
 import { prepareCanvasMediaFiles } from "../src/app/canvas/canvas-media-import.ts";
 
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const panelSource = read("../src/app/canvas/canvas-agent-panel.tsx");
+const panel = sourceFile("../src/app/canvas/canvas-agent-panel.tsx");
+const panelSource = panel.text.replaceAll("\r\n", "\n");
 const runSettingsSource = read("../src/app/canvas/canvas-agent-run-settings.tsx");
 
 test("自动会话标题清洗控制字符并按 UTF-8 字节边界截断", () => {
@@ -31,6 +34,23 @@ test("自动会话标题清洗控制字符并按 UTF-8 字节边界截断", () =
   assert.equal(canvasAgentAutoTitle("a".repeat(92) + "🎬后续"), "a".repeat(92) + "🎬");
   assert.equal(canvasAgentAutoTitle("👩‍🎨的分镜"), "👩‍🎨的分镜");
   assert.equal(canvasAgentAutoTitle("\u0000\u200e\u202e"), "新对话");
+});
+
+test("模型和推理变更按原顺序保留，独立于模型对话", () => {
+  const modelChanges = [
+    { afterId: "", kind: "model", text: "模型已从 A 切换为 B" },
+    { afterId: "one", kind: "effort", text: "推理强度已从 低 调整为 高" },
+  ];
+  const session = {
+    id: "switch", title: "切换", createdAt: "2026-11-23T00:00:00Z", updatedAt: "2026-11-23T00:00:00Z",
+    messages: [{ id: "one", role: "user", text: "制作海报", status: "success" }], modelChanges,
+    agentState: { phase: "complete", approvedNodeIds: [], referenceNodeIds: [], pendingTaskIds: [], completedTaskIds: [] }, protocolMessages: [],
+  };
+  const [restored] = parseCanvasAgentSessions(JSON.parse(JSON.stringify([session])));
+  assert.deepEqual(restored.modelChanges, modelChanges);
+  assert.deepEqual(restored.protocolMessages, []);
+  assert.equal(restored.messages.length, 1);
+  assert.throws(() => parseCanvasAgentSessions([{ ...session, modelChanges: [{ afterId: "one", kind: "effort", text: {} }] }]), /对话记录数据无效/);
 });
 
 test("完成回复的后续动作只保留受限的普通文字提案", () => {
@@ -54,7 +74,7 @@ test("历史会话接受合法的画布改动摘要并拒绝不一致计数", ()
 });
 
 test("external MCP reads and confirms scripts through the authoritative backend tool chain", async () => {
-  const source = ts.createSourceFile("panel.tsx", panelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = panel;
   let handler;
   function visit(node) {
     if (ts.isFunctionDeclaration(node) && node.name?.text === "executeExternalAction") handler = node;
@@ -99,18 +119,18 @@ test("external MCP reads and confirms scripts through the authoritative backend 
 });
 
 test("context estimates run outside render and draft edits reuse the current estimate", () => {
-  const source = ts.createSourceFile("panel.tsx", panelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = panel;
   const declarations = [];
   function visit(node) {
-    if (ts.isVariableDeclaration(node) && ["contextEstimate", "modelSettings", "contextUsage", "codexUsage", "tokenEstimate", "contextInfo"].includes(node.name.getText(source))) declarations.push(`const ${node.getText(source)};`);
+    if (ts.isVariableDeclaration(node) && ["contextEstimate", "sessionModelConfig", "modelSettings", "contextUsage", "codexUsage", "tokenEstimate", "contextInfo"].includes(node.name.getText(source))) declarations.push(`const ${node.getText(source)};`);
     ts.forEachChild(node, visit);
   }
   visit(source);
   const code = ts.transpileModule(declarations.join("\n"), { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
   const memo = [];
   let cursor = 0, contextReads = 0, requested, result = {}, submissions = 0;
-  const render = new Function("useMemo", "useCanvasAgentTokenEstimate", "estimateCanvasAgentTokens", "CONTEXT_COMPACTION_RATIO", "contextTokenBudget", "DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS", "props", "canvasAgentModelSettings", `
-    const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, canvasEfforts, mediaModels, agentConfig, busy, input, agentMode, codex, draftNodeIDs, draftAttachments} = props;
+  const render = new Function("useMemo", "useCanvasAgentTokenEstimate", "estimateCanvasAgentTokens", "CONTEXT_COMPACTION_RATIO", "contextTokenBudget", "DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS", "props", "canvasAgentModelSettings", "modelEffortLevels", "selectedReasoningEffort", `
+    const {open, activeSession, getAgentContext, nodes, selectedNodeIDs, model, canvasEfforts, mediaModels, agentConfig, preference, busy, input, agentMode, codex, draftNodeIDs, draftAttachments} = props;
     ${code}
     return contextInfo;
   `);
@@ -132,7 +152,7 @@ test("context estimates run outside render and draft edits reuse the current est
     }, value => {
       assert.equal(typeof value, "string", "rendering must not serialize or estimate the full transcript");
       return estimateCanvasAgentTokens(value);
-    }, CONTEXT_COMPACTION_RATIO, contextTokenBudget, DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS, props, canvasAgentModelSettings);
+    }, CONTEXT_COMPACTION_RATIO, contextTokenBudget, DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS, props, canvasAgentModelSettings, modelEffortLevels, selectedReasoningEffort);
   };
   assert.equal(budget().tokens, undefined, "a pending estimate must not be reported as zero");
   assert.equal(submissions, 1);
@@ -178,7 +198,7 @@ test("context estimates run outside render and draft edits reuse the current est
 });
 
 test("history directories reuse validated sessions without reading transcript bodies", () => {
-  const source = ts.createSourceFile("panel.tsx", panelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = panel;
   let declaration;
   function visit(node) {
     if (ts.isVariableDeclaration(node) && node.name.getText(source) === "historySessions") declaration = node;
@@ -231,7 +251,7 @@ test("task history omits missing duration and preserves a measured zero duration
 });
 
 test("accepted-run observation errors never overwrite the assistant with a failure reply", () => {
-  const source = ts.createSourceFile("panel.tsx", panelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = panel;
   let handler;
   function visit(node) {
     if (ts.isCatchClause(node) && node.block.getText(source).includes("error instanceof CanvasAgentObservationError")) handler = node.block;
@@ -260,7 +280,7 @@ test("accepted-run observation errors never overwrite the assistant with a failu
 function answerInput(props) {
   const module = { exports: {} };
   const require = createRequire(import.meta.url);
-  const source = ts.transpileModule(read("../src/components/agent/agent-answer-input.tsx"), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const source = compileModule("../src/components/agent/agent-answer-input.tsx");
   new Function("require", "module", "exports", source)((name) => {
     if (name === "react") return { useId: () => "question" };
     if (name === "lucide-react") return { ArrowRight: "svg", PencilLine: "svg" };
@@ -409,7 +429,7 @@ test("run settings dialog closes its own state when a run starts", () => {
 
 test("movie cards show media version status without a manual review flow", () => {
   const module = {exports:{}};
-  const compiled = ts.transpileModule(read("../src/app/canvas/canvas-movie-card.tsx"), {compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,target:ts.ScriptTarget.ES2022}}).outputText;
+  const compiled = compileModule("../src/app/canvas/canvas-movie-card.tsx");
   new Function("require","module","exports",compiled)(name => {
     if(name === "react/jsx-runtime") return {jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})};
     if(name === "react") return {useState:initial=>[initial,()=>{}]};
@@ -438,7 +458,7 @@ test("movie cards show media version status without a manual review flow", () =>
 
 
 test("conversation conflicts pause execution without replacing them with a model-failure message", () => {
- const source = ts.createSourceFile("panel.tsx", panelSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+ const source = panel;
  let handler;
  function visit(node) {
   if (ts.isCatchClause(node) && node.block.getText(source).includes("error instanceof CanvasAgentSessionConflictError")) handler = node.block;
@@ -462,8 +482,7 @@ test("conversation conflicts pause execution without replacing them with a model
 });
 
 test("conversation memoization preserves current actions and forwards every display update", () => {
-  const text = read("../src/app/canvas/canvas-agent-conversation.tsx");
-  const source = ts.createSourceFile("conversation.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/canvas-agent-conversation.tsx");
   const wrapper = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "CanvasAgentConversation");
   assert.ok(wrapper);
   const code = ts.transpileModule(wrapper.getText(source), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -500,8 +519,7 @@ test("conversation memoization preserves current actions and forwards every disp
 });
 
 function conversationTaskRendering() {
-  const text = read("../src/app/canvas/canvas-agent-conversation.tsx");
-  const source = ts.createSourceFile("conversation.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/canvas-agent-conversation.tsx");
   const functions = source.statements.filter(node => ts.isFunctionDeclaration(node) && node.name?.text !== "CanvasAgentConversation");
   const item = source.statements.filter(ts.isVariableStatement).flatMap(node => [...node.declarationList.declarations]).find(node => node.name.getText(source) === "CanvasAgentTaskItem");
   assert.ok(item && ts.isCallExpression(item.initializer));
@@ -522,7 +540,7 @@ function conversationTaskRendering() {
     useState: initial => [typeof initial === "function" ? initial() : initial, () => {}],
     canvasAgentGenerationSources, canvasAgentTaskGroups, canvasAgentTaskTimings, canvasAgentProtocolUserMessageIndex,
     ...canvasAgentPresentation, canvasDocumentValuesEqual,
-    Button: "button", CanvasAgentTaskItem: "task-item", CanvasAgentNodeChip: "node-chip", AssistantMarkdown: "markdown", ASSISTANT_MARKDOWN_COMPONENTS: {},
+    Button: "button", ModelChangeHistory: "model-change-history", CanvasAgentTaskItem: "task-item", CanvasAgentNodeChip: "node-chip", AssistantMarkdown: "markdown", ASSISTANT_MARKDOWN_COMPONENTS: {},
     Dialog: "dialog", DialogTrigger: "dialog-trigger", DialogContent: "dialog-content", DialogHeader: "dialog-header", DialogTitle: "dialog-title", ScrollArea: "scroll-area", ListTree: "list-tree",
     JSON: { parse: JSON.parse, stringify(value, ...args) { const encoded = JSON.stringify(value, ...args); serializedCharacters += encoded?.length || 0; return encoded; } },
   };
@@ -609,8 +627,7 @@ test("task equality forwards tool, plan, timing, source, message, action and nod
 });
 
 test("starter batch uploads preserve order and continue after one image fails", async () => {
-  const text = read("../src/app/canvas/library-page.tsx");
-  const source = ts.createSourceFile("library.tsx", text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const source = sourceFile("../src/app/canvas/library-page.tsx");
   let declaration;
   function visit(node) {
     if (ts.isFunctionDeclaration(node) && node.name?.text === "uploadAgentAssets") declaration = node;

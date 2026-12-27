@@ -19,6 +19,14 @@ import (
 
 const canvasAgentReviewConcurrency = 4
 
+var creativeRoles = map[string]string{
+	"编剧":   "检查人物动机、情节因果、台词和叙事节奏。",
+	"导演":   "统筹创作意图、表演调度、节奏和镜头衔接。",
+	"美术":   "核对色彩、材质、构图、光线和主体视觉一致性。",
+	"分镜":   "核对景别、机位、动作连续性和每镜时长是否可行。",
+	"质量审核": "逐项对照任务要求，指出遗漏、矛盾和无法核实的部分。",
+}
+
 var errCanvasAgentReviewTimeout = errors.New("子 Agent 模型请求超时")
 
 func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[string]map[string]any) (map[string]any, error) {
@@ -36,14 +44,19 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 	if len(ids) == 0 || len(ids) > canvasAgentReviewConcurrency {
 		return agentError("invalid_review", "请选择 1 至 4 个节点"), nil
 	}
-	if w.req.ModelRequestLimit > 0 && w.req.ModelRequestLimit-w.modelRequests <= len(ids) {
+	if w.modelRequestLimit()-w.modelRequests <= len(ids) {
 		return agentError("review_request_limit", "模型请求额度不足以完成并行审阅及主 Agent 汇总"), nil
 	}
 	question := util.Clean(args["question"])
 	if question == "" {
 		return agentError("invalid_review", "请输入审阅问题"), nil
 	}
+	roles := agentStrings(args["roles"])
+	if len(roles) > 0 && len(roles) != len(ids) {
+		return agentError("invalid_review", "分工数量必须与目标数量一致"), nil
+	}
 	type reviewTask struct {
+		role, title                                                string
 		id, nodeID, shotID, kind, snapshot, editRevision, question string
 		original                                                   string
 		member                                                     map[string]any
@@ -53,7 +66,7 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 	tasks := make([]reviewTask, 0, len(ids))
 	members := make([]map[string]any, 0, len(ids))
 	seen := make(map[string]bool, len(ids))
-	for _, id := range ids {
+	for index, id := range ids {
 		claim := claimed[id]
 		nodeID := id
 		shotID := util.Clean(claim["shotId"])
@@ -103,9 +116,26 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 		if shotID != "" {
 			name += " · " + shotID
 		}
-		member := map[string]any{"id": id, "name": name, "status": "running"}
+		role := ""
+		if len(roles) > 0 {
+			role = roles[index]
+			if creativeRoles[role] == "" {
+				return agentError("invalid_review", "未知创作角色"), nil
+			}
+		} else if shotID != "" {
+			role = "分镜"
+		} else if node.Type == "image" || node.Type == "panorama" {
+			role = "美术"
+		} else if node.Type == "video" {
+			role = "导演"
+		} else if draft || node.Type == "script" {
+			role = "编剧"
+		} else {
+			role = "质量审核"
+		}
+		member := map[string]any{"id": id, "name": role + " · " + name, "status": "running", "role": role}
 		members = append(members, member)
-		tasks = append(tasks, reviewTask{id: id, nodeID: nodeID, shotID: shotID, kind: firstAgentString(util.Clean(claim["kind"]), "text"), snapshot: snapshot, editRevision: editRevision, question: taskQuestion, original: original, member: member, upstream: upstream, dependencyRevisions: dependencies})
+		tasks = append(tasks, reviewTask{role: role, title: name, id: id, nodeID: nodeID, shotID: shotID, kind: firstAgentString(util.Clean(claim["kind"]), "text"), snapshot: snapshot, editRevision: editRevision, question: taskQuestion, original: original, member: member, upstream: upstream, dependencyRevisions: dependencies})
 	}
 	trace := map[string]any{"id": call["id"], "type": "operation", "kind": "subagent", "label": agentLabels[util.Clean(call["name"])], "status": "running", "detail": "正在处理节点", "modelAttempt": call["diagnostic"], "subagent": map[string]any{"prompt": question, "model": w.req.Model, "agents": members}}
 	w.trace(trace)
@@ -157,7 +187,7 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 				}
 				results <- out
 			}()
-			taskInstructions := instructions
+			taskInstructions := instructions + " 你的分工是" + task.role + "。" + creativeRoles[task.role] + " 只处理分配的范围，沿用原有输出格式。"
 			if task.shotID != "" {
 				taskInstructions += " 当前任务只修改镜头描述，content 填写修改后的完整描述，保留其他字段。"
 			} else if task.kind == "media_prompt" {
@@ -180,11 +210,11 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 					}
 					dispatched.Add(1)
 					started = time.Now()
-					out.attempt = map[string]any{"runId": w.req.ID, "requestId": requestID, "attempt": 1, "purpose": "review"}
+					out.attempt = map[string]any{"runId": w.req.ID, "model": w.req.Model, "reasoningEffort": w.req.ReasoningEffort, "requestId": requestID, "attempt": 1, "purpose": "review"}
 					return nil
 				},
 			}
-			if w.req.ReasoningEffort != "" && w.req.ReasoningEffort != "auto" {
+			if w.req.ReasoningEffort != "" {
 				request.Metadata["reasoning_effort"] = w.req.ReasoningEffort
 			}
 			response, err := w.service.model(requestCtx, w.identity, request)
@@ -262,7 +292,7 @@ func (w *canvasAgentWorker) reviewCanvasNodes(call map[string]any, claimed map[s
 				break
 			}
 		}
-		review := map[string]any{"nodeId": task.nodeID, "title": task.member["name"], "status": task.member["status"], "text": task.member["message"], "sourceRevision": canvasAgentReviewRevision(task.snapshot)}
+		review := map[string]any{"nodeId": task.nodeID, "role": task.role, "title": task.title, "status": task.member["status"], "text": task.member["message"], "sourceRevision": canvasAgentReviewRevision(task.snapshot)}
 		if timedOut[task.id] && review["status"] == "errored" {
 			review["code"] = "review_timeout"
 		}

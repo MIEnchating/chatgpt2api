@@ -7,6 +7,8 @@ import (
 
 	"chatgpt2api/internal/service"
 	"chatgpt2api/internal/util"
+
+	"github.com/google/uuid"
 )
 
 func (a *App) handleWorkflows(w http.ResponseWriter, r *http.Request) {
@@ -157,7 +159,36 @@ func (a *App) handleWorkflowAgentDraft(w http.ResponseWriter, r *http.Request) {
 	if r.Context().Err() != nil {
 		return
 	}
+	if len(input.References) > 14 {
+		util.WriteError(w, 400, "工作流最多支持 14 张参考图")
+		return
+	}
+	ids := make([]string, len(input.References))
+	for i, ref := range input.References {
+		id := strings.TrimSuffix(strings.TrimPrefix(ref, "/api/files/"), "/content")
+		parsed, err := uuid.Parse(id)
+		if err != nil || ref != "/api/files/"+parsed.String()+"/content" {
+			util.WriteError(w, 400, "请使用已上传的工作流参考图")
+			return
+		}
+		ids[i] = id
+	}
+	// Bridge validation and the first durable record so cleanup cannot race admission.
+	release, err := a.fileLifecycle.ProtectStorageReferences(input.References)
+	if err != nil {
+		a.writeCreationTaskSubmitError(w, err)
+		return
+	}
+	for _, id := range ids {
+		object, readErr := a.myAssets.ReadStorageObjectForIdentity(identityScope(identity), false, id)
+		if readErr != nil || !strings.HasPrefix(object.MIMEType, "image/") || object.Bytes > 20<<20 {
+			release()
+			util.WriteError(w, 400, "参考图不可用，请选择有权访问且不超过 20 MiB 的图片")
+			return
+		}
+	}
 	run, err := a.agentExecutions.Start(identity, requestAgentExecutionID(r), "workflow", input)
+	release()
 	if err != nil {
 		a.writeCreationTaskSubmitError(w, err)
 		return

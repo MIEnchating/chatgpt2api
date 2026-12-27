@@ -1,24 +1,26 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import { useInView, useReducedMotion } from "motion/react";
-import { createParticleStage, type Stage } from "./particle-stage";
+import { drawProductionScene } from "./production-scenes";
+import { drawComposition, drawTitleSequence } from "./production-art";
 
-export function ProductionVisual({ phase, shot }: { phase: Stage; shot?: number }) {
+type Stage = "planning" | "writing" | "authoring" | "repairing" | "inspection" | "export";
+
+export function ProductionVisual({ phase, shot, step }: { phase: Stage; shot?: number; step?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const visible = useInView(ref);
   const reduced = useReducedMotion();
-  const target = useRef({ phase, shot });
+  const target = useRef({ phase, shot, step });
   const preview = phase === "inspection" || phase === "export";
-  const still = useMemo(() => reduced ? { phase, shot } : null, [reduced, phase, shot]);
+  const still = useMemo(() => reduced ? { phase, shot, step } : null, [reduced, phase, shot, step]);
   useLayoutEffect(() => {
-    target.current = { phase, shot };
-  }, [phase, shot]);
+    target.current = { phase, shot, step };
+  }, [phase, shot, step]);
 
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas || !visible || preview) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
-    const paint = createParticleStage(ctx);
     let pointer: { x: number; y: number } | null = null;
     let request = 0, last = -Infinity;
     const draw = (now: number) => {
@@ -30,8 +32,15 @@ export function ProductionVisual({ phase, shot }: { phase: Stage; shot?: number 
       last = now;
       const scale = canvas.height / 300;
       ctx.setTransform(scale, 0, 0, scale, canvas.width / 2, canvas.height / 2);
-      const { phase, shot } = still ?? target.current;
-      paint(canvas.width / scale, still ? 2000 : now, phase, shot, pointer);
+      const { phase, shot, step } = still ?? target.current;
+      const time = still ? 2000 : now;
+      if (phase === "writing" || phase === "repairing") {
+        drawProductionScene(ctx, canvas.width / scale, time / 1000, phase, shot, pointer);
+      } else if (phase === "planning") {
+        drawTitleSequence(ctx, canvas.width / scale, time / 1000);
+      } else {
+        drawComposition(ctx, canvas.width / scale, time / 1000, step ?? 0, shot);
+      }
     };
     const move = (event: PointerEvent) => {
       if (event.pointerType === "touch") return;

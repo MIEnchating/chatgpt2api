@@ -28,3 +28,17 @@ func TestNormalizeWorkflowAgentDraftRejectsNull(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkflowAgentRejectsNonImageOutputBeforeSaving(t *testing.T) {
+	for _, content := range []string{
+		`{"name":"晨光短文案","mode":"single_image","config":{"prompt_template":"仅写一句宣传语","generate_images":false,"output_type":"text"}}`,
+		`{"name":"文案","mode":"single_image","config":{"prompt_template":"宣传语","generate_images":false}}`,
+		`{"name":"文案","mode":"single_image","config":{"prompt_template":"宣传语","output_type":"text"}}`,
+		`{"name":"文案","mode":"text","config":{"prompt_template":"宣传语"}}`,
+	} {
+		draft, _, err := NormalizeWorkflowAgentDraft(content, "private")
+		if draft != nil || err == nil || !strings.Contains(err.Error(), "图片") {
+			t.Errorf("non-image output would become an image workflow: draft=%v err=%v", draft, err)
+		}
+	}
+}

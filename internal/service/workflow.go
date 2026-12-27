@@ -83,19 +83,20 @@ type WorkflowVariable struct {
 }
 
 type WorkflowGenerationConfig struct {
-	ImageOptions    model.ImageGenerationOptions `json:"image_options,omitempty"`
-	ImageResolution string                       `json:"image_resolution,omitempty"`
-	OutputFormat    string                       `json:"output_format,omitempty"`
-	Model           string                       `json:"model,omitempty"`
-	ImageModel      string                       `json:"image_model,omitempty"`
-	Quality         string                       `json:"quality"`
-	Size            string                       `json:"size"`
-	Count           string                       `json:"count"`
-	APIMode         string                       `json:"api_mode"`
-	Timeout         string                       `json:"timeout"`
-	SystemPrompt    string                       `json:"system_prompt,omitempty"`
-	PromptTemplate  string                       `json:"prompt_template"`
-	NegativePrompt  string                       `json:"negative_prompt"`
+	ImageOptions      model.ImageGenerationOptions `json:"image_options,omitempty"`
+	ImageResolution   string                       `json:"image_resolution,omitempty"`
+	OutputCompression *int                         `json:"output_compression,omitempty"`
+	OutputFormat      string                       `json:"output_format,omitempty"`
+	Model             string                       `json:"model,omitempty"`
+	ImageModel        string                       `json:"image_model,omitempty"`
+	Quality           string                       `json:"quality"`
+	Size              string                       `json:"size"`
+	Count             string                       `json:"count"`
+	APIMode           string                       `json:"api_mode"`
+	Timeout           string                       `json:"timeout"`
+	SystemPrompt      string                       `json:"system_prompt,omitempty"`
+	PromptTemplate    string                       `json:"prompt_template"`
+	NegativePrompt    string                       `json:"negative_prompt"`
 }
 
 type WorkflowSeriesConfig struct {
@@ -563,6 +564,9 @@ func workflowOwnerCount(items []CreativeWorkflow, ownerID string) int {
 }
 
 func validateWorkflowSaveLimits(item CreativeWorkflow) error {
+	if value := item.Config.OutputCompression; value != nil && (*value < 0 || *value > 100 || !SupportsImageOutputCompression(item.Config.OutputFormat)) {
+		return workflowValidationError("仅 JPEG 或 WebP 支持 0 到 100 的压缩值")
+	}
 	if utf8.RuneCountInString(item.Name) > maxWorkflowNameRunes {
 		return workflowValidationError("工作流名称最多支持 %d 个字符", maxWorkflowNameRunes)
 	}

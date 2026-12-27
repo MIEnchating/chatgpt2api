@@ -334,6 +334,10 @@ export function createScriptShot(): CanvasScriptShot {
   };
 }
 
+export function hasScriptContent(project: CanvasScriptProject | undefined) {
+  return Boolean(project?.assets.length || project?.shots.some(shot => shot.description.trim()));
+}
+
 export function createScriptProject(): CanvasScriptProject {
   return { step: 0, confirmed: false, shots: [createScriptShot(), createScriptShot()], assets: [] };
 }

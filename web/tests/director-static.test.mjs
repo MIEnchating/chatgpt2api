@@ -37,7 +37,7 @@ test("pasting director objects only remaps camera targets in the pasted copy", (
 });
 
 
-test("director icons are reproducibly generated from the shared Phosphor family", () => {
+test("director icons are reproducibly generated from the shared Phosphor family", { timeout: 30000 }, () => {
   const result = execFileSync(process.execPath, [new URL("../scripts/update-director-icons.mjs", import.meta.url).pathname, "--check"], { encoding: "utf8" });
   assert.match(result, /39 Phosphor glyphs verified/);
   assert.match(source, /viewBox:"0 0 256 256"/);

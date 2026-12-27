@@ -4,8 +4,8 @@ import worker from "virtual:film-worker";
 import { drawMotion } from "../../../../motion/animation.js";
 import { scoreChannels } from "../../../../motion/score.mjs";
 import { motionDimensions, validMotionBrief, type MotionBrief, type MotionPlan, type MotionSnapshot, type MotionSource } from "@/lib/motion";
-import { getImageBlob } from "@/services/image-storage";
-import type { ProjectImage } from "./project";
+import { readProjectAsset } from "./project-media";
+import type { ProjectAsset } from "./project";
 import encoderWorker from "./encoder-worker.js?raw";
 import { openFilm, openSandbox } from "./film-sandbox.js";
 
@@ -24,7 +24,7 @@ function surface(width: number, height: number) {
   return context;
 }
 
-export async function prepareBrowser(format: MotionBrief | MotionPlan, images: ProjectImage[], signal: AbortSignal) {
+export async function prepareBrowser(format: MotionBrief | MotionPlan, assets: ProjectAsset[], signal: AbortSignal) {
   if ("shots" in format && !validMotionBrief(format)) throw new Error("请检查分镜和输出规格");
   const fps = "shots" in format ? format.fps : format.options.fps;
   const { width, height } = motionDimensions({ ...format, options: { fps } });
@@ -32,12 +32,14 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
     throw new Error("浏览器缺少离屏绘制或 WebAssembly 支持，请更新浏览器后重试。");
   }
   const { default: encoderCode } = await import("h264-mp4-encoder/embuild/dist/h264-mp4-encoder.web.js?raw");
-  const blobs: Blob[] = [];
-  for (const [i, image] of images.entries()) {
+  const images: Blob[] = [];
+  const media: { blob: Blob; kind: "video" | "audio"; hasAudio: boolean }[] = [];
+  for (const asset of assets) {
     signal.throwIfAborted();
-    const blob = await getImageBlob("server:" + image.id);
-    if (!blob) throw new Error("无法读取图" + (i+1) + "，请检查原图");
-    blobs.push(blob);
+    const blob = await readProjectAsset(asset, signal);
+    if (asset.kind === "video" || asset.kind === "audio") {
+      media.push({ blob, kind: asset.kind, hasAudio: asset.hasAudio });
+    } else images.push(blob);
   }
   const { seconds, audio } = format;
   signal.throwIfAborted();
@@ -52,13 +54,18 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
     const preview = surface(Math.round(width * scale), Math.round(height * scale));
     let last = -Infinity, lastShot = 0;
     let sample: RenderSample;
+    async function drawPixels(frame: number) {
+      await film.draw(ctx, frame);
+      signal.throwIfAborted();
+      return ctx.getImageData(0, 0, width, height).data;
+    }
     try {
       for (let frame = 0; frame < total; frame++) {
         signal.throwIfAborted();
-        await film.draw(ctx, frame);
-        const pixels = ctx.getImageData(0, 0, width, height).data;
+        // Overlap drawing with the previous encode, keeping only one frame in flight.
+        const [pixels] = await Promise.all([drawPixels(frame), frame ? encoder.receive() : undefined]);
+        signal.throwIfAborted();
         encoder.port.postMessage(pixels, [pixels.buffer]);
-        await encoder.receive();
         const shot = shots.findLastIndex(shot => shot.start <= frame / fps) + 1;
         const now = performance.now();
         if (frame === total - 1 || shot !== lastShot || now - last >= 100) {
@@ -69,6 +76,7 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
           lastShot = shot;
         }
       }
+      await encoder.receive();
       update(100, lastShot, sample!, true);
       encoder.port.postMessage(null);
       bytes = (await encoder.receive()).bytes;
@@ -94,7 +102,8 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
         music.close();
       }
       let count = 0;
-      for await (const packet of new EncodedPacketSink(track).packets()) {
+      // The encoder omits the sync sample table. Verify H.264 keyframes so exported clips seek correctly.
+      for await (const packet of new EncodedPacketSink(track).packets(undefined, undefined, { verifyKeyPackets: true })) {
         signal.throwIfAborted();
         await video.add(packet.clone({ timestamp: count / fps, duration: 1 / fps }), count ? undefined : { decoderConfig });
         count++;
@@ -113,7 +122,7 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
 
   return {
     open: (source: MotionSource) => openFilm(worker, {
-      width, height, fps, seconds, audio, renderer: source.renderer, files: source.files, images: blobs,
+      width, height, fps, seconds, audio, renderer: source.renderer, files: source.files, images, media,
     }, signal, "/motion-sandbox.html"),
     async inspect(film: Film, update: (shot: number, samples: MotionSnapshot[]) => void) {
       const frames: MotionSnapshot[] = [];
@@ -130,7 +139,12 @@ export async function prepareBrowser(format: MotionBrief | MotionPlan, images: P
         update(i+1, frames.slice());
         for (const [index, frame] of [first, first + offset, next - 1 - offset, next - 1].entries()) {
           signal.throwIfAborted();
-          await film.draw(ctx, frame);
+          try {
+            await film.draw(ctx, frame);
+          } catch (error) {
+            signal.throwIfAborted();
+            throw new Error(`第 ${i + 1} 镜 · ${(frame / fps).toFixed(2)} 秒 · ${error instanceof Error ? error.message : String(error)}`);
+          }
           sample.drawImage(ctx.canvas, 0, 0, sample.canvas.width, sample.canvas.height);
           const image = sample.canvas.toDataURL("image/jpeg", 0.72);
           if (!firstImage) firstImage = image;

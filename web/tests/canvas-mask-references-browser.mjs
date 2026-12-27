@@ -330,6 +330,8 @@ try {
   await dialog.getByRole('button',{name:'100 px',exact:true}).click();
   await dialog.getByRole('button',{name:'重置蒙版'}).click();
   await stroke(.25);
+  assert.equal(await dialog.locator('canvas.hidden').evaluate(canvas => canvas.getContext('2d').getContextAttributes().willReadFrequently),false,
+    'The full-resolution mask is draw-only and keeps the normal accelerated canvas context');
   assert.equal(await preview.evaluate(canvas => canvas.getContext('2d').getContextAttributes().willReadFrequently),true);
   const {reads, copies} = await page.evaluate(() => ({reads: window.maskReads, copies: window.fullCopies}));
   assert.ok(reads.length <= 1 && reads.every(area => area < 2048*1536/4), 'one bounded border read at most per stroke');

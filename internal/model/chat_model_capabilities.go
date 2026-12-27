@@ -21,7 +21,9 @@ var chatModelReasoningEfforts = func() map[string]map[string][]string {
 	values := make(map[string]map[string][]string)
 	for _, group := range groups {
 		for _, model := range group.Models {
-			values[model] = make(map[string][]string)
+			if values[model] == nil {
+				values[model] = make(map[string][]string)
+			}
 			for _, mode := range group.Modes {
 				values[model][mode] = group.Efforts
 			}

@@ -432,52 +432,23 @@ test("persisted text tasks restore generated text nodes after the page reloads",
   assert.equal(result.nodes[0].task_id, "text-task");
 });
 
-test("previously interrupted canvas nodes can be recovered on a later reload", () => {
-  const result = reconcilePersistedCanvasTaskNodes([{
-    id: "result",
-    type: "image",
-    task_id: "task",
-    generation_status: "error",
-    generation_error: "页面刷新后生成已中断，请重新生成。",
-    x: 0,
-    y: 0,
-    width: 340,
-    height: 240,
-    scale_x: 1,
-    scale_y: 1,
-  }], {
-    id: "task",
-    status: "success",
-    data: [{ url: "/images/late-result.png" }],
-    output_statuses: ["success"],
+for (const [name, error, url] of [
+  ["previously interrupted canvas nodes can be recovered on a later reload", "页面刷新后生成已中断，请重新生成。", "/images/late-result.png"],
+  ["canvas nodes marked for deferred recovery can be recovered on a later reload", "暂时无法同步后台任务，重新进入画布后将继续恢复。", "/images/deferred-result.png"],
+]) {
+  test(name, () => {
+    const result = reconcilePersistedCanvasTaskNodes([{
+      id: "result", type: "image", task_id: "task",
+      generation_status: "error", generation_error: error,
+      x: 0, y: 0, width: 340, height: 240, scale_x: 1, scale_y: 1,
+    }], {
+      id: "task", status: "success", data: [{ url }], output_statuses: ["success"],
+    });
+    assert.equal(result.nodes[0].generation_status, "success");
+    assert.equal(result.nodes[0].generation_error, "");
+    assert.equal(result.nodes[0].url, url);
   });
-  assert.equal(result.nodes[0].generation_status, "success");
-  assert.equal(result.nodes[0].url, "/images/late-result.png");
-});
-
-test("canvas nodes marked for deferred recovery can be recovered on a later reload", () => {
-  const result = reconcilePersistedCanvasTaskNodes([{
-    id: "result",
-    type: "image",
-    task_id: "task",
-    generation_status: "error",
-    generation_error: "暂时无法同步后台任务，重新进入画布后将继续恢复。",
-    x: 0,
-    y: 0,
-    width: 340,
-    height: 240,
-    scale_x: 1,
-    scale_y: 1,
-  }], {
-    id: "task",
-    status: "success",
-    data: [{ url: "/images/deferred-result.png" }],
-    output_statuses: ["success"],
-  });
-  assert.equal(result.nodes[0].generation_status, "success");
-  assert.equal(result.nodes[0].generation_error, "");
-  assert.equal(result.nodes[0].url, "/images/deferred-result.png");
-});
+}
 
 test("persisted canvas batch tasks restore sparse successful outputs", () => {
   const base = { type: "image", task_id: "task", generation_status: "loading", x: 0, y: 0, width: 340, height: 240, scale_x: 1, scale_y: 1 };

@@ -2,12 +2,14 @@ import type { BananaPrompt } from "@/app/image/banana-prompts";
 
 const PROMPT_HANDOFF_KEY = "yunmian:prompt-library:pending-apply";
 
+export type PromptApplication = Pick<BananaPrompt, "prompt" | "referenceImageUrls">;
+
 type PromptHandoff = {
-  prompt: BananaPrompt;
+  prompt: PromptApplication;
   sessionKey: string;
 };
 
-export function stagePromptForWorkbench(prompt: BananaPrompt, sessionKey: string): boolean {
+export function stagePromptForWorkbench(prompt: PromptApplication, sessionKey: string): boolean {
   if (typeof window === "undefined") return false;
   const normalizedSessionKey = sessionKey.trim();
   if (!normalizedSessionKey) return false;
@@ -19,7 +21,7 @@ export function stagePromptForWorkbench(prompt: BananaPrompt, sessionKey: string
   }
 }
 
-export function consumePromptForWorkbench(sessionKey: string): BananaPrompt | null {
+export function consumePromptForWorkbench(sessionKey: string): PromptApplication | null {
   if (typeof window === "undefined") return null;
   let raw: string | null;
   try {
@@ -34,23 +36,11 @@ export function consumePromptForWorkbench(sessionKey: string): BananaPrompt | nu
     if (handoff.sessionKey !== sessionKey.trim() || !handoff.prompt || typeof handoff.prompt !== "object") {
       return null;
     }
-    const value = handoff.prompt as Partial<BananaPrompt>;
-    if (typeof value.id !== "string" || typeof value.prompt !== "string" || typeof value.title !== "string") return null;
-    return {
-      ...value,
-      id: value.id,
-      title: value.title,
-      prompt: value.prompt,
-      preview: typeof value.preview === "string" ? value.preview : "",
-      referenceImageUrls: Array.isArray(value.referenceImageUrls) ? value.referenceImageUrls.filter((url): url is string => typeof url === "string") : [],
-      author: typeof value.author === "string" ? value.author : "",
-      mode: value.mode === "edit" || value.mode === "generate" ? value.mode : undefined,
-      category: typeof value.category === "string" ? value.category : "未分类",
-      tags: Array.isArray(value.tags) ? value.tags.filter((tag): tag is string => typeof tag === "string") : [],
-      source: typeof value.source === "string" ? value.source : "prompt-library",
-      sourceLabel: typeof value.sourceLabel === "string" ? value.sourceLabel : "素材库",
-      isNsfw: value.isNsfw === true,
-    };
+    const { prompt, referenceImageUrls } = handoff.prompt;
+    if (typeof prompt !== "string" || !Array.isArray(referenceImageUrls)
+      || !referenceImageUrls.every(url => typeof url === "string" && url.trim())
+      || (!prompt.trim() && !referenceImageUrls.length)) return null;
+    return { prompt, referenceImageUrls };
   } catch {
     return null;
   }

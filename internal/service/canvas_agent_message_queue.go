@@ -1,8 +1,10 @@
 package service
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 
@@ -50,6 +52,11 @@ func validateCanvasAgentMessageQueue(value any) bool {
 	queue, ok := value.(map[string]any)
 	if !ok {
 		return false
+	}
+	if value, present := queue["capacityPaused"]; present {
+		if _, ok := value.(bool); !ok {
+			return false
+		}
 	}
 	if _, ok = queue["paused"].(bool); !ok {
 		return false
@@ -212,8 +219,11 @@ func (s *CanvasAgentService) UpdateQueue(identity Identity, project string, upda
 }
 
 func (s *CanvasAgentService) changeQueue(identity Identity, project, sessionID, lease string, change func(CanvasDocument, map[string]any, map[string]any) (bool, error)) (CanvasDocument, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), project))()
+	return s.changeQueueLocked(identity, project, sessionID, lease, change)
+}
+
+func (s *CanvasAgentService) changeQueueLocked(identity Identity, project, sessionID, lease string, change func(CanvasDocument, map[string]any, map[string]any) (bool, error)) (CanvasDocument, error) {
 	owner := canvasAgentOwner(identity)
 	for attempt := 0; attempt < canvasWorkspaceSaveAttempts; attempt++ {
 		doc, err := s.canvas.Project(owner, project)
@@ -233,6 +243,9 @@ func (s *CanvasAgentService) changeQueue(identity Identity, project, sessionID, 
 		if err != nil || !changed {
 			return doc, err
 		}
+		if queue["paused"] != true {
+			delete(queue, "capacityPaused")
+		}
 		queue["serverManaged"] = true
 		session["messageQueue"] = queue
 		doc.AgentSessions, err = json.Marshal(sessions)
@@ -246,6 +259,15 @@ func (s *CanvasAgentService) changeQueue(identity Identity, project, sessionID, 
 			saved, err = s.canvas.saveAgentWithLease(owner, doc, lease)
 		}
 		if err == nil {
+			if queue["paused"] == true || len(util.AsMapSlice(queue["messages"])) == 0 {
+				key := agentKey(owner, project)
+				s.mu.Lock()
+				if pending := s.pendingQueue[key]; pending != nil && pending.settings.SessionID == sessionID {
+					pending.cancel()
+					delete(s.pendingQueue, key)
+				}
+				s.mu.Unlock()
+			}
 			s.notifyProgress(identity, project)
 			return saved, nil
 		}
@@ -254,6 +276,62 @@ func (s *CanvasAgentService) changeQueue(identity Identity, project, sessionID, 
 		}
 	}
 	return CanvasDocument{}, ErrCanvasRevisionConflict
+}
+
+type canvasQueueWait struct {
+	settings CanvasAgentRequest
+	cancel   context.CancelFunc
+}
+
+// Keep the message editable in its session until a slot becomes available.
+// The project lock serializes registration, manual resume and final admission.
+func (s *CanvasAgentService) waitForQueuedCanvasRun(identity Identity, project string, settings CanvasAgentRequest, doc CanvasDocument) (CanvasDocument, error) {
+	owner := canvasAgentOwner(identity)
+	key := agentKey(owner, project)
+	q := s.execution.scheduler
+	s.mu.Lock()
+	// Bound accepted follow-ups even when transfers keep the main queue full.
+	if len(s.pendingQueue) >= q.limit+q.capacity {
+		s.mu.Unlock()
+		return s.changeQueueLocked(identity, project, settings.SessionID, "", func(latest CanvasDocument, _, queue map[string]any) (bool, error) {
+			if latest.AgentRun == nil || latest.AgentRun.ID != settings.queueAfterRun {
+				return false, nil
+			}
+			queue["paused"] = true
+			queue["capacityPaused"] = true
+			delete(queue, "steeringId")
+			return true, nil
+		})
+	}
+	ctx, cancel := context.WithCancel(s.ctx)
+	pending := &canvasQueueWait{settings: settings, cancel: cancel}
+	s.pendingQueue[key] = pending
+	s.wg.Add(1)
+	s.mu.Unlock()
+	slot, _ := q.reserve(owner, true)
+	go func() {
+		defer s.wg.Done()
+		defer cancel()
+		select {
+		case <-ctx.Done():
+		case <-slot.ready:
+		}
+		defer s.projects.lock(key)()
+		s.mu.Lock()
+		if s.pendingQueue[key] == pending {
+			delete(s.pendingQueue, key)
+		}
+		s.mu.Unlock()
+		if ctx.Err() != nil {
+			slot.release()
+			return
+		}
+		// Re-read the current head, pause state, approval and predecessor before leasing.
+		if _, err := s.startLocked(identity, project, pending.settings, nil, slot); err != nil {
+			slog.Error("Failed to admit waiting canvas message", "project_id", project, "error", err)
+		}
+	}()
+	return doc, nil
 }
 
 func canvasQueueMessageUsed(session map[string]any, id string) bool {

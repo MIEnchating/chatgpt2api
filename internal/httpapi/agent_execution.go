@@ -69,12 +69,14 @@ func (a *App) handleAgentExecution(w http.ResponseWriter, r *http.Request) {
 				util.WriteError(w, 400, "无效的回答")
 				return
 			}
-			if err = a.agentExecutions.AnswerQuestion(identity, run.ID, util.Clean(body["callId"]), util.Clean(body["answer"])); err != nil {
-				util.WriteError(w, 409, err.Error())
-				return
-			}
+			run, err = a.agentExecutions.AnswerQuestion(identity, run.ID, util.Clean(body["callId"]), util.Clean(body["answer"]))
+		} else {
+			run, err = a.agentExecutions.Resume(identity, run.ID)
 		}
-		run, err = a.agentExecutions.Resume(identity, run.ID)
+		if errors.Is(err, service.ErrAgentAnswerConflict) || errors.Is(err, service.ErrAgentResumeConflict) {
+			util.WriteError(w, http.StatusConflict, err.Error())
+			return
+		}
 	case http.MethodDelete:
 		err = a.agentExecutions.Stop(identity, run.ID)
 		if err == nil && run.Domain == "studio" {
@@ -93,7 +95,7 @@ func (a *App) handleAgentExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		util.WriteError(w, 400, err.Error())
+		a.writeCreationTaskSubmitError(w, err)
 		return
 	}
 	util.WriteJSON(w, 200, map[string]any{"run": run})
@@ -232,6 +234,9 @@ func (a *App) executeWorkflowAgent(ctx context.Context, identity service.Identit
 				return nil, errors.New("未知的工作流工具")
 			}
 			draft, warnings, err := service.NormalizeWorkflowAgentDraft(agentJSONValue(util.StringMap(params["arguments"])["draft"]), input.Scope)
+			if errors.Is(err, service.ErrWorkflowOutputUnsupported) {
+				return nil, err
+			}
 			if err == nil {
 				name, _ := draft["name"].(string)
 				template, _ := util.StringMap(draft["config"])["prompt_template"].(string)
@@ -303,7 +308,7 @@ func (a *App) runDomainAgentModel(ctx context.Context, identity service.Identity
 	if err := worker.Event(map[string]any{"stage": "generating", "message": "正在处理任务"}); err != nil {
 		return nil, err
 	}
-	return a.runAgentModel(ctx, identity, service.AgentModelRequest{RunID: worker.ID(), Diagnostic: util.StringMap(params["diagnostic"]), Model: model, Messages: util.AsMapSlice(params["messages"]), Metadata: metadata, OnText: onText})
+	return a.runAgentModel(worker.ModelContext(ctx), identity, service.AgentModelRequest{RunID: worker.ID(), BeforeDispatch: func() error { return worker.CheckDispatch(ctx) }, Diagnostic: util.StringMap(params["diagnostic"]), Model: model, Messages: util.AsMapSlice(params["messages"]), Metadata: metadata, OnText: onText})
 }
 
 func (a *App) waitAgentExecution(ctx context.Context, identity service.Identity, id string, report func(map[string]any)) (service.AgentExecution, error) {

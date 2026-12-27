@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -29,6 +31,11 @@ type fileLifecycleFixture struct {
 func newFileLifecycleFixture(t *testing.T) *fileLifecycleFixture {
 	t.Helper()
 	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "files.db"))
+	return openFileLifecycleFixture(t, databaseURL)
+}
+
+func openFileLifecycleFixture(t *testing.T, databaseURL string) *fileLifecycleFixture {
+	t.Helper()
 	backend, err := storage.NewDatabaseBackend(databaseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -573,5 +580,75 @@ func TestFileLifecycleTaskInputReferencesSurviveReload(t *testing.T) {
 	}
 	if err := f.lifecycle.ReserveStorageObjectDeletion("alice", object.ID); !errors.Is(err, ErrStorageObjectInUse) {
 		t.Fatalf("persisted task lost input reference: %v", err)
+	}
+}
+
+func TestWorkflowDraftFilesSurviveInterruptionUntilSuccess(t *testing.T) {
+	for _, tc := range []struct{ name, url string }{
+		{"sqlite", "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "files.db"))},
+		{"postgres", os.Getenv("TEST_POSTGRES_DATABASE_URL")},
+		{"mysql", os.Getenv("TEST_MYSQL_DATABASE_URL")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.url == "" {
+				t.Skip("isolated database URL is not configured")
+			}
+			f := openFileLifecycleFixture(t, tc.url)
+			file, err := f.files.Upload(t.Context(), "alice", false, "reference.png", "image/png", testPNGBytes(t, 16, 16), nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			ref := "/api/files/" + file.ID + "/content"
+			identity := Identity{ID: "alice"}
+			runs := NewAgentExecutionService(t.Context(), f.backend)
+			started := make(chan struct{})
+			runs.Register("workflow", func(ctx context.Context, _ Identity, w *AgentExecutionWorker) error {
+				close(started)
+				<-ctx.Done()
+				return ctx.Err()
+			})
+			input := WorkflowAgentDraftRequest{References: []string{ref}, Prompt: strings.Repeat("a", executionInlineLimit)}
+			if _, err := runs.Start(identity, file.ID, "workflow", input); err != nil {
+				runs.Close()
+				t.Fatal(err)
+			}
+			select {
+			case <-started:
+			case <-time.After(5 * time.Second):
+				runs.Close()
+				t.Fatal("workflow never started")
+			}
+			runs.Close()
+			if err := f.assets.DeleteStorageObject(t.Context(), "alice", false, file.ID, nil); !errors.Is(err, ErrStorageObjectInUse) {
+				t.Fatalf("interrupted file deletion = %v", err)
+			}
+			resumed := NewAgentExecutionService(t.Context(), f.backend)
+			defer resumed.Close()
+			resumed.Register("workflow", func(ctx context.Context, _ Identity, w *AgentExecutionWorker) error {
+				var restored WorkflowAgentDraftRequest
+				if err := w.Input(&restored); err != nil {
+					return err
+				}
+				if !slices.Equal(restored.References, input.References) {
+					return errors.New("reference lost")
+				}
+				download, err := f.files.DownloadForIdentity(ctx, identity.ID, false, file.ID, "")
+				if err != nil {
+					return err
+				}
+				download.Stream.Close()
+				w.SetResult("accepted")
+				return w.Finish(false)
+			})
+			if _, err := resumed.Resume(identity, file.ID); err != nil {
+				t.Fatal(err)
+			}
+			if done := executionWait(t, resumed, identity, file.ID); done.Status != "success" {
+				t.Fatal(done.Error)
+			}
+			if err := f.assets.DeleteStorageObject(t.Context(), "alice", false, file.ID, nil); err != nil {
+				t.Fatal(err)
+			}
+		})
 	}
 }

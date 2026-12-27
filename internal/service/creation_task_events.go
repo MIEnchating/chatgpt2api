@@ -2,11 +2,29 @@ package service
 
 import (
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 
 	"chatgpt2api/internal/util"
 )
+
+// A task and a workflow batch can have the same ID.
+type taskEventKey struct {
+	owner, id string
+	batch     bool
+}
+
+type taskListeners map[chan struct{}]struct{}
+
+func (listeners taskListeners) notify() {
+	for changed := range listeners {
+		select {
+		case changed <- struct{}{}:
+		default:
+		}
+	}
+}
 
 // CreationTaskSubscription coalesces notifications; each read returns the latest
 // revisions, so a slow browser cannot block workers or lose terminal results.
@@ -14,7 +32,8 @@ type CreationTaskSubscription struct {
 	service  *ImageTaskService
 	identity Identity
 	owner    string
-	scope    CreationTaskEventScope
+	taskIDs  []string
+	keys     []taskEventKey
 	batches  map[string]struct{}
 	changed  chan struct{}
 	seen     map[string]creationTaskEventRevision
@@ -61,10 +80,21 @@ func (s *ImageTaskService) SubscribeTasks(identity Identity, scope CreationTaskE
 		batches[id] = struct{}{}
 	}
 	subscription := &CreationTaskSubscription{
-		service: s, identity: identity, owner: ownerID(identity), scope: scope, batches: batches,
+		service: s, identity: identity, owner: ownerID(identity), taskIDs: slices.Clone(scope.TaskIDs), batches: batches,
 		changed: make(chan struct{}, 1), initial: true,
 	}
-	s.taskSubscribers[subscription.changed] = struct{}{}
+	for _, id := range subscription.taskIDs {
+		subscription.keys = append(subscription.keys, taskEventKey{owner: subscription.owner, id: id})
+	}
+	for id := range batches {
+		subscription.keys = append(subscription.keys, taskEventKey{owner: subscription.owner, id: id, batch: true})
+	}
+	for _, key := range subscription.keys {
+		if s.taskSubscribers[key] == nil {
+			s.taskSubscribers[key] = make(taskListeners)
+		}
+		s.taskSubscribers[key][subscription.changed] = struct{}{}
+	}
 	s.startRemoteMonitorLocked()
 	return subscription, nil
 }
@@ -74,7 +104,13 @@ func (s *CreationTaskSubscription) Changed() <-chan struct{} { return s.changed 
 func (s *CreationTaskSubscription) Close() {
 	s.close.Do(func() {
 		s.service.mu.Lock()
-		delete(s.service.taskSubscribers, s.changed)
+		for _, key := range s.keys {
+			listeners := s.service.taskSubscribers[key]
+			delete(listeners, s.changed)
+			if len(listeners) == 0 {
+				delete(s.service.taskSubscribers, key)
+			}
+		}
 		s.service.mu.Unlock()
 	})
 }
@@ -111,7 +147,7 @@ func (s *CreationTaskSubscription) Read() (CreationTaskEvent, error) {
 		return nil
 	}
 	deleted := make(map[string]struct{})
-	for _, id := range s.scope.TaskIDs {
+	for _, id := range s.taskIDs {
 		key := taskKey(s.owner, id)
 		if task := s.service.tasks[key]; task != nil && task["owner_id"] == s.owner {
 			if err := appendTask(id, task); err != nil {
@@ -154,11 +190,13 @@ func (s *CreationTaskSubscription) Read() (CreationTaskEvent, error) {
 	return event, nil
 }
 
-func (s *ImageTaskService) notifyTaskSubscribersLocked() {
-	for changed := range s.taskSubscribers {
-		select {
-		case changed <- struct{}{}:
-		default:
-		}
+func (s *ImageTaskService) notifyTaskSubscribersLocked(task map[string]any) {
+	if len(s.taskSubscribers) == 0 {
+		return
+	}
+	owner, id := util.Clean(task["owner_id"]), util.Clean(task["id"])
+	s.taskSubscribers[taskEventKey{owner: owner, id: id}].notify()
+	if meta, ok := task["workflow_context"].(map[string]any); ok && workflowTaskID(meta) != "" {
+		s.taskSubscribers[taskEventKey{owner: owner, id: workflowTaskBatchID(meta, id), batch: true}].notify()
 	}
 }

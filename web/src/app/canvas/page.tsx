@@ -1,5 +1,6 @@
 "use client";
 
+import { readBrowserPreference, writeBrowserPreference } from "@/lib/browser-preferences";
 import { SelectionSlashIcon } from "@phosphor-icons/react/dist/csr/SelectionSlash";
 import { validContentFields } from "./canvas-content";
 import { CanvasDocumentActions, CanvasDocumentEditor } from "./canvas-document-node";
@@ -96,7 +97,7 @@ import { CanvasCameraControl } from "@/app/canvas/canvas-camera-control";
 import { CanvasGenerationFooter, CanvasPromptOptimizationButton } from "@/app/canvas/canvas-generation-footer";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { CanvasScriptActions, CanvasScriptPromptPanel } from "@/app/canvas/canvas-script-node";
-import { concatenateScriptPrompts, createScriptProject, parseGeneratedScript, parseScriptPrompts, scriptAssetImage, scriptAssetPosition, scriptAssetConnections, scriptAssetsToGenerate, type ScriptAssetGeneration, scriptGenerationInstruction, scriptCanGenerateMedia, scriptPromptInstruction, scriptMediaPlan, scriptMediaSelection, reconcileScriptMediaDependencies, reconcileScriptProject, scriptMediaIssues, scriptShotImageNodeIDs } from "@/app/canvas/canvas-script";
+import { concatenateScriptPrompts, createScriptProject, hasScriptContent, parseGeneratedScript, parseScriptPrompts, scriptAssetImage, scriptAssetPosition, scriptAssetConnections, scriptAssetsToGenerate, type ScriptAssetGeneration, scriptGenerationInstruction, scriptCanGenerateMedia, scriptPromptInstruction, scriptMediaPlan, scriptMediaSelection, reconcileScriptMediaDependencies, reconcileScriptProject, scriptMediaIssues, scriptShotImageNodeIDs } from "@/app/canvas/canvas-script";
 import type { CanvasDirectorCapture, CanvasDirectorPanorama, CanvasDirectorVideo } from "@/app/canvas/canvas-director";
 import { fitDirectorVideoNodeSize, getNextDirectorOutputY } from "@/app/canvas/canvas-director-output";
 import { buildCanvasAudioGenerationRequest, canvasAgentAudioNodeParameters, canvasAudioGenerationReferences, canvasAudioProvider, canvasAudioReferences, canvasAudioResponseFormat, isCanvasAudioFile, resolveCanvasAudioModel, type CanvasAudioReference } from "@/app/canvas/canvas-audio";
@@ -116,7 +117,7 @@ import { CanvasMiniMap } from "./canvas-mini-map";
 import { CanvasSelectionToolbar } from "./canvas-selection-toolbar";
 import { canGroupCanvasNodes, CANVAS_GROUP_PADDING, ungroupCanvasNodes, canvasNodeBounds, expandCanvasRemovalNodeIDs, expandCanvasGroupNodeIDs } from "@/app/canvas/canvas-groups";
 import { canvasQuickActions } from "./canvas-node-icons";
-import { CANVAS_NODE_DEFAULT_SIZE, availableNodeTypes, canUploadCanvasMedia, createBlankNode, nodeSpecs, type CanvasCreatableNodeType } from "@/app/canvas/canvas-node-specs";
+import { CANVAS_NODE_DEFAULT_SIZE, availableNodeTypes, canUploadCanvasMedia, createBlankNode, isCanvasMergedVideo, nodeSpecs, type CanvasCreatableNodeType } from "@/app/canvas/canvas-node-specs";
 import { PANORAMA_IMAGE_SIZE, PANORAMA_NODE_SIZE, buildPanoramaPrompt, isStrictPanoramaSize, panoramaGenerationCount, panoramaGenerationQuality, panoramaRetryPrompt, panoramaRetryReferenceURLs } from "@/app/canvas/canvas-panorama";
 import type { CanvasMaskEditPayload } from "@/app/canvas/canvas-mask-dialog";
 import { applyCanvasVideoTaskProgressNodes, applyCanvasTaskImage, applyCanvasTaskProgressNodes, reconcileCancelledCanvasTaskNodes, reconcilePersistedCanvasTaskNodes, restoreCanvasTaskInitialImage, summarizeCanvasTaskResult } from "@/app/canvas/canvas-task-results";
@@ -145,7 +146,8 @@ import { CanvasPanoramaPromptPanel, CanvasPanoramaViewer } from "./canvas-panora
 import { CanvasReversePromptPresets, CanvasTextPromptPanel } from "./canvas-text-node";
 import { CanvasImagePromptPanel } from "./canvas-image-node";
 import { CanvasVideoPromptPanel } from "./canvas-video-node";
-import { canvasVideoParameters, canvasVideoModelPatch } from "./canvas-video-parameters";
+import { videoModelContract } from "@/lib/video-model-contracts";
+import { canvasVideoParameters, canvasVideoModelPatch, defaultCanvasVideoParameters } from "./canvas-video-parameters";
 import { canvasNodeReferenceCandidates, canvasPickableReferenceIDs } from "@/app/canvas/canvas-resources";
 
 import { RelayTokenRequiredDialog, type RelayTokenCreationKind } from "@/components/relay-token-required-dialog";
@@ -164,7 +166,7 @@ import { CANVAS_AGENT_WIDTH, type CanvasTool } from "./canvas-workspace-layout";
 import { CANVAS_DOCK_BREAKPOINT, CANVAS_DOCK_MIN_WIDTH, CANVAS_DOCK_COMPACT_WIDTH, CANVAS_DOCK_WIDTH, CanvasNodeCreatePalette, CanvasWorkspaceControls } from "@/app/canvas/canvas-workspace-controls";
 import { CursorClickIcon } from "@phosphor-icons/react/dist/csr/CursorClick";
 import { TooltipButton, TooltipHint } from "@/components/ui/tooltip";
-import { cancelCreationTask, createAudioGenerationTask, createChatGenerationTask, createImageEditTask, createImageGenerationTask, createVideoGenerationTask, recoverVideoTask, fetchCreationTasks, fetchModelConfig, imageReferenceImageLimit, supportsImageEditing, supportsImageOutputControls, supportsImageQualityValue, supportsImageResolution, supportsImageStreaming, supportsStructuredImageParameters, uploadAudioReference, uploadVideoImageReference, uploadVideoReference, type CreationTask, type CreationTaskMessage, type ImageModel } from "@/lib/api";
+import { cancelCreationTask, createAudioGenerationTask, createChatGenerationTask, createImageEditTask, createImageGenerationTask, createVideoGenerationTask, recoverVideoTask, fetchCreationTasks, fetchModelConfig, imageReferenceImageLimit, supportsImageEditing, supportsImageOutputCompression, supportsImageOutputControls, supportsImageQualityValue, supportsImageResolution, supportsImageStreaming, supportsStructuredImageParameters, uploadAudioReference, uploadVideoImageReference, uploadVideoReference, type CreationTask, type CreationTaskMessage, type ImageModel } from "@/lib/api";
 import { fetchAuthenticatedImageBlob, isManagedImageURL, primeAuthenticatedImageCache } from "@/lib/authenticated-image";
 import { imageConversationReferenceLimitMessage } from "@/lib/image-conversation-assets";
 import { generationOutputBytes, isRetryableTaskPollError } from "@/lib/generation-task-contract";
@@ -234,7 +236,7 @@ type CanvasActiveGeneration = {
 const DEFAULT_AGENT_PANEL = { open: false, width: CANVAS_AGENT_WIDTH, mode: "floating" as const };
 const DEFAULT_DOCUMENT: CanvasDocument = { version: 1, id: "", revision: 0, title: "我的画布", background: "dots", show_image_info: false, nodes: [], connections: [], agent_panel: DEFAULT_AGENT_PANEL, viewport: { zoom: 1, x: 0, y: 0 } };
 const MAX_HISTORY = 50;
-const SIDE_PANEL_STORAGE_KEY = "yunmian-canvas-side-panel";
+const SIDE_PANEL_STORAGE_KEY = "canvasPanel";
 const DEFAULT_SIDE_PANEL = { open: false, width: 304, tab: "canvas" as CanvasSidePanelTab };
 const PROMPT_OPTIMIZATION_INSTRUCTION = "按指定用途优化提示词。沿用原文语言，保留创作意图、限制条件、指定对白及资产引用（如“图片1”“视频1”或“@[node:ID]”）。引用标记及其出现次数必须原样保留。只输出优化后的提示词正文。";
 const PROMPT_OPTIMIZATION_GUIDANCE = {
@@ -249,7 +251,7 @@ function storedCanvasSidePanel(): typeof DEFAULT_SIDE_PANEL {
   if (typeof window === "undefined") return DEFAULT_SIDE_PANEL;
   const desktop = window.matchMedia("(min-width: 768px)").matches;
   try {
-    const stored = JSON.parse(window.localStorage.getItem(SIDE_PANEL_STORAGE_KEY) || "null") as Partial<typeof DEFAULT_SIDE_PANEL> | null;
+    const stored = readBrowserPreference(SIDE_PANEL_STORAGE_KEY) as Partial<typeof DEFAULT_SIDE_PANEL> | null;
     return {
       open: desktop && stored?.open === true,
       width: Math.min(480, Math.max(260, Number(stored?.width) || DEFAULT_SIDE_PANEL.width)),
@@ -401,8 +403,10 @@ function isCanvasAccessibleReferenceURL(value: string) {
 }
 
 function normalizeCanvasVideoNode(node: CanvasNode) {
-  if (node.type !== "video" || node.generation_video_model === "local-video-merge") return node;
-  const params = canvasVideoParameters(node);
+  if (node.type !== "video" || isCanvasMergedVideo(node)) return node;
+  const contract = videoModelContract(node.generation_video_model || "");
+  if (!contract) return node;
+  const params = canvasVideoParameters(node, contract);
   return {
     ...node,
     generation_video_model: params.generation_video_model,
@@ -453,6 +457,7 @@ function canvasImageParameters(node?: CanvasNode | null) {
     generation_count: node?.generation_count ?? defaults.generation_count,
     generation_output_format: node?.generation_output_format ?? defaults.generation_output_format,
     generation_output_compression: node?.generation_output_compression ?? defaults.generation_output_compression,
+    generation_snap_to_multiple_16: node?.generation_snap_to_multiple_16 ?? defaults.generation_snap_to_multiple_16,
     generation_stream: node?.generation_stream ?? defaults.generation_stream,
     generation_partial_images: node?.generation_partial_images ?? defaults.generation_partial_images,
     generation_response_format_b64_json: node?.generation_response_format_b64_json ?? defaults.generation_response_format_b64_json,
@@ -585,7 +590,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const [agentHistoryReload, setAgentHistoryReload] = useState(0);
   const agentHistoryMissing = agentSessionSummaries.some((item) => item.id === activeAgentSessionID)
     && !agentSessions.some((item) => item.id === activeAgentSessionID);
-  const [initialAgentRequest, setInitialAgentRequest] = useState<{ prompt: string; references: CanvasAssistantReference[] } | null>(null);
+  const [initialAgentRequest, setInitialAgentRequest] = useState<Pick<CanvasPendingAgentRequest, "prompt" | "modelChanges"> & { references: CanvasAssistantReference[] } | null>(null);
   const [agentReferenceNodeClick, setAgentReferenceNodeClick] = useState<{ nodeID: string | null; version: number }>({ nodeID: null, version: 0 });
   const [agentConfig, setAgentConfig] = useState<CanvasAgentConfig | null>(null);
   const scriptMediaSubmissionsRef = useRef(new Map<string, AbortController>());
@@ -640,7 +645,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   const [textModel, setTextModel] = useState("gpt-5.5");
   const [canvasEfforts, setCanvasEfforts] = useState<ModelReasoningEfforts>({});
   const [textEfforts, setTextEfforts] = useState<ModelReasoningEfforts>({});
-  const textReasoning = useReasoningChoice(textEfforts);
+  const textReasoning = useReasoningChoice(textEfforts, imageGenerationPreferences.default_text_reasoning_effort);
   const [textModels, setTextModels] = useState<string[]>([]);
   const [videoModel, setVideoModel] = useState("");
   const [videoModels, setVideoModels] = useState<string[]>([]);
@@ -697,9 +702,10 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     return () => window.removeEventListener(COLOR_THEME_CHANGE_EVENT, handleThemeChange);
   }, []);
 
-  const preferredCanvasImageParameters = useCallback((): Partial<CanvasNode> => ({
-    ...defaultCanvasImageParameters(imageGenerationPreferences),
-  }), [imageGenerationPreferences]);
+  const preferredCanvasImageParameters = useCallback(
+    () => defaultCanvasImageParameters(imageGenerationPreferences, imageModel),
+    [imageGenerationPreferences, imageModel],
+  );
 
   function preferredCanvasAudioParameters(model = audioModel): Partial<CanvasNode> {
     return {
@@ -1473,7 +1479,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     };
     scheduleSave();
     setAgentOpen(true);
-    setInitialAgentRequest({ prompt: request.prompt.trim(), references });
+    setInitialAgentRequest({ prompt: request.prompt.trim(), references, modelChanges: request.modelChanges });
   }
 
   function applyWorkspace(response: CanvasWorkspaceResponse) {
@@ -1529,7 +1535,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       if (node.type === "config" && patch.generation_mode) {
         if (patch.generation_mode === "image") normalizedPatch = { generation_model: node.generation_model || imageModel, ...patch };
         if (patch.generation_mode === "text") normalizedPatch = { generation_text_model: node.generation_text_model || textModel, ...patch };
-        if (patch.generation_mode === "video") normalizedPatch = { ...canvasVideoParameters({ generation_video_audio: imageGenerationPreferences.workbench.video_generate_audio, ...node, generation_video_model: node.generation_video_model || videoModel }), ...patch };
+        if (patch.generation_mode === "video") normalizedPatch = { ...canvasVideoParameters({ ...defaultCanvasVideoParameters(node.generation_video_model || videoModel, imageGenerationPreferences), ...node, generation_video_model: node.generation_video_model || videoModel }), ...patch };
         if (patch.generation_mode === "audio") normalizedPatch = { ...preferredCanvasAudioParameters(node.generation_audio_model || audioModel), ...patch };
       }
       const next = { ...node, ...normalizedPatch };
@@ -1648,7 +1654,12 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   function activateNode(nodeID: string) {
     const node = nodesRef.current.find((item) => item.id === nodeID);
     setAgentReferenceNodeClick((current) => ({ nodeID, version: current.version + 1 }));
-    setPanelNodeID(node?.type === "group" ? "" : node?.id || "");
+    if (!node || !nodeSpecs[node.type].editor || isCanvasMergedVideo(node)) {
+      setPanelNodeID("");
+      return;
+    }
+    if (node.type === "script" && hasScriptContent(node.script_project) && !scriptNodeRunning(node.id)) return;
+    setPanelNodeID(node.id);
   }
 
   function toggleCanvasFreeResize(nodeID: string) {
@@ -1829,10 +1840,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 
   function getCanvasAgentContext(agentState: CanvasAgentState) {
     const currentVideoModel = storedCanvasAgentConfig(documentRef.current)?.videoModel || videoModel;
-    const videoDefaults = canvasVideoParameters({
-      generation_video_model: currentVideoModel,
-      generation_video_audio: imageGenerationPreferences.workbench.video_generate_audio,
-    } as CanvasNode);
+    const videoDefaults = defaultCanvasVideoParameters(currentVideoModel, imageGenerationPreferences);
+    const imageDefaults = preferredCanvasImageParameters();
     const audioParameters = canvasAgentAudioNodeParameters(
       audioModel,
       imageGenerationPreferences.default_audio_voice,
@@ -1853,14 +1862,21 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         imageModel,
         videoModel: currentVideoModel,
         audioModel,
-        imageQuality: preferredCanvasImageParameters().generation_quality || "",
-        imageResolution: preferredCanvasImageParameters().generation_resolution || "",
-        imageSize: preferredCanvasImageParameters().generation_size || "",
+        imageDefaults: {
+          ...imageDefaults,
+          generation_stream: supportsImageStreaming(imageModel) && imageDefaults.generation_stream,
+          generation_output_format: supportsImageOutputControls(imageModel) ? imageDefaults.generation_output_format : undefined,
+        },
+        imageQuality: imageDefaults.generation_quality && supportsImageQualityValue(imageModel, imageDefaults.generation_quality) ? imageDefaults.generation_quality : "",
+        imageResolution: imageDefaults.generation_resolution && imageDefaults.generation_resolution !== "auto" && supportsImageResolution(imageModel, imageDefaults.generation_resolution) ? imageDefaults.generation_resolution : "",
+        imageSize: imageDefaults.generation_size || "",
         videoQuality: videoDefaults.generation_video_resolution || "",
         videoSize: videoDefaults.generation_video_size || "",
         imageCount: imageGenerationPreferences.canvas_default_image_count,
         videoSeconds: videoDefaults.generation_video_seconds || 0,
         videoGenerateAudio: Boolean(videoDefaults.generation_video_audio),
+        videoWatermark: videoDefaults.generation_video_watermark,
+        videoParameters: videoDefaults.generation_video_parameters,
         videoSupportsAudio: canvasAgentVideoSupportsAudio(videoDefaults.generation_video_model),
         audioVoice: audioParameters.generation_audio_gemini_voice
           || audioParameters.generation_audio_glm_voice
@@ -2006,6 +2022,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         imageCount: generation.imageCount,
         videoSeconds: generation.videoSeconds,
         videoGenerateAudio: generation.videoGenerateAudio,
+        videoWatermark: generation.videoWatermark,
+        videoParameters: generation.videoParameters,
         videoSupportsAudio: generation.videoSupportsAudio,
         videoDuration: canvasAgentVideoDurationHint(generation.videoModel),
         audioVoice: generation.audioVoice,
@@ -2164,8 +2182,9 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       const relayTokenName = nextTokenNameForModel(type, generationModel);
       const autoGenerateMedia = normalizeCanvasAgentConfig(documentRef.current.agent_config).autoGenerateMedia === true;
       if (!configuredModels.includes(generationModel) || (autoGenerateMedia && !relayTokenName.trim())) return { ok: false, code: "model_not_configured", message: `请先在个人中心完成${type === "video" ? "视频" : type === "audio" ? "音频" : "图片"}模型${autoGenerateMedia ? "和密钥" : ""}配置` };
+      const videoDefaults = type === "video" ? defaultCanvasVideoParameters(generationModel, imageGenerationPreferences) : undefined;
       const mediaSettings = type === "audio" ? { ok: true as const, parameters: {} as Partial<CanvasNode> }
-        : resolveCanvasAgentMediaSettings(action, generationModel, preferredCanvasImageParameters());
+        : resolveCanvasAgentMediaSettings(action, generationModel, videoDefaults ?? preferredCanvasImageParameters());
       if (!mediaSettings.ok) return mediaSettings;
       let videoSeconds: number | undefined;
       let videoGenerateAudio: boolean | undefined;
@@ -2173,7 +2192,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         videoSeconds = args.seconds as number;
         const durationError = validateCanvasAgentVideoSeconds(generationModel, videoSeconds);
         if (durationError) return { ok: false, code: "unsupported_duration", message: durationError, supported: canvasAgentVideoDurationHint(generationModel) };
-        videoGenerateAudio = args.generateAudio as boolean;
+        videoGenerateAudio = typeof args.generateAudio === "boolean" ? args.generateAudio : videoDefaults?.generation_video_audio;
         if (videoGenerateAudio && !canvasAgentVideoSupportsAudio(generationModel)) return { ok: false, code: "video_audio_not_supported", message: "当前全局视频模型不支持视频原生声音" };
       }
       const videoSize = mediaSettings.parameters.generation_video_size || "";
@@ -2236,7 +2255,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   }
 
   function buildVideoNode(video: { url?: string; title?: string; prompt?: string; taskID?: string }, point: { x: number; y: number }, parent?: CanvasNode | null): CanvasNode {
-    const parameters = canvasVideoParameters(parent || ({ generation_video_model: videoModel, generation_video_audio: imageGenerationPreferences.workbench.video_generate_audio } as CanvasNode));
+    const parameters = parent ? canvasVideoParameters(parent) : defaultCanvasVideoParameters(videoModel, imageGenerationPreferences);
     const size = canvasNodeSizeFromRatio(parameters.generation_video_size, CANVAS_NODE_DEFAULT_SIZE.video.width, CANVAS_NODE_DEFAULT_SIZE.video.height) || CANVAS_NODE_DEFAULT_SIZE.video;
     return {
       id: `video-${randomID()}`,
@@ -2619,7 +2638,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
     return createBlankNode(type, `${type}-${randomID()}`, createdAt(), {
       image: preferredCanvasImageParameters,
       audio: preferredCanvasAudioParameters,
-      video: () => canvasVideoParameters({ generation_video_model: videoModel, generation_video_audio: imageGenerationPreferences.workbench.video_generate_audio } as CanvasNode),
+      video: () => defaultCanvasVideoParameters(videoModel, imageGenerationPreferences),
       script: createScriptProject,
       textModel,
     }, center ? { center } : { origin: placement() });
@@ -3839,7 +3858,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
 
   function requestScriptGeneration(nodeID: string) {
     const project = nodesRef.current.find((node) => node.id === nodeID)?.script_project;
-    if (project?.assets.length || project?.shots.some((shot) => shot.description.trim())) setRegenerateScriptNodeID(nodeID);
+    if (hasScriptContent(project)) setRegenerateScriptNodeID(nodeID);
     else void runScriptTextGeneration(nodeID, "script");
   }
 
@@ -4428,7 +4447,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       ? parameters.generation_resolution
       : undefined;
     const outputFormat = supportsImageOutputControls(generationModel) ? parameters.generation_output_format : undefined;
-    const outputCompression = outputFormat ? parameters.generation_output_compression : undefined;
+    const outputCompression = outputFormat && supportsImageOutputCompression(outputFormat) ? parameters.generation_output_compression : undefined;
     const stream = supportsImageStreaming(generationModel) && Boolean(parameters.generation_stream);
     const partialImages = stream ? parameters.generation_partial_images : 0;
     const sourceHasImage = !retrying && Boolean(sourceNode.url) && imageGenerationPreferences.node_regenerate_behavior !== "overwrite";
@@ -4934,7 +4953,8 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         completeActiveGeneration(preparation);
       }
     }
-    const parameters = canvasImageParameters(retryConfiguration || sourceNode);
+    const requested = retryConfiguration || sourceNode;
+    const parameters = canvasImageParameters(requested);
     const structuredParameters = supportsStructuredImageParameters(generationModel);
     const size = canvasGenerationRequestSize(generationModel, parameters.generation_size, parameters.generation_resolution);
     const resolution = structuredParameters && parameters.generation_resolution && parameters.generation_resolution !== "auto" && supportsImageResolution(generationModel, parameters.generation_resolution)
@@ -4944,10 +4964,10 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
       ? parameters.generation_quality
       : undefined;
     const outputFormat = supportsImageOutputControls(generationModel) ? parameters.generation_output_format : undefined;
-    const outputCompression = outputFormat ? parameters.generation_output_compression : undefined;
+    const outputCompression = outputFormat && supportsImageOutputCompression(outputFormat) ? parameters.generation_output_compression : undefined;
     const count = outputFormat === "svg" ? 1 : canvasGenerationCount(generationModel, parameters.generation_count, options.resultCount, retrying);
-    const stream = supportsImageStreaming(generationModel) && imageGenerationPreferences.stream;
-    const partialImages = stream ? imageGenerationPreferences.partial_images : 0;
+    const stream = supportsImageStreaming(generationModel) && (requested.generation_stream ?? imageGenerationPreferences.stream);
+    const partialImages = stream ? (requested.generation_partial_images ?? imageGenerationPreferences.partial_images) : 0;
     const compatibilityOptions = {
       imageOptions: parameters.generation_image_options,
       apiMode: imageGenerationPreferences.api_mode,
@@ -5366,7 +5386,19 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         onToggle={() => setPanelNodeID(panelNodeID === node.id ? "" : node.id)}
         onFormat={(format) => updateNodeGenerationParameters(node.id, { document_format: format })}
         onDownload={() => void downloadNodeImage(node.id)} />,
-      script: () => <CanvasScriptActions running={scriptNodeRunning(node.id)} ready={{ image: Boolean(node.script_project && scriptCanGenerateMedia(node.script_project, "image", nodesRef.current)), video: Boolean(node.script_project && scriptCanGenerateMedia(node.script_project, "video", nodesRef.current)) }} onGenerate={() => requestScriptGeneration(node.id)} onImages={() => void generateScriptMedia(node.id, "image")} onVideos={() => void generateScriptMedia(node.id, "video")} onDownload={() => downloadScript(node)} />,
+      script: () => <CanvasScriptActions
+        editing={panelNodeID === node.id}
+        onToggleStory={() => setPanelNodeID(panelNodeID === node.id ? "" : node.id)}
+        running={scriptNodeRunning(node.id)}
+        ready={{
+          image: Boolean(node.script_project && scriptCanGenerateMedia(node.script_project, "image", nodesRef.current)),
+          video: Boolean(node.script_project && scriptCanGenerateMedia(node.script_project, "video", nodesRef.current)),
+        }}
+        onGenerate={() => requestScriptGeneration(node.id)}
+        onImages={() => void generateScriptMedia(node.id, "image")}
+        onVideos={() => void generateScriptMedia(node.id, "video")}
+        onDownload={() => downloadScript(node)}
+      />,
       standard: () => renderStandardActions(node),
     };
     return toolbars[nodeSpecs[node.type].toolbar]();
@@ -5767,11 +5799,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
   }, []);
 
   useEffect(() => {
-    try {
-      window.localStorage.setItem(SIDE_PANEL_STORAGE_KEY, JSON.stringify(sidePanel));
-    } catch {
-      // The panel preference is optional when browser storage is unavailable.
-    }
+    writeBrowserPreference(SIDE_PANEL_STORAGE_KEY, sidePanel);
   }, [sidePanel]);
 
   useEffect(() => {
@@ -6034,7 +6062,7 @@ function CanvasPage({ session, projectID }: { session: StoredAuthSession; projec
         onGroup={() => createGroupFromSelection()} onCopy={() => void copySelected()} onDelete={removeSelected} /> : null}
       {openScriptNode?.script_project ? <Suspense fallback={<ContentLoading label="正在加载脚本工作区" className="absolute inset-0 z-50 bg-background" />}><CanvasScriptWorkspace reasoning={textReasoning(openScriptNode.generation_text_model || textModel)} key={`${documentRef.current.id}:${openScriptNode.id}`} node={openScriptNode} nodes={nodes} project={openScriptNode.script_project} models={textModels} defaultModel={textModel} running={scriptNodeRunning(openScriptNode.id)} onClose={() => setOpenScriptNodeID("")} onChange={(script_project) => editScriptProject(openScriptNode.id, script_project)} onModelChange={(generation_text_model) => updateNodeGenerationParameters(openScriptNode.id, { generation_text_model })} onSynthesize={(ids, smart) => { if (smart) void runScriptTextGeneration(openScriptNode.id, "prompts", ids); else concatenateScript(openScriptNode.id, ids); }} scope={session.key} imageModels={imageModels} imageModel={imageModel} imageDefaults={{ ...openScriptNode, ...preferredCanvasImageParameters(), generation_model: imageModel, generation_count: 1 }} onInsertAsset={(assetID, payload) => insertScriptAsset(openScriptNode.id, assetID, payload)} onNavigateAsset={(nodeID) => { setOpenScriptNodeID(""); focusAgentCanvasNode(nodeID); }} onFocusProduction={() => focusScriptProduction(openScriptNode.id)} onSaveAsset={(nodeID) => void saveCanvasNodeAsset(nodeID)} onGenerateAssets={(request) => void generateScriptAssets(openScriptNode.id, request)} onUploadAsset={(assetID, file) => void uploadScriptAsset(openScriptNode.id, assetID, file)} onGenerateMedia={(type, shotIDs, regenerate) => void generateScriptMedia(openScriptNode.id, type, shotIDs, regenerate)} onRetryMedia={(nodeID) => void retryCanvasNode(nodeID)} onStop={() => stopScriptGenerations(openScriptNode.id)} /></Suspense> : null}
       <ConfirmDialog open={Boolean(regenerateScriptNodeID)} onOpenChange={(open) => { if (!open) setRegenerateScriptNodeID(""); }} title="更新分镜脚本" description="将重新整理现有分镜并保留素材、镜头与成品关联。修改过的镜头会标记为待更新，已有图片和视频继续保留。" confirmLabel="更新脚本" onConfirm={() => { const id = regenerateScriptNodeID; setRegenerateScriptNodeID(""); void runScriptTextGeneration(id, "script"); }} />
-      {openDirectorNode ? <Suspense fallback={<ContentLoading label="正在加载导演台" className="absolute inset-0 z-50 bg-background" />}><CanvasDirector nodeId={openDirectorNode.id} project={openDirectorNode.director_project} panoramas={directorPanoramas} theme={colorTheme} onClose={() => setOpenDirectorNodeID("")} onProjectChange={handleDirectorProjectChange} onPanoramaRemoved={handleDirectorPanoramaRemoved} onCapturesSent={handleDirectorCapturesSent} onVideoSent={handleDirectorVideoSent} /></Suspense> : null}
+      {openDirectorNode ? <Suspense fallback={<ContentLoading label="正在加载导演台" className="absolute inset-0 z-50 bg-background" />}><CanvasDirector key={JSON.stringify([renderedCanvasID, openDirectorNode.id])} projectId={renderedCanvasID} nodeId={openDirectorNode.id} project={openDirectorNode.director_project} panoramas={directorPanoramas} theme={colorTheme} onClose={() => setOpenDirectorNodeID("")} onProjectChange={handleDirectorProjectChange} onPanoramaRemoved={handleDirectorPanoramaRemoved} onCapturesSent={handleDirectorCapturesSent} onVideoSent={handleDirectorVideoSent} /></Suspense> : null}
 
       {pendingConnection ? <CanvasNodeCreatePalette types={creatableTypes} point={pendingConnection.menu} viewport={canvasSize} connecting onUpload={() => requestCanvasImageUpload(pendingConnection.position, pendingConnection)} onAssets={() => openCanvasAssets(pendingConnection, pendingConnection)} onCreate={createPendingNode} /> : null}
       {nodeCreateMenu ? <CanvasNodeCreatePalette types={creatableTypes} point={nodeCreateMenu.menu} viewport={canvasSize} onUpload={() => requestCanvasImageUpload(nodeCreateMenu.position)} onAssets={() => openCanvasAssets(nodeCreateMenu)} onCreate={(type) => { createCanvasNode(type, nodeCreateMenu.position); setNodeCreateMenu(null); }} /> : null}
@@ -6531,11 +6559,11 @@ function CanvasRightClickMenu({ onUngroup, disabledModules, triggerID, mediaNode
         <>
           {menu.type === "node" ? <>
             <ContextMenuItem onSelect={() => { document.getElementById(triggerID)?.focus({ preventScroll: true }); onInfo(); }}><Info />节点详情</ContextMenuItem>
-            {(mediaNode?.type === "document" ? mediaNode.document_source : mediaNode?.type === "panorama" ? mediaNode.panorama_source_prompt || mediaNode.prompt : mediaNode?.prompt)?.trim() ? <ContextMenuItem onSelect={onCopyContent}><Clipboard />{mediaNode?.type === "document" ? "复制源码" : mediaNode?.type === "text" ? "复制文字" : "复制提示词"}</ContextMenuItem> : null}
+            {mediaNode && !isCanvasMergedVideo(mediaNode) && (mediaNode.type === "document" ? mediaNode.document_source : mediaNode?.type === "panorama" ? mediaNode.panorama_source_prompt || mediaNode.prompt : mediaNode?.prompt)?.trim() ? <ContextMenuItem onSelect={onCopyContent}><Clipboard />{mediaNode?.type === "document" ? "复制源码" : mediaNode?.type === "text" ? "复制文字" : "复制提示词"}</ContextMenuItem> : null}
             <ContextMenuSeparator />
             {mediaNode?.type === "group" && <ContextMenuItem onSelect={onUngroup}><SelectionSlashIcon />解散分组</ContextMenuItem>}
             {mediaNode && mediaNode.type !== "config" && !disabledModules.includes(mediaNode.type) && <ContextMenuItem onSelect={onDuplicate}><Copy />复制节点</ContextMenuItem>}
-            {mediaNode && canCopyCanvasSettings(mediaNode.type) && !disabledModules.includes(mediaNode.type) && <ContextMenuItem onSelect={onCopySettings}><SlidersHorizontal />复制生成配置</ContextMenuItem>}
+            {mediaNode && !isCanvasMergedVideo(mediaNode) && canCopyCanvasSettings(mediaNode.type) && !disabledModules.includes(mediaNode.type) && <ContextMenuItem onSelect={onCopySettings}><SlidersHorizontal />复制生成配置</ContextMenuItem>}
           </> : null}
           <ContextMenuItem variant="destructive" onSelect={onDelete}><Trash2 />删除</ContextMenuItem>
         </>

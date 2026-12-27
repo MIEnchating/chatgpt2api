@@ -27,7 +27,7 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { TooltipHint } from "@/components/ui/tooltip";
 import type { ImageSettingsValue } from "@/components/generation/image-settings-panel";
-import type { ImageGenerationPreferences, ModelConfig } from "@/lib/api";
+import { supportsImageOutputCompression, type ImageGenerationPreferences, type ModelConfig } from "@/lib/api";
 import { buildImageSize } from "@/lib/image-options";
 import { resolveConfiguredModel } from "@/lib/model-config-selection";
 import { cn } from "@/lib/utils";
@@ -127,6 +127,7 @@ export function WorkflowEditor({
       quality: next.quality || "auto",
       image_options: next.imageOptions,
       output_format: next.outputFormat,
+      output_compression: next.outputFormat && supportsImageOutputCompression(next.outputFormat) ? workflow.config.output_compression : undefined,
       image_resolution: next.resolution,
       size: size || "auto",
       count: String(Math.max(1, Math.min(10, Math.round(Number(next.count) || 1)))),

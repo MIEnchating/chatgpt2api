@@ -1,9 +1,9 @@
 package service
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -79,7 +79,7 @@ func TestWorkflowServiceCRUDVisibilityAndReferenceRun(t *testing.T) {
 
 func TestWorkflowServicePersistsTemplateReferencesAndProtectsTheirFiles(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	saveWorkflowTestStorageObject(t, backend.(storage.StorageObjectBackend), "template-object", "alice")
+	saveWorkflowTestStorageObject(t, backend, "template-object", "alice")
 	workflows := NewWorkflowService(backend)
 	workflow := referenceWorkflow()
 	workflow.Scope = "private"
@@ -339,6 +339,34 @@ func TestWorkflowServiceRejectsStaleClientRevision(t *testing.T) {
 	}
 }
 
+func TestWorkflowImageOutputRoundTrip(t *testing.T) {
+	workflows := NewWorkflowService(newTestStorageBackend(t))
+	item := referenceWorkflow()
+	if err := json.Unmarshal([]byte(`{"output_format":"webp","output_compression":0,"image_resolution":"2k","image_options":{"web_search":false}}`), &item.Config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := workflows.Save("alice", item); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := workflows.List("alice")
+	if err != nil || len(saved) != 1 {
+		t.Fatal(err)
+	}
+	data, _ := json.Marshal(saved[0].Config)
+	if !strings.Contains(string(data), `"output_compression":0`) || !strings.Contains(string(data), `"web_search":false`) || saved[0].Config.ImageResolution != "2k" {
+		t.Fatalf("image settings lost: %s", data)
+	}
+	item.Config.OutputCompression = new(101)
+	if _, err := workflows.Save("alice", item); err == nil {
+		t.Fatal("accepted invalid compression")
+	}
+	item.Config.OutputCompression = new(0)
+	item.Config.OutputFormat = "png"
+	if _, err := workflows.Save("alice", item); err == nil {
+		t.Fatal("accepted compression for png")
+	}
+}
+
 func TestWorkflowServicePreservesReferenceSeriesParameters(t *testing.T) {
 	workflows := NewWorkflowService(newTestStorageBackend(t))
 	workflow := referenceWorkflow()
@@ -442,17 +470,7 @@ func TestWorkflowServiceNormalizesIDBeforeLookupAndPersistence(t *testing.T) {
 }
 
 func TestWorkflowServiceMergesConcurrentDatabaseCreates(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-workflows.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewWorkflowService(newFirstSaveBarrierBackend(t, backendA, barrier))
 	serviceB := NewWorkflowService(newFirstSaveBarrierBackend(t, backendB, barrier))
@@ -486,17 +504,7 @@ func TestWorkflowServiceMergesConcurrentDatabaseCreates(t *testing.T) {
 }
 
 func TestWorkflowServiceInitializesStarterSetOnceAcrossConcurrentInstances(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-workflow-initialize.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewWorkflowService(newFirstSaveBarrierBackend(t, backendA, barrier))
 	serviceB := NewWorkflowService(newFirstSaveBarrierBackend(t, backendB, barrier))
@@ -548,17 +556,7 @@ func TestWorkflowServiceInitializesStarterSetOnceAcrossConcurrentInstances(t *te
 }
 
 func TestWorkflowServiceMergesConcurrentDatabaseDeletes(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-workflow-deletes.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	seed := NewWorkflowService(backendA)
 	first, err := seed.Save("alice", referenceWorkflow())
 	if err != nil {
@@ -593,17 +591,7 @@ func TestWorkflowServiceMergesConcurrentDatabaseDeletes(t *testing.T) {
 }
 
 func TestWorkflowServiceRejectsConcurrentUpdatesToSameWorkflow(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-workflow-updates.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	seed := NewWorkflowService(backendA)
 	base, err := seed.Save("alice", referenceWorkflow())
 	if err != nil {
@@ -638,17 +626,7 @@ func TestWorkflowServiceRejectsConcurrentUpdatesToSameWorkflow(t *testing.T) {
 }
 
 func TestWorkflowServiceMergesConcurrentSaveAndLastRunTouch(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-workflow-last-run.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	seed := NewWorkflowService(backendA)
 	base, err := seed.Save("alice", referenceWorkflow())
 	if err != nil {
@@ -685,17 +663,7 @@ func TestWorkflowServiceMergesConcurrentSaveAndLastRunTouch(t *testing.T) {
 }
 
 func TestWorkflowServiceRejectsConcurrentSaveAndDeleteOfSameWorkflow(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-workflow-save-delete.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	seed := NewWorkflowService(backendA)
 	base, err := seed.Save("alice", referenceWorkflow())
 	if err != nil {
@@ -853,11 +821,9 @@ func TestNormalizeWorkflowAgentDraftRejectsNonJSON(t *testing.T) {
 	}
 }
 
-func TestWorkflowAgentMessagesIncludesOnlyInlineImageReferences(t *testing.T) {
-	messages := WorkflowAgentMessages("创建商品海报", []string{
-		"data:image/png;base64,AAAA",
-		"https://example.com/image.png",
-	})
+func TestWorkflowAgentMessagesKeepStoredReferences(t *testing.T) {
+	const ref = "/api/files/39c847ae-44a3-4cc7-99ef-6f3e3259b541/content"
+	messages := WorkflowAgentMessages("创建商品海报", []string{ref})
 	if len(messages) != 2 || messages[0]["content"] != WorkflowAgentSystemPrompt {
 		t.Fatalf("messages = %#v", messages)
 	}
@@ -865,7 +831,7 @@ func TestWorkflowAgentMessagesIncludesOnlyInlineImageReferences(t *testing.T) {
 	if !ok || len(content) != 2 {
 		t.Fatalf("user content = %#v", messages[1]["content"])
 	}
-	if content[0]["type"] != "text" || content[1]["type"] != "image_url" {
+	if content[0]["type"] != "text" || content[1]["type"] != "image_url" || content[1]["image_url"].(map[string]any)["url"] != ref {
 		t.Fatalf("user content = %#v", content)
 	}
 }

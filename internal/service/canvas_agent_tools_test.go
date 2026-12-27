@@ -438,6 +438,28 @@ func TestCanvasAgentValidateMediaEnforcesCapabilities(t *testing.T) {
 	}
 }
 
+func TestCanvasAgentShotSubmissionSkipsOnlyOwningScript(t *testing.T) {
+	w := toolTestWorker(
+		CanvasNode{ID: "script", Type: "script", Prompt: "dawn, noon, dusk, night", ScriptProject: &CanvasScriptProject{
+			Shots: []CanvasScriptShot{{ID: "noon", ImageNodeID: "frame", VideoNodeID: "clip"}},
+		}},
+		CanvasNode{ID: "note", Type: "text", Prompt: "macro"},
+		CanvasNode{ID: "clip", Type: "video", Prompt: "drop falls"},
+		CanvasNode{ID: "frame", Type: "image", Prompt: "drop"},
+		CanvasNode{ID: "poster", Type: "image", Prompt: "poster"},
+	)
+	for id, want := range map[string]string{
+		"clip": "macro\n\ndrop falls", "frame": "macro\n\ndrop",
+		"poster": "dawn, noon, dusk, night\n\nmacro\n\nposter",
+	} {
+		w.doc.Connections = []CanvasConnection{{FromNodeID: "script", ToNodeID: id}, {FromNodeID: "note", ToNodeID: id}}
+		got, err := w.submissionInputs(*w.node(id))
+		if err != nil || got.Prompt != want {
+			t.Errorf("%s submitted %q, want %q, err=%v", id, got.Prompt, want, err)
+		}
+	}
+}
+
 func TestCanvasAgentLiveGroupInputs(t *testing.T) {
 	w := toolTestWorker(CanvasNode{ID: "g", Type: "group"}, CanvasNode{ID: "i", Type: "image", GroupID: "g", URL: "https://example.test/i.png"}, CanvasNode{ID: "txt", Type: "text", GroupID: "g", Prompt: "scene"}, CanvasNode{ID: "out", Type: "image", GroupID: "g", Prompt: "edit", GenerationCount: 1, GenerationSize: "1024x1024"})
 	w.doc.Connections = []CanvasConnection{{FromNodeID: "g", ToNodeID: "out"}, {FromNodeID: "txt", ToNodeID: "out"}}

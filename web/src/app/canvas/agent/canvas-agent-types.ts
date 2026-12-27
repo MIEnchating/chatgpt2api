@@ -100,7 +100,11 @@ export type CanvasAgentTraceEntry =
     subagent?: { prompt?: string; model?: string; agents: { id: string; name?: string; status: string; message?: string }[] };
   };
 
+export type CanvasAgentMediaSubmission = Pick<CanvasNode, "id" | "type" | "title" | "task_id" | Extract<keyof CanvasNode, `generation_${string}`>>;
+
 export type CanvasAgentModelAttempt = {
+  model?: string;
+  reasoningEffort?: string;
   runId: string;
   requestId: string;
   step: number;
@@ -144,6 +148,8 @@ export type CanvasAssistantMessage = {
   readOnly?: boolean;
   goalMediaRestricted?: boolean;
   modelAttempts?: CanvasAgentModelAttempt[];
+  codexTurns?: { model: string; reasoningEffort?: string }[];
+  mediaSubmissions?: CanvasAgentMediaSubmission[];
   workflowRuns?: CanvasAgentWorkflowRun[];
   generationReviews?: CanvasAgentGenerationReviewRecord[];
   processingStartedAt?: number;
@@ -182,7 +188,7 @@ export type CanvasAgentTextTask = {
 };
 
 export type CanvasAgentQueuedMessage = { id: string; text: string; references: CanvasAssistantReference[]; createdAt: string; readOnly?: boolean; modelRequestLimit?: number };
-export type CanvasAgentMessageQueue = { messages: CanvasAgentQueuedMessage[]; paused: boolean; steeringId?: string; serverManaged?: boolean };
+export type CanvasAgentMessageQueue = { messages: CanvasAgentQueuedMessage[]; paused: boolean; capacityPaused?: boolean; steeringId?: string; serverManaged?: boolean };
 
 export type CanvasAgentContextUsage = { model: string; usedTokens: number; inputTokens?: number; maxTokens: number; compacting: boolean; basis: "compression-budget" };
 export type CanvasCodexContextUsage = { model: string; tokens: number; contextWindow?: number; threadId: string; serviceId: string };
@@ -195,6 +201,9 @@ export type CanvasAgentGoal = {
 };
 
 export type CanvasAssistantSession = {
+  modelChanges?: import("@/lib/model-changes").ModelChange[];
+  pendingModelChanges?: { runId: string; changes: import("@/lib/model-changes").ModelChange[] };
+  reasoningEfforts?: Record<string, import("@/lib/reasoning-effort").ReasoningEffort>;
   engine?: "native" | "codex";
   resumeAssistantMessageId?: string;
   id: string;

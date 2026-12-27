@@ -7,6 +7,10 @@ export type AgentSkill = {
   content: string;
   scope: "system" | "personal";
   enabled: boolean;
+  memory?: boolean;
+  candidate?: boolean;
+  suggestion?: string;
+  previous?: Pick<AgentSkill, "name" | "description" | "content" | "enabled"> | null;
   revision: number;
   updated_at: string;
   file_paths?: string[];
@@ -15,6 +19,7 @@ export type AgentSkill = {
 
 export type AgentSkillInput = Pick<AgentSkill, "name" | "description" | "content" | "enabled"> & {
   revision?: number;
+  memory?: boolean;
   files?: Record<string, string>;
 };
 

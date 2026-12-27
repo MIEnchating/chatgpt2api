@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { canvasVideoModelPatch, canvasVideoParameters } from "../src/app/canvas/canvas-video-parameters.ts";
+import { canvasVideoModelPatch, canvasVideoParameters, defaultCanvasVideoParameters } from "../src/app/canvas/canvas-video-parameters.ts";
 import { filterModelsByCapability } from "../src/lib/model-capabilities.ts";
 import contractDocument from "../../internal/protocol/video_model_contracts.json" with { type: "json" };
 
@@ -312,6 +312,30 @@ test("canvas video settings read one current contract and model filtering needs 
     assert.equal(copies, 2);
   } finally {
     globalThis.structuredClone = clone;
+    installVideoModelContracts(previous);
+  }
+});
+
+test("canvas video nodes inherit the selected model settings without leaking other models' controls", () => {
+  const previous = activeVideoModelContracts();
+  const contract = structuredClone(contractDocument.contracts[0]);
+  contract.models = ["selected", "different"];
+  contract.capability.audio_control = "toggle";
+  try {
+    installVideoModelContracts([contract]);
+    const preferences = {
+      workbench: { video_model: "other", video_generate_audio: true, video_parameters: { seed: 42 } },
+      video_model_settings: { selected: { video_size: contract.capability.sizes.at(-1), video_resolution: contract.capability.resolutions.at(-1),
+        video_generate_audio: false, video_watermark: true, video_parameters: { seed: 0, fixed: false } } },
+    };
+    const defaults = defaultCanvasVideoParameters("selected", preferences);
+    assert.equal(defaults.generation_video_size, contract.capability.sizes.at(-1));
+    assert.equal(defaults.generation_video_resolution, contract.capability.resolutions.at(-1));
+    assert.equal(defaults.generation_video_audio, false);
+    assert.equal(defaults.generation_video_watermark, true);
+    assert.deepEqual(defaults.generation_video_parameters, { seed: 0, fixed: false });
+    assert.equal(defaultCanvasVideoParameters("different", preferences).generation_video_parameters, undefined);
+  } finally {
     installVideoModelContracts(previous);
   }
 });

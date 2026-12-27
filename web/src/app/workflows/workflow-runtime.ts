@@ -1,5 +1,7 @@
 import { normalizeImageGenerationOptions } from "@/lib/image-generation-options";
-import { isImageOutputFormat, type ImageGenerationPreferences, type ModelConfig } from "@/lib/api";
+import { imageDefaultsForModel } from "@/lib/workbench-preferences";
+import { supportsImageOutputControls } from "@/lib/image-model-capabilities";
+import { isImageOutputFormat, supportsImageOutputCompression, type ImageGenerationPreferences, type ModelConfig } from "@/lib/api";
 import { configuredModelNames, resolveConfiguredModel } from "@/lib/model-config-selection";
 import type {
   CreativeWorkflow,
@@ -20,7 +22,7 @@ export type WorkflowSeriesDraft = {
 
 export type WorkflowGenerationDefaults = Partial<Pick<
   WorkflowGenerationConfig,
-  "image_model" | "model" | "quality" | "size" | "count"
+  "image_model" | "model" | "quality" | "size" | "count" | "image_resolution" | "image_options" | "output_format" | "output_compression"
 >> & {
   text_model?: string;
   text_channel_id?: string;
@@ -31,12 +33,16 @@ export function workflowGenerationDefaultsFromPreferences(
 ): WorkflowGenerationDefaults {
   if (!preferences) return {};
   const imageModel = preferences.default_image_model.trim();
-  const workbench = preferences.workbench;
+  const { settings: workbench, format, compression, options } = imageDefaultsForModel(preferences, imageModel);
   return {
     ...(imageModel ? { image_model: imageModel, model: imageModel } : {}),
-    quality: workbench.image_quality || "auto",
-    size: workbench.image_size || "auto",
-    count: String(Math.max(1, Math.min(10, Math.round(workbench.image_count || 1)))),
+    ...(workbench?.image_resolution ? { image_resolution: workbench.image_resolution } : {}),
+    ...(format ? { output_format: format } : {}),
+    ...(compression !== undefined ? { output_compression: compression } : {}),
+    ...(options ? { image_options: options } : {}),
+    quality: workbench?.image_quality || "auto",
+    size: workbench?.image_size || "auto",
+    count: String(Math.max(1, Math.min(10, Math.round(workbench?.image_count || 1)))),
   };
 }
 
@@ -84,6 +90,17 @@ export function createWorkflowVariable(
   };
 }
 
+function workflowOutputSettings(model: string, config: WorkflowGenerationDefaults): Pick<WorkflowGenerationConfig, "output_format" | "output_compression"> {
+  const format = config.output_format;
+  if (!isImageOutputFormat(format) || !supportsImageOutputControls(model)) return {};
+  const compression = config.output_compression;
+  return {
+    output_format: format,
+    ...(supportsImageOutputCompression(format) && typeof compression === "number" && Number.isInteger(compression) && compression >= 0 && compression <= 100
+      ? { output_compression: compression } : {}),
+  };
+}
+
 function createWorkflowConfig(
   models: ModelConfig | null,
   preferences?: ImageGenerationPreferences,
@@ -99,6 +116,9 @@ function createWorkflowConfig(
   return {
     model: imageModel,
     image_model: imageModel,
+    ...workflowOutputSettings(imageModel, defaults),
+    ...(defaults.image_resolution ? { image_resolution: defaults.image_resolution } : {}),
+    ...(defaults.image_options ? { image_options: defaults.image_options } : {}),
     quality: defaults.quality || "auto",
     size: defaults.size || "auto",
     count: defaults.count || "1",
@@ -265,7 +285,7 @@ export function normalizeWorkflow(
     models?.default_image_model,
   );
   const config: WorkflowGenerationConfig = {
-    ...(isImageOutputFormat(workflowConfig.output_format) ? { output_format: workflowConfig.output_format } : {}),
+    ...workflowOutputSettings(imageModel, workflowConfig),
     ...(workflowConfig.image_options ? { image_options: normalizeImageGenerationOptions(workflowConfig.image_options) } : {}),
     ...(typeof workflowConfig.image_resolution === "string" ? { image_resolution: workflowConfig.image_resolution } : {}),
     model: imageModel,
@@ -377,7 +397,7 @@ export function resolveWorkflowRuntime(
     system_prompt: workflow.config.system_prompt || preferences.system_prompt,
     quality: workflow.config.quality || "auto",
     size: workflow.config.size || "auto",
-    ...(workflow.config.output_format ? { output_format: workflow.config.output_format } : {}),
+    ...workflowOutputSettings(model, workflow.config),
     ...(workflow.config.image_options ? { image_options: workflow.config.image_options } : {}),
     ...(workflow.config.image_resolution ? { image_resolution: workflow.config.image_resolution } : {}),
     count,
@@ -448,6 +468,11 @@ export function composeWorkflowReferencePrompt(
       : "",
   ];
   return instructions.filter(Boolean).join("\n\n");
+}
+
+export function workflowSeriesTargetCount(workflow: CreativeWorkflow) {
+  const count = Number(workflow.series_config.target_count) || Number(workflow.config.count) || 4;
+  return Math.max(1, Math.min(20, Math.round(count)));
 }
 
 export function buildSeriesPromptDraftRequest(

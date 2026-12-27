@@ -153,10 +153,22 @@ func (w *canvasAgentWorker) runWorkflowGenerations(order []string) ([]map[string
 			return results, failure, err
 		}
 		var next completion
-		select {
-		case <-w.ctx.Done():
-			return results, failure, w.ctx.Err()
-		case progress := <-updates:
+		var progress mediaProgress
+		receivedProgress := false
+		err := w.permit.mediaWait(func() error {
+			select {
+			case <-w.ctx.Done():
+				return w.ctx.Err()
+			case progress = <-updates:
+				receivedProgress = true
+			case next = <-completed:
+			}
+			return nil
+		})
+		if err != nil {
+			return results, failure, err
+		}
+		if receivedProgress {
 			if progress.snapshot != nil {
 				err := w.generationTaskSnapshot(progress.job, progress.snapshot)
 				progress.ack <- err
@@ -169,7 +181,6 @@ func (w *canvasAgentWorker) runWorkflowGenerations(order []string) ([]map[string
 				return results, failure, err
 			}
 			continue
-		case next = <-completed:
 		}
 		active--
 		result, err := w.finishGeneration(next.job, next.task, next.err)

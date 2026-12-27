@@ -60,6 +60,7 @@ func TestMiniMaxAudioRequestResponseAndVoices(t *testing.T) {
 	}))
 	defer server.Close()
 	app = newTestApp(t)
+	defer app.Close()
 	voices, err := app.fetchAudioVoicesAt(context.Background(), server.URL, "test-key", "speech-2.8-hd")
 	if err != nil || len(voices) != 1 || voices[0]["name"] != "御姐" {
 		t.Fatalf("voices=%#v err=%v", voices, err)

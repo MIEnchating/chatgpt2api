@@ -1,23 +1,24 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
+import { contextTokenBudget } from '../context-policy.mjs';
 
-// Every module imported by the worker must reach each distributable runtime.
-test('archives, Docker and desktop packages include the complete LangGraph runtime', () => {
-  const runtime = new URL('../', import.meta.url);
-  const root = new URL('../../', import.meta.url);
-  const modules = readdirSync(runtime).filter(name => name.endsWith('.mjs'));
-  const release = readFileSync(new URL('.goreleaser.yaml', root), 'utf8');
-  const archive = release.split('checksum:')[0];
-  const docker = release.split('extra_files:')[1].split('images:')[0];
-  const desktop = JSON.parse(readFileSync(new URL('desktop/package.json', root), 'utf8'));
-  const filter = desktop.build.extraResources.find(item => item.from === '../agent-runtime').filter;
-  for (const module of modules) {
-    assert.ok(archive.includes(`src: agent-runtime/${module}`), `archive is missing ${module}`);
-    assert.ok(docker.includes(`- agent-runtime/${module}`), `release Docker is missing ${module}`);
-    assert.ok(filter.includes('*.mjs') || filter.includes(module), `desktop is missing ${module}`);
+const read = path => readFileSync(new URL('../../' + path, import.meta.url), 'utf8');
+
+test('the backend ships without a separate Agent worker', () => {
+  for (const path of ['.goreleaser.yaml', 'desktop/package.json', 'desktop/src/runtime.cjs', '.github/workflows/release.yml', '.github/workflows/windows-desktop.yml']) {
+    assert.doesNotMatch(read(path), /agent-runtime|AGENT_NODE_BINARY|AGENT_RUNTIME_PATH/, path);
   }
-  assert.match(readFileSync(new URL('Dockerfile', root), 'utf8'), /COPY agent-runtime\/\*\.mjs \./);
-  const webBuild = readFileSync(new URL('Dockerfile', root), 'utf8').split('FROM web-deps AS web-build')[1].split('AS go-build')[0];
-  assert.match(webBuild, /COPY agent-runtime\/context-policy\.mjs \/app\/agent-runtime\/context-policy\.mjs/);
+  for (const path of ['Dockerfile', 'Dockerfile.release']) {
+    const docker = read(path);
+    assert.doesNotMatch(docker, /agent-deps|node:22|worker\.mjs|npm ci/);
+    assert.match(docker, /USER 1000:1000/);
+  }
+  assert.match(read('Dockerfile'), /COPY agent-runtime\/context-policy\.mjs \/app\/agent-runtime\/context-policy\.mjs/);
+});
+
+test('the frontend displays the same compaction threshold as the backend', () => {
+  assert.equal(contextTokenBudget(), 365600);
+  assert.equal(contextTokenBudget(257001), 205600);
+  for (const limit of [1, null, 3.5, Infinity]) assert.throws(() => contextTokenBudget(limit));
 });

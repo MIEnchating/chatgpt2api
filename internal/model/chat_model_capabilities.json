@@ -1,6 +1,16 @@
 [
   {
-    "models": ["gpt-6.3-astra", "gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra"],
+    "models": ["gpt-6.3-astra"],
+    "modes": ["chat"],
+    "efforts": ["low", "medium", "high", "xhigh"]
+  },
+  {
+    "models": ["gpt-6.3-astra"],
+    "modes": ["responses"],
+    "efforts": ["low", "medium", "high", "xhigh", "max"]
+  },
+  {
+    "models": ["gpt-6.2-astra", "gpt-6.2-sol", "gpt-6.1-sol", "gpt-6-astra"],
     "modes": ["chat", "responses"],
     "efforts": ["low", "medium", "high", "xhigh", "max"]
   },
@@ -10,7 +20,7 @@
     "efforts": ["none", "low", "medium", "high", "xhigh", "max"]
   },
   {
-    "models": ["gpt-5.5", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2"],
+    "models": ["gpt-5.5", "gpt-5.5-2026-04-23", "gpt-5.4", "gpt-5.4-mini", "gpt-5.4-nano", "gpt-5.2"],
     "modes": ["chat", "responses"],
     "efforts": ["none", "low", "medium", "high", "xhigh"]
   },
@@ -40,7 +50,7 @@
     "efforts": ["low", "medium", "high"]
   },
   {
-    "models": ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"],
+    "models": ["claude-fable-5-2", "claude-mythos-5-2", "claude-fable-5-1", "claude-mythos-5-1", "claude-fable-5", "claude-mythos-5", "claude-opus-5-6", "claude-sonnet-5-6", "claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5-5", "claude-sonnet-5", "claude-haiku-5-5"],
     "modes": ["messages"],
     "efforts": ["low", "medium", "high", "xhigh", "max"]
   },
@@ -83,6 +93,51 @@
     "models": ["gemini-2.5-pro"],
     "modes": ["chat"],
     "efforts": ["low", "medium", "high"]
+  },
+  {
+    "models": ["qwen4-max", "qwen4-35b-a3b"],
+    "modes": ["chat"],
+    "efforts": ["none", "low", "high", "xhigh"]
+  },
+  {
+    "models": ["qwen3.8-max", "qwen3.8-max-0902", "qwen3.8-flash", "qwen3.8-2.4t-a95b", "qwen3.8-27b", "qwen3.6-flash"],
+    "modes": ["chat"],
+    "efforts": ["none", "low", "medium", "xhigh"]
+  },
+  {
+    "models": ["MiniMax-M4", "MiniMax-M4-Highspeed", "MiniMax-M3.1-Flash"],
+    "modes": ["chat"],
+    "efforts": ["low", "medium", "high", "xhigh", "max"]
+  },
+  {
+    "models": ["glm-5", "glm-5.1", "glm-5.2"],
+    "modes": ["chat"],
+    "efforts": ["high", "max"]
+  },
+  {
+    "models": ["glm-5.3", "glm-5.3-prime", "glm-5.4", "kimi-k3.1-pro", "deepseek-v4.1-flash", "deepseek-v4-flash-0731", "deepseek-v4-pro-0813"],
+    "modes": ["chat"],
+    "efforts": ["low", "high", "max"]
+  },
+  {
+    "models": ["grok-4.3"],
+    "modes": ["chat", "responses"],
+    "efforts": ["none", "low", "medium"]
+  },
+  {
+    "models": ["grok-4.5"],
+    "modes": ["chat", "responses"],
+    "efforts": ["low", "medium", "high"]
+  },
+  {
+    "models": ["grok-4.6", "grok-4.7"],
+    "modes": ["chat", "responses"],
+    "efforts": ["low", "medium", "high", "xhigh"]
+  },
+  {
+    "models": ["grok-4.20-multi-agent"],
+    "modes": ["responses"],
+    "efforts": ["low", "medium", "high", "xhigh"]
   },
   {
     "models": ["deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"],

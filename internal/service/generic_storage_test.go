@@ -514,11 +514,7 @@ func TestGenericStorageServicePublicConfig(t *testing.T) {
 			AccessKeyID: "key", SecretAccessKey: "secret", Enabled: true, Weight: 1,
 		}},
 	}}
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "storage.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	service, err := NewGenericStorageService(backend, settings, filepath.Join(t.TempDir(), "media"), nil)
 	if err != nil {
 		t.Fatal(err)
@@ -550,11 +546,7 @@ func TestGenericStorageServiceReportsScheduledCapacityErrors(t *testing.T) {
 			ID: "broken", Name: "Broken DAV", Type: "webdav", Endpoint: "://invalid", Enabled: true,
 		}},
 	}}
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "storage.db")))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 	var reported error
 	service, err := NewGenericStorageService(backend, settings, filepath.Join(t.TempDir(), "media"), func(err error) {
 		reported = err

@@ -19,6 +19,7 @@ import (
 //go:embed canvas_agent_assets/*.json
 var canvasAgentAssets embed.FS
 var agentTools []map[string]any
+var agentToolsByName = make(map[string]map[string]any)
 var agentPrompts map[string]string
 var agentLabels map[string]string
 
@@ -28,6 +29,13 @@ func init() {
 	b, _ := canvasAgentAssets.ReadFile("canvas_agent_assets/tools.json")
 	if err := json.Unmarshal(b, &agentTools); err != nil {
 		panic(err)
+	}
+	for _, tool := range agentTools {
+		name := util.Clean(agentMap(tool["function"])["name"])
+		if name == "" || agentToolsByName[name] != nil {
+			panic("invalid canvas tool name: " + name)
+		}
+		agentToolsByName[name] = tool
 	}
 	b, _ = canvasAgentAssets.ReadFile("canvas_agent_assets/labels.json")
 	if err := json.Unmarshal(b, &agentLabels); err != nil {
@@ -50,6 +58,7 @@ type canvasAgentWorker struct {
 	doc               CanvasDocument
 	req               CanvasAgentRequest
 	skills            []AgentSkill
+	memories          []AgentSkill
 	session           map[string]any
 	state             map[string]any
 	messages          []map[string]any
@@ -62,12 +71,14 @@ type canvasAgentWorker struct {
 	layoutChanged     bool
 	batchQuestion     string
 	sdk               *AgentSDKSession
+	sdkVersion        string
 	answerCallID      string
 	answerText        string
 	answerMediaChoice string
 	accepted          bool
 	visuals           []map[string]any
 	finalBlocked      bool
+	permit            agentPermit
 	modelRequests     int
 	goalRound         int
 	goalRoundPending  bool
@@ -485,18 +496,39 @@ func canvasAgentUserContent(text string, references []map[string]any) any {
 	}
 	return append([]map[string]any{{"type": "text", "text": text}}, parts...)
 }
-func (w *canvasAgentWorker) tools() []map[string]any {
-	if w.conversation {
-		return []map[string]any{}
+
+// Keep the catalog order stable across turns and expose only installed capabilities.
+func (w *canvasAgentWorker) toolAvailable(name string) bool {
+	if w.conversation || w.readOnly && !slices.Contains(canvasAgentReadOnlyTools, name) {
+		return false
 	}
-	out := []map[string]any{}
-	for _, t := range agentTools {
-		name := util.Clean(agentMap(t["function"])["name"])
-		if w.readOnly && !slices.Contains(canvasAgentReadOnlyTools, name) {
-			continue
-		}
-		if name != "read_skill_file" || len(w.skills) > 0 {
-			out = append(out, t)
+	s := w.service
+	switch name {
+	case "read_skill_file":
+		return len(w.skills) > 0
+	case "get_workflow", "list_workflows", "save_workflow", "run_saved_workflow":
+		return s != nil && s.workflows != nil
+	case "list_video_models", "set_video_model":
+		return s != nil && s.videoModels != nil
+	case "analyze_video":
+		return s != nil && s.videoAnalyzer != nil
+	case "merge_script_videos":
+		return s != nil && s.videoMerger != nil
+	case "save_node_asset":
+		return s != nil && s.assets != nil
+	case "search_assets", "create_asset_node":
+		return s != nil && s.assets != nil && s.assetOwners != nil
+	case "search_prompts":
+		return s != nil && s.promptCatalog != nil
+	}
+	return agentToolsByName[name] != nil
+}
+
+func (w *canvasAgentWorker) tools() []map[string]any {
+	out := make([]map[string]any, 0, len(agentTools))
+	for _, tool := range agentTools {
+		if w.toolAvailable(util.Clean(agentMap(tool["function"])["name"])) {
+			out = append(out, tool)
 		}
 	}
 	return out
@@ -558,13 +590,8 @@ func agentCalls(raw any) ([]map[string]any, error) {
 		if err := json.Unmarshal([]byte(util.Clean(f["arguments"])), &args); err != nil {
 			return nil, fmt.Errorf("%s 参数无效: %w", name, err)
 		}
-		var schema map[string]any
-		for _, t := range agentTools {
-			fn := agentMap(t["function"])
-			if fn["name"] == name {
-				schema = agentMap(fn["parameters"])
-			}
-		}
+		fn := agentMap(agentToolsByName[name]["function"])
+		schema, _ := fn["parameters"].(map[string]any)
 		if schema == nil {
 			return nil, fmt.Errorf("未知工具 %s", name)
 		}

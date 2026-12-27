@@ -502,6 +502,7 @@ func TestDatabaseBackendObserveJSONDocument(t *testing.T) {
 	first := openSQLiteStorageTestBackend(t, path)
 	second := openSQLiteStorageTestBackend(t, path)
 	exerciseJSONDocumentObservation(t, first, second)
+	exerciseVersionedDocuments(t, first, second)
 }
 
 func exerciseJSONDocumentObservation(t *testing.T, writer, observer *DatabaseBackend) {
@@ -1173,5 +1174,136 @@ func TestDocumentNameValidation(t *testing.T) {
 				t.Fatalf("SaveJSONDocument(%q) succeeded, want error", name)
 			}
 		})
+	}
+}
+
+func TestDatabaseBackendIndexedDocumentRollback(t *testing.T) {
+	b := openSQLiteStorageTestBackend(t, filepath.Join(t.TempDir(), "atomic.db"))
+	_, err := b.db.Exec("CREATE TRIGGER deny_index BEFORE INSERT ON json_documents WHEN NEW.name = 'latest.json' BEGIN SELECT RAISE(ABORT, 'index failed'); END")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.CreateIndexedJSON(t.Context(), "run.json", json.RawMessage("{}"), "latest.json", "run"); err == nil {
+		t.Fatal("index failure was ignored")
+	}
+	for _, key := range []string{"run.json", "latest.json"} {
+		if v, err := b.ReadVersionedJSON(t.Context(), key, new(any)); err != nil || v != "" {
+			t.Fatalf("partial commit %s: %s %v", key, v, err)
+		}
+	}
+}
+
+func exerciseVersionedDocuments(t *testing.T, b, other *DatabaseBackend) {
+	t.Helper()
+	ctx := t.Context()
+	const key = "versioned/run.json"
+	const latest = "versioned/latest.json"
+	data := json.RawMessage(`{"value":1}`)
+	first, err := b.CreateIndexedJSON(ctx, key, data, latest, "first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = other.CreateIndexedJSON(ctx, "versioned/new.json", data, latest, "new"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.CreateIndexedJSON(ctx, key, data, latest, "first"); !errors.Is(err, ErrConcurrentRowUpdate) {
+		t.Fatal("expected duplicate", err)
+	}
+	var id string
+	if _, err = b.ReadVersionedJSON(ctx, latest, &id); err != nil || id != "new" {
+		t.Fatalf("latest = %q, %v", id, err)
+	}
+	var item struct{ Value int }
+	version, err := other.ReadVersionedJSON(ctx, key, &item)
+	if err != nil || version != first || item.Value != 1 {
+		t.Fatal(item, version, err)
+	}
+	version, err = b.TouchVersionedJSON(ctx, key, first)
+	if err != nil || version == first {
+		t.Fatal(version, err)
+	}
+	if v, err := other.JSONDocumentVersion(ctx, key); err != nil || v != version {
+		t.Fatal(v, err)
+	}
+	item.Value = 0
+	if v, err := other.ReadVersionedJSON(ctx, key, &item); err != nil || v != version || item.Value != 1 {
+		t.Fatal(item, v, err)
+	}
+	if _, err = other.TouchVersionedJSON(ctx, key, first); !errors.Is(err, ErrConcurrentRowUpdate) {
+		t.Fatal("stale renewal", err)
+	}
+	second, err := other.WriteVersionedJSON(ctx, key, version, json.RawMessage("{}"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := json.RawMessage(`{"text":"保留正文", "id":12345678901234567890}`)
+	parts := map[string]json.RawMessage{"data": body}
+	current, err := other.WriteVersionedJSONWithParts(ctx, key, second, data, parts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = b.WriteVersionedJSONWithParts(ctx, key, second, data, map[string]json.RawMessage{"data": nil}); !errors.Is(err, ErrConcurrentRowUpdate) {
+		t.Fatal("stale removal", err)
+	}
+	if _, err = b.WriteVersionedJSONWithParts(ctx, key, current, json.RawMessage("{}"), map[string]json.RawMessage{"data ": nil}); err == nil {
+		t.Fatal("invalid suffix accepted")
+	}
+	var got json.RawMessage
+	if v, err := other.ReadVersionedJSON(ctx, key, &got); err != nil || v != current || string(got) != string(data) {
+		t.Fatal("parent not rolled back", v, err)
+	}
+	if v, err := b.ReadVersionedJSON(ctx, key+"/data", &got); err != nil || v != current || string(got) != string(body) {
+		t.Fatal("wrong child", v, err)
+	}
+	if _, err = other.WriteVersionedJSONWithParts(ctx, key, current, data, map[string]json.RawMessage{"data": nil}); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := b.JSONDocumentVersion(ctx, key+"/data"); err != nil || v != "" {
+		t.Fatal("child not removed", v, err)
+	}
+	for _, v := range []string{"", first, second} {
+		if _, err = b.WriteVersionedJSON(ctx, key, v, data); !errors.Is(err, ErrConcurrentRowUpdate) {
+			t.Fatal("accepted stale write", v, err)
+		}
+	}
+	for _, backend := range []*DatabaseBackend{b, other} {
+		for name := range backend.documentSnapshots {
+			if strings.HasPrefix(name, "versioned/") {
+				t.Fatal("retained snapshot", name)
+			}
+		}
+	}
+	for _, name := range []string{key, latest, "versioned/new.json"} {
+		if err := b.DeleteJSONDocument(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDocumentPruneIsolatesOnlyRelatedSnapshots(t *testing.T) {
+	b := openSQLiteStorageTestBackend(t, filepath.Join(t.TempDir(), "locks.db"))
+	unlock, err := b.documents.lock(t.Context(), "owner.json", "history/owner/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unlock()
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+	if err := b.SaveJSONDocumentAndPrune(ctx, "second.json", "second", "history/second/", nil); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := b.LoadJSONDocumentContext(ctx, "second.json"); err != nil || v != "second" {
+		t.Fatal(v, err)
+	}
+	cancel()
+	for _, pair := range [][2]string{{"owner.json", ""}, {"history/owner/chunk.json", ""}, {"other.json", "history/"}, {"other.json", "history/owner/session/"}} {
+		release, err := b.documents.lock(ctx, pair[0], pair[1])
+		if err == nil {
+			release()
+			t.Fatal("accepted overlapping document operation", pair)
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal(err)
+		}
 	}
 }

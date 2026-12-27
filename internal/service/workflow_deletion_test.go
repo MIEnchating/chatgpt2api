@@ -2,7 +2,6 @@ package service
 
 import (
 	"errors"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -10,20 +9,6 @@ import (
 	"chatgpt2api/internal/model"
 	"chatgpt2api/internal/storage"
 )
-
-func newWorkflowDeletionBackends(t *testing.T) (*storage.DatabaseBackend, *storage.DatabaseBackend) {
-	t.Helper()
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "workflows.db"))
-	open := func() *storage.DatabaseBackend {
-		backend, err := storage.NewDatabaseBackend(databaseURL)
-		if err != nil {
-			t.Fatalf("NewDatabaseBackend() error = %v", err)
-		}
-		t.Cleanup(func() { _ = backend.Close() })
-		return backend
-	}
-	return open(), open()
-}
 
 func workflowWithDeletionTestReference(objectID string) CreativeWorkflow {
 	workflow := referenceWorkflow()
@@ -38,7 +23,7 @@ func TestWorkflowServicePendingDeletionBlocksAllCreationPathsAcrossInstances(t *
 	for _, operation := range []string{"save", "initialize"} {
 		for _, instance := range []string{"same", "other", "restarted"} {
 			t.Run(operation+"/"+instance, func(t *testing.T) {
-				backendA, backendB := newWorkflowDeletionBackends(t)
+				backendA, backendB := newSharedTestBackends(t)
 				serviceA := NewWorkflowService(backendA)
 				serviceB := NewWorkflowService(backendB)
 				if err := serviceA.ReserveStorageObjectDeletion("alice", "template-object"); err != nil {
@@ -72,7 +57,7 @@ func TestWorkflowServicePendingDeletionBlocksAllCreationPathsAcrossInstances(t *
 func TestWorkflowServiceDocumentMutationsPreservePendingDeletion(t *testing.T) {
 	for _, operation := range []string{"save", "initialize", "touch", "delete"} {
 		t.Run(operation, func(t *testing.T) {
-			backendA, backendB := newWorkflowDeletionBackends(t)
+			backendA, backendB := newSharedTestBackends(t)
 			serviceA := NewWorkflowService(backendA)
 			serviceB := NewWorkflowService(backendB)
 			input := referenceWorkflow()
@@ -129,7 +114,7 @@ func (b *workflowDeletionSaveHookBackend) SaveJSONDocument(name string, value an
 func TestWorkflowServiceCreationReloadsConcurrentPendingDeletion(t *testing.T) {
 	for _, operation := range []string{"save", "initialize"} {
 		t.Run(operation, func(t *testing.T) {
-			backendA, backendB := newWorkflowDeletionBackends(t)
+			backendA, backendB := newSharedTestBackends(t)
 			saveWorkflowTestStorageObject(t, backendA, "template-object", "alice")
 			serviceB := NewWorkflowService(backendB)
 			hooked := &workflowDeletionSaveHookBackend{Backend: backendA, JSONDocumentBackend: backendA, StorageObjectBackend: backendA}
@@ -158,7 +143,7 @@ func TestWorkflowServiceCreationReloadsConcurrentPendingDeletion(t *testing.T) {
 }
 
 func TestWorkflowServiceDeletionReservationReloadsConcurrentReference(t *testing.T) {
-	backendA, backendB := newWorkflowDeletionBackends(t)
+	backendA, backendB := newSharedTestBackends(t)
 	saveWorkflowTestStorageObject(t, backendA, "template-object", "alice")
 	serviceB := NewWorkflowService(backendB)
 	hooked := &workflowDeletionSaveHookBackend{Backend: backendA, JSONDocumentBackend: backendA, StorageObjectBackend: backendA}
@@ -177,7 +162,7 @@ func TestWorkflowServiceDeletionReservationReloadsConcurrentReference(t *testing
 }
 
 func TestWorkflowServiceCompleteDeletionPreservesConcurrentReservationsAndWorkflows(t *testing.T) {
-	backendA, backendB := newWorkflowDeletionBackends(t)
+	backendA, backendB := newSharedTestBackends(t)
 	serviceB := NewWorkflowService(backendB)
 	if err := serviceB.ReserveStorageObjectDeletion("alice", "completed-object"); err != nil {
 		t.Fatalf("ReserveStorageObjectDeletion(seed) error = %v", err)
@@ -234,7 +219,7 @@ func TestWorkflowServiceCreationRejectsTemplateAfterDeletionCompletes(t *testing
 				name += "/concurrent"
 			}
 			t.Run(name, func(t *testing.T) {
-				backendA, backendB := newWorkflowDeletionBackends(t)
+				backendA, backendB := newSharedTestBackends(t)
 				saveWorkflowTestStorageObject(t, backendA, "template-object", "alice")
 				serviceB := NewWorkflowService(backendB)
 				completeDeletion := func() {
@@ -292,8 +277,8 @@ func TestWorkflowServiceCreationPreservesTemplateStorageErrors(t *testing.T) {
 			backend := newTestStorageBackend(t)
 			injected := errors.New("injected object read error")
 			failing := &workflowStorageObjectErrorBackend{
-				Backend: backend, JSONDocumentBackend: backend.(storage.JSONDocumentBackend),
-				StorageObjectBackend: backend.(storage.StorageObjectBackend), err: injected,
+				Backend: backend, JSONDocumentBackend: backend,
+				StorageObjectBackend: backend, err: injected,
 			}
 			service := NewWorkflowService(failing)
 			input := workflowWithDeletionTestReference("template-object")
@@ -315,19 +300,18 @@ func TestWorkflowServicePreservesAvailableTemplateReferenceSemantics(t *testing.
 	for _, referenceKind := range []string{"storage key", "local URL", "public cross owner", "external URL"} {
 		t.Run(referenceKind, func(t *testing.T) {
 			backend := newTestStorageBackend(t)
-			objects := backend.(storage.StorageObjectBackend)
 			input := workflowWithDeletionTestReference("template-object")
 			switch referenceKind {
 			case "storage key":
 				input.TemplateReferences[0].URL = "https://images.example.test/template.png"
-				saveWorkflowTestStorageObject(t, objects, "template-object", "alice")
+				saveWorkflowTestStorageObject(t, backend, "template-object", "alice")
 			case "local URL":
 				input.TemplateReferences[0].StorageKey = ""
-				saveWorkflowTestStorageObject(t, objects, "template-object", "alice")
+				saveWorkflowTestStorageObject(t, backend, "template-object", "alice")
 			case "public cross owner":
 				input.Scope = "public"
 				input.TemplateReferences[0].Visibility = "public"
-				saveWorkflowTestStorageObject(t, objects, "template-object", "bob")
+				saveWorkflowTestStorageObject(t, backend, "template-object", "bob")
 			case "external URL":
 				input.TemplateReferences[0].StorageKey = ""
 				input.TemplateReferences[0].URL = "https://images.example.test/template.png"
@@ -342,14 +326,13 @@ func TestWorkflowServicePreservesAvailableTemplateReferenceSemantics(t *testing.
 
 func TestWorkflowServiceListsHistoricalMissingTemplateButRejectsUpdatingIt(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	objects := backend.(storage.StorageObjectBackend)
-	saveWorkflowTestStorageObject(t, objects, "template-object", "alice")
+	saveWorkflowTestStorageObject(t, backend, "template-object", "alice")
 	service := NewWorkflowService(backend)
 	created, err := service.Save("alice", workflowWithDeletionTestReference("template-object"))
 	if err != nil {
 		t.Fatalf("Save() error = %v", err)
 	}
-	if err := objects.DeleteStorageObject("template-object"); err != nil {
+	if err := backend.DeleteStorageObject("template-object"); err != nil {
 		t.Fatalf("DeleteStorageObject() error = %v", err)
 	}
 	reloaded := NewWorkflowService(backend)

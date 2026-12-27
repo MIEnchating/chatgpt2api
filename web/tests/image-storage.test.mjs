@@ -43,14 +43,6 @@ function createMetadataHarness({ height = 720, width = 1280 } = {}) {
   return { calls, environment, image, timeoutHandles };
 }
 
-function createDeferred() {
-  let resolve;
-  const promise = new Promise((next) => {
-    resolve = next;
-  });
-  return { promise, resolve };
-}
-
 function assertReleased(harness, clearedTimeoutCount = 1) {
   assert.deepEqual(
     harness.calls.clearedTimeouts,
@@ -89,7 +81,7 @@ test("image bitmap metadata closes the decoded bitmap without creating a Blob UR
 
 test("image bitmap decode rejection falls back to the Image decoder", async () => {
   const harness = createMetadataHarness();
-  const fallbackStarted = createDeferred();
+  const fallbackStarted = Promise.withResolvers();
   harness.environment.createImageBitmap = async () => {
     throw new Error("bitmap decode unavailable");
   };
@@ -109,10 +101,10 @@ test("image bitmap decode rejection falls back to the Image decoder", async () =
 
 test("a timed-out bitmap is closed when it resolves after Image fallback starts", async () => {
   const harness = createMetadataHarness();
-  const bitmapStarted = createDeferred();
-  const bitmapResult = createDeferred();
-  const bitmapClosed = createDeferred();
-  const fallbackStarted = createDeferred();
+  const bitmapStarted = Promise.withResolvers();
+  const bitmapResult = Promise.withResolvers();
+  const bitmapClosed = Promise.withResolvers();
+  const fallbackStarted = Promise.withResolvers();
   let bitmapCloseCount = 0;
   harness.environment.createImageBitmap = () => {
     bitmapStarted.resolve();

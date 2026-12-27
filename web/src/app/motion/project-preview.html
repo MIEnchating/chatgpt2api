@@ -9,7 +9,7 @@
   input[type=range] { width: 100% }
 </style>
 <h1>工程预览</h1>
-<p>选择解压后的工程源码和图片，可一次全选。修改源码后重新选择即可预览。</p>
+<p>选择解压后的工程源码和全部素材，可一次全选。修改源码后重新选择即可预览。</p>
 <input id="files" type="file" multiple>
 <canvas hidden></canvas>
 <button disabled>播放</button> <output></output>
@@ -66,7 +66,11 @@ files.onchange = async () => {
       if (!data.has(name)) throw new Error("缺少 " + name);
       return data.get(name);
     });
-    film = await openFilm(worker, { ...project, files: sources, images }, new AbortController().signal, "./motion-sandbox.html");
+    const media = project.media.map(({ name, kind, hasAudio }) => {
+      if (!data.has(name)) throw new Error("缺少 " + name);
+      return { blob: data.get(name), kind, hasAudio };
+    });
+    film = await openFilm(worker, { ...project, files: sources, images, media }, new AbortController().signal, "./motion-sandbox.html");
     button.disabled = range.disabled = false;
     await draw();
   } catch (error) {

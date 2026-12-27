@@ -340,6 +340,10 @@ func TestCanvasAgentVideoParametersAreValidatedBeforeCanvasMutation(t *testing.T
 	if err != nil || result["ok"] != true || !reflect.DeepEqual(w.node("video").GenerationVideoParameters, valid) {
 		t.Fatalf("valid video parameters were not saved: %v %v", result, err)
 	}
+	result, err = w.updateNode(map[string]any{"nodeId": "video", "generation": map[string]any{"videoParameters": map[string]any{"style": "anime"}}})
+	if err != nil || result["ok"] != true || !reflect.DeepEqual(w.node("video").GenerationVideoParameters, map[string]any{"seed": float64(0), "watermark": false, "style": "anime"}) {
+		t.Fatalf("partial update dropped other video controls: %v %v", w.node("video").GenerationVideoParameters, err)
+	}
 	for _, parameters := range []map[string]any{
 		{"seed": float64(101)},
 		{"watermark": "false"},
@@ -351,6 +355,20 @@ func TestCanvasAgentVideoParametersAreValidatedBeforeCanvasMutation(t *testing.T
 		if err != nil || result["code"] != "invalid_media_parameters" || agentJSON(w.doc) != before {
 			t.Fatalf("invalid video parameters were accepted or mutated state: %#v %v %v", parameters, result, err)
 		}
+	}
+}
+
+func TestCanvasAgentImageNodeKeepsSelectedDefaultsAndExplicitOverrides(t *testing.T) {
+	w := nodeEditWorker(t)
+	w.req.Generation["imageQuality"] = "high"
+	w.req.Generation["imageResolution"] = "1k"
+	w.req.Generation["imageDefaults"] = map[string]any{"generation_stream": true, "generation_partial_images": 0, "generation_output_format": "webp", "generation_output_compression": 0, "generation_image_options": map[string]any{"background": "opaque", "web_search": false}}
+	node := CanvasNode{}
+	if err := w.configureImageNode(&node, map[string]any{"size": "16:9", "resolution": "2k"}); err != nil {
+		t.Fatal(err)
+	}
+	if node.GenerationQuality != "high" || node.GenerationResolution != "2k" || node.GenerationStream == nil || !*node.GenerationStream || node.GenerationPartialImages == nil || *node.GenerationPartialImages != 0 || node.GenerationOutputCompression == nil || *node.GenerationOutputCompression != 0 || node.GenerationImageOptions.WebSearch == nil || *node.GenerationImageOptions.WebSearch {
+		t.Fatalf("lost image defaults: %+v", node)
 	}
 }
 
@@ -369,17 +387,20 @@ func TestCanvasAgentVideoParametersSurviveCreationAndWorkflowPlanning(t *testing
 		t.Run(create.name, func(t *testing.T) {
 			w := nodeEditWorker(t)
 			w.req.Generation["autoGenerateMedia"] = false
+			w.req.Generation["videoParameters"] = map[string]any{"seed": float64(88), "style": "anime"}
+			w.req.Generation["videoWatermark"] = true
+			w.req.Generation["videoQuality"] = "480p"
 			w.req.Generation["capabilities"].(map[string]any)["video"] = map[string]any{
-				"contractConfigured": true, "sizes": []string{"16:9"}, "resolutions": []string{}, "audioControl": "toggle",
+				"contractConfigured": true, "sizes": []string{"16:9"}, "resolutions": []string{"480p"}, "audioControl": "toggle",
 				"duration":   map[string]any{"values": []int{5}},
-				"parameters": []map[string]any{{"name": "seed", "type": "integer", "minimum": float64(0), "maximum": float64(100)}, {"name": "watermark", "type": "boolean"}},
+				"parameters": []map[string]any{{"name": "seed", "type": "integer", "minimum": float64(0), "maximum": float64(100)}, {"name": "watermark", "type": "boolean"}, {"name": "style", "type": "string"}},
 			}
 			result, err := create.make(w)
 			if err != nil || result["ok"] != true {
 				t.Fatalf("video creation failed: %#v %v", result, err)
 			}
 			for _, node := range w.doc.Nodes {
-				if node.Type == "video" && node.ID != "video" && !reflect.DeepEqual(node.GenerationVideoParameters, map[string]any{"seed": float64(0), "watermark": false}) {
+				if node.Type == "video" && node.ID != "video" && (node.GenerationVideoResolution != "480p" || node.GenerationVideoWatermark == nil || !*node.GenerationVideoWatermark || !reflect.DeepEqual(node.GenerationVideoParameters, map[string]any{"seed": float64(0), "watermark": false, "style": "anime"})) {
 					t.Fatalf("video parameters were lost: %#v", node.GenerationVideoParameters)
 				}
 			}

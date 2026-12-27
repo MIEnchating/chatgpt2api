@@ -9,13 +9,6 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
 async function settle() {
   for (let index = 0; index < 12; index++) await Promise.resolve();
 }
@@ -59,9 +52,9 @@ function setup() {
       if (name === "sonner") return { toast: { error() {} } };
       assert.equal(name, "@/lib/my-assets");
       return {
-        fetchMyAssets(scope, signal) { const pending = deferred(); loads.push({ ...pending, scope, signal }); return pending.promise; },
-        upsertMyAsset(asset, signal) { const pending = deferred(); writes.push({ ...pending, asset, signal }); return pending.promise; },
-        deleteMyAsset(id, signal) { const pending = deferred(); deletes.push({ ...pending, id, signal }); return pending.promise; },
+        fetchMyAssets(scope, signal) { const pending = Promise.withResolvers(); loads.push({ ...pending, scope, signal }); return pending.promise; },
+        upsertMyAsset(asset, signal) { const pending = Promise.withResolvers(); writes.push({ ...pending, asset, signal }); return pending.promise; },
+        deleteMyAsset(id, signal) { const pending = Promise.withResolvers(); deletes.push({ ...pending, id, signal }); return pending.promise; },
       };
     },
   });

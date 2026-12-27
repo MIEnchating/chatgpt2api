@@ -22,7 +22,7 @@ func ValidateChatTaskOptions(metadata map[string]any) error {
 	}
 	if value, exists := metadata["reasoning_effort"]; exists {
 		effort, ok := value.(string)
-		if !ok || effort == "" || effort == "auto" {
+		if !ok || effort == "" {
 			return fmt.Errorf("reasoning_effort 必须是支持的思考强度")
 		}
 		if !validReasoningEffort(effort) {

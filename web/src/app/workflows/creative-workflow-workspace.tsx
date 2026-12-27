@@ -1,4 +1,5 @@
 "use client";
+import { ModelChangeDraft, type ModelChange } from "@/lib/model-changes";
 
 import { useReasoningChoice } from "@/lib/use-reasoning-choice";
 import { ReasoningEffortPicker } from "@/components/reasoning-effort-picker";
@@ -32,7 +33,7 @@ import { PlusCircleIcon as Plus } from "@phosphor-icons/react/dist/csr/PlusCircl
 import { TrashSimpleIcon as Trash2 } from "@phosphor-icons/react/dist/csr/TrashSimple";
 import { FlowArrowIcon as WorkflowIcon } from "@phosphor-icons/react/dist/csr/FlowArrow";
 import { toast } from "sonner";
-import { buildSeriesPromptDraftRequest, createBlankWorkflow, createDefaultInputValues, createProductDetailWorkflow, createStarterWorkflows, composeWorkflowReferencePrompt, isWorkflowModelConfigured, mergeWorkflowRunMetadata, normalizeWorkflow, parseWorkflowSeriesDrafts, workflowGenerationDefaultsFromPreferences, renderWorkflowPrompt, resolveWorkflowRuntime, resolveWorkflowTextModel, type WorkflowGenerationDefaults, type WorkflowSeriesDraft } from "@/app/workflows/workflow-runtime";
+import { buildSeriesPromptDraftRequest, workflowSeriesTargetCount, createBlankWorkflow, createDefaultInputValues, createProductDetailWorkflow, createStarterWorkflows, composeWorkflowReferencePrompt, isWorkflowModelConfigured, mergeWorkflowRunMetadata, normalizeWorkflow, parseWorkflowSeriesDrafts, workflowGenerationDefaultsFromPreferences, renderWorkflowPrompt, resolveWorkflowRuntime, resolveWorkflowTextModel, type WorkflowGenerationDefaults, type WorkflowSeriesDraft } from "@/app/workflows/workflow-runtime";
 import {
   creationTaskImages,
   mergeWorkflowTaskProgress,
@@ -59,7 +60,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { useMyAssets } from "@/lib/use-my-assets";
 import { createChatGenerationTask, createImageEditTask, createImageGenerationTask, deleteManagedImages, fetchManagedImages, fetchModelConfig, imageReferenceImageLimit, type CreationTask, type ImageGenerationPreferences, isImageQuality, type ModelConfig } from "@/lib/api";
-import { deleteStoredImages, imageToDataURL, uploadImage } from "@/services/image-storage";
+import { deleteStoredImages, uploadImage } from "@/services/image-storage";
 import { clearWorkflowTaskHistory, deleteWorkflow, draftWorkflowWithAgent, fetchWorkflowTaskHistory, fetchWorkflows, initializeWorkflows, saveWorkflow, touchWorkflowLastRun, type CreativeWorkflow, type WorkflowTaskHistoryPage, type WorkflowTaskHistoryQuery } from "@/services/api/workflows";
 import { useRelayTokenPreferences } from "@/lib/use-relay-token-preferences";
 import { createMyAsset, fetchVisibleMyAssets, type MyAsset } from "@/lib/my-assets";
@@ -127,10 +128,6 @@ async function workflowImageFiles(references: WorkflowReference[], signal?: Abor
       });
     }),
   );
-}
-
-async function workflowImageDataURLs(references: WorkflowReference[], signal: AbortSignal) {
-  return Promise.all(references.map((reference) => imageToDataURL(reference, signal)));
 }
 
 function taskText(task: CreationTask) {
@@ -219,9 +216,11 @@ function CreativeWorkflowWorkspaceContent({
   const [agentOpen, setAgentOpen] = useState(false);
   const [agentPrompt, setAgentPrompt] = useState("");
   const [agentScope, setAgentScope] = useState<"private" | "public">("private");
-  const agentReasoning = useReasoningChoice(models?.agent_reasoning_efforts);
+  const agentReasoning = useReasoningChoice(models?.agent_reasoning_efforts, preferences.default_text_reasoning_effort);
   const seriesTextModel = running ? resolveWorkflowTextModel(running, models, preferences) : "";
-  const promptReasoning = useReasoningChoice(models?.text_reasoning_efforts);
+  const promptReasoning = useReasoningChoice(models?.text_reasoning_efforts, preferences.default_text_reasoning_effort, running?.id);
+  const [agentModelDraft] = useState(() => new ModelChangeDraft());
+  const [submittedChange, setSubmittedChange] = useState<ModelChange>();
   const [agentModel, setAgentModel] = useState("");
   const [agentReferences, setAgentReferences] = useState<WorkflowReference[]>([]);
   const [agentBusy, setAgentBusy] = useState(false);
@@ -948,7 +947,7 @@ function CreativeWorkflowWorkspaceContent({
       ? runtime.quality
       : undefined;
     const stream = preferences.stream;
-    const partialImages = preferences.partial_images || undefined;
+    const partialImages = preferences.partial_images;
     const relayTokenName = nextTokenNameForModel("image", model);
     const execution = {
       stream,
@@ -1064,8 +1063,8 @@ function CreativeWorkflowWorkspaceContent({
             generationSource: "workflow" as const,
           };
           const submitted = imageFiles.length
-            ? await createImageEditTask(clientTaskID, imageFiles, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, runtime.output_format, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal })
-            : await createImageGenerationTask(clientTaskID, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, runtime.output_format, undefined, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal });
+            ? await createImageEditTask(clientTaskID, imageFiles, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, runtime.output_format, runtime.output_compression, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal })
+            : await createImageGenerationTask(clientTaskID, taskPrompt, model, runtime.size || undefined, undefined, quality, 1, "private", runtime.image_resolution, runtime.output_format, runtime.output_compression, stream, partialImages, toolOptions, undefined, relayTokenName || undefined, undefined, undefined, { signal: taskController.signal });
           taskController.signal.throwIfAborted();
           updateTasks((current) => current.map((task) =>
             task.id === localTaskID
@@ -1176,10 +1175,7 @@ function CreativeWorkflowWorkspaceContent({
     if (!isCurrent()) return;
     setSeriesDraftLoading(true);
     try {
-      const count = Math.max(
-        1,
-        Math.min(20, Number(running.series_config.target_count) || Number(running.config.count) || 4),
-      );
+      const count = workflowSeriesTargetCount(running);
       const prompt = buildSeriesPromptDraftRequest(
         running,
         renderedPrompt,
@@ -1203,11 +1199,11 @@ function CreativeWorkflowWorkspaceContent({
       if (!isCurrent()) return;
       const drafts = parseWorkflowSeriesDrafts(taskText(completed), count, renderedPrompt);
       setSeriesDrafts(drafts);
-      toast.success("多图提示词已生成，请审核后生成图片");
-      if (running.series_config.review_required === false) {
-        window.setTimeout(() => {
-          if (isCurrent()) void runAllSeriesDrafts(drafts);
-        }, 0);
+      if (running.series_config.review_required !== false) {
+        toast.success("多图提示词已生成，请审核后生成图片");
+      } else {
+        toast.success(`提示词已就绪，即将自动生成 ${drafts.length} 张图片`);
+        void runAllSeriesDrafts(drafts);
       }
     } catch (error) {
       if (isCurrent() && !isWorkflowPollAbort(error)) {
@@ -1458,17 +1454,22 @@ function CreativeWorkflowWorkspaceContent({
       await runCurrentWorkflowAgentDraft({
         signal: controller.signal,
         isCurrent,
-        prepareReferences: (signal) => agentReferences.length
-          ? workflowImageDataURLs(agentReferences, signal)
-          : Promise.resolve([]),
-        submit: (preparedReferences, signal) => draftWorkflowWithAgent({
-          prompt: agentPrompt.trim(),
-          scope: agentScope,
-          reasoningEffort: agentReasoning(model).value,
-          model,
-          channelID: tokenNameForModel("text", model),
-          references: preparedReferences,
-        }, { signal, onStarted: (id) => { if (isCurrent()) setAgentRunID(id); } }),
+        references: agentReferences,
+        submit: (preparedReferences, signal) => {
+          // The file lifecycle service retains resumable runs and reclaims abandoned uploads.
+          updateAgentReferences((current) => current.map((item) =>
+            agentReferences.includes(item) ? { ...item, temporary: false } : item
+          ));
+          setSubmittedChange(agentModelDraft.dispatch({ text: model }, "")[0]);
+          return draftWorkflowWithAgent({
+            prompt: agentPrompt.trim(),
+            scope: agentScope,
+            reasoningEffort: agentReasoning(model).value,
+            model,
+            channelID: tokenNameForModel("text", model),
+            references: preparedReferences,
+          }, { signal, onStarted: (id) => { if (isCurrent()) setAgentRunID(id); } });
+        },
         commit: acceptWorkflowAgentDraft,
       });
     } catch (error) {
@@ -1830,6 +1831,8 @@ function CreativeWorkflowWorkspaceContent({
         prompt={agentPrompt}
         scope={agentScope}
         model={agentModel}
+        modelDraft={agentModelDraft}
+        submittedChange={submittedChange}
         reasoning={agentReasoning(agentModel)}
         models={models}
         references={agentReferences}
@@ -1847,7 +1850,7 @@ function CreativeWorkflowWorkspaceContent({
         onRecovered={acceptWorkflowAgentDraft}
         onRun={() => void draftWithAgent()}
         onApply={applyAgentDraft}
-        onClose={() => setAgentOpen(false)}
+        onClose={() => { setSubmittedChange(undefined); setAgentOpen(false); }}
       />
       {assetPickerTarget ? <WorkflowAssetPicker
         assets={assetLibrary}

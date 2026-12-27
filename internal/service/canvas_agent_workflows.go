@@ -297,30 +297,21 @@ func (w *canvasAgentWorker) createCanvasWorkflow(steps []map[string]any) (map[st
 			n.GenerationStatus = "success"
 			n.FontSize = 14
 		case "image":
-			n.GenerationModel = util.Clean(w.req.Generation["imageModel"])
-			n.GenerationSize = util.Clean(step["size"])
-			n.GenerationCount = util.ToInt(step["count"], 1)
-			n.GenerationResolution = util.Clean(step["resolution"])
+			if err := w.configureImageNode(&n, step); err != nil {
+				return nil, err
+			}
 			n.GenerationReferenceURLs = append(agentStrings(step["templateReferenceURLs"]), references.Images...)
 			if n.GenerationModel == "" {
 				return nil, fmt.Errorf("请配置图片模型")
 			}
 		case "video":
-			n.GenerationVideoModel = util.Clean(w.req.Generation["videoModel"])
-			n.GenerationVideoSize = util.Clean(step["size"])
-			n.GenerationVideoSeconds = util.ToInt(step["seconds"], 0)
-			n.GenerationVideoResolution = util.Clean(step["resolution"])
+			if err := w.configureVideoNode(&n, step); err != nil {
+				return nil, err
+			}
 			n.GenerationVideoReferenceMode = "reference"
 			n.GenerationVideoReferenceImages = references.Images
 			n.GenerationVideoReferenceURLs = references.Videos
 			n.GenerationVideoReferenceAudio = references.Audios
-			videoCapabilities := agentMap(agentMap(w.req.Generation["capabilities"])["video"])
-			n.GenerationVideoParameters, err = normalizeCanvasAgentVideoParameters(videoCapabilities, agentMap(step["videoParameters"]))
-			if err != nil {
-				return nil, err
-			}
-			audio := canvasAgentVideoAudio(step, w.req.Generation)
-			n.GenerationVideoAudio = &audio
 			if n.GenerationVideoModel == "" {
 				return nil, fmt.Errorf("请配置视频模型")
 			}

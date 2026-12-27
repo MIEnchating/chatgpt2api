@@ -17,10 +17,12 @@ import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CaretDownIcon as ChevronDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretUpIcon as ChevronUp } from "@phosphor-icons/react/dist/csr/CaretUp";
+import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { FolderPlusIcon as FolderPlus } from "@phosphor-icons/react/dist/csr/FolderPlus";
 import { ImagesIcon as Images } from "@phosphor-icons/react/dist/csr/Images";
 import { PageErrorContent, PageErrorRetry } from "@/components/page-error";
 import { MagnifyingGlassIcon as Search } from "@phosphor-icons/react/dist/csr/MagnifyingGlass";
+import { SquareIcon } from "@phosphor-icons/react/dist/csr/Square";
 import { StarIcon as Star } from "@phosphor-icons/react/dist/csr/Star";
 import { toast } from "sonner";
 
@@ -44,6 +46,8 @@ import {
   promptFavoriteToBananaPrompt,
   type PromptFavorite,
 } from "@/app/image/prompt-favorites";
+import type { PromptApplication } from "@/app/prompt-library/prompt-handoff";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { hasPromptPreview } from "../prompt-preview-file";
 import { PromptFavoriteRequestLifecycle } from "@/app/image/prompt-favorite-request-lifecycle";
 import { PromptMarketSourceAlert } from "./prompt-market-source-alert";
@@ -69,8 +73,13 @@ type PromptMarketFavoriteFilter = "all" | "favorites";
 type ImagePromptMarketProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  imageTarget?: "首帧" | "尾帧" | "参考图";
-  onApplyPrompt: (prompt: BananaPrompt) => void | Promise<void>;
+  imagePicker?: {
+    target: "首帧" | "尾帧" | "参考图";
+    onPick: (prompt: BananaPrompt) => void | Promise<void>;
+  };
+  destination?: string;
+  referenceError?: (count: number) => string;
+  onApplyPrompt: (selection: PromptApplication) => void | Promise<void>;
   onSavePrompt?: (prompt: BananaPrompt) => void | Promise<void>;
   presentation?: "dialog" | "page";
   initialSource?: string;
@@ -114,7 +123,7 @@ function PromptPreviewImage({ prompt, className, fill = false }: { prompt: Banan
   );
 }
 
-export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyPrompt, onSavePrompt, presentation = "dialog", initialSource }: ImagePromptMarketProps) {
+export function ImagePromptMarket({ imagePicker, destination, referenceError, open, onOpenChange, onApplyPrompt, onSavePrompt, presentation = "dialog", initialSource }: ImagePromptMarketProps) {
   const [prompts, setPrompts] = useState<BananaPrompt[]>([]);
   const [sourceConfigs, setSourceConfigs] = useState(DEFAULT_PROMPT_MARKET_SOURCES);
   const [favoriteItems, setFavoriteItems] = useState<PromptFavorite[]>([]);
@@ -135,7 +144,8 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
   const [saveBusyIds, setSaveBusyIds] = useState<Set<string>>(() => new Set());
   const [selectedEntry, setSelectedEntry] = useState<PromptMarketEntry | null>(null);
   const selectedPrompt = selectedEntry?.localized;
-  const actionLabel = imageTarget ? `用作${imageTarget}` : "套用";
+  const imageTarget = imagePicker?.target;
+  const applyTarget = presentation === "page" ? "新建图片对话" : destination;
   const scrollAreaRef = useRef<HTMLDivElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const openRef = useRef(open);
@@ -300,12 +310,12 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
     });
   }, [tags]);
 
+  const selectedTags = useMemo(() => new Set(tagFilters), [tagFilters]);
   const filteredPrompts = useMemo(() => {
     const available = imageTarget ? keywordFilteredPrompts.filter(({ localized }) => hasPromptPreview(localized)) : keywordFilteredPrompts;
-    if (!tagFilters.length) return available;
-    const selectedTags = new Set(tagFilters);
+    if (!selectedTags.size) return available;
     return available.filter((entry) => entry.tags.some((tag) => selectedTags.has(tag)));
-  }, [imageTarget, keywordFilteredPrompts, tagFilters]);
+  }, [imageTarget, keywordFilteredPrompts, selectedTags]);
 
   const visiblePrompts = filteredPrompts.slice(0, visibleCount);
   const [columnCount, setColumnCount] = useState(1);
@@ -441,6 +451,42 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
     }
   };
 
+  function renderApplyAction(item: BananaPrompt, size: "sm" | "default") {
+    if (imagePicker) {
+      return <Button type="button" size={size} onClick={() => {
+        setSelectedEntry(null);
+        void imagePicker.onPick(item);
+      }}>用作{imagePicker.target}</Button>;
+    }
+
+    const apply = (prompt: string, referenceImageUrls: string[]) => {
+      setSelectedEntry(null);
+      void onApplyPrompt({ prompt, referenceImageUrls });
+    };
+    const references = [...new Set(item.referenceImageUrls.map(url => url.trim()).filter(Boolean))];
+    const images = references.length ? references : hasPromptPreview(item) ? [item.preview] : [];
+    if (!applyTarget || !images.length) {
+      return <Button type="button" size={size} onClick={() => apply(item.prompt, [])}>只用提示词</Button>;
+    }
+
+    const disabledReason = referenceError?.(images.length);
+    return (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button type="button" size={size}>使用<ChevronDown /></Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-52">
+          <DropdownMenuLabel className="truncate" data-tooltip={applyTarget}>{applyTarget}</DropdownMenuLabel>
+          <DropdownMenuItem onSelect={() => apply(item.prompt, [])}>只用提示词</DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuLabel>{disabledReason || (references.length ? `案例自带 ${references.length} 张参考图` : "使用预览图作为参考图")}</DropdownMenuLabel>
+          <DropdownMenuItem disabled={Boolean(disabledReason)} onSelect={() => apply("", images)}>只用参考图</DropdownMenuItem>
+          <DropdownMenuItem disabled={Boolean(disabledReason)} onSelect={() => apply(item.prompt, images)}>提示词和参考图</DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
+
   const renderCategoryFilters = () => (
     <Combobox
       items={categoryOptions}
@@ -481,7 +527,7 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
             <div className="flex shrink-0 items-center gap-2">
               {presentation === "dialog" ? <DialogHeader className="block pr-0">
                 <DialogTitle>{imageTarget ? `选择${imageTarget}` : "素材库"}</DialogTitle>
-                <DialogDescription className="sr-only">搜索、筛选、收藏并套用提示词。</DialogDescription>
+                <DialogDescription className="sr-only">搜索、筛选和收藏素材。</DialogDescription>
               </DialogHeader> : <h1 className="text-xl font-bold md:text-2xl">素材库</h1>}
               <Badge data-prompt-library-count variant="secondary" role="status" className="tabular-nums">
                 {loadingPool
@@ -515,11 +561,18 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
               </ToggleGroup>
             </div>
           </div>
+          {applyTarget ? (
+            <p className="truncate text-xs text-muted-foreground" data-tooltip={applyTarget}>
+              <span>{applyTarget}</span> · {imageTarget ? `仅将预览图用作${imageTarget}` : presentation === "page" ? "仅填入草稿，确认后再发送" : "选提示词会替换文字，选参考图会追加图片"}
+            </p>
+          ) : null}
           {loadingPool && !promptPool.length ? (
             <Skeleton aria-hidden="true" className="h-7 w-full motion-reduce:animate-none" />
           ) : tags.length > 0 ? (
-            <div className="flex min-w-0 items-start gap-2">
-              <span className="hidden h-7 shrink-0 items-center text-xs text-muted-foreground sm:flex">标签</span>
+            <div role="group" aria-label="标签（可多选）" className="flex min-w-0 items-start gap-2">
+              <span className="flex h-7 shrink-0 items-center gap-1 text-xs text-muted-foreground">
+                <span className="hidden sm:inline">标签 ·</span>可多选
+              </span>
               <ScrollAreaRoot data-slot="scroll-area" className={cn("relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden", tagsExpanded ? "max-h-[min(10.25rem,25dvh)]" : "h-7 mask-r-from-[calc(100%-1rem)]")}>
                 <ScrollAreaViewport data-slot="scroll-area-viewport" className="min-h-0 w-full flex-1 [&>div]:block!">
                   <div className={cn("flex items-center gap-1.5", tagsExpanded && "flex-wrap")}>
@@ -535,15 +588,18 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
                     </Toggle>
                     {tags.map((tag) => (
                       <TooltipHint key={tag} content={tag}>
-                        <span className="inline-flex max-w-[min(11rem,100%)] shrink-0">
+                        <span className="inline-flex max-w-[min(12rem,100%)] shrink-0">
                           <Toggle
                             type="button"
                             size="sm"
                             variant="outline"
                             className="min-w-0 max-w-full"
                             onPressedChange={() => setTagFilters((current) => current.includes(tag) ? current.filter((item) => item !== tag) : [...current, tag])}
-                            pressed={tagFilters.includes(tag)}
+                            pressed={selectedTags.has(tag)}
                           >
+                            {selectedTags.has(tag)
+                              ? <CheckIcon aria-hidden="true" data-icon="inline-start" className="size-4" />
+                              : <SquareIcon aria-hidden="true" data-icon="inline-start" className="size-4" />}
                             <span className="truncate">{tag}</span>
                           </Toggle>
                         </span>
@@ -560,7 +616,7 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
                 onClick={() => setTagsExpanded((current) => !current)}
                 aria-expanded={tagsExpanded}
               >
-                {!tagsExpanded && tagFilters.length ? <span>已选 {tagFilters.length}</span> : null}
+                {tagFilters.length ? <span>已选 {tagFilters.length}</span> : null}
                 {tagsExpanded ? "收起" : "展开"}
                 {tagsExpanded ? <ChevronUp /> : <ChevronDown />}
               </Button>
@@ -629,7 +685,7 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
                               {localizedPrompt.title}
                             </span>
                           </Button>
-                          <div className="flex items-center px-1.5 pt-1 pb-1.5 @[220px]/prompt:gap-1 @[220px]/prompt:p-2">
+                          <div className="flex flex-wrap items-center px-1.5 pt-1 pb-1.5 @[220px]/prompt:gap-1 @[220px]/prompt:p-2">
                             <TooltipButton
                               type="button"
                               tooltip={isFavorite ? "取消收藏" : "收藏"}
@@ -652,9 +708,7 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
                             <TooltipHint content="复制提示词">
                               <CodeBlockCopyButton size="icon-sm" value={localizedPrompt.prompt} />
                             </TooltipHint>
-                            <Button type="button" size="sm" className="ml-auto" onClick={() => void onApplyPrompt(localizedPrompt)}>
-                              {actionLabel}
-                            </Button>
+                            <div className="ml-auto">{renderApplyAction(localizedPrompt, "sm")}</div>
                           </div>
                         </Card>
                       );
@@ -689,12 +743,12 @@ export function ImagePromptMarket({ imageTarget, open, onOpenChange, onApplyProm
                 <ScrollAreaRoot data-slot="scroll-area" className="group/scroll-area relative flex min-h-0 min-w-0 w-full flex-col overflow-hidden mt-3 flex-1" onWheel={(event) => { event.stopPropagation(); }}><ScrollAreaViewport data-slot="scroll-area-viewport" className="scroll-area-viewport relative min-h-0 min-w-0 w-full flex-1 overflow-auto overscroll-contain"><div className="min-w-0">
                   <p className="whitespace-pre-wrap wrap-anywhere text-sm leading-7 text-foreground">{selectedPrompt?.prompt}</p>
                   {selectedEntry?.tags.length ? <div className="mt-4 flex flex-wrap gap-1.5">{selectedEntry.tags.map((tag) => <Badge variant="secondary" key={tag}>{tag}</Badge>)}</div> : null}
-                  {!imageTarget && selectedPrompt?.referenceImageUrls.length ? <p className="mt-4 text-xs text-muted-foreground">包含 {selectedPrompt.referenceImageUrls.length} 张参考图，套用时会一并载入。</p> : null}
                 </div></ScrollAreaViewport><ScrollBar /><ScrollBar orientation="horizontal" /></ScrollAreaRoot>
+                {applyTarget ? <p className="mt-2 truncate text-xs text-muted-foreground" data-tooltip={applyTarget}>{applyTarget}</p> : null}
                 <div className="mt-3 flex shrink-0 flex-wrap justify-end gap-2 border-t border-border pt-3">
                   {selectedPrompt && onSavePrompt ? <Button type="button" variant="outline" disabled={saveBusyIds.has(selectedPrompt.id)} onClick={() => void savePrompt(selectedPrompt)}>{saveBusyIds.has(selectedPrompt.id) ? <><Spinner /><span>保存中</span></> : "保存到我的资产"}</Button> : null}
                   {selectedPrompt ? <CodeBlockCopyButton variant="outline" size="default" value={selectedPrompt.prompt}>复制提示词</CodeBlockCopyButton> : null}
-                  {selectedPrompt ? <Button type="button" onClick={() => { setSelectedEntry(null); void onApplyPrompt(selectedPrompt); }}>{actionLabel}</Button> : null}
+                  {selectedPrompt ? renderApplyAction(selectedPrompt, "default") : null}
                 </div>
               </div>
             </div>

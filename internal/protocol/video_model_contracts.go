@@ -27,6 +27,7 @@ var (
 	videoContractFieldPathPattern      = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}(\.[A-Za-z][A-Za-z0-9_]{0,63}|\[[0-9]{1,3}\])*$`)
 	videoContractMultipartFieldPattern = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_]{0,63}(?:\[\])?$`)
 	videoContractValuePattern          = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:/-]{0,63}$`)
+	videoContractOrientedResolution    = regexp.MustCompile(`^[0-9]{2,4}[pP][横竖]$`)
 	videoContractHostPattern           = regexp.MustCompile(`^(?:\*\.)?[A-Za-z0-9](?:[A-Za-z0-9.-]{0,251}[A-Za-z0-9])?$`)
 )
 
@@ -864,7 +865,12 @@ func ValidateVideoModelContract(contract VideoModelContract) error {
 	if len(capability.Sizes) > 32 || len(capability.Seconds) == 0 && capability.SecondsRange == nil || len(capability.Seconds) > 60 || len(capability.Resolutions) > 16 {
 		return fmt.Errorf("视频参数选项数量超出限制")
 	}
-	for _, value := range append(append([]string{}, capability.Sizes...), capability.Resolutions...) {
+	for _, value := range capability.Resolutions {
+		if !videoContractValuePattern.MatchString(value) && !videoContractOrientedResolution.MatchString(value) {
+			return fmt.Errorf("视频参数值 %q 格式无效", value)
+		}
+	}
+	for _, value := range capability.Sizes {
 		if !videoContractValuePattern.MatchString(value) {
 			return fmt.Errorf("视频参数值 %q 格式无效", value)
 		}

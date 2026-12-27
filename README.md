@@ -222,7 +222,7 @@ docker compose up -d
 - Docker 网络：`${DOCKER_NETWORK:-newapi_default}`
 - 重启策略：`restart: unless-stopped`
 
-Agent SDK 运行环境和依赖已包含在应用镜像内，由后端按需启动本地 worker；无需额外容器、端口或宿主机 Node.js 配置。
+内置 Agent 在 Go 后端进程中运行，无需额外容器、端口或 Node.js。可按服务器容量设置[全局并发、账号并发、排队和模型请求预算](agent-runtime/README.md#状态与资源)。
 
 反向代理目标：
 
@@ -502,9 +502,9 @@ bun run build
 - `bun run lint`
 - `bun run test`
 - `bun run build`
-- `go test ./...`
+- `node --test agent-runtime/test/*.test.mjs`
+- `go test -race -timeout=25m ./...` 一次运行全量后端测试和竞态检测
 - `go vet ./...`
-- 核心有状态包的 Go race test
 - PostgreSQL / MySQL 存储集成测试
 - `docker compose config`
 
@@ -513,10 +513,10 @@ bun run build
 推送 `v*` 标签，或在 Actions 中手动提供标签，会触发 `.github/workflows/release.yml`。流程只接受 `vX.Y.Z` 格式的稳定语义化版本（例如 `v1.2.3`）；预发布标签或其他格式会在构建前被拒绝：
 
 1. 校验标签格式、标签提交与检出的提交一致，并验证 `RELEASE_NOTES.md` 的版本和章节合同。
-2. 安装锁定的前端和 Agent 运行时依赖，构建 `internal/web/dist`。
+2. 安装锁定的前端依赖，构建 `internal/web/dist`。
 3. 上传前端 artifact，并在发布任务中下载到 `internal/web/dist`。
 4. GoReleaser 使用 `-tags=embed` 构建 Linux `amd64` / `arm64` 二进制。
-5. 生成 GitHub Release archive 和 `checksums.txt`，包含 Agent 运行时模块与依赖清单。
+5. 生成 Linux 压缩包和 `checksums.txt`，内置 Agent 已编入后端二进制文件。
 6. 使用 `Dockerfile.release` 构建多架构 Docker 镜像。
 7. 推送 Docker Hub 镜像。发布流程不重复运行测试或等待 PR CI。
 

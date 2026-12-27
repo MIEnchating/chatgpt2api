@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"chatgpt2api/internal/service"
@@ -27,6 +26,7 @@ type videoContractAgentSnapshot struct {
 	Warnings         []string
 	Prepared         bool
 	Content          string
+	DocumentBase     bool `json:",omitempty"`
 	Read             map[int]string
 	Inspected        bool
 	Validations      int
@@ -104,23 +104,45 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 	if err := worker.Restore(&snapshot); err != nil {
 		return err
 	}
+	var fetched string
+	if !snapshot.DocumentBase && len(input.URLs) > 0 && snapshot.Prepared {
+		fetched = snapshot.Content
+	}
+	document, err := worker.BindDocument(input.State.Content, fetched)
+	if err != nil {
+		return err
+	}
+	if snapshot.DocumentBase {
+		if document == "" {
+			return errors.New("契约文档正文缺失")
+		}
+		snapshot.Content = document + snapshot.Content
+	}
 	state := &videoContractAgentState{source: input.Source, includeProvider: input.IncludeProvider, client: service.SafeMediaProxyHTTPClient()}
 	if err := restoreVideoContractSnapshot(state, snapshot); err != nil {
 		return err
 	}
+	saveState := func() error {
+		saved := captureVideoContractAgentState(state)
+		// A large model prompt can include a short inline document. Only
+		// remove the prefix when the snapshot actually shares that body.
+		if document != "" {
+			saved.Content, saved.DocumentBase = strings.CutPrefix(saved.Content, document)
+		}
+		return worker.SetData(saved)
+	}
 	var saveErr error
-	lastProgress := time.Time{}
 	state.report = func(event videoContractImportProgressEvent) {
 		if saveErr != nil {
 			return
 		}
-		if event.Stage == "receiving" && event.ReceivedCharacters > 0 && time.Since(lastProgress) < 150*time.Millisecond {
-			return
-		}
-		lastProgress = time.Now()
-		if err := worker.SetData(captureVideoContractAgentState(state)); err != nil {
-			saveErr = err
-			return
+		// Streaming text only changes the public event. Capture business
+		// state at the request boundaries and after each document/tool update.
+		if event.Stage != "receiving" || event.ReceivedCharacters == 0 {
+			if err := saveState(); err != nil {
+				saveErr = err
+				return
+			}
 		}
 		record := map[string]any{}
 		_ = json.Unmarshal([]byte(agentJSONValue(event)), &record)
@@ -128,6 +150,9 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 	}
 	if len(input.URLs) > 0 && !snapshot.Prepared {
 		state.emit(videoContractImportProgressEvent{Stage: "reading_document", Message: "正在读取入口页面并发现相关文档"})
+		if saveErr != nil {
+			return saveErr
+		}
 		content, source, err := fetchVideoContractDocuments(ctx, input.URLs)
 		if err != nil {
 			return err
@@ -142,13 +167,51 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 		state.source, state.content = source, content
 		state.documentPrepared = true
 		snapshot = captureVideoContractAgentState(state)
-		if err = worker.SetData(snapshot); err != nil {
+		document, err = worker.BindDocument("", content)
+		if err != nil {
+			return err
+		}
+		if err = saveState(); err != nil {
 			return err
 		}
 		if err = worker.Save(); err != nil {
 			return err
 		}
 		state.emit(videoContractImportProgressEvent{Stage: "document_ready", Message: fmt.Sprintf("文档读取完成，共 %d 个字符", utf8.RuneCountInString(content))})
+	}
+	setResult := func() {
+		warnings := append(append([]string{}, input.Warnings...), state.source.Warnings...)
+		for _, contract := range state.result.Contracts {
+			warnings = append(warnings, a.videoContractImportConflictWarnings(contract)...)
+		}
+		worker.SetResult(videoContractImportResponse{Contracts: state.result.Contracts, DryRun: state.result.DryRun, Source: state.source, Warnings: uniqueTrimmedWarningStrings(warnings), Model: input.Model})
+	}
+	if state.source.Site == nil {
+		if videoContractOnlyPlaceholders(state.content) {
+			return errors.New("已读取视频创建、查询接口和示例，但示例只有 video-model 等占位符。请补充包含实际模型 ID、时长与素材限制的型号文档后导入")
+		}
+		draft, err := videoMarkdownCatalogDraft(state.content, input.IncludeProvider)
+		if err != nil {
+			return err
+		}
+		if draft != "" {
+			state.emit(videoContractImportProgressEvent{Stage: "validating", Message: "正在逐个核对视频型号、参数表和查询协议"})
+			result, err := reviewGeneratedVideoContracts(draft, state.content)
+			if err != nil {
+				return err
+			}
+			state.emit(videoContractImportProgressEvent{Stage: "dry_run", Message: "正在检查各型号的实际请求构造"})
+			if _, err = previewVideoContractAgentRequests(ctx, &result); err != nil {
+				return err
+			}
+			if saveErr != nil {
+				return saveErr
+			}
+			state.source.Warnings = append(state.source.Warnings, "已直接按逐型号参数表生成草稿。请核对说明中的可选参数、默认值和组合限制。")
+			state.result = &result
+			setResult()
+			return worker.Finish(false)
+		}
 	}
 	candidates := []map[string]any{}
 	for _, link := range snapshot.Links {
@@ -202,7 +265,7 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 			if saveErr != nil {
 				return nil, saveErr
 			}
-			if err := worker.SetData(captureVideoContractAgentState(state)); err != nil {
+			if err := saveState(); err != nil {
 				return nil, err
 			}
 			response := map[string]any{}
@@ -224,11 +287,7 @@ func (a *App) executeVideoContractAgent(ctx context.Context, identity service.Id
 				if state.result == nil {
 					return nil, errors.New("契约尚未通过校验")
 				}
-				warnings := append(append([]string{}, input.Warnings...), state.source.Warnings...)
-				for _, contract := range state.result.Contracts {
-					warnings = append(warnings, a.videoContractImportConflictWarnings(contract)...)
-				}
-				worker.SetResult(videoContractImportResponse{Contracts: state.result.Contracts, DryRun: state.result.DryRun, Source: state.source, Warnings: uniqueTrimmedWarningStrings(warnings), Model: input.Model})
+				setResult()
 				response["text"] = fmt.Sprintf("已生成 %d 份契约草稿", len(state.result.Contracts))
 			}
 			return map[string]any{"result": response}, nil

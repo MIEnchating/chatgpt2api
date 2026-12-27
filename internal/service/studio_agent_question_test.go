@@ -52,15 +52,32 @@ func TestStudioQuestionNeedsRealAnswerAndPreservesPendingCall(t *testing.T) {
 		owner        Identity
 		call, answer string
 	}{{Identity{ID: "other"}, "question-1", "A blue bottle"}, {owner, "stale-call", "A blue bottle"}, {owner, "question-1", " "}} {
-		if err := s.AnswerQuestion(test.owner, "question-run", test.call, test.answer); err == nil {
+		if _, err := s.AnswerQuestion(test.owner, "question-run", test.call, test.answer); err == nil {
 			t.Fatal("invalid answer accepted")
 		}
 	}
-	if err := s.AnswerQuestion(owner, "question-run", "question-1", "A blue bottle"); err != nil {
+	before, err := s.load(owner, "question-run")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Resume(owner, "question-run"); err != nil {
+	s.scheduler.limit, s.scheduler.capacity = 1, 0
+	hold, err := s.scheduler.reserve("busy", false)
+	if err != nil {
 		t.Fatal(err)
+	}
+	_, err = s.AnswerQuestion(owner, "question-run", "question-1", "rejected")
+	hold.release()
+	if !errors.Is(err, ErrAgentQueueFull) {
+		t.Fatal(err)
+	}
+	after, err := s.load(owner, "question-run")
+	if err != nil || before.version != after.version || len(after.Answers) != 0 {
+		t.Fatal("queue rejection changed the question", err)
+	}
+	for range 2 {
+		if _, err := s.AnswerQuestion(owner, "question-run", "question-1", "A blue bottle"); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if run := executionWait(t, s, owner, "question-run"); run.Status != "success" || answers.Load() != 1 {
 		t.Fatalf("run=%+v answers=%d", run, answers.Load())

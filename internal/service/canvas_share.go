@@ -30,8 +30,7 @@ func (s *CanvasDocumentService) CanvasShare(ownerID, projectID, action string) (
 	if ownerID == "" || projectID == "" {
 		return CanvasShare{}, invalidCanvasDocument("owner and project are required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	if action == "get" {
 		// Share status belongs to the owner manifest, not conversation bodies.
 		// Keep writes on the full workspace path so they preserve every history.
@@ -127,8 +126,6 @@ func (s *CanvasDocumentService) SharedCanvas(token string) (CanvasDocument, stri
 	if _, err := hex.DecodeString(token); err != nil {
 		return CanvasDocument{}, "", ErrCanvasShareNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	raw, err := loadStoredJSONBounded(s.store, canvasShareIndexName(token))
 	if err != nil {
 		return CanvasDocument{}, "", err
@@ -144,6 +141,7 @@ func (s *CanvasDocumentService) SharedCanvas(token string) (CanvasDocument, stri
 	if err := json.Unmarshal(data, &index); err != nil {
 		return CanvasDocument{}, "", err
 	}
+	defer s.lockWorkspace(index.OwnerID)()
 	workspace, err := s.loadWorkspaceLocked(index.OwnerID)
 	if err != nil {
 		return CanvasDocument{}, "", err

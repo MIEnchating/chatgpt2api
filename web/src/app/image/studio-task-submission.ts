@@ -9,7 +9,7 @@ import {
   type ImageRequestQuality,
 } from "@/lib/api";
 import { isRetryableTaskPollError } from "@/lib/generation-task-contract";
-import type { ImageTurn } from "@/lib/image-conversation-types";
+import type { ImageTurn, StudioImageTarget } from "@/lib/image-conversation-types";
 import { imageTurnUsesReferenceImages } from "@/lib/image-turn-validation";
 import { usesNativeGeminiImageConversation } from "@/lib/gemini-image-conversation";
 
@@ -42,7 +42,8 @@ export class ImageTaskDispatchAbortedError extends Error {
 export function createStudioTaskSubmitter({
   conversationId,
   turn,
-  image,
+  image: defaultImage,
+  comparison,
   videoReferenceURLs,
   requestOptions,
   assertDispatchAllowed,
@@ -51,6 +52,7 @@ export function createStudioTaskSubmitter({
   conversationId: string;
   turn: ImageTurn;
   image: StudioImageRequest;
+  comparison?: { target: StudioImageTarget; image: StudioImageRequest }[];
   videoReferenceURLs: string[];
   requestOptions: CreationTaskRequestOptions;
   assertDispatchAllowed: (taskIds: string[]) => void;
@@ -95,9 +97,14 @@ export function createStudioTaskSubmitter({
         requestOptions,
       });
     }
+    const slot = turn.images?.find(result => result.taskId === taskId);
+    const chosen = comparison?.find(entry => entry.target.model === slot?.model);
+    if (comparison && !chosen) throw new Error("未找到本张图片的模型配置，请重新选择模型");
+    const target = chosen?.target ?? turn;
+    const image = chosen?.image ?? defaultImage;
     const args = [
-      usesNativeGeminiImageConversation(turn.model, turn.mode) ? turn.prompt : turn.promptContext?.preparedPrompt || turn.prompt,
-      turn.model,
+      usesNativeGeminiImageConversation(target.model, turn.mode) ? turn.prompt : turn.promptContext?.preparedPrompt || turn.prompt,
+      target.model,
       image.size,
       image.requestedSize,
       image.quality,
@@ -109,16 +116,16 @@ export function createStudioTaskSubmitter({
       image.stream,
       image.partialImages,
       {
-        frontendTurnId: usesNativeGeminiImageConversation(turn.model, turn.mode) ? turn.id : undefined,
-        imageOptions: turn.imageOptions,
+        frontendTurnId: usesNativeGeminiImageConversation(target.model, turn.mode) ? turn.id : undefined,
+        imageOptions: target.imageOptions,
         apiMode: turn.apiMode,
         responseFormatB64JSON: turn.responseFormatB64JSON ?? image.responseFormatB64JSON,
         codexCLICompatibility: turn.codexCLICompatibility ?? image.codexCLICompatibility,
         systemPrompt: turn.imageSystemPrompt ?? image.systemPrompt,
       },
       relayTokenGroup,
-      relayTokenName,
-      usesNativeGeminiImageConversation(turn.model, turn.mode) ? conversationId : undefined,
+      chosen ? target.tokenName : relayTokenName,
+      usesNativeGeminiImageConversation(target.model, turn.mode) ? conversationId : undefined,
       undefined,
       requestOptions,
     ] satisfies Parameters<typeof createImageGenerationTask> extends [string, ...infer Args] ? Args : never;

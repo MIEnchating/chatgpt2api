@@ -105,7 +105,9 @@ func (s *ImageTaskService) ClearWorkflowTaskHistory(identity Identity, excludedI
 		err := s.persistLocked()
 		if err == nil {
 			s.persistenceDirty = false
-			s.notifyTaskSubscribersLocked()
+			for _, task := range removed {
+				s.notifyTaskSubscribersLocked(task)
+			}
 			sort.Strings(result.DeletedBatchIDs)
 			return result, nil
 		}

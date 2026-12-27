@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -48,11 +47,7 @@ type myAssetCommitThenFailDocumentSaveBackend struct {
 }
 
 func TestMyAssetItemMutationsPreserveConcurrentGeneratedMedia(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	objects := newMyAssetObjectStorageStub()
 	objects.seedObject("video-a", "user-a", "video/mp4")
@@ -291,9 +286,9 @@ func TestMyAssetStorageDeletionCoordinatesCanvasReferences(t *testing.T) {
 	if objectExists {
 		t.Fatal("unreferenced object still exists after deletion")
 	}
-	canvas.mu.Lock()
+	unlock := canvas.lockWorkspace("owner")
 	workspaceState, err := canvas.loadWorkspaceLocked("owner")
-	canvas.mu.Unlock()
+	unlock()
 	if err != nil || len(workspaceState.PendingStorageObjectDeletions) != 0 {
 		t.Fatalf("canvas deletion fence after completion = (%v, %v)", workspaceState.PendingStorageObjectDeletions, err)
 	}
@@ -311,7 +306,7 @@ func TestMyAssetUpsertPreservesMonotonicDocumentGeneration(t *testing.T) {
 	if _, err := assets.Upsert(context.Background(), "owner", false, item); err != nil {
 		t.Fatalf("Upsert(first) error = %v", err)
 	}
-	firstRaw, err := backend.(storage.JSONDocumentBackend).LoadJSONDocument(myAssetDocumentName("owner"))
+	firstRaw, err := backend.LoadJSONDocument(myAssetDocumentName("owner"))
 	if err != nil {
 		t.Fatalf("LoadJSONDocument(first) error = %v", err)
 	}
@@ -321,7 +316,7 @@ func TestMyAssetUpsertPreservesMonotonicDocumentGeneration(t *testing.T) {
 	if _, err := assets.Upsert(context.Background(), "owner", false, item); err != nil {
 		t.Fatalf("Upsert(second) error = %v", err)
 	}
-	secondRaw, err := backend.(storage.JSONDocumentBackend).LoadJSONDocument(myAssetDocumentName("owner"))
+	secondRaw, err := backend.LoadJSONDocument(myAssetDocumentName("owner"))
 	if err != nil {
 		t.Fatalf("LoadJSONDocument(second) error = %v", err)
 	}
@@ -420,11 +415,7 @@ func (b *myAssetCommitThenFailDocumentSaveBackend) SaveJSONDocument(name string,
 }
 
 func TestMyAssetsArePersistentAndPersonal(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	objects := newMyAssetObjectStorageStub()
 	objects.seedObject("image-1", "user-a", "image/png")
@@ -477,11 +468,7 @@ func TestMyAssetsArePersistentAndPersonal(t *testing.T) {
 }
 
 func TestMyAssetsVisibleScopeHonorsVisibilityAndAdminAccess(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	countingBackend := newCountingImageDocumentBackend(t, backend)
 	assets := NewMyAssetService(countingBackend, newMyAssetObjectStorageStub())
@@ -575,11 +562,7 @@ func BenchmarkProjectMyAssetLabels(b *testing.B) {
 }
 
 func TestMyAssetTextStorageMigratesUpdatesAndDeletesObjects(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	if err := saveStoredJSON(jsonDocumentStoreFromBackend(backend), myAssetDocumentName("user-a"), map[string]any{"items": []MyAsset{{
 		ID: "legacy-text", Kind: "text", Title: "旧文本", Content: "旧正文", Visibility: MyAssetPrivate,
@@ -613,11 +596,7 @@ func TestMyAssetTextStorageMigratesUpdatesAndDeletesObjects(t *testing.T) {
 }
 
 func TestMyAssetDeletePersistsFailedObjectCleanupForRetry(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	objects := newMyAssetObjectStorageStub()
 	assets := NewMyAssetService(backend, objects)
@@ -648,11 +627,7 @@ func TestMyAssetDeletePersistsFailedObjectCleanupForRetry(t *testing.T) {
 }
 
 func TestMyAssetTextReplacementPersistsFailedObjectCleanupForRetry(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	objects := newMyAssetObjectStorageStub()
 	assets := NewMyAssetService(backend, objects)
@@ -683,11 +658,7 @@ func TestMyAssetTextReplacementPersistsFailedObjectCleanupForRetry(t *testing.T)
 }
 
 func TestMyAssetUploadRollbackPersistsFailedObjectCleanupForRetry(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	failingBackend := &myAssetFailNextDocumentSaveBackend{
@@ -720,11 +691,7 @@ func TestMyAssetUploadRollbackPersistsFailedObjectCleanupForRetry(t *testing.T) 
 }
 
 func TestMyAssetCleanupDoesNotDeleteReferencedObject(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	objectID := "active-text"
@@ -750,11 +717,7 @@ func TestMyAssetCleanupDoesNotDeleteReferencedObject(t *testing.T) {
 }
 
 func TestMyAssetUploadRollbackDoesNotDeleteCommittedObject(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	commitThenFail := &myAssetCommitThenFailDocumentSaveBackend{
@@ -781,11 +744,7 @@ func TestMyAssetUploadRollbackDoesNotDeleteCommittedObject(t *testing.T) {
 }
 
 func TestMyAssetSlowObjectDeletionDoesNotBlockReads(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	objects := newMyAssetObjectStorageStub()
 	assets := NewMyAssetService(backend, objects)
@@ -827,11 +786,7 @@ func TestMyAssetSlowObjectDeletionDoesNotBlockReads(t *testing.T) {
 }
 
 func TestMyAssetRejectsPendingDeletedAndIncompatibleStorageObjects(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	objects := newMyAssetObjectStorageStub()
 	assets := NewMyAssetService(backend, objects)
@@ -877,11 +832,7 @@ func TestMyAssetRejectsPendingDeletedAndIncompatibleStorageObjects(t *testing.T)
 }
 
 func TestMyAssetKeepsUploadedObjectWhenCleanupOutboxCannotPersist(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	failingBackend := &myAssetFailNextDocumentSaveBackend{
@@ -890,7 +841,7 @@ func TestMyAssetKeepsUploadedObjectWhenCleanupOutboxCannotPersist(t *testing.T) 
 	}
 	objects := newMyAssetObjectStorageStub()
 	assets := NewMyAssetService(failingBackend, objects)
-	_, err = assets.Upsert(context.Background(), ownerID, false, MyAsset{ID: "text", Kind: "text", Title: "Text", Content: "body"})
+	_, err := assets.Upsert(context.Background(), ownerID, false, MyAsset{ID: "text", Kind: "text", Title: "Text", Content: "body"})
 	if err == nil || !strings.Contains(err.Error(), "persist text asset cleanup") {
 		t.Fatalf("Upsert() error = %v", err)
 	}
@@ -904,11 +855,7 @@ func TestMyAssetKeepsUploadedObjectWhenCleanupOutboxCannotPersist(t *testing.T) 
 }
 
 func TestMyAssetRequestCleanupIsBoundedAndLeavesDurableWork(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	objects := newMyAssetObjectStorageStub()
@@ -932,11 +879,7 @@ func TestMyAssetRequestCleanupIsBoundedAndLeavesDurableWork(t *testing.T) {
 }
 
 func TestMyAssetRequestCleanupProcessesOnePendingObject(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	objects := newMyAssetObjectStorageStub()
@@ -959,17 +902,7 @@ func TestMyAssetRequestCleanupProcessesOnePendingObject(t *testing.T) {
 }
 
 func TestMyAssetExplicitObjectDeletionCoordinatesAcrossInstances(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	defer backendA.Close()
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	defer backendB.Close()
+	backendA, backendB := newSharedTestBackends(t)
 
 	ownerID := "user-a"
 	objectID := "shared-image"
@@ -1010,11 +943,7 @@ func TestMyAssetExplicitObjectDeletionCoordinatesAcrossInstances(t *testing.T) {
 }
 
 func TestMyAssetExplicitObjectDeletionRejectsReferencedObject(t *testing.T) {
-	backend, err := storage.NewDatabaseBackend("sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "assets.db")))
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend() error = %v", err)
-	}
-	defer backend.Close()
+	backend := newTestStorageBackend(t)
 
 	ownerID := "user-a"
 	objects := newMyAssetObjectStorageStub()

@@ -1,4 +1,5 @@
 import type { ImageOutputFormat, ImageQuality } from "@/lib/api";
+import { deleteDirectorCache } from "@/lib/director-cache";
 import { httpRequest } from "@/lib/request";
 import type { AgentRunStatus } from "@/lib/agent-run-state";
 
@@ -183,6 +184,7 @@ export type CanvasPendingAgentAsset = {
 };
 
 export type CanvasPendingAgentRequest = {
+  modelChanges?: import("@/lib/model-changes").ModelChange[];
   prompt: string;
   assets: CanvasPendingAgentAsset[];
 };
@@ -245,6 +247,7 @@ export type CanvasProjectSummary = {
 };
 
 export type CanvasProjectList = {
+  deleted_director_ids?: string[];
   projects: CanvasProjectSummary[];
   active_project_id: string;
 };
@@ -340,17 +343,21 @@ type CanvasProjectMutation = {
   revision?: number;
 };
 
-export function mutateCanvasProjectList(input: CanvasProjectMutation | { action: "import"; document: CanvasDocument }) {
+export async function mutateCanvasProjectList(input: CanvasProjectMutation | { action: "import"; document: CanvasDocument }) {
   const body = input.action === "import" ? { ...input, document: canvasDocumentForWrite(input.document) } : input;
-  return httpRequest<CanvasProjectList>("/api/canvas?view=projects", { method: "POST", body });
+  const result = await httpRequest<CanvasProjectList>("/api/canvas?view=projects", { method: "POST", body });
+  if (input.action === "delete" && input.project_id) await deleteDirectorCache(input.project_id, result.deleted_director_ids);
+  return result;
 }
 
 export async function updateCanvasProject(input: CanvasProjectMutation, history: CanvasHistoryScope = "full", signal?: AbortSignal) {
-  return httpRequest<CanvasWorkspaceResponse>(`/api/canvas?history=${history}`, {
+  const result = await httpRequest<CanvasWorkspaceResponse>(`/api/canvas?history=${history}`, {
     method: "POST",
     body: input,
     signal,
   });
+  if (input.action === "delete" && input.project_id) await deleteDirectorCache(input.project_id, result.deleted_director_ids);
+  return result;
 }
 
 export async function importCanvasProject(document: CanvasDocument, history: "full" | "active" = "full") {

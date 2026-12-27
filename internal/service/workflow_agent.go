@@ -10,13 +10,15 @@ import (
 
 var workflowDraftPlaceholder = regexp.MustCompile(`\{\{([^{}]*)\}\}`)
 
+var ErrWorkflowOutputUnsupported = errors.New("工作流仅支持单张图片或多图系列，无法执行非图片输出。纯文案请使用画布文本节点")
+
 const WorkflowAgentSystemPrompt = `你是一个用于创建图片创作工作流的产品设计助理。请根据用户需求输出严格 JSON，不要输出 Markdown。
 目标：把用户的自然语言需求整理为一个可复用的图片生成工作流。
 要求：
 1. 工作流必须面向同类型批量创作，变量字段要少而明确。
 2. 变量名使用 snake_case，label 使用中文。
 3. prompt_template 必须使用 {{variable_name}} 引用变量。
-4. 如果用户需要“多张、系列、组图、文章配图、海报组、写真组、方案集”，mode 使用 multi_image_series；否则使用 single_image。
+4. 仅支持图片输出。用户要求纯文案、禁止生图或只需要其他非图片产物时，提交 {"mode":"unsupported"} 并结束，不得改写为生图任务。图片需求中，多张、系列、组图、文章配图、海报组、写真组、方案集使用 multi_image_series；单图使用 single_image。
 5. config 只输出必要配置，api_mode 可为 responses、images 或 chat。
 6. variables 支持 text、textarea、number、select、boolean。
 7. select 类型的 options 必须是字符串数组。
@@ -72,14 +74,8 @@ func WorkflowAgentMessages(prompt string, references []string) []map[string]any 
 	prompt = strings.TrimSpace(prompt)
 	messages := []map[string]any{{"role": "system", "content": WorkflowAgentSystemPrompt}}
 	content := []map[string]any{{"type": "text", "text": prompt}}
-	for _, dataURL := range references {
-		dataURL = strings.TrimSpace(dataURL)
-		if strings.HasPrefix(dataURL, "data:image/") {
-			content = append(content, map[string]any{
-				"type":      "image_url",
-				"image_url": map[string]string{"url": dataURL},
-			})
-		}
+	for _, ref := range references {
+		content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": ref}})
 	}
 	if len(content) == 1 {
 		return append(messages, map[string]any{"role": "user", "content": prompt})
@@ -108,6 +104,15 @@ func NormalizeWorkflowAgentDraft(content, scope string) (map[string]any, []strin
 	if err := json.Unmarshal([]byte(content), &draft); err != nil || draft == nil {
 		return nil, nil, errors.New("工作流 Agent 返回内容格式异常，请重试")
 	}
+	config, _ := draft["config"].(map[string]any)
+	switch draft["mode"] {
+	case nil, "single_image", "multi_image_series":
+	default:
+		return nil, nil, ErrWorkflowOutputUnsupported
+	}
+	if output, ok := config["output_type"]; ok && output != "image" || config["generate_images"] == false {
+		return nil, nil, ErrWorkflowOutputUnsupported
+	}
 	draft["scope"] = "private"
 	if strings.TrimSpace(scope) == "public" {
 		draft["scope"] = "public"
@@ -116,7 +121,6 @@ func NormalizeWorkflowAgentDraft(content, scope string) (map[string]any, []strin
 	if err != nil {
 		return nil, nil, fmt.Errorf("工作流 Agent 返回的变量配置无效: %w", err)
 	}
-	config, _ := draft["config"].(map[string]any)
 	prompt, _ := config["prompt_template"].(string)
 	keys := make(map[string]bool, len(variables))
 	for _, variable := range variables {

@@ -26,6 +26,7 @@ type canvasAgentWorkspaceLease struct {
 }
 
 func (s *CanvasDocumentService) acquireAgentCompactionLease(ownerID, projectID, sessionID string) (string, error) {
+	defer s.lockWorkspace(ownerID)()
 	ownerID, projectID, sessionID = strings.TrimSpace(ownerID), strings.TrimSpace(projectID), strings.TrimSpace(sessionID)
 	if ownerID == "" || projectID == "" || sessionID == "" {
 		return "", invalidCanvasDocument("canvas compaction lease requires an owner, project, and session")
@@ -77,6 +78,7 @@ func (s *CanvasDocumentService) releaseAgentCompactionLease(ownerID, projectID, 
 }
 
 func (s *CanvasDocumentService) updateAgentCompactionLease(ownerID, projectID, token string, renew bool) error {
+	defer s.lockWorkspace(ownerID)()
 	ownerID, projectID, token = strings.TrimSpace(ownerID), strings.TrimSpace(projectID), strings.TrimSpace(token)
 	if ownerID == "" || projectID == "" || token == "" {
 		return invalidCanvasDocument("canvas compaction lease requires an owner, project, and token")
@@ -108,6 +110,7 @@ func (s *CanvasDocumentService) updateAgentCompactionLease(ownerID, projectID, t
 }
 
 func (s *CanvasDocumentService) agentCompactionLeaseActive(ownerID, projectID string) (bool, error) {
+	defer s.lockWorkspace(ownerID)()
 	workspace, err := s.loadCompactionLeaseWorkspace(ownerID)
 	if err != nil {
 		return false, err
@@ -117,6 +120,7 @@ func (s *CanvasDocumentService) agentCompactionLeaseActive(ownerID, projectID st
 }
 
 func (s *CanvasDocumentService) agentRunLeaseActive(ownerID, projectID string) (bool, error) {
+	defer s.lockWorkspace(ownerID)()
 	workspace, err := s.loadCompactionLeaseWorkspace(ownerID)
 	if err != nil {
 		return false, err
@@ -126,6 +130,7 @@ func (s *CanvasDocumentService) agentRunLeaseActive(ownerID, projectID string) (
 }
 
 func (s *CanvasDocumentService) acquireAgentRunLease(ownerID, projectID, sessionID string) (string, error) {
+	defer s.lockWorkspace(ownerID)()
 	ownerID, projectID, sessionID = strings.TrimSpace(ownerID), strings.TrimSpace(projectID), strings.TrimSpace(sessionID)
 	if ownerID == "" || projectID == "" || sessionID == "" {
 		return "", invalidCanvasDocument("canvas agent lease requires an owner, project, and session")
@@ -173,6 +178,7 @@ func (s *CanvasDocumentService) releaseAgentRunLease(ownerID, projectID, token s
 }
 
 func (s *CanvasDocumentService) updateAgentRunLease(ownerID, projectID, token string, renew bool) error {
+	defer s.lockWorkspace(ownerID)()
 	ownerID, projectID, token = strings.TrimSpace(ownerID), strings.TrimSpace(projectID), strings.TrimSpace(token)
 	if ownerID == "" || projectID == "" || token == "" {
 		return invalidCanvasDocument("canvas agent lease requires an owner, project, and token")
@@ -203,6 +209,9 @@ func (s *CanvasDocumentService) updateAgentRunLease(ownerID, projectID, token st
 	return storage.ErrConcurrentRowUpdate
 }
 
+// Hold the workspace lock across the entire lease operation. A read refreshes the storage
+// backend's shared CAS snapshot, so an interleaved renewal could republish
+// a stale manifest after a canvas save has pruned its history chunks.
 func (s *CanvasDocumentService) loadCompactionLeaseWorkspace(ownerID string) (canvasWorkspace, error) {
 	if s.store == nil {
 		return canvasWorkspace{}, fmt.Errorf("storage document backend is required")

@@ -205,3 +205,94 @@ func TestVideoContractEmptyGenerationExplainsMissingDocument(t *testing.T) {
 		}
 	}
 }
+
+func TestVideoContractDocumentationBundle(t *testing.T) {
+	for _, markdown := range []bool{true, false} {
+		t.Run(fmt.Sprintf("markdown=%t", markdown), func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/docs":
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, `<div id="root"></div><script src="/vendor.js"></script><script src="/static/js/index.ab.js"></script>`)
+				case "/static/js/index.ab.js":
+					route := "/docs/api/videos"
+					if markdown {
+						route = "/docs/"
+					}
+					fmt.Fprintf(w, `%s("%s")({component:(0,a.Z)(()=>Promise.all([n.e(13),n.e(14)]).then(n.bind(n,7)),"component")});c.u=e=>"static/js/async/"+e+"."+({13:"abcdef1234",14:"bcd1234567",15:"abc1234567"})[e]+".js"`, strings.Repeat(" ", (1<<20)+1), route)
+				case "/static/js/async/14.bcd1234567.js":
+					if markdown {
+						fmt.Fprint(w, `let a="https://other.invalid/downloads/docs/bad.md",g="/downloads/docs/api.md";fetch(g)`)
+						return
+					}
+					fmt.Fprint(w, `{method:"POST",path:"/v1/videos"},{method:"GET",path:"/v1/videos/{task_id}"}`)
+				case "/static/js/async/13.abcdef1234.js":
+					fmt.Fprint(w, "throw Error('unrelated');const a=[{name:\"task_type\",type:\"string\",required:!1,descriptionKey:\"Video operation.\"}]; const b=`curl --request POST '/v1/videos' --data '{\"model\":\"video-model\"}'`;")
+				case "/downloads/docs/api.md":
+					fmt.Fprint(w, "# API\n## 1. 快速开始\n### 1.1 鉴权\nBearer key\n## 3. 视频统一流程\nPOST /v1/videos\nGET /v1/videos/{task_id}\n## 6. 视频模型详解\n### `test-a`\n#### 参数\n| `model` | 必填，`test-a` |\n#### 查询与下载\nvideo_url\n### `test-b`\n#### 参数\n| `model` | 必填，`test-b` |\n#### 查询与下载\nvideo_url\n## 7. 图片模型\n"+strings.Repeat("unrelated", 30000))
+				default:
+					t.Errorf("unexpected request: %s", r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			content, source, err := fetchVideoContractDocumentSources(t.Context(), []string{server.URL + "/docs"}, server.Client())
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := []string{"POST /v1/videos", "GET /v1/videos/{task_id}", "task_type", "Video operation."}
+			if markdown {
+				want = []string{"Bearer key", "POST /v1/videos", "test-a", "test-b", "video_url"}
+			}
+			for _, value := range want {
+				if !strings.Contains(content, value) {
+					t.Errorf("missing %s", value)
+				}
+			}
+			if strings.Contains(content, "unrelated") || len(source.Warnings) == 0 {
+				t.Errorf("unfiltered content or missing warning: %#v", source)
+			}
+		})
+	}
+}
+
+func TestVideoContractDynamicScriptRedirectStaysOnOrigin(t *testing.T) {
+	var requests atomic.Int32
+	external := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+	}))
+	defer external.Close()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/docs":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<main>Loading...</main><script src="/index.js"></script>`)
+		case "/index.js":
+			http.Redirect(w, r, external.URL+"/index.js", http.StatusFound)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	content, _, err := fetchVideoContractDocumentSet(t.Context(), server.URL+"/docs", server.Client())
+	if err == nil || content != "" || requests.Load() != 0 {
+		t.Fatalf("followed external redirect or accepted shell: %v", err)
+	}
+}
+
+func TestVideoContractDynamicScriptsShareByteBudget(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.js" {
+			t.Errorf("unexpected script request: %v", r.URL)
+		}
+		w.(http.Flusher).Flush()
+		fmt.Fprint(w, strings.Repeat("a", 128))
+	}))
+	defer server.Close()
+	base, _ := url.Parse(server.URL)
+	remaining := 64
+	_, _, err := discoverVideoContractDynamicDocument(t.Context(), fetchedVideoContractDocument{url: base, data: []byte(`<script src="/index.js"></script><script src="/vendor.js"></script>`)}, &remaining, server.Client())
+	if err == nil || remaining > 0 {
+		t.Fatalf("oversized chunked script ignored: %d %v", remaining, err)
+	}
+}

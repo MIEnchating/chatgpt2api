@@ -2,16 +2,6 @@ import { describe, expect, test } from "bun:test";
 
 import { createStorageProviderClient } from "../src/services/storage-provider.ts";
 
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((promiseResolve, promiseReject) => {
-    resolve = promiseResolve;
-    reject = promiseReject;
-  });
-  return { promise, reject, resolve };
-}
-
 describe("storage provider cache", () => {
   test("retries after an initial request failure", async () => {
     let calls = 0;
@@ -38,7 +28,7 @@ describe("storage provider cache", () => {
   });
 
   test("does not expose or cache a response from an invalidated scope", async () => {
-    const oldResponse = deferred();
+    const oldResponse = Promise.withResolvers();
     let calls = 0;
     const client = createStorageProviderClient(async () => {
       calls += 1;
@@ -58,7 +48,7 @@ describe("storage provider cache", () => {
   });
 
   test("does not cache a delayed provider update after scope invalidation", async () => {
-    const updateResponse = deferred();
+    const updateResponse = Promise.withResolvers();
     let getCalls = 0;
     const client = createStorageProviderClient(async (path, options) => {
       if (options?.method === "POST") return updateResponse.promise;

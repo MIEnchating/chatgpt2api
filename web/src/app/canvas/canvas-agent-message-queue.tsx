@@ -37,7 +37,7 @@ export function CanvasAgentQueuedMessages({
         </TraceIcon>
         <TraceTitle>待发送消息</TraceTitle>
         <TraceDescription>
-          {queue.messages.length} 条{queue.paused ? " · 已暂停" : ""}
+          {queue.messages.length} 条{queue.capacityPaused ? " · 队列已满，已暂停，请稍后继续" : queue.paused ? " · 已暂停" : ""}
         </TraceDescription>
       </TraceLine>
       <Trace>

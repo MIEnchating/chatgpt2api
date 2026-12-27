@@ -1,18 +1,15 @@
+import { compileModule } from "./source-fixtures.mjs";
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { readFileSync } from 'node:fs';
-import ts from 'typescript';
 
 function load(path, dependencies, globals = {}) {
-  const code = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const code = compileModule(path);
   const exports = {};
   new Function('exports', 'require', ...Object.keys(globals), code)(exports, name => { assert.ok(name in dependencies, name); return dependencies[name]; }, ...Object.values(globals));
   return exports;
 }
 const autoTitle = text => text.trim() || '新对话';
 const tick = () => new Promise(resolve => setImmediate(resolve));
-function deferred() { let resolve; return { promise: new Promise(done => { resolve = done; }), resolve }; }
-
 test('title generation uses a separate text task and accepts only a concise title', async () => {
   for (const text of ['蓝调灯塔品牌短片', '“蓝调灯塔”', '', '标题\n解释', '很'.repeat(49)]) {
     const calls = [];
@@ -34,7 +31,7 @@ test('title generation uses a separate text task and accepts only a concise titl
 test('failed or cancelled title generation is silent and cancels only unfinished tasks for the same account', async () => {
   for (const current of [true, false]) {
     let cancelled = 0;
-    const gate = deferred(), controller = new AbortController();
+    const gate = Promise.withResolvers(), controller = new AbortController();
     const { generateCanvasAgentTitle } = load('../src/app/canvas/agent/canvas-agent-title.ts', {
       '@/lib/api': { createChatGenerationTask: async () => ({ id: 'title', status: 'running' }), cancelCreationTask: async () => { cancelled++; } },
       '@/lib/creation-task-events': { waitForCreationTask: (_id, { signal }) => new Promise((resolve, reject) => { gate.promise.then(resolve); signal.addEventListener('abort', () => reject(signal.reason), { once: true }); }) },
@@ -56,7 +53,7 @@ function coordinator() {
     react: { useRef: value => { const i = index++; return refs[i] ||= { current: value }; }, useEffect: fn => effects.push(fn) },
     '@/lib/session': { getCachedAuthSession: () => ({ key: accountKey }) },
     '@/lib/use-stable-callback': { useStableCallback: fn => fn },
-    './agent/canvas-agent-title': { generateCanvasAgentTitle: input => { const gate = deferred(); requests.push({ ...input, gate }); return gate.promise; } },
+    './agent/canvas-agent-title': { generateCanvasAgentTitle: input => { const gate = Promise.withResolvers(); requests.push({ ...input, gate }); return gate.promise; } },
     './agent/canvas-agent-sessions': { canvasAgentAutoTitle: autoTitle },
   });
   const render = useCanvasAgentTitle;

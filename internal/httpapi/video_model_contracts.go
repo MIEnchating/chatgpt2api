@@ -714,7 +714,9 @@ func readVideoContractUpload(r *http.Request) (string, videoContractImportSource
 	}
 	contentType := header.Header.Get("Content-Type")
 	content, err := extractVideoContractDocument(data, name, contentType)
-	return content, videoContractImportSource{Type: "file", Name: name}, err
+	source := videoContractImportSource{Type: "file", Name: name}
+	content = prepareVideoContractMarkdown(content, &source)
+	return content, source, err
 }
 
 func fetchVideoContractDocuments(parent context.Context, values []string) (string, videoContractImportSource, error) {
@@ -947,6 +949,15 @@ func decodeGeneratedVideoModelContracts(content, sourceDocument string) ([]proto
 
 	contracts := make([]protocol.VideoModelContract, 0, len(document.Contracts))
 	problems := make([]string, 0)
+	var scopedModels map[string]bool
+	if strings.Contains(sourceDocument, "视频模型详解") && strings.Count(sourceDocument, "## 入口文档 ") <= 1 {
+		for _, heading := range videoMarkdownModelHeading.FindAllStringSubmatch(sourceDocument, -1) {
+			if scopedModels == nil {
+				scopedModels = map[string]bool{}
+			}
+			scopedModels[heading[1]] = true
+		}
+	}
 	for index, raw := range document.Contracts {
 		normalizedRaw, err := normalizeGeneratedVideoContractRuleMaps(raw)
 		if err != nil {
@@ -960,6 +971,11 @@ func decodeGeneratedVideoModelContracts(content, sourceDocument string) ([]proto
 		}
 		modelMissing := false
 		for _, model := range contract.Models {
+			if scopedModels != nil && !scopedModels[model] || scopedModels == nil && videoPlaceholderID.MatchString(model) && strings.Contains(sourceDocument, "video-draft-model") {
+				problems = append(problems, fmt.Sprintf("第 %d 份契约的模型 %q 仅出现在示例中，缺少对应的型号声明", index+1, model))
+				modelMissing = true
+				continue
+			}
 			if !videoModelIDAppearsInDocument(sourceDocument, model) {
 				problems = append(problems, fmt.Sprintf("第 %d 份契约的模型 %q 未在原始文档中出现，请删除臆造模型", index+1, model))
 				modelMissing = true

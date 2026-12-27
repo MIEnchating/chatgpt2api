@@ -27,8 +27,8 @@ export function CanvasAgentEnginePicker({ mode, disabled, connected, connecting,
   const status = connecting ? "连接中" : connected ? "已连接" : error ? "连接异常" : "未连接";
 
   return <Popover open={open} onOpenChange={setOpen}>
-    <TooltipHint content={"引擎与连接"}><span className="inline-flex shrink-0"><PopoverTrigger asChild><Button type="button" size="icon" variant="ghost" aria-label="引擎与连接" ><Plug /></Button></PopoverTrigger></span></TooltipHint>
-    <PopoverContent side="bottom" align="end" sideOffset={10} aria-label="引擎与连接" className="w-[min(320px,calc(100vw-2rem))]" onCloseAutoFocus={(event) => {
+    <TooltipHint content={mode === "native" ? "内置 Agent · 引擎与连接" : `本地 Codex · ${status}`}><span className="inline-flex shrink-0"><PopoverTrigger asChild><Button type="button" size="icon" variant="ghost" aria-label="引擎与连接">{mode === "native" ? <AgentIcon className="size-5" /> : <Terminal className="size-5" />}</Button></PopoverTrigger></span></TooltipHint>
+    <PopoverContent side="bottom" align="start" sideOffset={10} aria-label="引擎与连接" className="w-[min(320px,calc(100vw-2rem))]" onCloseAutoFocus={(event) => {
       if (!configureAfterCloseRef.current) return;
       // Hand off after this focus scope closes so it cannot dismiss the next popover.
       event.preventDefault();

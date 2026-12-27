@@ -9,12 +9,12 @@ import (
 )
 
 // ChatTaskRequest maps the application's conversation contract to the selected API.
-func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
+func ChatTaskRequest(method model.ModelCallMethod, payload map[string]any) (string, map[string]any, error) {
+	modelName := method.ReasoningTarget(util.Clean(payload["model"]))
 	body := util.CopyMap(payload)
 	delete(body, "reasoning_enabled")
 	delete(body, "max_output_tokens")
 	mode := util.Clean(payload["api_mode"])
-	modelName := util.Clean(payload["model"])
 	effort, hasEffort := payload["reasoning_effort"].(string)
 	if _, exists := payload["reasoning_effort"]; exists {
 		if !hasEffort {
@@ -25,7 +25,7 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 		}
 	}
 	if mode == "messages" || mode == "gemini" {
-		return NativeChatTaskRequest(payload, mode)
+		return nativeChatTaskRequest(payload, mode, modelName)
 	}
 	if mode != "" && !model.ValidChatAPIMode(mode) {
 		return "", nil, fmt.Errorf("unsupported chat API mode %q", mode)
@@ -72,7 +72,7 @@ func ChatTaskRequest(payload map[string]any) (string, map[string]any, error) {
 	body["include"] = []string{"reasoning.encrypted_content"}
 	if _, set := payload["reasoning_enabled"]; set || hasEffort {
 		body["reasoning"] = map[string]any{"effort": effort}
-		if effort != "none" && (payload["reasoning_enabled"] == true || hasEffort) && !strings.HasPrefix(modelName, "deepseek-") {
+		if effort != "none" && (payload["reasoning_enabled"] == true || hasEffort) && !strings.HasPrefix(modelName, "deepseek-") && !strings.HasPrefix(modelName, "grok-") {
 			util.StringMap(body["reasoning"])["summary"] = "auto"
 		}
 	}

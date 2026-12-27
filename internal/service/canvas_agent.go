@@ -85,33 +85,49 @@ type AgentModel func(context.Context, Identity, AgentModelRequest) (map[string]a
 type CanvasAgentMedia func(context.Context, Identity, CanvasNode, map[string]any, func(int) error) (map[string]any, error)
 
 type CanvasAgentService struct {
-	mu            sync.Mutex
-	ctx           context.Context
-	cancel        context.CancelFunc
-	wg            sync.WaitGroup
-	canvas        *CanvasDocumentService
-	execution     *AgentExecutionService
-	workflows     *WorkflowService
-	skills        *AgentSkillService
-	model         AgentModel
-	media         CanvasAgentMedia
-	tasks         *ImageTaskService
-	history       *ImageConversationHistoryService
-	assets        *MyAssetService
-	assetOwners   func(Identity) []MyAssetOwner
-	promptCatalog CanvasAgentPromptCatalog
-	videoModels   func() []CanvasAgentVideoModel
-	videoMerger   func(context.Context, Identity, []CanvasNode, CanvasVideoMergeOptions) (CanvasMergedVideo, error)
-	videoAnalyzer func(context.Context, Identity, CanvasNode, CanvasVideoAnalysisOptions) (CanvasVideoAnalysis, error)
-	active        map[string]context.CancelFunc
-	compacting    map[string]*CanvasAgentRequest
-	closed        bool
+	mu              sync.Mutex
+	projects        keyedMutex
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	canvas          *CanvasDocumentService
+	execution       *AgentExecutionService
+	workflows       *WorkflowService
+	skills          *AgentSkillService
+	model           AgentModel
+	media           CanvasAgentMedia
+	tasks           *ImageTaskService
+	history         *ImageConversationHistoryService
+	assets          *MyAssetService
+	assetOwners     func(Identity) []MyAssetOwner
+	promptCatalog   CanvasAgentPromptCatalog
+	reasoningTarget func(string, string) string
+	videoModels     func() []CanvasAgentVideoModel
+	videoMerger     func(context.Context, Identity, []CanvasNode, CanvasVideoMergeOptions) (CanvasMergedVideo, error)
+	videoAnalyzer   func(context.Context, Identity, CanvasNode, CanvasVideoAnalysisOptions) (CanvasVideoAnalysis, error)
+	active          map[string]context.CancelFunc
+	observers       map[string]*canvasProgressObserver
+	compacting      map[string]*CanvasAgentRequest
+	pendingQueue    map[string]*canvasQueueWait
+	closed          bool
 }
 
 func NewCanvasAgentService(ctx context.Context, execution *AgentExecutionService, canvas *CanvasDocumentService, skills *AgentSkillService, model AgentModel, media CanvasAgentMedia) *CanvasAgentService {
 	ctx, cancel := context.WithCancel(ctx)
-	return &CanvasAgentService{ctx: ctx, cancel: cancel, canvas: canvas, execution: execution, skills: skills, model: model, media: media, active: map[string]context.CancelFunc{}, compacting: map[string]*CanvasAgentRequest{}}
+	return &CanvasAgentService{ctx: ctx, cancel: cancel, canvas: canvas, execution: execution, skills: skills, model: model, media: media, active: map[string]context.CancelFunc{}, observers: map[string]*canvasProgressObserver{}, compacting: map[string]*CanvasAgentRequest{}, pendingQueue: map[string]*canvasQueueWait{}}
 }
+func (s *CanvasAgentService) SetReasoningTarget(resolve func(string, string) string) {
+	s.reasoningTarget = resolve
+}
+
+func (s *CanvasAgentService) validateReasoningEffort(req CanvasAgentRequest) error {
+	name := req.Model
+	if s.reasoningTarget != nil {
+		name = s.reasoningTarget(name, req.CallMethodID)
+	}
+	return model.ValidateChatReasoningEffort(name, req.APIMode, req.ReasoningEffort)
+}
+
 func (s *CanvasAgentService) Close() {
 	s.mu.Lock()
 	s.closed = true
@@ -125,10 +141,25 @@ func canvasAgentOwner(i Identity) string {
 	}
 	return i.ID
 }
-func agentKey(owner, project string) string { return owner + "\x00" + project }
+func agentKey(owner, project string) string {
+	return strings.TrimSpace(owner) + "\x00" + strings.TrimSpace(project)
+}
 
-func (s *CanvasAgentService) WatchProgress(identity Identity, project string) (<-chan struct{}, func()) {
-	return s.execution.watchProgress("canvas/" + agentKey(canvasAgentOwner(identity), project))
+func (s *CanvasAgentService) projectActive(key string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.active[key] != nil
+}
+
+// Register before storage I/O so Close waits for in-flight admissions too.
+func (s *CanvasAgentService) beginAdmission() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		return false
+	}
+	s.wg.Add(1)
+	return true
 }
 
 func (s *CanvasAgentService) notifyProgress(identity Identity, project string) {
@@ -144,15 +175,13 @@ func (s *CanvasAgentService) Snapshot(identity Identity, project string) (Canvas
 }
 
 func (s *CanvasAgentService) ProjectList(identity Identity) (CanvasProjectList, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	owner := canvasAgentOwner(identity)
 	list, err := s.canvas.ProjectList(owner)
 	if err != nil {
 		return list, err
 	}
 	for _, project := range list.Projects {
-		if project.AgentStatus == nil || project.AgentStatus.Status != "running" || s.active[agentKey(owner, project.ID)] != nil {
+		if project.AgentStatus == nil || project.AgentStatus.Status != "running" || s.projectActive(agentKey(owner, project.ID)) {
 			continue
 		}
 		active, err := s.canvas.agentRunLeaseActive(owner, project.ID)
@@ -179,11 +208,12 @@ func (s *CanvasAgentService) ActivateWorkspace(identity Identity, project string
 }
 
 func (s *CanvasAgentService) workspace(identity Identity, project string, keepIDs []string, scope CanvasHistoryScope, activate bool) (CanvasWorkspaceResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), project))()
 	owner := canvasAgentOwner(identity)
 	workspace, err := s.canvas.readProjectWorkspace(owner, project, keepIDs, scope, activate, func(id string) bool {
 		key := agentKey(owner, id)
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		_, compacting := s.compacting[key]
 		return !compacting && s.active[key] != nil
 	})
@@ -201,6 +231,9 @@ func (s *CanvasAgentService) workspace(identity Identity, project string, keepID
 		}
 	}
 	workspace.Document = document
+	if document.AgentRun != nil && document.AgentRun.Status == "running" {
+		s.observeCanvas(owner, document)
+	}
 	for index := range workspace.Projects {
 		if workspace.Projects[index].ID == document.ID {
 			workspace.Projects[index].Revision = document.Revision
@@ -299,12 +332,17 @@ func (s *CanvasAgentService) Start(identity Identity, project string, req Canvas
 }
 
 func (s *CanvasAgentService) start(identity Identity, project string, req CanvasAgentRequest, call map[string]any) (CanvasDocument, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.startLocked(identity, project, req, call)
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), project))()
+	return s.startLocked(identity, project, req, call, nil)
 }
 
-func (s *CanvasAgentService) startLocked(identity Identity, project string, req CanvasAgentRequest, call map[string]any) (CanvasDocument, error) {
+func (s *CanvasAgentService) startLocked(identity Identity, project string, req CanvasAgentRequest, call map[string]any, slot *agentSlot) (CanvasDocument, error) {
+	// A deferred follow-up owns its reserved slot until a worker takes over.
+	defer func() {
+		if slot != nil {
+			slot.release()
+		}
+	}()
 	if req.SessionID == "" || call == nil && (req.Model == "" || req.RelayTokenName == "") || req.queueAfterRun == "" && (req.ID == "" || len(req.ID) > 128 || req.AssistantID == "" || strings.TrimSpace(req.UserText) == "") {
 		return CanvasDocument{}, invalidCanvasDocument("Agent 请求缺少会话、模型或内容")
 	}
@@ -314,8 +352,8 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	if !model.ValidChatAPIMode(req.APIMode) {
 		return CanvasDocument{}, invalidCanvasDocument("无效的 Agent 协议")
 	}
-	if req.ReasoningEffort != "" && req.ReasoningEffort != "auto" {
-		if err := model.ValidateChatReasoningEffort(req.Model, req.APIMode, req.ReasoningEffort); err != nil {
+	if req.ReasoningEffort != "" {
+		if err := s.validateReasoningEffort(req); err != nil {
 			return CanvasDocument{}, invalidCanvasDocument(err.Error())
 		}
 	}
@@ -331,19 +369,32 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	if req.GoalContinuation > 0 && req.MediaChoice != "" {
 		return CanvasDocument{}, invalidCanvasDocument("创作目标自动续跑不能同时设置媒体生成选择")
 	}
-	if s.closed {
+	if !s.beginAdmission() {
 		return CanvasDocument{}, errors.New("Agent 服务已停止")
 	}
+	launched := false
+	defer func() {
+		if !launched {
+			s.wg.Done()
+		}
+	}()
 	owner := canvasAgentOwner(identity)
 	key := agentKey(owner, project)
 	doc, err := s.canvas.Project(owner, project)
 	if err != nil {
 		return doc, err
 	}
+	original := doc
+	settings := req
 	if req.queueAfterRun != "" {
-		if s.active[key] != nil {
-			if _, compacting := s.compacting[key]; compacting {
+		if s.projectActive(key) {
+			s.mu.Lock()
+			_, compacting := s.compacting[key]
+			if compacting {
 				s.compacting[key] = &req
+			}
+			s.mu.Unlock()
+			if compacting {
 				return doc, nil
 			}
 			doc.AgentRun.Status = "running"
@@ -358,7 +409,7 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	if doc.AgentRun != nil && doc.AgentRun.ID == req.ID {
 		return doc, nil
 	}
-	if s.active[key] != nil {
+	if s.projectActive(key) {
 		return doc, ErrCanvasAgentBusy
 	}
 	compacting, err := s.canvas.agentCompactionLeaseActive(owner, project)
@@ -447,7 +498,7 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	selected := []AgentSkill{}
 	for _, id := range req.SkillIDs {
 		skill, e := s.skills.Get(owner, id, false)
-		if e != nil || !skill.Enabled {
+		if e != nil || !skill.Enabled || skill.Memory {
 			return doc, invalidCanvasDocument("所选 Skill 不可用")
 		}
 		selected = append(selected, skill)
@@ -511,14 +562,50 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 			break
 		}
 	}
+	if call == nil && slot == nil {
+		if req.queueAfterRun != "" {
+			s.mu.Lock()
+			pending := s.pendingQueue[key]
+			if pending != nil {
+				pending.settings = settings
+			}
+			s.mu.Unlock()
+			if pending != nil {
+				return original, nil
+			}
+		}
+		slot, err = s.execution.scheduler.reserve(owner, false)
+		if errors.Is(err, ErrAgentQueueFull) && req.queueAfterRun != "" {
+			return s.waitForQueuedCanvasRun(identity, project, settings, original)
+		}
+		if err != nil {
+			return doc, err
+		}
+	}
 	leaseToken, err := s.canvas.acquireAgentRunLease(owner, project, req.SessionID)
 	if err != nil {
 		return doc, err
 	}
 	req.leaseToken = leaseToken
-	doc.AgentRun = &CanvasAgentRun{SDKState: sdkState, Engine: "langgraph", ID: req.ID, SessionID: req.SessionID, AssistantID: req.AssistantID, Status: "running", UpdatedAt: util.NowISO(), ReadOnly: req.ReadOnly}
+	doc.AgentRun = &CanvasAgentRun{SDKState: sdkState, Engine: "native", ID: req.ID, SessionID: req.SessionID, AssistantID: req.AssistantID, Status: "running", UpdatedAt: util.NowISO(), ReadOnly: req.ReadOnly}
 	if call != nil {
 		doc.AgentRun.Engine = "codex-tools"
+	} else if staged := agentMap(session["pendingModelChanges"]); len(staged) > 0 {
+		// Publish the saved UI markers only when this exact request starts.
+		delete(session, "pendingModelChanges")
+		if staged["runId"] == req.ID {
+			changes := util.AsMapSlice(session["modelChanges"])
+			for _, change := range util.AsMapSlice(staged["changes"]) {
+				anchor, ok := change["afterId"].(string)
+				text, _ := change["text"].(string)
+				if ok && change["kind"] == "model" && text != "" {
+					changes = append(changes, map[string]any{"afterId": anchor, "kind": "model", "text": text})
+				}
+			}
+			if len(changes) > 0 {
+				session["modelChanges"] = changes
+			}
+		}
 	}
 	for _, message := range util.AsMapSlice(session["messages"]) {
 		if message["id"] == req.AssistantID {
@@ -542,9 +629,13 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 		return doc, err
 	}
 	ctx, cancel := context.WithCancel(s.ctx)
+	s.mu.Lock()
 	s.active[key] = cancel
+	s.mu.Unlock()
 	s.notifyProgress(identity, project)
-	s.wg.Add(1)
+	launched = true
+	reserved := slot
+	slot = nil
 	go func() {
 		defer s.wg.Done()
 		defer cancel()
@@ -587,17 +678,20 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 					_ = worker.finish("error", "Agent 执行异常中断，已保留已保存的进度")
 				}()
 			}
+			defer s.projects.lock(key)()
 			s.mu.Lock()
 			delete(s.active, key)
-			if call == nil && ctx.Err() == nil && !s.closed && worker.doc.AgentRun != nil && worker.doc.AgentRun.Status == "success" {
+			s.mu.Unlock()
+			if call == nil && ctx.Err() == nil && worker.doc.AgentRun != nil && worker.doc.AgentRun.Status == "success" {
 				next := queuedCanvasRunSettings(req, req.ID, req.SessionID, false)
-				if _, err := s.startLocked(identity, project, next, nil); err != nil {
+				if _, err := s.startLocked(identity, project, next, nil, nil); err != nil {
 					slog.Error("Failed to start queued canvas message", "run_id", req.ID, "error", err)
 				}
 			}
-			s.mu.Unlock()
 			s.notifyProgress(identity, project)
 		}()
+		worker.permit.reserved = reserved
+		defer worker.permit.close()
 		if call != nil {
 			worker.runTool(call)
 		} else {
@@ -607,8 +701,7 @@ func (s *CanvasAgentService) startLocked(identity Identity, project string, req 
 	return doc, nil
 }
 func (s *CanvasAgentService) Stop(identity Identity, project, runID string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.projects.lock(agentKey(canvasAgentOwner(identity), project))()
 	doc, err := s.canvas.Project(canvasAgentOwner(identity), project)
 	if err != nil {
 		return err
@@ -617,10 +710,14 @@ func (s *CanvasAgentService) Stop(identity Identity, project, runID string) erro
 		return invalidCanvasDocument("执行已变化，请刷新后重试")
 	}
 	key := agentKey(canvasAgentOwner(identity), project)
-	if _, compacting := s.compacting[key]; compacting {
+	s.mu.Lock()
+	_, compacting := s.compacting[key]
+	cancel := s.active[key]
+	s.mu.Unlock()
+	if compacting {
 		return ErrCanvasAgentBusy
 	}
-	if cancel := s.active[key]; cancel != nil {
+	if cancel != nil {
 		cancel()
 		return nil
 	}
@@ -775,6 +872,12 @@ func (s *CanvasDocumentService) saveAgentWithLease(owner string, doc CanvasDocum
 	return s.saveWithAgent(owner, doc, &expected, true, leaseToken, "")
 }
 
+type agentMediaPermitKey struct{}
+
+func (w *AgentExecutionWorker) WaitGenerationTask(ctx context.Context, tasks *ImageTaskService, id string) (map[string]any, error) {
+	return WaitCanvasAgentTask(context.WithValue(ctx, agentMediaPermitKey{}, &w.permit), tasks, w.identity, id, nil, nil)
+}
+
 // WaitCanvasAgentTask waits independently of the requesting browser connection.
 // It is driven by task change notifications instead of polling.
 func WaitCanvasAgentTask(ctx context.Context, tasks *ImageTaskService, identity Identity, id string, onText func(string) error, onProgress func(int) error) (map[string]any, error) {
@@ -785,7 +888,7 @@ func WaitCanvasAgentTask(ctx context.Context, tasks *ImageTaskService, identity 
 	defer subscription.Close()
 	lastText := ""
 	lastProgress := -1
-	for {
+	read := func() (map[string]any, error) {
 		result, err := tasks.ListTasksWithError(identity, []string{id})
 		if err != nil {
 			return nil, err
@@ -827,10 +930,31 @@ func WaitCanvasAgentTask(ctx context.Context, tasks *ImageTaskService, identity 
 				return item, fmt.Errorf("%s", util.Clean(item["error"]))
 			}
 		}
-		select {
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		case <-subscription.Changed():
+		return nil, nil
+	}
+	item, err := read()
+	if item != nil || err != nil {
+		return item, err
+	}
+	// Progress is delivered while suspended. Only a terminal result or
+	// failure needs to rejoin the inference queue.
+	wait := func() error {
+		for {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-subscription.Changed():
+				item, err = read()
+				if item != nil || err != nil {
+					return err
+				}
+			}
 		}
 	}
+	if permit, ok := ctx.Value(agentMediaPermitKey{}).(*agentPermit); ok {
+		err = permit.mediaWait(wait)
+	} else {
+		err = wait()
+	}
+	return item, err
 }

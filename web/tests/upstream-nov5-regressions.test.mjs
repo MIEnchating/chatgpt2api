@@ -1,22 +1,7 @@
+import { sourceHandler as callback } from "./source-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { prepareCanvasMediaFiles } from "../src/app/canvas/canvas-media-import.ts";
-
-function callback(path, name, context) {
-  const source = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let expression;
-  const visit = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) expression = node.getText(source).replace(/^export /, "");
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) expression = `const ${name} = ${node.initializer.getText(source)};`;
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  assert.ok(expression, `Missing ${name}`);
-  const code = ts.transpile(expression.replaceAll("import.meta.url", JSON.stringify(new URL(path, import.meta.url).href)), { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${code}\nreturn ${name};`)(...Object.values(context));
-}
 
 test("canvas batch uploads preserve every media type, position and target node", async () => {
   const calls = [];

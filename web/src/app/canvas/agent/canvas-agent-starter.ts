@@ -22,14 +22,14 @@ export function normalizeCanvasAgentConfig(value: Partial<CanvasAgentConfig> | n
   const legacy = value as (Partial<CanvasAgentConfig> & { contextWindowTokens?: number; textReasoningEffort?: CanvasAgentModelSettings["reasoningEffort"]; textReasoningEnabled?: boolean }) | null | undefined;
   const entries: [string, CanvasAgentModelSettings][] = Object.entries(value?.modelSettings || {}).filter(([, item]) => item && typeof item === "object").map(([model, item]): [string, CanvasAgentModelSettings] => [model, {
     contextWindowTokens: Number.isSafeInteger(item.contextWindowTokens) && item.contextWindowTokens! > 1 ? item.contextWindowTokens : DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS,
-    reasoningEffort: Object.hasOwn(reasoningEffortLabels, item.reasoningEffort || "") ? item.reasoningEffort : "auto",
+    reasoningEffort: Object.hasOwn(reasoningEffortLabels, item.reasoningEffort || "") ? item.reasoningEffort : undefined,
     autoCompact: item.autoCompact !== false,
   }]);
   // Migrate the previous canvas-wide settings once to their selected model.
   if (!value?.modelSettings && selectedModel && (legacy?.contextWindowTokens !== undefined || legacy?.textReasoningEffort !== undefined || legacy?.textReasoningEnabled !== undefined)) {
     entries.push([selectedModel, {
       contextWindowTokens: Number.isSafeInteger(legacy.contextWindowTokens) && legacy.contextWindowTokens! > 1 ? legacy.contextWindowTokens : DEFAULT_CANVAS_AGENT_CONTEXT_WINDOW_TOKENS,
-      reasoningEffort: ["auto", "low", "medium", "high"].includes(legacy.textReasoningEffort || "") ? legacy.textReasoningEffort : legacy.textReasoningEnabled === true ? "medium" : "auto",
+      reasoningEffort: Object.hasOwn(reasoningEffortLabels, legacy.textReasoningEffort || "") ? legacy.textReasoningEffort : legacy.textReasoningEnabled === true ? "medium" : undefined,
       autoCompact: true,
     }]);
   }

@@ -12,21 +12,6 @@ const workflowAPISource = readFileSync(
   new URL("../src/services/api/workflows.ts", import.meta.url),
   "utf8",
 );
-const imageStorageSource = readFileSync(
-  new URL("../src/services/image-storage.ts", import.meta.url),
-  "utf8",
-);
-
-function deferred() {
-  let resolve;
-  let reject;
-  const promise = new Promise((resolvePromise, rejectPromise) => {
-    resolve = resolvePromise;
-    reject = rejectPromise;
-  });
-  return { promise, reject, resolve };
-}
-
 function runScope(controller, sessionState, requestSessionKey) {
   return () => (
     sessionState.active
@@ -35,41 +20,25 @@ function runScope(controller, sessionState, requestSessionKey) {
   );
 }
 
-test("a reference finishing after session A changes to B cannot start the Agent POST", async () => {
-  const referenceRead = deferred();
-  const controller = new AbortController();
-  const sessionState = { active: true, key: "session-a" };
-  const postCalls = [];
-  const commits = [];
-  const feedback = [];
-
-  const pending = runCurrentWorkflowAgentDraft({
-    signal: controller.signal,
-    isCurrent: runScope(controller, sessionState, "session-a"),
-    prepareReferences: () => referenceRead.promise,
-    submit: async (references) => {
-      postCalls.push(references);
-      return { draft: {} };
-    },
-    commit: (response) => {
-      commits.push(response);
-      feedback.push("Agent draft created");
-    },
-  });
-
-  sessionState.key = "session-b";
-  controller.abort();
-  referenceRead.resolve(["data:image/png;base64,old-session"]);
-
-  assert.equal(await pending, false);
-  assert.deepEqual(postCalls, []);
-  assert.deepEqual(commits, []);
-  assert.deepEqual(feedback, []);
+test("workflow references use stored files and reject missing keys before submission", async () => {
+  const calls = [];
+  const run = {
+    signal: new AbortController().signal,
+    isCurrent: () => true,
+    submit: async references => calls.push(references),
+    commit() {},
+  };
+  const file = { storageKey: "server:product", url: "data:image/png;base64,ignored" };
+  await runCurrentWorkflowAgentDraft({ ...run, references: [file] });
+  await assert.rejects(runCurrentWorkflowAgentDraft({ ...run, references: [{}] }), /重新上传/);
+  await assert.rejects(runCurrentWorkflowAgentDraft({ ...run, references: Array(15).fill(file) }), /14/);
+  assert.equal(await runCurrentWorkflowAgentDraft({ ...run, isCurrent: () => false, references: [file] }), false);
+  assert.deepEqual(calls, [["/api/files/product/content"]]);
 });
 
 test("an Agent POST resolving after session A changes to B cannot commit state or toast", async () => {
-  const postResponse = deferred();
-  const postStarted = deferred();
+  const postResponse = Promise.withResolvers();
+  const postStarted = Promise.withResolvers();
   const controller = new AbortController();
   const sessionState = { active: true, key: "session-a" };
   const commits = [];
@@ -78,7 +47,7 @@ test("an Agent POST resolving after session A changes to B cannot commit state o
   const pending = runCurrentWorkflowAgentDraft({
     signal: controller.signal,
     isCurrent: runScope(controller, sessionState, "session-a"),
-    prepareReferences: async () => [],
+    references: [],
     submit: (_references, signal) => {
       assert.equal(signal, controller.signal);
       postStarted.resolve();
@@ -106,10 +75,10 @@ test("the workflow Agent path captures the credential scope and carries one sign
     workspaceSource,
     /workspaceActiveRef\.current[\s\S]*currentSessionKeyRef\.current === requestSessionKey[\s\S]*getCachedAuthSession\(\)\?\.key === requestSessionKey/,
   );
-  assert.match(workspaceSource, /workflowImageDataURLs\(agentReferences, signal\)/);
+  assert.match(workspaceSource, /references: agentReferences,/);
   assert.match(workspaceSource, /draftWorkflowWithAgent\([\s\S]*\}, \{ signal, onStarted: \(id\) => \{ if \(isCurrent\(\)\) setAgentRunID\(id\); \} \}\)/);
   assert.match(workspaceSource, /agentDraftAbortControllerRef\.current\?\.abort\(\)/);
   assert.match(workspaceSource, /\}, \[sessionKey\]\)/);
   assert.match(workflowAPISource, /signal: options\.signal/);
-  assert.match(imageStorageSource, /imageToDataURL\([\s\S]*signal: AbortSignal[\s\S]*fetch\(source, \{ credentials: "include", signal \}\)/);
+
 });

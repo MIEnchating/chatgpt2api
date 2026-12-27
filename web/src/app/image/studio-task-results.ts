@@ -71,6 +71,8 @@ const STORED_IMAGE_FIELDS: Array<keyof StoredImage> = [
   "resolution",
   "outputFormat",
   "qualityCheck",
+  "model",
+  "taskStartedAt",
   "taskCreatedAt",
   "taskUpdatedAt",
   "generationDurationMs",
@@ -162,7 +164,8 @@ function creationTaskMetadataUpdates(task: CreationTask, completed: boolean): Pa
   const updates: Partial<StoredImage> = {
     videoContract: task.video_contract,
     taskCreatedAt: task.created_at,
-    taskUpdatedAt: task.updated_at,
+    taskStartedAt: task.started_at,
+    taskUpdatedAt: task.completed_at || task.updated_at,
     taskProgress: task.mode === "video" && task.status === "success" ? 100 : normalizeGenerationProgress(task.progress),
     canRecoverVideo: task.mode === "video" ? task.can_recover_video : undefined,
   };
@@ -171,7 +174,7 @@ function creationTaskMetadataUpdates(task: CreationTask, completed: boolean): Pa
     return updates;
   }
   const started = parseCreationTaskTime(task.created_at);
-  const ended = parseCreationTaskTime(task.updated_at);
+  const ended = parseCreationTaskTime(updates.taskUpdatedAt);
   updates.generationDurationMs =
     Number.isFinite(started) && Number.isFinite(ended) && ended >= started
       ? ended - started
@@ -464,14 +467,20 @@ export function studioAgentTaskImages(turn: ImageTurn, submitted: StudioAgentRes
     if (ready) ready.set(image.id, image);
     else readyByTask.set(image.taskId, new Map([[image.id, image]]));
   }
-  return submitted.flatMap(({ id }) => {
+  return submitted.flatMap(({ id, settings, referenceIds, error }): StoredImage[] => {
+    const metadata = {
+      model: typeof settings?.model === "string" ? settings.model : turn.model,
+      generationPrompt: typeof settings?.prompt === "string" ? settings.prompt : undefined,
+      referenceIds,
+    };
+    if (error) return [{ id: `${id}-0`, taskId: id, ...metadata, status: "error", taskStatus: "error", error }];
     const task = byId.get(id);
     const ready = readyByTask.get(id);
-    if (!task) return ready ? [...ready.values()] : [];
+    if (!task) return ready ? [...ready.values()].map(image => ({ ...image, ...metadata })) : [];
     return Array.from({ length: Math.max(1, task.data?.length || 0) }, (_, index) => {
       const imageId = `${id}-${index}`;
       const existing = ready?.get(imageId);
-      const result = taskDataToStoredImage(existing ?? { id: imageId, taskId: id }, task, index, turn.visibility);
+      const result = taskDataToStoredImage({ ...(existing ?? { id: imageId, taskId: id }), ...metadata }, task, index, turn.visibility);
       if (!existing) return result;
       if (result.status !== "success") return existing;
       // A user may have changed visibility while the Agent was still working.
@@ -484,8 +493,12 @@ export function deriveTurnStatus(turn: ImageTurn): Pick<ImageTurn, "status" | "e
   return deriveGenerationTaskStatus(turn.images);
 }
 
-export function deriveTurnStatusFromTaskMap(turn: ImageTurn, images: StoredImage[]): Pick<ImageTurn, "status" | "error"> {
-  return deriveTurnStatus({ ...turn, images });
+export function deriveTurnStatusFromTaskMap(turn: ImageTurn, images: StoredImage[]): Pick<ImageTurn, "status" | "error" | "completedAt"> {
+  const derived = deriveTurnStatus({ ...turn, images });
+  if (derived.status === "queued" || derived.status === "generating") return derived;
+  const completedAt = images.map(image => image.taskUpdatedAt).filter((time): time is string => Boolean(time)).sort().at(-1);
+  return { ...derived, completedAt };
+
 }
 
 export function isTurnInProgress(turn: ImageTurn) {

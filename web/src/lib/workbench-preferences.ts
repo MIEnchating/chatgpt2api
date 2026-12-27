@@ -1,4 +1,22 @@
-import type { CreationWorkbenchPreferences, ImageWorkbenchSettings, VideoWorkbenchSettings } from "./api";
+import { isImageOutputFormat, supportsImageOutputCompression, type CreationWorkbenchPreferences, type ImageGenerationPreferences, type ImageWorkbenchSettings, type VideoWorkbenchSettings } from "./api";
+import { reusableImageOptions } from "./image-generation-options";
+import { supportsImageOutputControls } from "./image-model-capabilities";
+
+export function imageDefaultsForModel(preferences?: ImageGenerationPreferences, model = preferences?.default_image_model || "") {
+  const current = preferences?.workbench;
+  const settings = preferences?.image_model_settings?.[model] ??
+    (!model || !current?.image_model || current.image_model === model ? current : undefined);
+  const format = isImageOutputFormat(settings?.image_output_format) && (!model || supportsImageOutputControls(model))
+    ? settings.image_output_format : undefined;
+  const raw = settings?.image_output_compression;
+  const compression = raw?.trim() ? Number(raw) : NaN;
+  return {
+    settings,
+    format,
+    compression: format && supportsImageOutputCompression(format) && Number.isInteger(compression) && compression >= 0 && compression <= 100 ? compression : undefined,
+    options: settings?.image_options ? reusableImageOptions(settings.image_options, format) : undefined,
+  };
+}
 
 export function imageWorkbenchSettings(value: CreationWorkbenchPreferences): ImageWorkbenchSettings {
   return Object.fromEntries(Object.entries(value).filter(([key]) => key.startsWith("image_") && key !== "image_model")) as ImageWorkbenchSettings;

@@ -46,7 +46,6 @@ func TestImageConversationAssetReferencesUseSummaryWithoutLeakingInternalFields(
 func TestImageConversationAssetReferencesFailClosedWhenSummaryExceedsLimit(t *testing.T) {
 	backend := newTestStorageBackend(t)
 	counting := newImageConversationReferenceCountingBackend(t, backend)
-	rows := backend.(storage.ImageConversationBackend)
 	ownerID := "oversized-summary-reference-owner"
 	history := NewImageConversationHistoryService(counting)
 	const referenceCount = 600
@@ -55,7 +54,7 @@ func TestImageConversationAssetReferencesFailClosedWhenSummaryExceedsLimit(t *te
 	if err != nil {
 		t.Fatalf("seed merge error=%v", err)
 	}
-	before, exists, err := rows.Load(context.Background(), ownerID, "oversized-summary-reference")
+	before, exists, err := backend.Load(context.Background(), ownerID, "oversized-summary-reference")
 	if err != nil || !exists {
 		t.Fatalf("Load(seed) record=%#v exists=%v error=%v", before, exists, err)
 	}
@@ -75,7 +74,7 @@ func TestImageConversationAssetReferencesFailClosedWhenSummaryExceedsLimit(t *te
 	if counting.loadCalls != 1 {
 		t.Fatalf("oversized summary full row loads=%d, want 1", counting.loadCalls)
 	}
-	after, exists, err := rows.Load(context.Background(), ownerID, "oversized-summary-reference")
+	after, exists, err := backend.Load(context.Background(), ownerID, "oversized-summary-reference")
 	if err != nil || !exists || after.StorageVersion != before.StorageVersion {
 		t.Fatalf("oversized summary should not be repeatedly rewritten: before=%#v after=%#v error=%v", before, after, err)
 	}
@@ -85,7 +84,7 @@ func TestImageConversationAssetReferencesContextCancelsBlockedDatabaseScan(t *te
 	backend := newTestStorageBackend(t)
 	blocking := &blockingImageConversationReferenceBackend{
 		Backend:                  backend,
-		ImageConversationBackend: backend.(storage.ImageConversationBackend),
+		ImageConversationBackend: backend,
 		started:                  make(chan struct{}),
 	}
 	history := NewImageConversationHistoryService(blocking)

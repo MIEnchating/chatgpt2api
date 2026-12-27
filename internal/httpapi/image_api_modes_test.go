@@ -175,9 +175,7 @@ func TestAlternateImageModesHonorCountAndPreservePartialSuccess(t *testing.T) {
 				defer upstream.Close()
 				app := newTestApp(t)
 				defer app.Close()
-				if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-					t.Fatal(err)
-				}
+				setTestRelayURL(t, app, upstream.URL)
 				result, err := app.relayImageCreationTask(context.Background(), map[string]any{"model": "custom-image", "api_key": "test-key", "prompt": "draw", "api_mode": mode, "n": 3}, nil, false)
 				wantCalls, wantImages := int32(3), 3
 				if failSecond {

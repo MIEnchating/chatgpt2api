@@ -9,6 +9,8 @@ const uuid = /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i;
 const runID = /^(?:queue-[\da-f-]{36}|[\w-]{21})$/i;
 
 const counter = (value: unknown) => typeof value === "number" && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
+// Buffered chunks can arrive within milliseconds and inflate the apparent stream rate.
+const minOutputSpeedWindowMs = 250;
 
 export function canvasAgentTurnDiagnostic(replies: readonly CanvasAssistantMessage[]) {
   const attempts = replies.flatMap(reply => (reply.modelAttempts || []).map(attempt => ({
@@ -91,7 +93,7 @@ export function canvasAgentTurnUsage(replies: readonly CanvasAssistantMessage[])
     }
     if (attempt.purpose === "turn" && attempt.status === "success") {
       const duration = counter(attempt.outputDurationMs);
-      latestSpeed = outputTokens !== undefined && outputTokens > 0 && duration !== undefined && duration > 0
+      latestSpeed = outputTokens !== undefined && outputTokens > 0 && duration !== undefined && duration >= minOutputSpeedWindowMs
         ? outputTokens * 1000 / duration : undefined;
     }
   }

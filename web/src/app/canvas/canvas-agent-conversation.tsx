@@ -1,3 +1,4 @@
+import { ModelChangeHistory } from "@/components/model-change-notice";
 import { GenerationErrorCopy } from "@/components/generation/generation-error-copy";
 import { CanvasAgentQuestionRecord } from "./canvas-agent-interaction";
 import { CanvasAgentUsage } from "./canvas-agent-usage";
@@ -12,6 +13,7 @@ import { DownloadSimpleIcon as Download } from "@phosphor-icons/react/dist/csr/D
 import { GitBranchIcon as GitBranch } from "@phosphor-icons/react/dist/csr/GitBranch";
 import { PencilSimpleIcon as Pencil } from "@phosphor-icons/react/dist/csr/PencilSimple";
 import { QuotesIcon as Quote } from "@phosphor-icons/react/dist/csr/Quotes";
+import { ArrowUpRightIcon } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { ArrowClockwiseIcon } from "@phosphor-icons/react/dist/csr/ArrowClockwise";
 import { PlayCircleIcon } from "@phosphor-icons/react/dist/csr/PlayCircle";
 import { SparkleIcon as Sparkles } from "@phosphor-icons/react/dist/csr/Sparkle";
@@ -21,7 +23,9 @@ import { Message, MessageContent, MessageFooter, MessageResponse } from "@/compo
 import { MessageScrollerItem } from "@/components/ui/message-scroller";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import { Button } from "@/components/ui/button";
-import { Badge } from "@/components/ui/badge";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { TooltipButton } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,8 +47,8 @@ import type { CanvasAgentTaskGroup } from "./agent/canvas-agent-task-groups";
 import { canvasAgentTaskTimings } from "./agent/canvas-agent-timing";
 import { canvasAgentDisplayTraces, canvasAgentErrorStack, canvasAgentLatestTracePlan, canvasAgentOperationContext, canvasAgentResponsePresentation, canvasAgentTraceIndex } from "./agent/canvas-agent-presentation";
 import { canvasAgentProtocolUserMessageIndex } from "./agent/canvas-agent-message-links";
-import { canvasAgentMessageRunStatus, canvasAgentResultStatusUnknown } from "./agent/canvas-agent-run-state";
-import { CanvasAgentTaskProcess } from "./canvas-agent-task-process";
+import { CANVAS_AGENT_RESULT_UNKNOWN_PREFIX, canvasAgentMessageRunStatus, canvasAgentResultStatusUnknown } from "./agent/canvas-agent-run-state";
+import { CanvasAgentChanges, CanvasAgentTaskProcess } from "./canvas-agent-task-process";
 import { CanvasAgentMessageEditor } from "./canvas-agent-message-editor";
 import { CanvasAgentExecutionTrace } from "./canvas-agent-execution-trace";
 import { CanvasAgentWorkflowProgress } from "./canvas-agent-workflow-run";
@@ -158,12 +162,14 @@ function CanvasAgentConversationContent({ sendingMessageID, onQueryResult, onSav
       <Button variant="outline" size="sm" onClick={() => setNavigation({ source: targetMessageID, firstTaskID: allTasks[visibleEnd]?.id })}>后续回合</Button>
       <Button variant="ghost" size="sm" onClick={() => setNavigation({ source: targetMessageID })}>回到最新</Button>
     </> : null}
-  </div> : null}{taskPresentations.map(({ task, presentation, taskPlan, comparisonSources }) => <CanvasAgentTaskItem sending={task.replies.some(reply => reply.id === sendingMessageID)} comparisonSources={comparisonSources} onQueryResult={onQueryResult} onSaveResult={onSaveResult} onRetryResult={onRetryResult} retryDisabled={retryDisabled} active={active} onAddResultReference={onAddResultReference} onReuseResultPrompt={onReuseResultPrompt} key={task.id} task={task} latestAssistantID={latestAssistantID} run={run} pendingQuestion={pendingQuestion} editingMessageID={editingMessageID} busy={busy} editDisabled={editDisabled} resumable={resumable} onResume={onResume} onChooseMedia={onChooseMedia} onFollowUp={onFollowUp} onRetry={onRetry} onEdit={onEdit} onBranch={onBranch} onQuote={onQuote} onFeedback={onFeedback} inheritedIDs={inheritedIDs} targetMessage={allTasks[targetTaskIndex]?.id === task.id ? targetMessage : undefined} onSaveEdit={onSaveEdit} onCancelEdit={onCancelEdit} nodes={nodes} handleFocusNode={onFocusNode} components={components} renderText={renderTraceText} displayTraces={displayTraces} timings={timings} protocolPresentation={presentation} taskPlan={taskPlan} runStatus={run && run.assistantId === task.replies.at(-1)?.id ? run.status : undefined} />)}</>;
+  </div> : null}
+  {visibleStart === 0 ? <ModelChangeHistory /> : null}
+  {taskPresentations.map(({ task, presentation, taskPlan, comparisonSources }) => <CanvasAgentTaskItem sending={task.replies.some(reply => reply.id === sendingMessageID)} comparisonSources={comparisonSources} onQueryResult={onQueryResult} onSaveResult={onSaveResult} onRetryResult={onRetryResult} retryDisabled={retryDisabled} active={active} onAddResultReference={onAddResultReference} onReuseResultPrompt={onReuseResultPrompt} key={task.id} task={task} latestAssistantID={latestAssistantID} run={run} pendingQuestion={pendingQuestion} editingMessageID={editingMessageID} busy={busy} editDisabled={editDisabled} resumable={resumable} onResume={onResume} onChooseMedia={onChooseMedia} onFollowUp={onFollowUp} onRetry={onRetry} onEdit={onEdit} onBranch={onBranch} onQuote={onQuote} onFeedback={onFeedback} inheritedIDs={inheritedIDs} targetMessage={allTasks[targetTaskIndex]?.id === task.id ? targetMessage : undefined} onSaveEdit={onSaveEdit} onCancelEdit={onCancelEdit} nodes={nodes} handleFocusNode={onFocusNode} components={components} renderText={renderTraceText} displayTraces={displayTraces} timings={timings} protocolPresentation={presentation} taskPlan={taskPlan} runStatus={run && run.assistantId === task.replies.at(-1)?.id ? run.status : undefined} />)}</>;
 
 }
 
 function taskUsesCanvasNodes(task: CanvasAgentTaskGroup, displayTraces: ReadonlyMap<string, CanvasAgentTraceEntry[]>) {
-  if (task.replies.some(message => message.generationReviews?.length || message.deliverableNodeIds?.length || message.canvasChanges?.length)) return true;
+  if (task.replies.some(message => message.generationReviews?.length || message.mediaSubmissions?.length || message.deliverableNodeIds?.length || message.canvasChanges?.length)) return true;
   if ([task.request, ...task.replies].some(message => message?.text.includes("`"))) return true;
   return task.replies.some(reply => (displayTraces.get(reply.id) || []).some(entry => {
     if (entry.type === "text") return entry.text.includes("`");
@@ -295,6 +301,17 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
   const running = status === "running";
   const latestTrace = latest ? displayTraces.get(latest.id)?.at(-1) : undefined;
   const latestAttempt = latest?.modelAttempts?.at(-1);
+  const operations = task.replies.flatMap(reply => displayTraces.get(reply.id) || []).filter(entry => entry.type === "operation");
+  const latestPlanEntry = operations.findLast(entry => entry.kind === "plan" && entry.status === "success");
+  const currentOperation = latest && displayTraces.get(latest.id)?.findLast(entry => entry.type === "operation" && entry.status === "running");
+  const activeTitle = currentOperation?.type === "operation" ? currentOperation.label
+    : latestAttempt?.purpose === "summary" && latestAttempt.status === "running" ? "正在整理上下文"
+    : latestTrace?.type === "reasoning" && latestTrace.isStreaming ? "正在思考"
+    : latest?.text || latestTrace?.type === "text" ? "正在回复" : latest?.activity;
+  const processTitle = running ? activeTitle
+    : status === "waiting" && isLatest && pendingQuestion ? "等待你的回复"
+    : status === "success" && operations.length ? `完成 ${operations.length} 项操作`
+    : status === "error" && latest?.text ? "执行记录" : undefined;
   const streamingReply = active && !sending && isLatest && running && (!latestAttempt || latestAttempt.purpose === "turn" && latestAttempt.status === "running");
   const streamingMessage = streamingReply && (latestAttempt?.status === "running" || !latestTrace || latestTrace.type === "text");
   const streamingTextID = streamingReply && latestTrace?.type === "text" && (!latest?.text || latest.text === latestTrace.text) ? latestTrace.id : undefined;
@@ -310,6 +327,7 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
   ));
   const reviewedNodeIDs = new Set(generationReviews.flatMap(review => review.items.map(item => item.node.id)));
   const conclusion = latest && !running && !task.replies.some((message) => message.trace?.some((entry) => entry.type === "question" && entry.question === latest.text)) && !(isLatest && pendingQuestion === latest.text) ? latest : undefined;
+  const recovery = isLatest && latest && !canvasAgentResultStatusUnknown(latest) && !running && !pendingQuestion && (resumable && onResume || status === "error" || status === "interrupted" || status === "cancelled") ? <div className="flex flex-wrap items-center gap-2" data-agent-retry-actions><Button type="button" size="sm" disabled={busy} onClick={() => resumable && onResume ? onResume() : onRetry(latest)}>{status === "waiting" ? <><PlayCircleIcon /><span>继续未完成任务</span></> : <><ArrowClockwiseIcon /><span>重试</span></>}</Button>{taskPlan?.steps.some(step => step.status === "deferred") && onChooseMedia ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onChooseMedia}><Sparkles />生成暂缓节点</Button> : null}</div> : null;
   const attachTarget = useCallback((element: HTMLDivElement | null) => {
     if (!element) return;
     requestAnimationFrame(() => {
@@ -326,46 +344,73 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
     const errorStack = message.status === "error" ? canvasAgentErrorStack(message.text) : undefined;
     const statusUnknown = message.status === "error" && canvasAgentResultStatusUnknown(message);
     const hideReply = isAssistant && (message.trace?.some((entry) => entry.type === "question" && entry.question === message.text) || pendingQuestion === message.text && message.id === latestAssistantID);
+    const checkpoint = message === task.request && task.request?.agentStateBefore && latest && !running
+      ? <Checkpoint disabled={editDisabled} editing={editingMessageID === task.request.id} onEdit={() => onEdit(message)} /> : null;
+    const compactRequest = !isAssistant && !message.references?.length && message.text.length <= 12 && !message.text.includes("\n");
     const editing = message.id === editingMessageID && onSaveEdit && onCancelEdit;
     return <Message key={message.id} ref={targeted ? attachTarget : undefined} tabIndex={targeted ? -1 : undefined} data-agent-message={message.id} from={isAssistant ? "assistant" : "user"}>
-      <MessageContent className={isAssistant ? "gap-1.5" : "items-end gap-1.5"}>
+      <MessageContent className={cn("gap-1.5", !isAssistant && "items-end", compactRequest && !editing && "@min-[26rem]/agent:flex-row-reverse @min-[26rem]/agent:items-center")}>
       {editing ? <div className="w-full min-w-0"><UserMessageContent active={active} message={message} showText={false} /><CanvasAgentMessageEditor key={message.id} text={message.text} disabled={busy} onSave={(text) => onSaveEdit(message, text)} onCancel={onCancelEdit} /></div> : null}
-      {!editing && message.text && (!hideReply || targeted) ? isAssistant ? <div className="w-full min-w-0 text-sm leading-6">{message.status === "error" ? <ErrorAlert data-agent-status-unknown={statusUnknown || undefined}><AlertTitle>{statusUnknown ? "执行状态待核实" : "执行未完成"}</AlertTitle><AlertDescription className="whitespace-pre-wrap wrap-anywhere leading-6">{errorStack ? message.text.split("\n")[0] : message.text}<GenerationErrorCopy agentID={message.modelAttempts?.at(-1)?.runId || message.id} time={message.processingStartedAt} error={message.text} /></AlertDescription></ErrorAlert> : <AssistantMarkdown components={components} isAnimating={message.id === latest?.id && streamingMessage}>{message.text}</AssistantMarkdown>}{errorStack ? <StackTrace stack={errorStack} /> : null}</div> : <Bubble align="end" variant="muted" className="max-w-[90%]"><BubbleContent><UserMessageContent active={active} message={message} showText /></BubbleContent></Bubble> : null}
-      {!editing && !messageRunning && message.text && !hideReply ? <MessageFooter className="flex-wrap px-0 [&_button]:size-7">{isAssistant && message.status !== "waiting" && !inheritedIDs.has(message.id) ? <CanvasAgentMessageFeedbackControl message={message} disabled={busy} onSave={onFeedback} /> : null}{onQuote ? <Button type="button" size="icon" variant="ghost" aria-label="引用到输入框" data-tooltip="引用到输入框" onMouseDown={event => event.preventDefault()} onClick={event => {
-        const selection = window.getSelection();
-        const messageElement = event.currentTarget.closest("[data-agent-message]");
-        const selected = selection?.anchorNode && selection.focusNode && messageElement?.contains(selection.anchorNode) && messageElement.contains(selection.focusNode) ? selection.toString().trim() : "";
-        onQuote(selected || message.text);
-      }}><Quote /></Button> : null}<CodeBlockCopyButton type="button" size="icon" aria-label="复制消息" data-tooltip="复制消息" value={message.text} />{onBranch && !message.questionAnswerFor ? <Button type="button" size="icon" variant="ghost" aria-label="从这里分支" data-tooltip="从这里分支" disabled={busy || editDisabled} onClick={() => onBranch(message)}><GitBranch /></Button> : null}{!isAssistant && !message.questionAnswerFor && !message.steeringAssistantId ? <Button size="icon" variant="ghost" aria-label="编辑消息" data-tooltip="编辑消息" disabled={editDisabled} onClick={() => onEdit(message)}><Pencil /></Button> : null}{isAssistant && message.status === "success" && !pendingQuestion && message.id === latestAssistantID ? <Button size="icon" variant="ghost" aria-label="重试" data-tooltip="重试" disabled={busy} onClick={() => onRetry(message)}><ArrowClockwiseIcon /></Button> : null}</MessageFooter> : null}
+      {!editing && message.text && (!hideReply || targeted) ? isAssistant ? <div className="w-full min-w-0 text-sm leading-6">
+        {message.status === "error" ? <ErrorAlert data-agent-status-unknown={statusUnknown || undefined}>
+          <AlertTitle>{statusUnknown ? "执行状态待核实" : "执行未完成"}</AlertTitle>
+          <AlertDescription className="whitespace-pre-wrap wrap-anywhere leading-6">
+            {statusUnknown ? message.text.slice(CANVAS_AGENT_RESULT_UNKNOWN_PREFIX.length).trim() : errorStack ? message.text.split("\n")[0] : message.text}
+          </AlertDescription>
+          {message.id === conclusion?.id && recovery ? <div className="mt-2">{recovery}</div> : null}
+        </ErrorAlert> : <AssistantMarkdown components={components} isAnimating={message.id === latest?.id && streamingMessage}>{message.text}</AssistantMarkdown>}
+        {errorStack ? <StackTrace stack={errorStack} /> : null}
+      </div> : <Bubble align="end" variant="muted" className="max-w-[90%]"><BubbleContent><UserMessageContent active={active} message={message} showText /></BubbleContent></Bubble> : null}
+      {!editing && !messageRunning && message.text && !hideReply ? <MessageFooter className={cn("flex-wrap gap-x-2 gap-y-1 px-0", isAssistant ? "w-full justify-between" : "pointer-fine:opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100")}>
+        <div className="flex flex-wrap items-center [&_button:not([data-ai-element=checkpoint])]:size-7">
+          {isAssistant && message.status === "error"
+            ? <GenerationErrorCopy agentID={message.modelAttempts?.at(-1)?.runId || message.id} time={message.processingStartedAt} error={message.text} />
+            : <CodeBlockCopyButton type="button" size="icon" aria-label="复制消息" data-tooltip="复制消息" value={message.text} />}
+          {onQuote ? <Button type="button" size="icon" variant="ghost" aria-label="引用到输入框" data-tooltip="引用到输入框" onMouseDown={event => event.preventDefault()} onClick={event => {
+            const selection = window.getSelection();
+            const messageElement = event.currentTarget.closest("[data-agent-message]");
+            const selected = selection?.anchorNode && selection.focusNode && messageElement?.contains(selection.anchorNode) && messageElement.contains(selection.focusNode) ? selection.toString().trim() : "";
+            onQuote(selected || message.text);
+          }}><Quote /></Button> : null}
+          {isAssistant && message.status === "success" && !pendingQuestion && message.id === latestAssistantID ? <Button size="icon" variant="ghost" aria-label="重试" data-tooltip="重试" disabled={busy} onClick={() => onRetry(message)}><ArrowClockwiseIcon /></Button> : null}
+          {checkpoint || (!isAssistant && !message.questionAnswerFor && !message.steeringAssistantId ? <Button size="icon" variant="ghost" aria-label="编辑消息" data-tooltip="编辑消息" disabled={editDisabled} onClick={() => onEdit(message)}><Pencil /></Button> : null)}
+          <div className={cn("flex items-center", isAssistant && !message.feedback && "pointer-fine:opacity-0 group-hover/message:opacity-100 group-focus-within/message:opacity-100")}>
+            {isAssistant && message.status !== "waiting" && !inheritedIDs.has(message.id) ? <CanvasAgentMessageFeedbackControl message={message} disabled={busy} onSave={onFeedback} /> : null}
+            {onBranch && !message.questionAnswerFor ? <Button type="button" size="icon" variant="ghost" aria-label="从这里分支" data-tooltip="从这里分支" disabled={busy || editDisabled} onClick={() => onBranch(message)}><GitBranch /></Button> : null}
+          </div>
+        </div>
+        {isAssistant && message.id === conclusion?.id ? <CanvasAgentUsage replies={task.replies} /> : null}
+      </MessageFooter> : null}
       </MessageContent>
     </Message>;
   }
-  return <MessageScrollerItem messageId={task.id} scrollAnchor data-agent-task={task.id} className="flex min-w-0 flex-col gap-3">
+  return <MessageScrollerItem messageId={task.id} scrollAnchor data-agent-task={task.id} className="flex min-w-0 flex-col gap-2.5">
     {task.request ? renderMessage(task.request) : null}
     {task.steering?.map(renderMessage)}
     {answered.map(entry => <CanvasAgentQuestionRecord key={entry.id} {...entry} />)}
     {latest && !sending ? <div className="grid min-w-0 gap-2">
       {task.replies.flatMap(message => (message.workflowRuns || []).map(workflow => <CanvasAgentWorkflowProgress key={`${message.id}:${workflow.id}`} run={workflow} onFocus={handleFocusNode} />))}
       <div className="grid min-w-0 gap-1">
-        <CanvasAgentTaskProcess status={status} timing={timings.get(latest.id) || {}}>
+        <CanvasAgentTaskProcess status={status} title={processTitle} timing={timings.get(latest.id) || {}}
+          replies={task.replies} nodes={nodes} onFocus={handleFocusNode} plan={taskPlan}>
           {protocolPresentation.reasoning.filter(summary => !task.replies.some(message => message.trace?.some(entry => entry.type === "reasoning" && entry.text === summary.text))).map(summary => <Reasoning key={summary.id} text={summary.text} />)}
           {task.replies.map(message => {
             const entries = (displayTraces.get(message.id) || []).filter(entry =>
-              !(entry.type === "question" && (entry.answer || entry.cancelled || (isLatest && entry.question === pendingQuestion)))
+              !(entry.type === "operation" && entry.kind === "plan" && entry.status === "success" && taskPlan && entry !== latestPlanEntry)
+              && !(entry.type === "question" && (entry.answer || entry.cancelled || (isLatest && entry.question === pendingQuestion)))
               && !(entry.type === "operation" && (entry.tool?.name === "search_prompts" || entry.tool?.name === "list_generation_tasks"))
               && !(entry.type === "operation" && entry.nodeId && reviewedNodeIDs.has(entry.nodeId) && ["generate", "create"].includes(entry.kind))
               && !(entry.type === "operation" && entry.workflowRunId && message.workflowRuns?.some(run => run.id === entry.workflowRunId))
               && !(message === conclusion && entry.type === "text" && entry.text === message.text));
             const showText = message !== conclusion && message.text && !message.trace?.some(entry => entry.type === "text" && entry.text === message.text || entry.type === "question" && entry.question === message.text) && !(isLatest && pendingQuestion === message.text);
             const active = message === latest && running;
-            if (!entries.length && !showText && !(active && message.activity)) return null;
+            if (!entries.length && !showText) return null;
             return <div key={message.id} data-agent-process-message={message.id} className="min-w-0 space-y-2">
-              <CanvasAgentExecutionTrace entries={entries} nodes={nodes} running={active} streamingTextID={message === latest ? streamingTextID : undefined} activity={message.activity} onFocusNode={handleFocusNode} onUsePrompt={onQuote} renderText={renderText} />
+              <CanvasAgentExecutionTrace entries={entries} nodes={nodes} running={active} streamingTextID={message === latest ? streamingTextID : undefined} onFocusNode={handleFocusNode} onUsePrompt={onQuote} renderText={renderText} />
               {showText ? <div className="text-sm leading-6">{renderText(message.text, message === latest && streamingMessage)}</div> : null}
             </div>;
           })}
         </CanvasAgentTaskProcess>
-        {latest.readOnly ? <div><Badge variant="secondary">仅分析</Badge></div> : null}
       </div>
     </div> : null}
     {resultEntries.map(entry => entry.tool?.name === "list_generation_tasks"
@@ -378,22 +423,24 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
         {deliveries.map(node => <CanvasAgentNodeChip key={node.id} node={node} onFocus={handleFocusNode} />)}
         <CanvasAgentDownloadDeliverables ids={latest?.deliverableNodeIds || []} nodes={nodes} />
       </div> : null}
-      {status === "success" && latest?.followUpActions?.length && onFollowUp ? <div role="group" aria-label="后续动作" className="mt-2 flex flex-wrap gap-2">
-        {latest.followUpActions.map(action => <Button key={`${latest.id}:${action.prompt}`} type="button" size="sm" variant="outline" disabled={busy} onClick={() => onFollowUp(action.prompt)}>{action.title}</Button>)}
+      <CanvasAgentChanges replies={task.replies} nodes={nodes} onFocus={handleFocusNode} />
+      {status === "success" && latest?.followUpActions?.length && onFollowUp ? <div role="group" aria-label="后续动作" className="mt-1 flex flex-wrap gap-2">
+        {latest.followUpActions.map(action => <Button key={`${latest.id}:${action.prompt}`} type="button" size="sm" variant="outline" disabled={busy} onClick={() => onFollowUp(action.prompt)}>{action.title}<ArrowUpRightIcon /></Button>)}
       </div> : null}
     </div> : null}
+    {!conclusion && <CanvasAgentChanges replies={task.replies} nodes={nodes} onFocus={handleFocusNode} />}
     {retryAt && Number.isFinite(Date.parse(retryAt)) ? <p className="text-xs text-muted-foreground" role="status">
       {running ? "预计重试时间" : "最早可继续时间"} · <time dateTime={retryAt}>{new Date(retryAt).toLocaleTimeString("zh-CN")}</time>
     </p> : null}
 
-    {isLatest && latest && !canvasAgentResultStatusUnknown(latest) && !running && !pendingQuestion && (resumable && onResume || status === "error" || status === "interrupted" || status === "cancelled") ? <div className="flex flex-wrap items-center gap-2" data-agent-retry-actions><Button type="button" size="sm" disabled={busy} onClick={() => resumable && onResume ? onResume() : onRetry(latest)}>{status === "waiting" ? <><PlayCircleIcon /><span>继续未完成任务</span></> : <><ArrowClockwiseIcon /><span>重试</span></>}</Button>{taskPlan?.steps.some(step => step.status === "deferred") && onChooseMedia ? <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onChooseMedia}><Sparkles />生成暂缓节点</Button> : null}</div> : null}
+    {status !== "error" || !conclusion?.text ? recovery : null}
     {!running ? movies.map(movie => {
       const project = nodes.find(script => script.script_project?.merged_video_node_id === movie.id)?.script_project;
       return <Suspense key={movie.id} fallback={<LoadingState label="正在加载成片" compact />}><CanvasMovieCard node={movie} historical={!project} outdated={project?.merged_video_outdated} onFocus={handleFocusNode} /></Suspense>;
     }) : null}
-    <CanvasAgentUsage replies={task.replies} />
+    {!conclusion?.text && <CanvasAgentUsage replies={task.replies} />}
     <Sources sources={protocolPresentation.sources} />
-    {task.request?.agentStateBefore && latest && !running ? <Checkpoint disabled={editDisabled} editing={editingMessageID === task.request.id} onEdit={() => onEdit(task.request!)} /> : null}
+    <ModelChangeHistory afterId={task.id} />
   </MessageScrollerItem>;
 }, (prev, next) => prev.sending === next.sending && canvasDocumentValuesEqual(prev.comparisonSources, next.comparisonSources) && prev.onQueryResult === next.onQueryResult && prev.onSaveResult === next.onSaveResult && prev.onRetryResult === next.onRetryResult && prev.retryDisabled === next.retryDisabled && prev.active === next.active && prev.onAddResultReference === next.onAddResultReference && prev.onReuseResultPrompt === next.onReuseResultPrompt && prev.task.id === next.task.id
   && canvasDocumentValuesEqual(prev.task.request, next.task.request)
@@ -421,7 +468,20 @@ const CanvasAgentTaskItem = memo(function CanvasAgentTaskItem({ sending = false,
 
 const UserMessageContent = memo(function UserMessageContent({ message, showText = true, active = true }: { active?: boolean; message: CanvasAssistantMessage; showText?: boolean }) {
   const references = useMemo(() => message.references?.filter((item) => item.source !== "attachment").map(assistantToPromptReference) || [], [message.references]);
-  return <><CanvasAgentAttachments active={active} attachments={message.references?.filter((item) => item.source === "attachment") || []} />{showText ? <CanvasAgentPromptContent active={active} value={message.text} references={references} /> : null}</>;
+  const [expanded, setExpanded] = useState(false);
+  const long = !references.length && (message.text.length > 120 || message.text.split("\n").length > 4);
+  return <>
+    <CanvasAgentAttachments active={active} attachments={message.references?.filter((item) => item.source === "attachment") || []} />
+    {showText && <div className="flex min-w-0 items-start gap-1">
+      <div className={cn("min-w-0", long && !expanded && "line-clamp-3")}>
+        <CanvasAgentPromptContent active={active} value={message.text} references={references} />
+      </div>
+      {long && <TooltipButton size="icon-xs" variant="ghost" tooltip={expanded ? "收起消息" : "展开消息"}
+        aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
+        <CaretRightIcon className={expanded ? "-rotate-90" : "rotate-90"} />
+      </TooltipButton>}
+    </div>}
+  </>;
 });
 
 function CanvasAgentDownloadDeliverables({ ids, nodes }: { ids: string[]; nodes: CanvasNode[] }) {

@@ -52,9 +52,7 @@ func TestGeminiNativeRequestPreservesAdvancedControls(t *testing.T) {
 	defer upstream.Close()
 	app := newTestApp(t)
 	defer app.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatal(err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 	result, err := app.relayImageCreationTask(context.Background(), map[string]any{
 		"api_key": "sk-test", "model": "gemini-nano-banana-3", "prompt": "draw", "size": "16:9", "image_resolution": "8k",
 		"thinking_level": "high", "web_search": true, "image_search": true, "background": "transparent",

@@ -597,7 +597,7 @@ func TestImageGenerationPreferencesArePersonal(t *testing.T) {
 	setRequestAuthCookie(req, "Bearer "+secondToken)
 	res = httptest.NewRecorder()
 	app.Handler().ServeHTTP(res, req)
-	if res.Code != http.StatusOK || !strings.Contains(res.Body.String(), `"default_text_reasoning_effort":"auto"`) || strings.Contains(res.Body.String(), `"stream":true`) || strings.Contains(res.Body.String(), `"response_format_b64_json":true`) || strings.Contains(res.Body.String(), `"codex_cli_compatibility":true`) || strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key"`) {
+	if res.Code != http.StatusOK || strings.Contains(res.Body.String(), `"default_text_reasoning_effort"`) || strings.Contains(res.Body.String(), `"stream":true`) || strings.Contains(res.Body.String(), `"response_format_b64_json":true`) || strings.Contains(res.Body.String(), `"codex_cli_compatibility":true`) || strings.Contains(res.Body.String(), `"default_text_relay_token_names":["text-key"`) {
 		t.Fatalf("second user saw first user's preferences status = %d body = %s", res.Code, res.Body.String())
 	}
 
@@ -891,8 +891,9 @@ func TestCreationTaskRejectsInvalidImageCountBeforeRelayLookup(t *testing.T) {
 		t.Fatalf("CreateSession() error = %v", err)
 	}
 
+	// Exercise the generic count limit independently of the default model's own cap.
 	for _, count := range []string{"0", "16", "1.5", "true"} {
-		req := httptest.NewRequest(http.MethodPost, "/api/creation-tasks/image-generations", strings.NewReader(`{"client_task_id":"invalid-count","prompt":"draw","n":`+count+`}`))
+		req := httptest.NewRequest(http.MethodPost, "/api/creation-tasks/image-generations", strings.NewReader(`{"client_task_id":"invalid-count","model":"gpt-image-1","prompt":"draw","n":`+count+`}`))
 		setRequestAuthCookie(req, "Bearer "+rawKey)
 		res := httptest.NewRecorder()
 		app.Handler().ServeHTTP(res, req)
@@ -957,9 +958,7 @@ func TestProfileRelayKeyReadsNewAPITokenForUserAndGroup(t *testing.T) {
 		})
 	}))
 	defer upstream.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay base URL error = %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 
 	req = httptest.NewRequest(http.MethodGet, "/api/profile/upstream-models?token_name=primary", nil)
 	setRequestAuthCookie(req, "Bearer "+token)
@@ -1065,9 +1064,7 @@ func TestProfileUpstreamModelsDefaultTokenSelection(t *testing.T) {
 				})
 			}))
 			defer upstream.Close()
-			if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-				t.Fatalf("update relay base URL: %v", err)
-			}
+			setTestRelayURL(t, app, upstream.URL)
 
 			_, token := createPasswordUserSession(t, app, "alice", "Password123", "Alice")
 			req := httptest.NewRequest(http.MethodGet, "/api/profile/upstream-models", nil)
@@ -1747,17 +1744,6 @@ func TestWriteWorkflowServiceErrorSeparatesValidationFromStoredDataFailure(t *te
 	}
 }
 
-func TestWorkflowAgentMessagesPreserveReferenceImages(t *testing.T) {
-	messages := service.WorkflowAgentMessages("创建商品海报工作流", []string{"data:image/png;base64,AAAA"})
-	if len(messages) != 2 || util.Clean(messages[0]["content"]) != service.WorkflowAgentSystemPrompt {
-		t.Fatal("workflow schema prompt missing")
-	}
-	parts := util.AsMapSlice(messages[1]["content"])
-	if len(parts) != 2 || !strings.Contains(agentJSONValue(parts[1]), "data:image/png;base64,AAAA") {
-		t.Fatal("reference image lost")
-	}
-}
-
 func TestImageProxyRequiresAuthenticationAndRejectsInvalidURLs(t *testing.T) {
 	app := newTestApp(t)
 	defer app.Close()
@@ -1945,9 +1931,7 @@ func TestRunLoggedChatTaskCreatesAccountUsageTrackerForLogs(t *testing.T) {
 		util.WriteJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"message": "upstream refused chat task"}})
 	}))
 	defer upstream.Close()
-	if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-		t.Fatalf("update relay base URL error = %v", err)
-	}
+	setTestRelayURL(t, app, upstream.URL)
 
 	_, err = app.runLoggedChatTask(context.Background(), service.Identity{ID: "user-1", Role: service.AuthRoleUser, Name: "frontend"}, map[string]any{
 		"model":    "gpt-5",
@@ -4799,11 +4783,6 @@ func TestProfileAssetsAreSyncedPerAccount(t *testing.T) {
 
 func newTestApp(t *testing.T) *App {
 	t.Helper()
-	runtimePath, pathErr := filepath.Abs("../../agent-runtime/worker.mjs")
-	if pathErr != nil {
-		t.Fatal(pathErr)
-	}
-	t.Setenv("AGENT_RUNTIME_PATH", runtimePath)
 	root := t.TempDir()
 	t.Setenv("ROOT_DIR", root)
 	t.Setenv("ADMIN_USERNAME", testAdminUsername)

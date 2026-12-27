@@ -39,6 +39,9 @@ func TestCanvasAgentDelegatedShotDescriptionsPreserveScriptAndMedia(t *testing.T
 		if err := request.BeforeDispatch(); err != nil {
 			return nil, err
 		}
+		if !strings.Contains(agentJSON(request.Messages), "你的分工是分镜") {
+			t.Error("expected storyboard editor")
+		}
 		var input struct {
 			Node struct {
 				Shot CanvasScriptShot `json:"shot"`

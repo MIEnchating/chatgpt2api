@@ -19,7 +19,7 @@ func (w *canvasAgentWorker) admitGoalContinuation(round int) (bool, error) {
 	}
 	if round != w.goalRound+1 || round > w.req.GoalContinuation || w.req.goalRevision == "" || w.readOnly || w.conversation ||
 		w.batchFailed || w.finalBlocked || len(w.sdk.Question) > 0 || len(agentMap(w.state["pendingQuestion"])) > 0 ||
-		w.req.ModelRequestLimit > 0 && w.modelRequests >= w.req.ModelRequestLimit {
+		w.modelRequests >= w.modelRequestLimit() {
 		return false, nil
 	}
 	run := agentMap(w.session["goalRun"])

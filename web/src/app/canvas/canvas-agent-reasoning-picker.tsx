@@ -4,7 +4,7 @@ import { modelEffortLevels, type ModelReasoningEfforts } from "@/lib/reasoning-e
 import type { CanvasAgentConfig } from "./agent/canvas-agent-types";
 
 export function CanvasAgentReasoningPicker({ config, canvasEfforts, model, models, disabled, onChange, onModelChange }: {
-  config: CanvasAgentConfig;
+  config: Pick<CanvasAgentConfig, "modelSettings">;
   canvasEfforts: ModelReasoningEfforts;
   model: string;
   models: { value: string; label: string }[];

@@ -187,7 +187,8 @@ try {
       const metrics = await measure();
       assert.ok(metrics.top >= 5 && metrics.top <= 9, JSON.stringify(metrics));
       assert.equal(metrics.paddingTop, "0px"); assert.equal(metrics.paddingBottom, "0px");
-      if (kind !== "script") assert.ok(metrics.gap >= 3 && metrics.gap <= 5, JSON.stringify(metrics));
+      assert.ok(metrics.gap >= 3 && metrics.gap <= 5, JSON.stringify(metrics));
+      if (kind === "script") await editor.locator("[data-canvas-input-toolbar]").getByRole("button", { name: "上传脚本参考图" }).waitFor();
       if (kind !== "script") {
         const optimize = editor.getByRole("button", { name: "优化提示词", exact: true });
         await optimize.waitFor();
@@ -272,6 +273,10 @@ try {
   if (!process.argv.includes("--text-only")) for (const [kind, fields] of [
     ["group", {}], ["director", {}], ["document", { document_format: "markdown" }],
     ["video", { url: "/fixture.webm" }], ["audio", { url: "/fixture.wav" }],
+    ["video", { url: "/fixture.webm", generation_video_model: "local-video-merge", generation_model: "local-video-merge", prompt: "按分镜合并" }],
+    ["script", { height: 300, prompt: "云层在山间流动", script_project: { step: 2, confirmed: true, assets: [], shots: [
+      { id: "one", seconds: 15, description: "云海", image_prompt: "云", video_prompt: "云海", dialogue: [], asset_ids: [] },
+    ] } }],
     ["image", { url: "/presets/stellar-poster.webp" }], ["panorama", { url: "/presets/stellar-poster.webp" }],
   ]) {
     const { context, page, errors } = await fixture(kind, fields);
@@ -285,6 +290,28 @@ try {
       }
       const bar = await checkActionBar(page, node, kind);
       assert.equal(await node.getAttribute("aria-selected"), "true");
+      const actions = page.locator('[data-toolbar-node-id="target"]');
+      const editor = page.locator("[data-canvas-node-editor]:visible");
+      if (fields.generation_video_model === "local-video-merge") {
+        assert.equal(await page.locator("[data-canvas-node-editor]").count(), 0);
+        for (const name of ["预览", "下载", "存入我的资产"]) await actions.getByRole("button", { name, exact: true }).waitFor();
+        assert.equal(await actions.getByRole("button", { name: "截取视频" }).count(), 0);
+        await actions.getByRole("button", { name: "更多节点操作" }).click();
+        await page.getByRole("menuitem", { name: "截取视频" }).waitFor();
+        assert.equal(await page.getByRole("menuitem", { name: "替换视频" }).count(), 0);
+        await page.keyboard.press("Escape");
+      } else if (kind === "video") {
+        await editor.waitFor();
+        await actions.getByRole("button", { name: "截取视频" }).waitFor();
+      } else if (kind === "script") {
+        const edit = actions.getByRole("button", { name: "编辑故事" });
+        await edit.waitFor();
+        assert.equal(await editor.count(), 0);
+        await edit.click();
+        assert.equal(await editor.getByRole("textbox", { name: "故事描述" }).inputValue(), fields.prompt);
+        await actions.getByRole("button", { name: "收起故事" }).click();
+        await editor.waitFor({ state: "hidden" });
+      }
       await page.setViewportSize({ width: 320, height: 740 });
       assert.equal((await checkActionBar(page, node, kind)).height, bar.height);
       assert.deepEqual(errors, []);

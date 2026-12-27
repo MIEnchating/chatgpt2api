@@ -1,9 +1,24 @@
+import type { ImageGenerationPreferences } from "@/lib/api";
 import type { VideoSettingsValue } from "@/components/generation/video-settings-panel";
 import { videoModelContract } from "@/lib/video-model-contracts";
 import { videoSecondsIsValid, videoSupportsDraft, resolveVideoSeconds, supportsVideoFrameReferences, supportsVideoMultimodalReferences, videoAudioControl, videoDefaultReferenceMode, videoDefaultResolution, videoDefaultSeconds, videoDefaultSize, videoSizeOptions, videoWorkbenchDisplayResolution, videoWorkbenchResolutionOptions, videoWorkbenchSecondsOptions } from "@/lib/video-model-capabilities";
 import type { CanvasNode } from "@/services/api/canvas";
 
-export function canvasVideoParameters(node?: CanvasNode | null, contract = videoModelContract(node?.generation_video_model || "")) {
+export function defaultCanvasVideoParameters(model: string, preferences: ImageGenerationPreferences) {
+  const current = preferences.workbench;
+  const settings = preferences.video_model_settings?.[model] ?? (!current.video_model || current.video_model === model ? current : undefined);
+  return canvasVideoParameters({
+    generation_video_model: model,
+    generation_video_size: settings?.video_size,
+    generation_video_resolution: settings?.video_resolution,
+    generation_video_seconds: settings?.video_seconds ? Number(settings.video_seconds) : undefined,
+    generation_video_parameters: settings?.video_parameters,
+    generation_video_audio: settings?.video_generate_audio,
+    generation_video_watermark: settings?.video_watermark,
+  });
+}
+
+export function canvasVideoParameters(node?: Partial<CanvasNode> | null, contract = videoModelContract(node?.generation_video_model || "")) {
   const model = node?.generation_video_model || "";
   const source = contract ?? model;
   const audio = videoAudioControl(source);

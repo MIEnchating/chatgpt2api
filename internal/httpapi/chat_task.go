@@ -18,7 +18,7 @@ func (a *App) executeChatTaskRequest(ctx context.Context, payload map[string]any
 	if err != nil {
 		return nil, err
 	}
-	path, body, err := protocol.ChatTaskRequest(payload)
+	path, body, err := protocol.ChatTaskRequest(method, payload)
 	if err != nil {
 		return nil, err
 	}

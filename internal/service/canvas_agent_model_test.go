@@ -279,3 +279,30 @@ func TestCanvasAgentPromptAnswersDiscussionWithoutPausingForProductionDetails(t 
 		t.Fatalf("discussion-only requests must receive a direct text answer: %s", prompt)
 	}
 }
+
+func TestCanvasAgentCreativeScenarios(t *testing.T) {
+	for _, tc := range []struct {
+		request    string
+		need, omit []string
+	}{
+		{"把这三份海报文案按系列分组", []string{"ORGANIZE_SKILL", "IMAGE_SKILL"}, []string{"WORKFLOW_SKILL", "VIDEO_SKILL"}},
+		{"把选中的产品文案改短一半", []string{"SCRIPT_SKILL"}, []string{"WORKFLOW_SKILL", "VIDEO_SKILL"}},
+		{"用产品图做一支多镜头宣传片", []string{"WORKFLOW_SKILL", "VIDEO_MULTI_SHOT_SKILL"}, []string{"ORGANIZE_SKILL"}},
+		{"检查画布上还有哪些任务没有完成", nil, []string{"SCRIPT_SKILL", "WORKFLOW_SKILL", "IMAGE_SKILL", "VIDEO_SKILL"}},
+	} {
+		t.Run(tc.request, func(t *testing.T) {
+			w := &canvasAgentWorker{req: CanvasAgentRequest{UserText: tc.request}}
+			p := w.prompt()
+			for _, k := range tc.need {
+				if !strings.Contains(p, agentPrompts[k]) {
+					t.Errorf("missing %s", k)
+				}
+			}
+			for _, k := range tc.omit {
+				if strings.Contains(p, agentPrompts[k]) {
+					t.Errorf("irrelevant %s", k)
+				}
+			}
+		})
+	}
+}

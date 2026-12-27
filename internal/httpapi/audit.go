@@ -29,6 +29,7 @@ type businessLogContextKey struct{}
 type authFailureContextKey struct{}
 
 type auditRequestCapture struct {
+	motion    *motionModelTask
 	args      any
 	truncated bool
 }

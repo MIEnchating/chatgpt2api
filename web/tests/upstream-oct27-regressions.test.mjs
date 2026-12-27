@@ -1,26 +1,11 @@
+import { sourceHandler as callback } from "./source-fixtures.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import ts from "typescript";
 import { canvasTextGenerationPlan } from "../src/app/canvas/canvas-text-generation.ts";
 import { applyCanvasTaskImage } from "../src/app/canvas/canvas-task-results.ts";
 import { canvasGenerationNeedsRecovery, canvasGenerationRecoveryTaskID } from "../src/app/canvas/canvas-generation-context.ts";
 import * as videoModelCapabilities from "../src/lib/video-model-capabilities.ts";
 import { videoModelContract } from "../src/lib/video-model-contracts.ts";
-
-function callback(path, name, context) {
-  const source = ts.createSourceFile(path, readFileSync(new URL(path, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-  let expression;
-  const visit = (node) => {
-    if (ts.isFunctionDeclaration(node) && node.name?.text === name) expression = node.getText(source).replace(/^export /, "");
-    if (ts.isVariableDeclaration(node) && node.name.getText(source) === name) expression = `const ${name} = ${node.initializer.getText(source)};`;
-    ts.forEachChild(node, visit);
-  };
-  visit(source);
-  assert.ok(expression, `Missing ${name}`);
-  const code = ts.transpile(expression.replaceAll("import.meta.url", JSON.stringify(new URL(path, import.meta.url).href)), { target: ts.ScriptTarget.ES2022 });
-  return new Function(...Object.keys(context), `${code}\nreturn ${name};`)(...Object.values(context));
-}
 
 test("text regeneration updates the current node while config nodes create outputs", () => {
   const node = { type: "text", prompt: "Original", composer_content: "Make shorter" };

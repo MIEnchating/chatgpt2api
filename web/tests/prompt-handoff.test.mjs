@@ -12,51 +12,37 @@ function memorySessionStorage() {
   };
 }
 
-test("prompt library handoff preserves references and is consumed once", () => {
+test("library handoff preserves only the chosen text and images, once", () => {
   const previousWindow = globalThis.window;
   globalThis.window = { sessionStorage: memorySessionStorage() };
   try {
-    stagePromptForWorkbench({
-      id: "prompt-1",
-      title: "产品摄影",
-      preview: "https://example.test/preview.png",
-      referenceImageUrls: ["https://example.test/reference.png"],
-      prompt: "studio product photo",
-      author: "author",
-      mode: "edit",
-      category: "摄影",
-      tags: ["产品"],
-      source: "test",
-      sourceLabel: "Test",
-      isNsfw: false,
-    }, "session-a");
-    const prompt = consumePromptForWorkbench("session-a");
-    assert.equal(prompt?.prompt, "studio product photo");
-    assert.deepEqual(prompt?.referenceImageUrls, ["https://example.test/reference.png"]);
-    assert.equal(consumePromptForWorkbench("session-a"), null);
+    const images = ["https://example.test/one.png", "https://example.test/two.png"];
+    for (const selection of [
+      { prompt: "studio product photo", referenceImageUrls: [] },
+      { prompt: "", referenceImageUrls: images },
+      { prompt: "studio product photo", referenceImageUrls: images },
+    ]) {
+      assert.equal(stagePromptForWorkbench(selection, "session-a"), true);
+      assert.deepEqual(consumePromptForWorkbench("session-a"), selection);
+      assert.equal(consumePromptForWorkbench("session-a"), null);
+    }
   } finally {
     globalThis.window = previousWindow;
   }
 });
 
-test("prompt library handoff does not invent a generation mode", () => {
+test("invalid or incomplete image selections do not partially replace draft content", () => {
   const previousWindow = globalThis.window;
   globalThis.window = { sessionStorage: memorySessionStorage() };
   try {
-    stagePromptForWorkbench({
-      id: "prompt-without-mode",
-      title: "无模式提示词",
-      preview: "https://example.test/cover.png",
-      referenceImageUrls: [],
-      prompt: "prompt text",
-      author: "author",
-      category: "摄影",
-      tags: [],
-      source: "test",
-      sourceLabel: "Test",
-      isNsfw: false,
-    }, "session-a");
-    assert.equal(consumePromptForWorkbench("session-a")?.mode, undefined);
+    for (const selection of [
+      { prompt: " ", referenceImageUrls: [] },
+      { prompt: "example", referenceImageUrls: [null] },
+      { prompt: "example", referenceImageUrls: ["image.png", " "] },
+    ]) {
+      stagePromptForWorkbench(selection, "session-a");
+      assert.equal(consumePromptForWorkbench("session-a"), null);
+    }
   } finally {
     globalThis.window = previousWindow;
   }
@@ -66,20 +52,7 @@ test("prompt library handoff cannot cross authenticated sessions", () => {
   const previousWindow = globalThis.window;
   globalThis.window = { sessionStorage: memorySessionStorage() };
   try {
-    stagePromptForWorkbench({
-      id: "private-prompt",
-      title: "账号 A 提示词",
-      preview: "",
-      referenceImageUrls: [],
-      prompt: "account a content",
-      author: "author",
-      category: "摄影",
-      tags: [],
-      source: "test",
-      sourceLabel: "Test",
-      isNsfw: false,
-    }, "session-a");
-
+    stagePromptForWorkbench({ prompt: "private prompt", referenceImageUrls: [] }, "session-a");
     assert.equal(consumePromptForWorkbench("session-b"), null);
     assert.equal(consumePromptForWorkbench("session-a"), null);
   } finally {
@@ -95,7 +68,7 @@ test("prompt handoff reports blocked storage and quota exhaustion to its caller"
       { sessionStorage: { setItem() { throw new DOMException("Storage is full", "QuotaExceededError"); } } },
     ]) {
       globalThis.window = browser;
-      assert.equal(stagePromptForWorkbench({ id: "prompt", title: "Prompt", prompt: "Draw a product" }, "session-a"), false);
+      assert.equal(stagePromptForWorkbench({ prompt: "Draw a product", referenceImageUrls: [] }, "session-a"), false);
     }
   } finally {
     globalThis.window = previousWindow;

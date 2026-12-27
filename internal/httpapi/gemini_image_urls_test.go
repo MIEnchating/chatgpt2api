@@ -80,9 +80,7 @@ func TestRunLoggedGeminiImageTaskLocalizesFileURL(t *testing.T) {
 			app := newTestApp(t)
 			defer app.Close()
 			app.newImageDownloadClient = func(timeout time.Duration) *http.Client { return &http.Client{Timeout: timeout} }
-			if _, err := app.config.Update(map[string]any{"relay_base_url": upstream.URL}); err != nil {
-				t.Fatal(err)
-			}
+			setTestRelayURL(t, app, upstream.URL)
 			identity := service.Identity{ID: "gemini-url-owner", Role: service.AuthRoleUser, Name: "Alice"}
 			result, err := app.runLoggedImageTask(context.Background(), identity, map[string]any{
 				"api_key": "sk-test", "model": "gemini-3.1-flash-image", "prompt": "draw a cat", "n": 1,

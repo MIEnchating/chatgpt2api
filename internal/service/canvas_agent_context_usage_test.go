@@ -141,7 +141,6 @@ func TestCanvasAgentCompactionLeaseBlocksOtherServiceInstances(t *testing.T) {
 
 func exerciseCanvasAgentCompactionLease(t *testing.T, databaseURL string) {
 	t.Helper()
-	t.Setenv("AGENT_RUNTIME_PATH", "../../agent-runtime/worker.mjs")
 	firstBackend, err := storage.NewDatabaseBackend(databaseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -259,6 +258,81 @@ func TestCanvasAgentCompactionLeaseRecoversAfterOwnerExit(t *testing.T) {
 	}
 }
 
+func TestCanvasAgentLeaseRenewalPreservesConcurrentHistory(t *testing.T) {
+	for _, dialect := range []string{"sqlite", "mysql", "postgres"} {
+		t.Run(dialect, func(t *testing.T) {
+			databaseURL := os.Getenv("TEST_CANVAS_" + strings.ToUpper(dialect) + "_DATABASE_URL")
+			if dialect == "sqlite" {
+				databaseURL = "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "renewal.db"))
+			} else if databaseURL == "" {
+				t.Skip("isolated canvas database not configured")
+			}
+			store, err := storage.NewDatabaseBackend(databaseURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = store.Close() })
+			exerciseCanvasAgentLeaseRenewal(t, &countingCanvasDocumentBackend{Backend: store, documents: store, saves: make(map[string]int)})
+		})
+	}
+}
+
+func exerciseCanvasAgentLeaseRenewal(t *testing.T, backend *countingCanvasDocumentBackend) {
+	t.Helper()
+	canvas := NewCanvasDocumentService(backend)
+	owner := "renewing-owner-" + util.NewUUID()
+	doc, err := loadCanvas(canvas, owner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.AgentSessions = json.RawMessage(`[{"id":"session","title":"Before","messages":[]}]`)
+	doc.ActiveAgentSessionID = "session"
+	doc, err = canvas.saveAgent(owner, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := canvas.acquireAgentRunLease(owner, doc.ID, "session")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Pause renewal after it read the old manifest but before committing it.
+	entered, release := make(chan struct{}), make(chan struct{})
+	var paused atomic.Bool
+	backend.failSave = func(name string) error {
+		if name == canvasWorkspaceName(owner) && paused.CompareAndSwap(false, true) {
+			close(entered)
+			<-release
+		}
+		return nil
+	}
+	renewed, saved := make(chan error, 1), make(chan error, 1)
+	go func() { renewed <- canvas.renewAgentRunLease(owner, doc.ID, token) }()
+	select {
+	case <-entered:
+	case err := <-renewed:
+		t.Fatalf("renewal did not reach persistence: %v", err)
+	}
+	doc.AgentSessions = json.RawMessage(`[{"id":"session","title":"After","messages":[]}]`)
+	go func() {
+		_, err := canvas.saveAgentWithLease(owner, doc, token)
+		saved <- err
+	}()
+	select {
+	case err = <-saved:
+		close(release)
+	case <-time.After(150 * time.Millisecond):
+		close(release)
+		err = <-saved
+	}
+	if renewalErr := <-renewed; renewalErr != nil || err != nil {
+		t.Fatalf("renewal=%v save=%v", renewalErr, err)
+	}
+	got, err := canvas.Project(owner, doc.ID)
+	if err != nil || !strings.Contains(string(got.AgentSessions), "After") {
+		t.Fatalf("history lost after renewal: %v, %s", err, got.AgentSessions)
+	}
+}
+
 func TestCanvasAgentRunLeaseFencesExpiredOwner(t *testing.T) {
 	backend := newTestStorageBackend(t)
 	canvas := NewCanvasDocumentService(backend)
@@ -319,7 +393,6 @@ func TestCanvasAgentRunLeaseBlocksOtherServiceInstances(t *testing.T) {
 
 func exerciseCanvasAgentRunLease(t *testing.T, databaseURL string) {
 	t.Helper()
-	t.Setenv("AGENT_RUNTIME_PATH", "../../agent-runtime/worker.mjs")
 	firstBackend, err := storage.NewDatabaseBackend(databaseURL)
 	if err != nil {
 		t.Fatal(err)
@@ -379,10 +452,38 @@ func exerciseCanvasAgentRunLease(t *testing.T, databaseURL string) {
 		close(release)
 		t.Fatalf("second service started a competing model run: %v", err)
 	}
+	changed, stop := second.WatchProgress(identity, doc.ID)
+	defer stop()
+	initial, err := second.Workspace(identity, doc.ID, nil, CanvasHistoryActive)
+	if err != nil || initial.Document.AgentRun == nil || initial.Document.AgentRun.Status != "running" {
+		t.Fatal(err, "no remote run")
+	}
 	close(release)
 	done := agentWait(t, first, identity, doc.ID)
 	if done.AgentRun == nil || done.AgentRun.ID != "first-run" || done.AgentRun.Status != "success" || modelCalls.Load() != 1 {
 		t.Fatalf("run lease did not preserve the first execution: run=%+v modelCalls=%d", done.AgentRun, modelCalls.Load())
+	}
+	deadline := time.After(6 * time.Second)
+	for {
+		select {
+		case <-changed:
+		case <-deadline:
+			t.Fatal("missed remote completion")
+		}
+		current, err := second.Workspace(identity, doc.ID, nil, CanvasHistoryActive)
+		if err != nil || current.Document.AgentRun == nil {
+			t.Fatal(err)
+		}
+		if current.Document.AgentRun.Status == "success" {
+			break
+		}
+	}
+	stop()
+	second.mu.Lock()
+	remaining := len(second.observers)
+	second.mu.Unlock()
+	if remaining != 0 {
+		t.Fatal("leaked observer")
 	}
 	workspace, err := secondCanvas.loadCompactionLeaseWorkspace(identity.ID)
 	if err != nil {
@@ -650,18 +751,17 @@ func TestCanvasAgentSDKPersistsPublicReasoningSummaryDuringModelCall(t *testing.
 	}
 }
 
-func TestCanvasAgentSDKExplicitReasoningAndAutomaticMode(t *testing.T) {
-	for _, effort := range []string{"auto", "low", "medium", "high"} {
+func TestCanvasAgentSDKReasoningMetadata(t *testing.T) {
+	for _, effort := range []string{"", "low", "medium", "high"} {
 		w := memoryWorker(t, nil)
 		w.req.Model, w.req.ReasoningEffort = "gpt-6.1-sol", effort
-		w.req.APIMode, w.req.Reasoning = "responses", true
+		w.req.APIMode, w.req.Reasoning = "responses", effort != ""
 		w.service.model = func(_ context.Context, _ Identity, request AgentModelRequest) (map[string]any, error) {
-			want := effort
-			if want == "auto" {
-				want = ""
-			}
-			if util.Clean(request.Metadata["reasoning_effort"]) != want || request.Metadata["reasoning_enabled"] != nil {
+			if util.Clean(request.Metadata["reasoning_effort"]) != effort || request.Metadata["reasoning_enabled"] != nil {
 				t.Fatalf("incorrect effort metadata: %v", request.Metadata)
+			}
+			if err := request.BeforeDispatch(); err != nil {
+				return nil, err
 			}
 			return agentTurn(), nil
 		}
@@ -675,6 +775,15 @@ func TestCanvasAgentSDKExplicitReasoningAndAutomaticMode(t *testing.T) {
 		w.conversation = false
 		if _, err := w.sdkForwardModel(map[string]any{"summary": true, "messages": []map[string]any{{"role": "user", "content": "summarize"}}}); err != nil {
 			t.Fatal(err)
+		}
+		attempts := util.AsMapSlice(w.assistant()["modelAttempts"])
+		if len(attempts) != 3 {
+			t.Fatal(attempts)
+		}
+		for _, attempt := range attempts {
+			if attempt["model"] != "gpt-6.1-sol" || attempt["reasoningEffort"] != effort || attempt["relay_token_name"] != nil {
+				t.Fatal(attempt)
+			}
 		}
 	}
 }
@@ -734,5 +843,48 @@ func TestCanvasAgentSDKRecordsOutputPhaseOnlyForSuccessfulStreams(t *testing.T) 
 				t.Fatalf("reasoning usage lost: %v", attempts)
 			}
 		}
+	}
+}
+
+func TestCanvasAgentRunLeaseExpiryNotifiesWithoutAnotherWrite(t *testing.T) {
+	s, identity, doc, req := agentFixture(t, nil, nil)
+	doc.AgentRun = &CanvasAgentRun{ID: req.ID, SessionID: req.SessionID, AssistantID: req.AssistantID, Status: "running"}
+	doc, err := s.canvas.saveAgent(identity.ID, doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := s.canvas.acquireAgentRunLease(identity.ID, doc.ID, req.SessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed, stop := s.WatchProgress(identity, doc.ID)
+	defer stop()
+	if initial, err := s.Snapshot(identity, doc.ID); err != nil || initial.AgentRun == nil || initial.AgentRun.Status != "running" {
+		t.Fatal("missing live lease", err)
+	}
+	if err = s.canvas.renewAgentRunLease(identity.ID, doc.ID, token); err != nil {
+		t.Fatal(err)
+	}
+	workspace, err := s.canvas.loadCompactionLeaseWorkspace(identity.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lease := workspace.AgentRunLeases[doc.ID]
+	lease.ExpiresAt = time.Now().Add(1600 * time.Millisecond).UnixMilli()
+	workspace.AgentRunLeases[doc.ID] = lease
+	if err = saveStoredJSONBounded(s.canvas.store, canvasWorkspaceName(identity.ID), workspace); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-changed:
+		if time.Now().UnixMilli() < lease.ExpiresAt {
+			t.Fatal("renewal woke observers")
+		}
+	case <-time.After(6 * time.Second):
+		t.Fatal("missed lease expiry")
+	}
+	after, err := s.Snapshot(identity, doc.ID)
+	if err != nil || after.AgentRun == nil || after.AgentRun.Status != "interrupted" {
+		t.Fatal("expired run not interrupted", err)
 	}
 }

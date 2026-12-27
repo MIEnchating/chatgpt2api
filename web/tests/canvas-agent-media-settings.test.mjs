@@ -118,6 +118,9 @@ test("video tools preserve requested resolution and choose only supported model 
   const resolution = capability.resolutions.at(-1);
   const video = action("generate_video", { size, resolution, seconds: 10, generateAudio: false });
   assert.equal(video.arguments.resolution, resolution);
+  const custom = action("generate_video", { size, videoParameters: [{ name: "seed", value: 0 }, { name: "fixed", value: false }] });
+  const result = resolveCanvasAgentMediaSettings(custom, "seedance2.0-A", { generation_video_parameters: { seed: 42, style: "anime" } });
+  assert.deepEqual(result.parameters.generation_video_parameters, { seed: 0, fixed: false, style: "anime" });
   assert.deepEqual(resolveCanvasAgentMediaSettings(video, "seedance2.0-A", defaults), { ok: true, parameters: { generation_video_size: size, generation_video_resolution: resolution } });
   assert.equal(resolveCanvasAgentMediaSettings(action("generate_video", { size: "not-a-size" }), "seedance2.0-A", defaults).code, "unsupported_video_size");
   const error = resolveCanvasAgentMediaSettings(action("generate_video", { resolution: "99k" }), "seedance2.0-A", defaults);

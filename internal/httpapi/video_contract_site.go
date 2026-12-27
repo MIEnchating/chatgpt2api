@@ -91,6 +91,7 @@ func fetchVideoContractDocumentSources(ctx context.Context, targets []string, cl
 		if err != nil {
 			return "", videoContractImportSource{}, fmt.Errorf("读取第 %d 份文档失败：%w", index+1, err)
 		}
+		text = prepareVideoContractMarkdown(text, &document)
 		site.remainingBytes -= document.documentBytes
 		if site.remainingBytes < 0 {
 			return "", videoContractImportSource{}, errors.New("链接文档总大小不能超过 8 MB，请减少文档地址")
@@ -139,12 +140,12 @@ func fetchVideoContractDocumentSet(ctx context.Context, value string, client vid
 	if loadingShell {
 		// Loading placeholders and navigation are not API documentation.
 		initialContent = ""
-		catalog, err := discoverVideoContractDynamicCatalog(ctx, initial, &remainingBytes, client)
+		body, source, err := discoverVideoContractDynamicDocument(ctx, initial, &remainingBytes, client)
 		if err != nil {
 			return "", videoContractImportSource{}, fmt.Errorf("读取动态文档失败：%w", err)
 		}
-		if catalog {
-			return fetchVideoContractDynamicCatalog(ctx, initial, remainingBytes, client)
+		if body != "" {
+			return body, source, nil
 		}
 	}
 
@@ -274,10 +275,10 @@ func fetchVideoContractURL(ctx context.Context, value string, limit int, client 
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, int64(limit)+1))
 	if err != nil {
-		return fetchedVideoContractDocument{}, errors.New("读取文档内容失败")
+		return fetchedVideoContractDocument{data: data}, errors.New("读取文档内容失败")
 	}
 	if len(data) > limit {
-		return fetchedVideoContractDocument{}, errors.New("链接文档不能超过总大小限制")
+		return fetchedVideoContractDocument{data: data}, errors.New("链接文档不能超过总大小限制")
 	}
 	finalURL := parsed
 	if response.Request != nil && response.Request.URL != nil {

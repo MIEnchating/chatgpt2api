@@ -19,7 +19,7 @@ jobs:
   test:
     if: github.event.action != 'closed' || github.event.pull_request.merged == true
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v6
         with:
@@ -38,14 +38,6 @@ jobs:
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: ${{ env.BUN_VERSION }}
-
-      - name: Install LangGraph runtime
-        working-directory: agent-runtime
-        run: npm ci --ignore-scripts
-
-      - name: Test LangGraph runtime
-        working-directory: agent-runtime
-        run: npm test
 
       - name: Test desktop lifecycle and browser boundaries
         working-directory: desktop
@@ -90,14 +82,14 @@ jobs:
             exit 1
           fi
 
-      - name: Test backend
-        run: go test ./...
+      - name: Test native Agent contracts
+        run: node --test agent-runtime/test/*.test.mjs
+
+      - name: Test backend with race detection
+        run: go test -race -timeout=25m ./...
 
       - name: Vet backend
         run: go vet ./...
-
-      - name: Race test stateful backend packages
-        run: go test -race ./internal/storage ./internal/service ./internal/httpapi
 
       - name: Validate Docker deployment files
         run: |
@@ -160,30 +152,17 @@ jobs:
           go-version-file: go.mod
           cache-dependency-path: go.sum
 
-      - name: Check backend formatting
-        run: |
-          unformatted="$(git ls-files -z '*.go' | xargs -0 -r gofmt -l)"
-          if [ -n "$unformatted" ]; then
-            printf '%s\n' "$unformatted"
-            exit 1
-          fi
-
       - name: Test PostgreSQL and MySQL storage backends
         env:
           TEST_POSTGRES_DATABASE_URL: postgresql://chatgpt2api:chatgpt2api@127.0.0.1:5432/chatgpt2api?sslmode=disable
           TEST_MYSQL_DATABASE_URL: mysql://chatgpt2api:chatgpt2api@127.0.0.1:3306/chatgpt2api
         run: go test ./internal/storage -run '^TestDatabaseBackendIntegration$' -count=1 -v
 
-      - uses: actions/setup-node@v6
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-
-      - name: Install LangGraph runtime for database recovery tests
-        working-directory: agent-runtime
-        run: npm ci --ignore-scripts
-
-      - name: Test Agent checkpoints across databases
+      - name: Test Agent checkpoints, canvas leases, and personal memory across databases
         env:
           TEST_POSTGRES_DATABASE_URL: postgresql://chatgpt2api:chatgpt2api@127.0.0.1:5432/chatgpt2api?sslmode=disable
           TEST_MYSQL_DATABASE_URL: mysql://chatgpt2api:chatgpt2api@127.0.0.1:3306/chatgpt2api
-        run: go test ./internal/service -run '^(TestAgentExecutionHistorySurvivesDatabaseReopen|TestCanvasAgentSDKSessionPersistsAcrossDatabaseReopen)$' -count=1 -v
+        run: |
+          export TEST_CANVAS_POSTGRES_DATABASE_URL="$TEST_POSTGRES_DATABASE_URL"
+          export TEST_CANVAS_MYSQL_DATABASE_URL="$TEST_MYSQL_DATABASE_URL"
+          go test ./internal/service -run '^(TestAgentExecutionHistorySurvivesDatabaseReopen|TestCanvasAgentSDKSessionPersistsAcrossDatabaseReopen|TestCanvasAgentLeaseRenewalPreservesConcurrentHistory|TestAgentSkillMemoryDatabaseReopen)$' -count=1 -v

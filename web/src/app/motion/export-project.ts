@@ -1,7 +1,7 @@
 import { toast } from "sonner";
 import { triggerAssetDownload } from "@/app/assets/asset-media";
-import { getImageBlob } from "@/services/image-storage";
-import type { ProjectImage } from "./project";
+import { mediaExtensions, readProjectAsset } from "./project-media";
+import type { ProjectAsset } from "./project";
 import { createZip } from "@/lib/zip";
 import type { MotionArtifact, MotionBrief } from "@/lib/motion";
 import { motionDimensions } from "@/lib/motion";
@@ -12,7 +12,7 @@ import fonts from "../../../../motion/fonts.css?raw";
 
 const assets = import.meta.glob<string>("../../../../motion/fonts/*", { query: "?url", import: "default" });
 
-export async function exportProject(brief: MotionBrief, artifact: MotionArtifact, images: ProjectImage[] = []) {
+export async function exportProject(brief: MotionBrief, artifact: MotionArtifact, projectAssets: ProjectAsset[] = []) {
   try {
     const remotion = artifact.renderer === "remotion";
     const files = artifact.index ? await Promise.all(Object.entries(assets).map(async ([path, load]) => {
@@ -20,14 +20,26 @@ export async function exportProject(brief: MotionBrief, artifact: MotionArtifact
       if (!response.ok) throw new Error("读取工程字体失败");
       return { name: "fonts/" + path.split("/").pop(), data: await response.blob() };
     })) : [];
+    const images = projectAssets.filter(asset => !asset.kind || asset.kind === "image");
     const formats = artifact.image_formats ?? [];
     if (formats.length !== images.length) throw new Error("工程素材数量不匹配");
     for (const [i, image] of images.entries()) {
       const format = formats[i];
       if (!["png", "jpeg", "webp"].includes(format)) throw new Error("工程图片格式无效");
-      const data = await getImageBlob("server:" + image.id);
-      if (!data) throw new Error(`无法读取图${i + 1}，请检查原图是否已删除`);
+      const data = await readProjectAsset(image);
       files.push({ name: (artifact.index && remotion ? "public/" : "") + `image-${i + 1}.${format}`, data });
+    }
+    const imageNames = files.map(file => file.name);
+    const media = [];
+    const counts = { video: 0, audio: 0 };
+    for (const asset of projectAssets) {
+      const { kind } = asset;
+      if (kind !== "video" && kind !== "audio") continue;
+      const ext = mediaExtensions[asset.mimeType];
+      if (typeof ext !== "string") throw new Error("工程媒体格式无效");
+      const name = `${kind}-${++counts[kind]}.${ext}`;
+      files.push({ name, data: await readProjectAsset(asset) });
+      media.push({ name, kind, hasAudio: asset.hasAudio });
     }
     const index = remotion ? artifact.index : artifact.index?.replace('src="gsap.js"', 'src="node_modules/gsap/dist/gsap.min.js"')
       .replace('src="three.js"', 'src="node_modules/three/build/three.min.js"').replace('src="sound.wav"', 'src="sound.mp3"');
@@ -47,7 +59,7 @@ export async function exportProject(brief: MotionBrief, artifact: MotionArtifact
     const settings = {
       ...motionDimensions({ ...brief, options: { fps: brief.fps } }), renderer: artifact.renderer,
       fps: brief.fps, audio: brief.audio, seconds: brief.seconds, names: entries.map(entry => entry.name),
-      assets: files.map(file => file.name),
+      assets: imageNames, media,
     };
     const runtime = index ? undefined : await fetch("/motion-sandbox.html");
     if (runtime && !runtime.ok) throw new Error("无法读取浏览器绘制环境");
@@ -66,7 +78,7 @@ export async function exportProject(brief: MotionBrief, artifact: MotionArtifact
           .replace('import { openFilm } from "./film-sandbox.js";', () => sandbox)
           .replace('import worker from "virtual:film-worker";', () => "const worker = " + JSON.stringify(worker).replaceAll("<", "\\u003c") + ";")
           .replace("PROJECT_SETTINGS", () => JSON.stringify(settings).replaceAll("<", "\\u003c")) },
-        { name: "README.md", data: "解压后使用新版 Chrome 或 Edge 打开 index.html，选择同一目录里的源码和图片即可离线播放。\n\n工程在隔离的浏览器 Worker 中使用 OffscreenCanvas 绘制。入口为 main.js 的 draw(t) 或 Film.jsx 的 drawFrame(frame)，不支持 DOM 和 JSX 标签。有声工程由 score.js 合成双声道声音。\n" },
+        { name: "README.md", data: "解压后使用新版 Chrome 或 Edge 打开 index.html，选择同一目录里的源码和全部素材即可离线播放。\n\n工程在隔离的浏览器 Worker 中使用 OffscreenCanvas 绘制。入口为 main.js 的 draw(t) 或 Film.jsx 的 drawFrame(frame)，不支持 DOM 和 JSX 标签。绘制函数可用 await videoFrame(0, t) 获取视频 1 在第 t 秒的画面。有声工程在 score.js 的 compose 中用 mixAudio(\"audio\", 0, {start: 0, offset: 0, volume: 0.5}) 混入音频 1，视频原声使用 \"video\"。\n" },
       ]),
     ]);
     const url = URL.createObjectURL(blob);

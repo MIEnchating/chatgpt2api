@@ -410,17 +410,7 @@ func TestImageTaskServiceAuthorizesMediaResultsByTaskOwner(t *testing.T) {
 }
 
 func TestImageTaskServiceMediaAccessObservesRemoteTaskDeletion(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "media-deletion.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	const resultURL = "/videos/private.mp4"
 	now := util.NowISO()
 	if err := backendA.SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{{
@@ -870,17 +860,7 @@ func TestImageTaskServiceDoesNotPersistRawMaskData(t *testing.T) {
 }
 
 func TestImageTaskServiceMergesConcurrentDatabaseDocumentUpdates(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-tasks.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	serviceA := newImageTaskService(backendA, nil, nil, nil, func() int { return 30 })
 	serviceB := newImageTaskService(backendB, nil, nil, nil, func() int { return 30 })
@@ -895,7 +875,7 @@ func TestImageTaskServiceMergesConcurrentDatabaseDocumentUpdates(t *testing.T) {
 
 	serviceA.mu.Lock()
 	serviceA.tasks[taskKey("owner", "task-a")] = newTask("task-a")
-	err = serviceA.saveLocked()
+	err := serviceA.saveLocked()
 	serviceA.mu.Unlock()
 	if err != nil {
 		t.Fatalf("service A saveLocked() error = %v", err)
@@ -923,17 +903,7 @@ func TestImageTaskServiceMergesConcurrentDatabaseDocumentUpdates(t *testing.T) {
 }
 
 func TestImageTaskServiceClaimsDuplicateTaskAcrossDatabaseInstances(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-idempotency.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	started := make(chan string, 2)
 	release := make(chan struct{})
@@ -980,17 +950,7 @@ func TestImageTaskServiceClaimsDuplicateTaskAcrossDatabaseInstances(t *testing.T
 }
 
 func TestImageTaskServicePropagatesCancellationAcrossDatabaseInstances(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-cancellation.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	started := make(chan struct{})
 	stopped := make(chan struct{})
@@ -1075,8 +1035,8 @@ func (s *pausedImageTaskObserver) ObserveJSONDocument(ctx context.Context, name,
 func TestImageTaskMonitorRechecksCancellationForWorkerRegisteredDuringObservation(t *testing.T) {
 	backend := newTestStorageBackend(t)
 	store := &pausedImageTaskObserver{
-		JSONDocumentBackend:  jsonDocumentStoreFromBackend(backend),
-		JSONDocumentObserver: backend.(storage.JSONDocumentObserver),
+		JSONDocumentBackend:  backend,
+		JSONDocumentObserver: backend,
 		captured:             make(chan struct{}),
 		resume:               make(chan struct{}),
 	}
@@ -1116,7 +1076,7 @@ func TestImageTaskMonitorRechecksCancellationForWorkerRegisteredDuringObservatio
 }
 
 func TestImageTaskMonitorDoesNotCancelTaskCreatedAfterSnapshotRead(t *testing.T) {
-	store := &pausedImageTaskSnapshotStore{JSONDocumentBackend: jsonDocumentStoreFromBackend(newTestStorageBackend(t)), captured: make(chan struct{}), resume: make(chan struct{}), nextRead: make(chan struct{})}
+	store := &pausedImageTaskSnapshotStore{JSONDocumentBackend: newTestStorageBackend(t), captured: make(chan struct{}), resume: make(chan struct{}), nextRead: make(chan struct{})}
 	started, cancelled, finish := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	handler := func(ctx context.Context, _ Identity, _ map[string]any) (map[string]any, error) {
 		close(started)
@@ -1171,36 +1131,31 @@ func TestImageTaskMonitorDoesNotCancelTaskCreatedAfterSnapshotRead(t *testing.T)
 	waitForTaskStatus(t, svc, identity, "new-model-turn", TaskStatusSuccess)
 }
 
+func seedImageTask(t *testing.T, service *ImageTaskService, identity Identity, id, status string) string {
+	t.Helper()
+	key := taskKey(ownerID(identity), id)
+	now := util.NowISO()
+	service.mu.Lock()
+	defer service.mu.Unlock()
+	service.tasks[key] = map[string]any{
+		"id": id, "owner_id": ownerID(identity), "status": status,
+		"mode": "chat", "model": "gpt-image-2", "count": 1, "revision": 1,
+		"created_at": now, "updated_at": now,
+	}
+	if err := service.saveLocked(); err != nil {
+		t.Fatalf("seed task save error = %v", err)
+	}
+	return key
+}
+
 func TestImageTaskServiceActivationFailsClosedWhenRefreshCannotObserveRemoteCancellation(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "activation-refresh-failure.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	storeA := &flakyImageTaskLoadStore{JSONDocumentBackend: backendA}
 	serviceA := newImageTaskService(storeA, nil, nil, nil, func() int { return 30 })
 	t.Cleanup(func() { _ = serviceA.Close() })
 	identity := Identity{ID: "activation-refresh-owner", Role: AuthRoleUser}
-	key := taskKey(ownerID(identity), "activation-refresh-task")
-	now := util.NowISO()
-	serviceA.mu.Lock()
-	serviceA.tasks[key] = map[string]any{
-		"id": "activation-refresh-task", "owner_id": ownerID(identity), "status": TaskStatusQueued,
-		"mode": "chat", "model": "gpt-image-2", "count": 1, "revision": 1,
-		"created_at": now, "updated_at": now,
-	}
-	err = serviceA.saveLocked()
-	serviceA.mu.Unlock()
-	if err != nil {
-		t.Fatalf("seed task save error = %v", err)
-	}
+	key := seedImageTask(t, serviceA, identity, "activation-refresh-task", TaskStatusQueued)
 
 	serviceB := newImageTaskService(backendB, nil, nil, nil, func() int { return 30 })
 	t.Cleanup(func() { _ = serviceB.Close() })
@@ -1220,27 +1175,11 @@ func TestImageTaskServiceActivationFailsClosedWhenRefreshCannotObserveRemoteCanc
 
 func TestImageTaskServiceActivationSaveFailureRestoresQueuedState(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	store := &flakyImageTaskDocumentStore{JSONDocumentBackend: documentStore}
+	store := &flakyImageTaskDocumentStore{JSONDocumentBackend: backend}
 	service := newImageTaskService(store, nil, nil, nil, func() int { return 30 })
 	t.Cleanup(func() { _ = service.Close() })
 	identity := Identity{ID: "activation-save-owner", Role: AuthRoleUser}
-	key := taskKey(ownerID(identity), "activation-save-task")
-	now := util.NowISO()
-	service.mu.Lock()
-	service.tasks[key] = map[string]any{
-		"id": "activation-save-task", "owner_id": ownerID(identity), "status": TaskStatusQueued,
-		"mode": "chat", "model": "gpt-image-2", "count": 1, "revision": 1,
-		"created_at": now, "updated_at": now,
-	}
-	err := service.saveLocked()
-	service.mu.Unlock()
-	if err != nil {
-		t.Fatalf("seed task save error = %v", err)
-	}
+	key := seedImageTask(t, service, identity, "activation-save-task", TaskStatusQueued)
 
 	store.FailNextSaves(1)
 	active, activationErr := service.ensureTaskRunning(key)
@@ -1257,39 +1196,17 @@ func TestImageTaskServiceActivationSaveFailureRestoresQueuedState(t *testing.T) 
 		t.Fatalf("task status after failed activation save = %q, want queued", status)
 	}
 	waitForImageTaskSaveCalls(t, store, 3)
-	waitForPersistedImageTaskStatus(t, documentStore, "activation-save-task", TaskStatusQueued)
+	waitForPersistedImageTaskStatus(t, backend, "activation-save-task", TaskStatusQueued)
 }
 
 func TestImageTaskServiceTerminalUpdateDoesNotOverrideRemoteCancellationAfterRefreshFailure(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "terminal-refresh-failure.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	storeA := &flakyImageTaskLoadStore{JSONDocumentBackend: backendA}
 	serviceA := newImageTaskService(storeA, nil, nil, nil, func() int { return 30 })
 	t.Cleanup(func() { _ = serviceA.Close() })
 	identity := Identity{ID: "terminal-refresh-owner", Role: AuthRoleUser}
-	key := taskKey(ownerID(identity), "terminal-refresh-task")
-	now := util.NowISO()
-	serviceA.mu.Lock()
-	serviceA.tasks[key] = map[string]any{
-		"id": "terminal-refresh-task", "owner_id": ownerID(identity), "status": TaskStatusRunning,
-		"mode": "chat", "model": "gpt-image-2", "count": 1, "revision": 1,
-		"created_at": now, "updated_at": now,
-	}
-	err = serviceA.saveLocked()
-	serviceA.mu.Unlock()
-	if err != nil {
-		t.Fatalf("seed task save error = %v", err)
-	}
+	key := seedImageTask(t, serviceA, identity, "terminal-refresh-task", TaskStatusRunning)
 
 	serviceB := newImageTaskService(backendB, nil, nil, nil, func() int { return 30 })
 	t.Cleanup(func() { _ = serviceB.Close() })
@@ -1507,11 +1424,7 @@ func TestImageTaskServiceKeepsPreviewRunningAndProtectsCompletedOutput(t *testin
 	finalPublished := make(chan struct{})
 	finish := make(chan struct{})
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
-		acquire, ok := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
-		if !ok {
-			return nil, errors.New("image output slot acquirer missing")
-		}
-		release, err := acquire(ctx, 0)
+		release, err := acquireFirstImageOutputSlot(ctx, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -1578,21 +1491,13 @@ func TestImageTaskServiceKeepsPreviewRunningAndProtectsCompletedOutput(t *testin
 
 func TestImageTaskServiceMergesPartialSlotsAndDefersPartialPersistence(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	store := &countingImageTaskDocumentStore{JSONDocumentBackend: documentStore}
+	store := &countingImageTaskDocumentStore{JSONDocumentBackend: backend}
 	partialsPublished := make(chan struct{})
 	finish := make(chan struct{})
 	var finishOnce sync.Once
 	defer finishOnce.Do(func() { close(finish) })
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
-		acquire, ok := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
-		if !ok {
-			return nil, errors.New("image output slot acquirer missing")
-		}
-		release, err := acquire(ctx, 0)
+		release, err := acquireFirstImageOutputSlot(ctx, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -1672,7 +1577,7 @@ func TestImageTaskServiceMergesPartialSlotsAndDefersPartialPersistence(t *testin
 			t.Fatalf("persisted running task contains non-running output status: %#v", persistedTasks[0])
 		}
 	}
-	observerService := newImageTaskService(documentStore, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
+	observerService := newImageTaskService(backend, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
 	observedTask := observerService.ListTasks(identity, []string{"task-union"})["items"].([]map[string]any)[0]
 	if observedTask["status"] != TaskStatusRunning {
 		t.Fatalf("a second service interrupted an active task: %#v", observedTask)
@@ -2025,8 +1930,7 @@ func TestImageTaskServiceRequestWideSlotCountsEveryRequestedImage(t *testing.T) 
 	started := make(chan struct{})
 	finish := make(chan struct{})
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
-		acquire := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
-		release, err := acquire(ctx, 0)
+		release, err := acquireFirstImageOutputSlot(ctx, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -2112,18 +2016,10 @@ func TestImageTaskServiceCancelsRunningTask(t *testing.T) {
 
 func TestImageTaskServiceCancellationPreservesCompletedOutputsAfterReload(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
 	partialPublished := make(chan struct{})
 	handlerDone := make(chan struct{})
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
-		acquire, ok := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
-		if !ok {
-			return nil, errors.New("image output slot acquirer missing")
-		}
-		release, err := acquire(ctx, 0)
+		release, err := acquireFirstImageOutputSlot(ctx, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -2141,7 +2037,7 @@ func TestImageTaskServiceCancellationPreservesCompletedOutputsAfterReload(t *tes
 		close(handlerDone)
 		return nil, ctx.Err()
 	}
-	svc := newImageTaskService(documentStore, handler, handler, handler, func() int { return 30 })
+	svc := newImageTaskService(backend, handler, handler, handler, func() int { return 30 })
 	identity := Identity{ID: "partial-cancel", Name: "Alice", Role: AuthRoleUser}
 
 	if _, err := svc.SubmitGeneration(context.Background(), identity, "task-partial-cancel", "draw", "gpt-image-2", "1024x1024", "high", "https://base.test", 2); err != nil {
@@ -2166,7 +2062,7 @@ func TestImageTaskServiceCancellationPreservesCompletedOutputsAfterReload(t *tes
 		t.Fatal("task handler did not stop after cancellation")
 	}
 
-	reloaded := newImageTaskService(documentStore, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
+	reloaded := newImageTaskService(backend, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
 	items := reloaded.ListTasks(identity, []string{"task-partial-cancel"})["items"].([]map[string]any)
 	if len(items) != 1 {
 		t.Fatalf("reloaded cancelled task missing: %#v", items)
@@ -2282,9 +2178,8 @@ func TestImageTaskServiceHonorsVideoContractTimeout(t *testing.T) {
 
 func TestImageTaskServiceReloadPreservesVideoRecoveryTimeout(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documents := backend.(storage.JSONDocumentBackend)
 	updatedAt := time.Now().UTC().Add(-10 * time.Minute).Format(time.RFC3339Nano)
-	if err := documents.SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{{
+	if err := backend.SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{{
 		"id": "long-video", "owner_id": "owner", "mode": "video", "status": TaskStatusRunning,
 		"created_at": updatedAt, "updated_at": updatedAt, "revision": 1,
 		VideoTaskTimeoutSecondsPayloadKey: 1800,
@@ -2310,7 +2205,7 @@ func TestImageTaskServiceReloadPreservesVideoRecoveryTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := documents.LoadJSONDocument("image_tasks.json")
+	raw, err := backend.LoadJSONDocument("image_tasks.json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -2322,8 +2217,7 @@ func TestImageTaskServiceReloadPreservesVideoRecoveryTimeout(t *testing.T) {
 
 func TestImageTaskServiceReloadPreservesPublicImageToolOptions(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documents := backend.(storage.JSONDocumentBackend)
-	if err := documents.SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{{
+	if err := backend.SaveJSONDocument("image_tasks.json", map[string]any{"tasks": []map[string]any{{
 		"id": "image-options", "owner_id": "owner", "mode": "generate", "status": TaskStatusSuccess,
 		"created_at": util.NowISO(), "updated_at": util.NowISO(), "revision": 1,
 		"stream": true, "partial_images": 0, "moderation": "low",
@@ -2399,11 +2293,7 @@ func TestImageTaskServiceRestoresUnfinishedTasksAsErrors(t *testing.T) {
 		{"id": "queued", "owner_id": "alice", "status": TaskStatusQueued, "mode": "generate", "created_at": "2026-01-01 00:00:00", "updated_at": "2026-01-01 00:00:00"},
 		{"id": "running", "owner_id": "alice", "status": TaskStatusRunning, "mode": "edit", "created_at": "2026-01-01 00:00:00", "updated_at": "2026-01-01 00:00:00"},
 	}}
-	store, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	if err := store.SaveJSONDocument("image_tasks.json", raw); err != nil {
+	if err := backend.SaveJSONDocument("image_tasks.json", raw); err != nil {
 		t.Fatalf("SaveJSONDocument() error = %v", err)
 	}
 
@@ -2431,10 +2321,6 @@ func TestImageTaskServiceRestoresUnfinishedTasksAsErrors(t *testing.T) {
 
 func TestImageTaskServiceRunningTransitionIsAtomicAndPreservesTerminalSlots(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
 	started := make(chan struct{})
 	handlerDone := make(chan struct{})
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
@@ -2477,7 +2363,7 @@ func TestImageTaskServiceRunningTransitionIsAtomicAndPreservesTerminalSlots(t *t
 	if _, err := time.Parse(time.RFC3339Nano, util.Clean(item["updated_at"])); err != nil {
 		t.Fatalf("running updated_at is not RFC3339Nano: %#v", item["updated_at"])
 	}
-	persisted, err := documentStore.LoadJSONDocument("image_tasks.json")
+	persisted, err := backend.LoadJSONDocument("image_tasks.json")
 	if err != nil {
 		t.Fatalf("LoadJSONDocument() error = %v", err)
 	}
@@ -2540,11 +2426,7 @@ func TestImageTaskServiceCanMarkWholeImageRequestRunning(t *testing.T) {
 
 func TestImageTaskServiceDoesNotStartHandlerWhenInitialPersistenceFails(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	store := &flakyImageTaskDocumentStore{JSONDocumentBackend: documentStore}
+	store := &flakyImageTaskDocumentStore{JSONDocumentBackend: backend}
 	store.FailNextSaves(1)
 	handlerCalls := make(chan struct{}, 1)
 	handler := func(context.Context, Identity, map[string]any) (map[string]any, error) {
@@ -2573,7 +2455,7 @@ func TestImageTaskServiceDoesNotStartHandlerWhenInitialPersistenceFails(t *testi
 		t.Fatalf("failed submission was not rolled back: tasks=%d cancels=%d submit_times=%d", taskCount, cancelCount, submitTimeCount)
 	}
 	waitForImageTaskSaveCalls(t, store, 2)
-	persisted, loadErr := documentStore.LoadJSONDocument("image_tasks.json")
+	persisted, loadErr := backend.LoadJSONDocument("image_tasks.json")
 	if loadErr != nil {
 		t.Fatalf("LoadJSONDocument() error = %v", loadErr)
 	}
@@ -2584,10 +2466,6 @@ func TestImageTaskServiceDoesNotStartHandlerWhenInitialPersistenceFails(t *testi
 
 func TestImageTaskServiceRetriesInitialLoadWithoutOverwritingStoredTasks(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
 	identity := Identity{ID: "load-retry-owner", Name: "Alice", Role: AuthRoleUser}
 	stored := map[string]any{
 		"tasks": []map[string]any{{
@@ -2603,10 +2481,10 @@ func TestImageTaskServiceRetriesInitialLoadWithoutOverwritingStoredTasks(t *test
 			"data":       []map[string]any{{"url": "https://example.test/stored.png"}},
 		}},
 	}
-	if err := documentStore.SaveJSONDocument("image_tasks.json", stored); err != nil {
+	if err := backend.SaveJSONDocument("image_tasks.json", stored); err != nil {
 		t.Fatalf("SaveJSONDocument() error = %v", err)
 	}
-	store := &flakyImageTaskLoadStore{JSONDocumentBackend: documentStore, failNext: 2}
+	store := &flakyImageTaskLoadStore{JSONDocumentBackend: backend, failNext: 2}
 	handlerCalls := make(chan struct{}, 1)
 	handler := func(context.Context, Identity, map[string]any) (map[string]any, error) {
 		handlerCalls <- struct{}{}
@@ -2624,7 +2502,7 @@ func TestImageTaskServiceRetriesInitialLoadWithoutOverwritingStoredTasks(t *test
 		t.Fatal("handler ran before stored tasks were loaded")
 	case <-time.After(100 * time.Millisecond):
 	}
-	persisted, err := documentStore.LoadJSONDocument("image_tasks.json")
+	persisted, err := backend.LoadJSONDocument("image_tasks.json")
 	if err != nil {
 		t.Fatalf("LoadJSONDocument() error = %v", err)
 	}
@@ -2648,20 +2526,12 @@ func TestImageTaskServiceRetriesInitialLoadWithoutOverwritingStoredTasks(t *test
 
 func TestImageTaskServiceRetriesFailedTerminalPersistence(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	store := &flakyImageTaskDocumentStore{JSONDocumentBackend: documentStore}
+	store := &flakyImageTaskDocumentStore{JSONDocumentBackend: backend}
 	started := make(chan struct{})
 	finish := make(chan struct{})
 	completionReleased := make(chan string, 1)
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
-		acquire, ok := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
-		if !ok {
-			return nil, errors.New("image output slot acquirer missing")
-		}
-		release, err := acquire(ctx, 0)
+		release, err := acquireFirstImageOutputSlot(ctx, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -2674,7 +2544,7 @@ func TestImageTaskServiceRetriesFailedTerminalPersistence(t *testing.T) {
 		}
 		payload[ImageOutputCompletionReleasePayloadKey] = func() {
 			status := ""
-			persisted, err := documentStore.LoadJSONDocument("image_tasks.json")
+			persisted, err := backend.LoadJSONDocument("image_tasks.json")
 			if err == nil {
 				for _, task := range util.AsMapSlice(util.StringMap(persisted)["tasks"]) {
 					if util.Clean(task["id"]) == "task-terminal-retry" {
@@ -2709,7 +2579,7 @@ func TestImageTaskServiceRetriesFailedTerminalPersistence(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("timed out waiting for completion lease release")
 	}
-	waitForPersistedImageTaskStatus(t, documentStore, "task-terminal-retry", TaskStatusSuccess)
+	waitForPersistedImageTaskStatus(t, backend, "task-terminal-retry", TaskStatusSuccess)
 	if failures := store.FailureCount(); failures != 1 {
 		t.Fatalf("injected terminal save failures = %d, want 1", failures)
 	}
@@ -2720,19 +2590,11 @@ func TestImageTaskServiceRetriesFailedTerminalPersistence(t *testing.T) {
 
 func TestImageTaskServiceCloseCancelsAndWaitsForActiveTask(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	store := &countingImageTaskDocumentStore{JSONDocumentBackend: documentStore}
+	store := &countingImageTaskDocumentStore{JSONDocumentBackend: backend}
 	started := make(chan struct{})
 	stopped := make(chan struct{})
 	handler := func(ctx context.Context, identity Identity, payload map[string]any) (map[string]any, error) {
-		acquire, ok := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
-		if !ok {
-			return nil, errors.New("image output slot acquirer missing")
-		}
-		release, err := acquire(ctx, 0)
+		release, err := acquireFirstImageOutputSlot(ctx, payload)
 		if err != nil {
 			return nil, err
 		}
@@ -2777,7 +2639,7 @@ func TestImageTaskServiceCloseCancelsAndWaitsForActiveTask(t *testing.T) {
 	if _, err := svc.ListTasksWithError(identity, []string{"task-close"}); !errors.Is(err, ErrImageTaskServiceClosed) {
 		t.Fatalf("ListTasksWithError() after Close() error = %v, want closed service", err)
 	}
-	waitForPersistedImageTaskStatus(t, documentStore, "task-close", TaskStatusCancelled)
+	waitForPersistedImageTaskStatus(t, backend, "task-close", TaskStatusCancelled)
 	if _, err := svc.SubmitGeneration(context.Background(), identity, "task-after-close", "draw", "gpt-image-2", "1024x1024", "high", "https://base.test", 1); err == nil || !strings.Contains(err.Error(), "service is closed") {
 		t.Fatalf("submission after Close() error = %v, want closed service error", err)
 	}
@@ -2833,11 +2695,7 @@ func TestImageTaskServiceRejectsStorageOperationsAfterClose(t *testing.T) {
 
 func TestImageTaskServiceCloseStopsPermanentPersistenceRetry(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	store := &failingImageTaskDocumentStore{JSONDocumentBackend: documentStore}
+	store := &failingImageTaskDocumentStore{JSONDocumentBackend: backend}
 	svc := newImageTaskService(store, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
 	svc.mu.Lock()
 	svc.tasks["retry-close:task-retry-close"] = map[string]any{
@@ -2901,11 +2759,7 @@ func TestImageTaskServiceCloseStopsPermanentPersistenceRetry(t *testing.T) {
 
 func TestImageTaskServiceDoesNotPersistTerminalPreviewBase64(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	documentStore, ok := backend.(storage.JSONDocumentBackend)
-	if !ok {
-		t.Fatalf("storage backend %T does not implement JSONDocumentBackend", backend)
-	}
-	svc := newImageTaskService(documentStore, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
+	svc := newImageTaskService(backend, failingImageTaskHandler, failingImageTaskHandler, failingImageTaskHandler, func() int { return 30 })
 	svc.mu.Lock()
 	svc.tasks["preview-owner:preview-task"] = map[string]any{
 		"id":         "preview-task",
@@ -2925,7 +2779,7 @@ func TestImageTaskServiceDoesNotPersistTerminalPreviewBase64(t *testing.T) {
 		t.Fatalf("saveLocked() error = %v", err)
 	}
 
-	persisted, err := documentStore.LoadJSONDocument("image_tasks.json")
+	persisted, err := backend.LoadJSONDocument("image_tasks.json")
 	if err != nil {
 		t.Fatalf("LoadJSONDocument() error = %v", err)
 	}
@@ -2997,17 +2851,7 @@ func TestImageTaskServiceDeleteTasksPersistsOwnerScopedTerminalDeletion(t *testi
 }
 
 func TestImageTaskServiceDeletionTombstonePreventsConcurrentResurrection(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "deleted-tasks.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 
 	serviceA := newImageTaskService(backendA, nil, nil, nil, func() int { return 30 })
 	now := util.NowISO()
@@ -3017,7 +2861,7 @@ func TestImageTaskServiceDeletionTombstonePreventsConcurrentResurrection(t *test
 		"mode": "generate", "model": "gpt-image-2", "count": 1,
 		"revision": 1, "created_at": now, "updated_at": now,
 	}
-	err = serviceA.saveLocked()
+	err := serviceA.saveLocked()
 	serviceA.mu.Unlock()
 	if err != nil {
 		t.Fatalf("seed task save error = %v", err)
@@ -3054,7 +2898,7 @@ func TestImageTaskServiceDeletionTombstonePreventsConcurrentResurrection(t *test
 }
 
 func TestImageTaskDeletionPreservesIDSeparators(t *testing.T) {
-	backend := jsonDocumentStoreFromBackend(newTestStorageBackend(t))
+	backend := newTestStorageBackend(t)
 	svc := newImageTaskService(backend, nil, nil, nil, nil)
 	const owner, id = "newapi:42", "task:part:1"
 	now := util.NowISO()
@@ -3069,6 +2913,14 @@ func TestImageTaskDeletionPreservesIDSeparators(t *testing.T) {
 	if _, exists := reloaded.deletedTasks[taskKey(owner, id)]; !exists {
 		t.Fatal("deletion marker changed the task owner or ID")
 	}
+}
+
+func acquireFirstImageOutputSlot(ctx context.Context, payload map[string]any) (func(), error) {
+	acquire, ok := payload[imageOutputSlotAcquirerPayloadKey].(func(context.Context, int) (func(), error))
+	if !ok {
+		return nil, errors.New("image output slot acquirer missing")
+	}
+	return acquire(ctx, 0)
 }
 
 func newTestImageTaskService(t *testing.T, generation ImageTaskHandler, edit ImageTaskHandler, chat ImageTaskHandler, retentionGetter func() int, limitGetters ...func() int) *ImageTaskService {
@@ -3458,5 +3310,26 @@ func TestGoogleImageOptionsAndSiblingOutputsSurviveTaskStorage(t *testing.T) {
 	task := util.AsMapSlice(snapshot["items"])[0]
 	if task["web_search"] != false || task["thinking_level"] != "high" || len(util.AsMapSlice(task["data"])) != 2 {
 		t.Fatalf("public native task=%#v", task)
+	}
+}
+
+func TestImageTaskStageTimingIsStableAcrossProgressAndLaterUpdates(t *testing.T) {
+	s := &ImageTaskService{}
+	task := map[string]any{"mode": "generate", "status": TaskStatusQueued, "created_at": util.NowISO()}
+	s.markTaskChangedLocked(task)
+	if task["started_at"] != nil || task["completed_at"] != nil {
+		t.Fatal("queued task recorded execution")
+	}
+	task["status"] = TaskStatusRunning
+	s.markTaskChangedLocked(task)
+	started := task["updated_at"]
+	s.markTaskChangedLocked(task)
+	task["status"] = TaskStatusSuccess
+	s.markTaskChangedLocked(task)
+	completed := task["updated_at"]
+	s.markTaskChangedLocked(task)
+	visible := publicTask(task, Identity{})
+	if visible["started_at"] != started || visible["completed_at"] != completed {
+		t.Fatalf("unstable timings: %v", visible)
 	}
 }

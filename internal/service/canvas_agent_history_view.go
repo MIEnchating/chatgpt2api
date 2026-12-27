@@ -238,8 +238,7 @@ func (s *CanvasDocumentService) readProjectWorkspace(ownerID, projectID string, 
 	if s.store == nil {
 		return CanvasWorkspaceResult{}, fmt.Errorf("storage document backend is required")
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lockWorkspace(ownerID)()
 	for attempt := 0; attempt < canvasWorkspaceSaveAttempts; attempt++ {
 		raw, err := loadStoredJSONBounded(s.store, canvasWorkspaceName(ownerID))
 		if err != nil {

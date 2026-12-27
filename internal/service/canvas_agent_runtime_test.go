@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"chatgpt2api/internal/util"
 )
@@ -53,7 +54,8 @@ func TestCanvasAgentGoalContinuationKeepsMediaAuthorizationSeparate(t *testing.T
 	if _, err := svc.Start(identity, doc.ID, req); err != nil {
 		t.Fatal(err)
 	}
-	done := agentWait(t, svc, identity, doc.ID)
+	// This phase persists 41 complete turns, including every tool receipt.
+	done := agentWait(t, svc, identity, doc.ID, 3*time.Minute)
 	_, session, _ = agentSession(done, req.SessionID)
 	if turns.Load() != 41 || submissions.Load() != 0 || len(done.Nodes) != 1 || done.Nodes[0].TaskID != "" || agentMap(session["agentState"])["mediaGenerationDeferred"] != false {
 		t.Fatalf("goal run=%+v turns=%d media submissions=%d state=%v nodes=%+v", done.AgentRun, turns.Load(), submissions.Load(), session["agentState"], done.Nodes)

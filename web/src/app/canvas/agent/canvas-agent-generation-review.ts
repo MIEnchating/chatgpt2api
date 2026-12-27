@@ -3,7 +3,7 @@ import { IMAGE_QUALITY_OPTIONS } from "@/lib/image-options";
 import { canvasDocumentValuesEqual } from "../canvas-document-equality";
 import type { CanvasNode } from "@/services/api/canvas";
 import { canvasGenerationNeedsRecovery } from "../canvas-generation-context";
-import type { CanvasAgentImageSlot, CanvasAssistantMessage, CanvasAssistantReference, CanvasAgentGenerationReviewRecord } from "./canvas-agent-types";
+import type { CanvasAgentMediaSubmission, CanvasAgentImageSlot, CanvasAssistantMessage, CanvasAssistantReference, CanvasAgentGenerationReviewRecord } from "./canvas-agent-types";
 
 export type CanvasAgentReviewItem = CanvasAgentGenerationReviewRecord["items"][number];
 export type CanvasAgentRegenerate = (node: CanvasNode, onSubmitted: (item: CanvasAgentReviewItem) => void) => Promise<CanvasAgentReviewItem>;
@@ -15,7 +15,7 @@ export function canvasAgentGenerationTime(item: CanvasAgentReviewItem) {
   return started && Number.isFinite(started) && started > 0 && Number.isFinite(new Date(started).getTime()) ? new Date(started).toISOString() : undefined;
 }
 
-export function canvasAgentGenerationSummary(node: CanvasNode) {
+export function canvasAgentGenerationSummary(node: CanvasAgentMediaSubmission) {
   if (node.type === "video") return [node.generation_video_model, node.generation_video_resolution, node.generation_video_size, node.generation_video_seconds ? `${node.generation_video_seconds} 秒` : "", node.generation_video_audio === undefined ? "" : node.generation_video_audio ? "有声" : "无声"].filter(Boolean).join(" · ");
   if (node.type === "audio") return [node.generation_audio_model, node.generation_audio_gemini_voice || node.generation_audio_glm_voice || node.generation_audio_grok_voice || node.generation_audio_mimo_voice || node.generation_audio_voice, node.generation_audio_glm_format || node.generation_audio_grok_format || node.generation_audio_mimo_format || node.generation_audio_format, node.generation_audio_glm_speed || node.generation_audio_grok_speed || node.generation_audio_speed ? `${node.generation_audio_glm_speed || node.generation_audio_grok_speed || node.generation_audio_speed} 倍速` : ""].filter(Boolean).join(" · ");
   const quality = IMAGE_QUALITY_OPTIONS.find(option => option.value === node.generation_quality)?.label || node.generation_quality;

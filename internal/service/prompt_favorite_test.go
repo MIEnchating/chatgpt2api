@@ -1,7 +1,6 @@
 package service
 
 import (
-	"path/filepath"
 	"sync"
 	"testing"
 
@@ -201,17 +200,7 @@ func TestPromptFavoriteServiceDoesNotInventReferenceProjectModeOrReferences(t *t
 }
 
 func TestPromptFavoriteServiceMergesConcurrentDatabaseUpdates(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-favorites.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewPromptFavoriteService(newFirstSaveBarrierBackend(t, backendA, barrier))
 	serviceB := NewPromptFavoriteService(newFirstSaveBarrierBackend(t, backendB, barrier))

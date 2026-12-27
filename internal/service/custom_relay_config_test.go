@@ -100,17 +100,7 @@ func TestCustomRelayTokenNameRoundTrip(t *testing.T) {
 }
 
 func TestCustomRelayConfigServiceMergesConcurrentCreates(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-custom-relay.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendA.Close()
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer backendB.Close()
+	backendA, backendB := newSharedTestBackends(t)
 
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewCustomRelayConfigService(newFirstSaveBarrierBackend(t, backendA, barrier))

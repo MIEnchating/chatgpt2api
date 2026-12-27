@@ -63,7 +63,13 @@ export function resolveCanvasAgentMediaSettings(action: CanvasAgentAction, model
     if (resolution && !resolutions.includes(resolution)) return { ok: false, code: "unsupported_video_resolution", message: "当前视频模型不支持此清晰度，请根据支持列表重新选择。", supported: resolutions };
     return { ok: true, parameters: {
       generation_video_size: size || videoDefaultSize(contract),
-      generation_video_resolution: resolution || videoDefaultResolution(contract),
+      generation_video_resolution: resolution || defaults.generation_video_resolution || videoDefaultResolution(contract),
+      ...(action.arguments.videoParameters || defaults.generation_video_parameters ? {
+        generation_video_parameters: {
+          ...defaults.generation_video_parameters,
+          ...(action.arguments.videoParameters as CanvasNode["generation_video_parameters"]),
+        },
+      } : {}),
     } };
   }
   const capabilities = canvasAgentMediaCapabilities(model, "").image;

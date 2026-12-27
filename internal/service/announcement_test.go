@@ -187,7 +187,6 @@ func TestAnnouncementPreferencesValidateActions(t *testing.T) {
 
 func TestAnnouncementPreferencesBoundSnoozedDatesWhenAdding501stVersion(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	store := backend.(storage.JSONDocumentBackend)
 	const ownerID = "bounded-owner"
 	seenVersions := make([]string, 0, maxAnnouncementPreferenceVersions)
 	snoozedDates := make(map[string]string, maxAnnouncementPreferenceVersions)
@@ -196,7 +195,7 @@ func TestAnnouncementPreferencesBoundSnoozedDatesWhenAdding501stVersion(t *testi
 		seenVersions = append(seenVersions, version)
 		snoozedDates[version] = "2026-07-15"
 	}
-	if err := store.SaveJSONDocument(announcementPreferenceDocumentName(ownerID), AnnouncementPreferences{
+	if err := backend.SaveJSONDocument(announcementPreferenceDocumentName(ownerID), AnnouncementPreferences{
 		SeenVersions: seenVersions,
 		SnoozedDates: snoozedDates,
 	}); err != nil {
@@ -221,7 +220,7 @@ func TestAnnouncementPreferencesBoundSnoozedDatesWhenAdding501stVersion(t *testi
 		t.Fatalf("newest snooze = %q", preferences.SnoozedDates[newestVersion])
 	}
 
-	raw, err := store.LoadJSONDocument(announcementPreferenceDocumentName(ownerID))
+	raw, err := backend.LoadJSONDocument(announcementPreferenceDocumentName(ownerID))
 	if err != nil {
 		t.Fatalf("LoadJSONDocument() error = %v", err)
 	}
@@ -240,7 +239,6 @@ func TestAnnouncementPreferencesBoundSnoozedDatesWhenAdding501stVersion(t *testi
 
 func TestAnnouncementPreferencesNormalizeLegacySnoozeOverflowDeterministically(t *testing.T) {
 	backend := newTestStorageBackend(t)
-	store := backend.(storage.JSONDocumentBackend)
 	const ownerID = "legacy-overflow-owner"
 	const overflow = 2
 	seenVersions := make([]string, 0, maxAnnouncementPreferenceVersions+overflow)
@@ -250,7 +248,7 @@ func TestAnnouncementPreferencesNormalizeLegacySnoozeOverflowDeterministically(t
 		seenVersions = append(seenVersions, version)
 		snoozedDates[version] = "2026-07-15"
 	}
-	if err := store.SaveJSONDocument(announcementPreferenceDocumentName(ownerID), AnnouncementPreferences{
+	if err := backend.SaveJSONDocument(announcementPreferenceDocumentName(ownerID), AnnouncementPreferences{
 		SeenVersions: seenVersions,
 		SnoozedDates: snoozedDates,
 	}); err != nil {
@@ -285,17 +283,7 @@ func testAnnouncementVersion(index int) string {
 }
 
 func TestAnnouncementServiceMergesConcurrentDatabaseCreates(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-announcements.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewAnnouncementService(newFirstSaveBarrierBackend(t, backendA, barrier))
 	serviceB := NewAnnouncementService(newFirstSaveBarrierBackend(t, backendB, barrier))
@@ -350,17 +338,7 @@ func announcementSliceContainsID(items []Announcement, id string) bool {
 }
 
 func TestAnnouncementServiceMergesConcurrentPreferenceUpdates(t *testing.T) {
-	databaseURL := "sqlite:///" + filepath.ToSlash(filepath.Join(t.TempDir(), "shared-announcement-preferences.db"))
-	backendA, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(A) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendA.Close() })
-	backendB, err := storage.NewDatabaseBackend(databaseURL)
-	if err != nil {
-		t.Fatalf("NewDatabaseBackend(B) error = %v", err)
-	}
-	t.Cleanup(func() { _ = backendB.Close() })
+	backendA, backendB := newSharedTestBackends(t)
 	barrier := newTestDocumentSaveBarrier(2)
 	serviceA := NewAnnouncementService(newFirstSaveBarrierBackend(t, backendA, barrier))
 	serviceB := NewAnnouncementService(newFirstSaveBarrierBackend(t, backendB, barrier))
